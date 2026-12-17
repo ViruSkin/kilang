@@ -366,3 +366,8 @@
 15 grow-structs
 7 lib-http
 100 lend-shared
+95 device-run
+37 lib-hash
+11 flt-prims
+7 lib-float
+15 lib-sort

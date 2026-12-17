@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <signal.h>
+#include <time.h>
 
 typedef struct chunk { struct chunk *next; } chunk;
 typedef struct { chunk *chunks; uint8_t *cur; size_t left; } region;
@@ -203,3 +204,27 @@ uint64_t ki_os_take(uint64_t fd) {
     int c = accept((int)fd, NULL, NULL);
     return c < 0 ? UINT64_MAX : (uint64_t)c;
 }
+
+/* Numbers with a point (see src/compile.rs): the bits, sqrt and fma as one instruction each, so that no libm is needed;
+   on x86-64 fma needs FMA3 */
+uint64_t ki_f64_bits(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
+double ki_bits_f64(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }
+uint32_t ki_f32_bits(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
+float ki_bits_f32(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
+#if defined(__x86_64__)
+double ki_f64_sqrt(double x) { __asm__("sqrtsd %1, %0" : "=x"(x) : "x"(x)); return x; }
+float ki_f32_sqrt(float x) { __asm__("sqrtss %1, %0" : "=x"(x) : "x"(x)); return x; }
+double ki_f64_fma(double a, double b, double c) { __asm__("vfmadd213sd %2, %1, %0" : "+x"(a) : "x"(b), "x"(c)); return a; }
+float ki_f32_fma(float a, float b, float c) { __asm__("vfmadd213ss %2, %1, %0" : "+x"(a) : "x"(b), "x"(c)); return a; }
+#elif defined(__aarch64__)
+double ki_f64_sqrt(double x) { __asm__("fsqrt %d0, %d1" : "=w"(x) : "w"(x)); return x; }
+float ki_f32_sqrt(float x) { __asm__("fsqrt %s0, %s1" : "=w"(x) : "w"(x)); return x; }
+double ki_f64_fma(double a, double b, double c) { double r; __asm__("fmadd %d0, %d1, %d2, %d3" : "=w"(r) : "w"(a), "w"(b), "w"(c)); return r; }
+float ki_f32_fma(float a, float b, float c) { float r; __asm__("fmadd %s0, %s1, %s2, %s3" : "=w"(r) : "w"(a), "w"(b), "w"(c)); return r; }
+#elif defined(__riscv)
+double ki_f64_sqrt(double x) { __asm__("fsqrt.d %0, %1" : "=f"(x) : "f"(x)); return x; }
+float ki_f32_sqrt(float x) { __asm__("fsqrt.s %0, %1" : "=f"(x) : "f"(x)); return x; }
+double ki_f64_fma(double a, double b, double c) { double r; __asm__("fmadd.d %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c)); return r; }
+float ki_f32_fma(float a, float b, float c) { float r; __asm__("fmadd.s %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c)); return r; }
+#endif
+uint64_t ki_os_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }

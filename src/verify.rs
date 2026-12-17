@@ -1211,6 +1211,10 @@ impl<'a> Vc<'a> {
                 None
             }
             "region" => self.eval(e.at(2), &c(2)),
+            "device" => {
+                self.eval(e.at(2).at(2), &pj(p, &[2, 2]))?;
+                self.eval(e.at(3), &c(3))
+            }
             "new" => {
                 self.eval(e.at(2), &c(2))?;
                 Some(self.fresh("new", None))

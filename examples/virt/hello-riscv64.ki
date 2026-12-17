@@ -1,0 +1,19 @@
+; A program with no operating system: it writes to the UART of the machine virt of qemu (a 16550 at 0x10000000)
+; through a driver written in Ki, then ends qemu with its result.
+;   kic riscv64-virt examples/virt/hello-riscv64.ki hello
+;   qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel hello
+(publish (deftype uart :doc "The registers of a 16550, one byte each." :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8))))
+
+(publish (defn uart-putc
+  :doc "Wait until the UART can take a byte (bit 5 of lsr), then send c."
+  :rgn (d) :in ((u (&! d uart)) (c u8)) :out (r unit) :eff ((mmio d) div)
+  :body (loop () (if (= (bit-and (mmio-load (. u lsr)) 32) 0) (recur) (mmio-store (. u thr) c)))))
+
+(publish (defn uart-puts
+  :doc "Send the bytes of s."
+  :rgn (d s) :in ((u (&! d uart)) (t (& s str))) :out (r unit) :eff ((mmio d) div)
+  :body (loop ((i (the u64 0))) (if (>= i (len t)) () (do (uart-putc u (get t i)) (recur (+ i 1)))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div)
+  :body (device d (u uart 268435456)
+          (do (uart-puts u "hello from a Ki driver, no OS (16550)") (uart-putc u 10) 0))))

@@ -1,0 +1,103 @@
+; hash: BLAKE2b-256 (RFC 7693, a digest of 32 bytes) and its text in base32 (52 small letters and digits 2-7,
+; no padding), as the store of definitions names them (SPEC.md, section 2; src/store.rs).
+;   (hash-text a p e out)   the 52 bytes of the name of a[p..e) into out[0..52)
+;   (hash-blake2b a p e d)  the 32 bytes of the digest of a[p..e) into d[0..32)
+; The work is done in an array w of 40 numbers: the state h in w[0..8), v in w[8..24), the block m in w[24..40).
+
+(publish (defn hash-iv :doc "The i-th word of the initial vector of BLAKE2b (that of SHA-512), i below 8." :in ((i u64)) :out (r u64) :eff ()
+  :body (if (= i 0) 7640891576956012808 (if (= i 1) 13503953896175478587 (if (= i 2) 4354685564936845355 (if (= i 3) 11912009170470909681 (if (= i 4) 5840696475078001361 (if (= i 5) 11170449401992604703 (if (= i 6) 2270897969802886507 6620516959819538809)))))))))
+
+(publish (defn hash-sigma :doc "The j-th index of the permutation of round r (rounds 10 and 11 are 0 and 1 again)." :in ((r u64) (j u64)) :out (k u64) :eff ()
+  :body (bit-and (shr (if (= (mod r 10) 0) 18364758544493064720 (if (= (mod r 10) 1) 3853709921291437230 (if (= (mod r 10) 2) 5266788149650328715 (if (= (mod r 10) 3) 10305543691612001175 (if (= (mod r 10) 4) 15242093322790139145 (if (= (mod r 10) 5) 10515720223929181890 (if (= (mod r 10) 6) 13270197634454188380 (if (= (mod r 10) 7) 11702690517083809725 (if (= (mod r 10) 8) 6503616966983130870 991893350865389610))))))))) (* 4 (mod j 16))) 15)))
+
+(publish (defn hash-rotr :doc "x turned right by n bits, n from 1 to 63." :in ((x u64) (n u64)) :out (r u64) :eff ()
+  :body (bit-or (shr x n) (shl x (- 64 n)))))
+
+(publish (defn hash-g
+  :doc "The mixing function G on the words a, b, c, d of v (in w from 8) with the words x and y of the message."
+  :rgn (r) :in ((w (&! r (arr u64))) (a u64) (b u64) (c u64) (d u64) (x u64) (y u64)) :out (u unit) :eff ()
+  :body
+  (let ((a (+ a 8)) (b (+ b 8)) (c (+ c 8)) (d (+ d 8)))
+    (do
+      (set-at w a (+% (+% (get w a) (get w b)) x))
+      (set-at w d (hash-rotr (bit-xor (get w d) (get w a)) 32))
+      (set-at w c (+% (get w c) (get w d)))
+      (set-at w b (hash-rotr (bit-xor (get w b) (get w c)) 24))
+      (set-at w a (+% (+% (get w a) (get w b)) y))
+      (set-at w d (hash-rotr (bit-xor (get w d) (get w a)) 16))
+      (set-at w c (+% (get w c) (get w d)))
+      (set-at w b (hash-rotr (bit-xor (get w b) (get w c)) 63))))))
+
+(publish (defn hash-word
+  :doc "The little-endian word of the 8 bytes of a from p, a byte at or past e being 0."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (x u64) :eff (div)
+  :body (loop ((j (the u64 8)) (x (the u64 0)))
+          (if (= j 0) x
+            (let ((q (+ p (- j 1))))
+              (recur (- j 1) (bit-or (shl x 8) (if (and (< q e) (< q (len a))) (cast u64 (get a q)) 0))))))))
+
+(publish (defn hash-compress
+  :doc "Compress the block a[p..p+128) (bytes at or past e are 0) into the state in w; t is how many bytes so far, the block included, and last says if it is the last."
+  :rgn (r s) :in ((w (&! r (arr u64))) (a (& s (arr u8))) (p u64) (e u64) (t u64) (last bool)) :out (u unit) :eff (div)
+  :body
+  (do
+    (loop ((i (the u64 0)))
+      (if (>= i 16) ()
+        (do (set-at w (+ 24 i) (hash-word a (+ p (* 8 i)) e))
+            (set-at w (+ 8 i) (if (< i 8) (get w i) (hash-iv (- i 8))))
+            (recur (+ i 1)))))
+    (set-at w 20 (bit-xor (get w 20) t))
+    (if last (set-at w 22 (bit-xor (get w 22) 18446744073709551615)) ())
+    (loop ((r (the u64 0)))
+      (if (>= r 12) ()
+        (do
+            (hash-g w 0 4 8 12 (get w (+ 24 (hash-sigma r 0))) (get w (+ 24 (hash-sigma r 1))))
+            (hash-g w 1 5 9 13 (get w (+ 24 (hash-sigma r 2))) (get w (+ 24 (hash-sigma r 3))))
+            (hash-g w 2 6 10 14 (get w (+ 24 (hash-sigma r 4))) (get w (+ 24 (hash-sigma r 5))))
+            (hash-g w 3 7 11 15 (get w (+ 24 (hash-sigma r 6))) (get w (+ 24 (hash-sigma r 7))))
+            (hash-g w 0 5 10 15 (get w (+ 24 (hash-sigma r 8))) (get w (+ 24 (hash-sigma r 9))))
+            (hash-g w 1 6 11 12 (get w (+ 24 (hash-sigma r 10))) (get w (+ 24 (hash-sigma r 11))))
+            (hash-g w 2 7 8 13 (get w (+ 24 (hash-sigma r 12))) (get w (+ 24 (hash-sigma r 13))))
+            (hash-g w 3 4 9 14 (get w (+ 24 (hash-sigma r 14))) (get w (+ 24 (hash-sigma r 15))))
+            (recur (+ r 1)))))
+    (loop ((i (the u64 0)))
+      (if (>= i 8) ()
+        (do (set-at w i (bit-xor (get w i) (bit-xor (get w (+ 8 i)) (get w (+ 16 i))))) (recur (+ i 1))))))))
+
+(publish (defn hash-blake2b
+  :doc "The 32 bytes of the BLAKE2b-256 digest of a[p..e) into d[0..32); w: an array of 40 numbers to work in."
+  :rgn (s o r) :in ((a (& s (arr u8))) (p u64) (e u64) (d (&! o (arr u8))) (w (&! r (arr u64)))) :out (u unit) :eff (div)
+  :body
+  (do
+    (loop ((i (the u64 0))) (if (>= i 8) () (do (set-at w i (hash-iv i)) (recur (+ i 1)))))
+    ; the parameter block: a digest of 32 bytes, no key, fanout 1, depth 1
+    (set-at w 0 (bit-xor (get w 0) 16842784))
+    (let ((e (if (< e p) p e)))
+      (loop ((q p))
+        (if (> (- e q) 128)
+          (do (hash-compress w a q e (- (+ q 128) p) false) (recur (+ q 128)))
+          (hash-compress w a q e (- e p) true))))
+    (loop ((i (the u64 0)))
+      (if (>= i 32) ()
+        (do (set-at d i (cast% u8 (shr (get w (/ i 8)) (* 8 (mod i 8))))) (recur (+ i 1))))))))
+
+(publish (defn hash-letter :doc "The letter of the 5 bits b in base32 as the store writes it: a to z, then 2 to 7." :in ((b u64)) :out (c u8) :eff ()
+  :body (cast% u8 (if (< b 26) (+ 97 b) (+ 24 b)))))
+
+(publish (defn hash-text
+  :doc "The name of a[p..e) in the store: its BLAKE2b-256 digest in base32, the 52 bytes into out[0..52)."
+  :rgn (s o) :in ((a (& s (arr u8))) (p u64) (e u64) (out (&! o (arr u8)))) :out (u unit) :eff (heap (err oom) div)
+  :body
+  (region g
+    (let ((d (new-arr g 32 (the u8 0))) (w (new-arr g 40 (the u64 0))))
+      (do
+        (hash-blake2b a p e d w)
+        ; 256 bits, 5 at a time: 51 letters and the last bit with four 0 after it
+        (loop ((k (the u64 0)))
+          (if (>= k 52) ()
+            (let ((bit (* 5 k)))
+              (let ((v (loop ((j (the u64 0)) (v (the u64 0)))
+                         (if (>= j 5) v
+                           (let ((b (+ bit j)))
+                             (recur (+ j 1) (+ (* 2 v) (if (>= b 256) 0 (bit-and (shr (cast u64 (get d (/ b 8))) (- 7 (mod b 8))) 1)))))))))
+                (do (set-at out k (hash-letter v)) (recur (+ k 1))))))))))))

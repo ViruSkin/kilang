@@ -174,6 +174,14 @@ impl Scope {
                 self.bind(&mut env, t.at(1), pj(&p, &[1]));
                 self.expr(t.at(n - 1), pj(&p, &[n - 1]), &env);
             }
+            "device" => {
+                self.expr(t.at(2).at(2), pj(&p, &[2, 2]), env);
+                self.ty(t.at(2).at(1), pj(&p, &[2, 1]), env);
+                let mut env = env.clone();
+                self.bind(&mut env, t.at(1), pj(&p, &[1]));
+                self.bind(&mut env, t.at(2).at(0), pj(&p, &[2, 0]));
+                self.expr(t.at(3), pj(&p, &[3]), &env);
+            }
             "borrow" | "borrow!" => {
                 self.usage(t.at(1), pj(&p, &[1]), env, true);
                 let mut env = env.clone();

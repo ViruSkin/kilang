@@ -1,0 +1,138 @@
+; float: numbers with a point. What the processor has is an extern (f64-bits, bits-f64, f32-bits, bits-f32,
+; f64-sqrt, f32-sqrt, f64-fma, f32-fma; SPEC.md, section 11); the rest is written here on top of it, for f64, and for
+; the halves that models are kept in (f16 and bf16 to f32 and back). exp, log, sin, cos and pow are within a few
+; units of the last place (sin and cos for |x| < 2^30; beyond, not a number).
+(publish (extern f64-bits :doc "The 64 bits of x." :in ((x f64)) :out (r u64) :eff ()))
+(publish (extern bits-f64 :doc "The number whose bits are u." :in ((u u64)) :out (r f64) :eff ()))
+(publish (extern f32-bits :doc "The 32 bits of x." :in ((x f32)) :out (r u32) :eff ()))
+(publish (extern bits-f32 :doc "The number whose bits are u." :in ((u u32)) :out (r f32) :eff ()))
+(publish (extern f64-sqrt :doc "The square root, rounded once (not a number below 0)." :in ((x f64)) :out (r f64) :eff ()))
+(publish (extern f32-sqrt :doc "The square root, rounded once." :in ((x f32)) :out (r f32) :eff ()))
+(publish (extern f64-fma :doc "a b + c, rounded once." :in ((a f64) (b f64) (c f64)) :out (r f64) :eff ()))
+(publish (extern f32-fma :doc "a b + c, rounded once." :in ((a f32) (b f32) (c f32)) :out (r f32) :eff ()))
+
+(publish (defn float-nan :doc "Not a number." :in () :out (r f64) :eff () :body (bits-f64 9221120237041090560)))
+(publish (defn float-inf :doc "Infinity." :in () :out (r f64) :eff () :body (bits-f64 9218868437227405312)))
+(publish (defn float-is-nan :doc "Is x not a number?" :in ((x f64)) :out (r bool) :eff () :body (!= x x)))
+(publish (defn float-is-inf :doc "Is x infinite (either sign)?" :in ((x f64)) :out (r bool) :eff ()
+  :body (= (bit-and (f64-bits x) 9223372036854775807) 9218868437227405312)))
+(publish (defn float-abs :doc "x without its sign." :in ((x f64)) :out (r f64) :eff ()
+  :body (bits-f64 (bit-and (f64-bits x) 9223372036854775807))))
+(publish (defn float-copysign :doc "x with the sign of s." :in ((x f64) (s f64)) :out (r f64) :eff ()
+  :body (bits-f64 (bit-or (bit-and (f64-bits x) 9223372036854775807) (bit-and (f64-bits s) 9223372036854775808)))))
+(publish (defn float-min :doc "The less of a and b; if one is not a number, the other." :in ((a f64) (b f64)) :out (r f64) :eff ()
+  :body (if (!= a a) b (if (!= b b) a (if (< b a) b a)))))
+(publish (defn float-max :doc "The greater of a and b; if one is not a number, the other." :in ((a f64) (b f64)) :out (r f64) :eff ()
+  :body (if (!= a a) b (if (!= b b) a (if (> b a) b a)))))
+
+(publish (defn float-trunc :doc "x without what is after the point, its sign kept (-0.5 gives -0)." :in ((x f64)) :out (r f64) :eff ()
+  :body (if (or (!= x x) (>= (float-abs x) (bits-f64 4841369599423283200))) x
+          (float-copysign (cast f64 (cast i64 x)) x))))
+(publish (defn float-floor :doc "The greatest whole number not above x." :in ((x f64)) :out (r f64) :eff ()
+  :body (let ((t (float-trunc x))) (if (> t x) (- t 1.0) t))))
+(publish (defn float-ceil :doc "The least whole number not below x." :in ((x f64)) :out (r f64) :eff ()
+  :body (let ((t (float-trunc x))) (if (< t x) (float-copysign (+ t 1.0) x) t))))
+(publish (defn float-round :doc "The nearest whole number; halves away from 0 (as C round)." :in ((x f64)) :out (r f64) :eff ()
+  :body (let ((t (float-trunc x))) (if (>= (float-abs (- x t)) 0.5) (+ t (float-copysign 1.0 x)) t))))
+
+(publish (defn float-pow2 :doc "2^n, for n from -1022 to 1023." :in ((n i64)) :out (r f64) :eff ()
+  :pre (and (>= n -1022) (<= n 1023))
+  :body (bits-f64 (shl (cast u64 (+ n 1023)) 52))))
+(publish (defn float-scale :doc "x 2^k, for k from -2044 to 2046 (in two steps where 2^k is not a number of its own)." :in ((x f64) (k i64)) :out (r f64) :eff ()
+  :pre (and (>= k -2044) (<= k 2046))
+  :body (if (> k 1023) (* (* x (float-pow2 1023)) (float-pow2 (- k 1023)))
+          (if (< k -1022) (* (* x (float-pow2 -1022)) (float-pow2 (+ k 1022))) (* x (float-pow2 k))))))
+
+(publish (defn float-exp :doc "e^x." :in ((x f64)) :out (r f64) :eff ()
+  :body
+  (if (!= x x) x
+    (if (> x 709.78271289338) (float-inf)
+      (if (< x -745.2) 0.0
+        (let ((k (float-trunc (+ (* x (bits-f64 4609176140021203710)) (if (< x 0.0) -0.5 0.5)))))
+          (let ((r (f64-fma (- 0.0 k) (bits-f64 4461442080421002358) (f64-fma (- 0.0 k) (bits-f64 4604418534311723008) x))))
+            (float-scale (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (bits-f64 4460272573143870729) r (bits-f64 4477122120089393304)) r (bits-f64 4493156764026750180)) r (bits-f64 4508805057796939612)) r (bits-f64 4523617214285662004)) r (bits-f64 4537941361671905306)) r (bits-f64 4551452160554016794)) r (bits-f64 4564047942368979991)) r (bits-f64 4575957461383581969)) r (bits-f64 4586165620538955093)) r (bits-f64 4595172819793696085)) r (bits-f64 4602678819172646912)) r 1.0) r 1.0) (cast i64 k)))))))))
+
+(publish (defn float-log :doc "The natural logarithm: not a number below 0, minus infinity at 0." :in ((x f64)) :out (r f64) :eff ()
+  :body
+  (if (or (!= x x) (float-is-inf x)) (if (< x 0.0) (float-nan) x)
+    (if (< x 0.0) (float-nan)
+      (if (= x 0.0) (- 0.0 (float-inf))
+        ; x = m 2^e, m from 1/sqrt 2 to sqrt 2; log x = e log 2 + 2 atanh s, s = (m - 1) / (m + 1)
+        (let ((sub (< x (bits-f64 4503599627370496))))
+          (let ((y (if sub (* x (bits-f64 4850376798678024192)) x)))
+            (let ((b (f64-bits y)))
+              (let ((m0 (bits-f64 (bit-or (bit-and b 4503599627370495) 4607182418800017408))) (e0 (- (cast i64 (shr b 52)) (if sub 1077 1023))))
+                (let ((big (> m0 (bits-f64 4609047870845172685))))
+                  (let ((f (- (if big (* m0 0.5) m0) 1.0)) (e (cast f64 (+ e0 (if big 1 0)))))
+                    (let ((s (/ f (+ 2.0 f))))
+                      (let ((z (* s s)))
+                        (f64-fma e (bits-f64 4604418534311723008) (f64-fma e (bits-f64 4461442080421002358) (* (* 2.0 s) (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (bits-f64 4586426698778222948) z (bits-f64 4587023449039406616)) z (bits-f64 4587745830934523688)) z (bits-f64 4588638185040256542)) z (bits-f64 4589468260265693457)) z (bits-f64 4590207312512236308)) z (bits-f64 4591215111030249286)) z (bits-f64 4592670820000712476)) z (bits-f64 4594314991293244562)) z (bits-f64 4596373779694328218)) z (bits-f64 4599676419421066581)) z 1.0)))))))))))))))))
+
+(publish (defn float-sin-poly :doc "sin r for |r| up to pi/4." :in ((r f64)) :out (s f64) :eff ()
+  :body (let ((z (* r r))) (f64-fma (* r z) (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (bits-f64 4389130328383466826) z (bits-f64 13648976655441704991)) z (bits-f64 4460272573143870729)) z (bits-f64 13716528800881525988)) z (bits-f64 4523617214285662004)) z (bits-f64 13774824197408792602)) z (bits-f64 4575957461383581969)) z (bits-f64 13818544856648471893)) r))))
+(publish (defn float-cos-poly :doc "cos r for |r| up to pi/4." :in ((r f64)) :out (c f64) :eff ()
+  :body (let ((z (* r r))) (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (bits-f64 13593695978845207959) z (bits-f64 4407590220077447199)) z (bits-f64 13666517717442657437)) z (bits-f64 4477122120089393304)) z (bits-f64 13732177094651715420)) z (bits-f64 4537941361671905306)) z (bits-f64 13787419979223755799)) z (bits-f64 4586165620538955093)) z (bits-f64 13826050856027422720)) z 1.0))))
+(publish (defn float-sincos :doc "sin x (c false) or cos x (c true): x less k pi/2 is r, |r| up to pi/4; then by k mod 4." :in ((x f64) (c bool)) :out (r f64) :eff ()
+  :body
+  (if (or (!= x x) (>= (float-abs x) 1073741824.0)) (float-nan)
+    (let ((k (float-trunc (+ (* x (bits-f64 4603909380684499075)) (if (< x 0.0) -0.5 0.5)))))
+      (let ((r (f64-fma (- 0.0 k) (bits-f64 4297306550709743731) (f64-fma (- 0.0 k) (bits-f64 4454258360616747008) (f64-fma (- 0.0 k) (bits-f64 4609753056924401664) x)))))
+        (let ((q (bit-and (+% (cast% u64 (cast i64 k)) (if c 1 0)) 3)))
+          (if (= q 0) (float-sin-poly r)
+            (if (= q 1) (float-cos-poly r)
+              (if (= q 2) (- 0.0 (float-sin-poly r)) (- 0.0 (float-cos-poly r)))))))))))
+(publish (defn float-sin :doc "The sine (for |x| < 2^30)." :in ((x f64)) :out (r f64) :eff () :body (float-sincos x false)))
+(publish (defn float-cos :doc "The cosine (for |x| < 2^30)." :in ((x f64)) :out (r f64) :eff () :body (float-sincos x true)))
+(publish (defn float-pow :doc "x^y for x above 0, as e^(y log x): its error grows with |y log x|; at x = 0: 0 for y above 0, 1 for y = 0, infinity below; not a number for x below 0." :in ((x f64) (y f64)) :out (r f64) :eff ()
+  :body (if (> x 0.0) (float-exp (* y (float-log x)))
+          (if (= x 0.0) (if (> y 0.0) 0.0 (if (= y 0.0) 1.0 (float-inf))) (float-nan)))))
+
+(publish (defn float-of-f16 :doc "The f32 that the half h (IEEE binary16) stands for." :in ((h u16)) :out (r f32) :eff ()
+  :body
+  (let ((u (cast u64 h)))
+    (let ((s (shl (shr u 15) 31)) (e (bit-and (shr u 10) 31)) (m (bit-and u 1023)))
+      (if (= e 31) (bits-f32 (cast u32 (bit-or s (bit-or 2139095040 (shl m 13)))))
+        (if (= e 0) (let ((v (* (cast f32 m) (bits-f32 (the u32 864026624))))) (bits-f32 (cast u32 (bit-or s (cast u64 (f32-bits v))))))
+          (bits-f32 (cast u32 (bit-or s (bit-or (shl (+ e 112) 23) (shl m 13)))))))))))
+(publish (defn float-to-f16 :doc "x as a half (IEEE binary16), rounded to the nearest (ties to even); too large: infinity." :in ((x f32)) :out (r u16) :eff ()
+  :body
+  (let ((b (cast u64 (f32-bits x))))
+    (let ((s (bit-and (shr b 16) 32768)) (e (bit-and (shr b 23) 255)) (m (bit-and b 8388607)))
+      (cast u16
+        (if (= e 255) (bit-or s (bit-or 31744 (if (= m 0) 0 (bit-or 512 (shr m 13)))))
+          (if (>= e 143) (bit-or s 31744)
+            (if (< e 102) s
+              (if (< e 113)
+                ; below the least normal half: m with its hidden bit, shifted right by 126 - e, rounded
+                (let ((mm (bit-or m 8388608)) (k (- 126 e)))
+                  (let ((q (shr mm k)) (rm (bit-and mm (- (shl 1 k) 1))) (hf (shl 1 (- k 1))))
+                    (bit-or s (if (or (> rm hf) (and (= rm hf) (= (bit-and q 1) 1))) (+ q 1) q))))
+                (let ((q (bit-or (shl (- e 112) 10) (shr m 13))) (rm (bit-and m 8191)))
+                  (bit-or s (if (or (> rm 4096) (and (= rm 4096) (= (bit-and q 1) 1))) (+ q 1) q))))))))))))
+(publish (defn float-of-bf16 :doc "The f32 that the bfloat16 h stands for (its upper half)." :in ((h u16)) :out (r f32) :eff ()
+  :body (bits-f32 (cast u32 (shl (cast u64 h) 16)))))
+(publish (defn float-to-bf16 :doc "x as a bfloat16, rounded to the nearest (ties to even); not a number stays one." :in ((x f32)) :out (r u16) :eff ()
+  :body
+  (let ((b (cast u64 (f32-bits x))))
+    (cast u16 (if (!= x x) (bit-or (shr b 16) 64) (shr (+ b (+ 32767 (bit-and (shr b 16) 1))) 16))))))
+
+; numbers kept as bytes (a file of weights, little-endian): read at byte p of a; past the end of a aborts
+(publish (defn float-le :doc "The n bytes (up to 8) of a from p as a number, the first the least significant." :rgn (s) :in ((a (& s (arr u8))) (p u64) (n u64)) :out (r u64) :eff ()
+  :pre (<= n 8)
+  :body (loop ((i n) (v (the u64 0))) :dec (i) (if (= i 0) v (recur (- i 1) (bit-or (shl v 8) (cast u64 (get a (+ p (- i 1))))))))))
+(publish (defn float-f32-at :doc "The f32 in the 4 bytes of a from p." :rgn (s) :in ((a (& s (arr u8))) (p u64)) :out (r f32) :eff ()
+  :body (bits-f32 (cast% u32 (float-le a p 4)))))
+(publish (defn float-f64-at :doc "The f64 in the 8 bytes of a from p." :rgn (s) :in ((a (& s (arr u8))) (p u64)) :out (r f64) :eff ()
+  :body (bits-f64 (float-le a p 8))))
+(publish (defn float-f16-at :doc "The half (f16) in the 2 bytes of a from p, as an f32." :rgn (s) :in ((a (& s (arr u8))) (p u64)) :out (r f32) :eff ()
+  :body (float-of-f16 (cast% u16 (float-le a p 2)))))
+(publish (defn float-bf16-at :doc "The bfloat16 in the 2 bytes of a from p, as an f32." :rgn (s) :in ((a (& s (arr u8))) (p u64)) :out (r f32) :eff ()
+  :body (float-of-bf16 (cast% u16 (float-le a p 2)))))
+(publish (defn float-take
+  :doc "Fill d with the numbers kept in a from p, each in k bytes: k = 4 f32, k = 2 f16, k = 3 bf16 (2 bytes each). Past the end of a aborts."
+  :rgn (s r) :in ((d (&! r (arr f32))) (a (& s (arr u8))) (p u64) (k u64)) :out (u unit) :eff ()
+  :body (loop ((i (the u64 0))) :dec ((- (len d) i))
+    (if (>= i (len d)) ()
+      (do
+        (set-at d i (if (= k 4) (float-f32-at a (+ p (* 4 i))) (if (= k 2) (float-f16-at a (+ p (* 2 i))) (float-bf16-at a (+ p (* 2 i))))))
+        (recur (+ i 1)))))))

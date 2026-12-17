@@ -1,0 +1,39 @@
+; The timer, with no operating system: five ticks 200 ms apart. Between them the processor sleeps (wfi) until the
+; alarm wakes it; how many times it woke up is counted, to show that it does not spin. The same program for both
+; machines: the processor's counter and timer are reached through hw-time, hw-freq, hw-alarm and hw-wait, and the
+; lines go to the UART through os-write (lib/buf).
+;   kic riscv64-virt examples/virt/clock.ki clock && qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel clock
+(import buf fmt)
+
+(publish (extern hw-wait :in () :out (u unit) :eff (dev)))
+(publish (extern hw-time :in () :out (t u64) :eff (dev)))
+(publish (extern hw-freq :in () :out (f u64) :eff (dev)))
+(publish (extern hw-alarm :in ((t u64)) :out (u unit) :eff (dev)))
+
+(publish (defn sleep-until
+  :doc "Sleep until the counter reaches t. Result: how many times the processor woke up meanwhile."
+  :in ((t u64)) :out (n u64) :eff (dev div)
+  :body
+  (do
+    (hw-alarm t)
+    (loop ((n (the u64 0)))
+      (if (>= (hw-time) t)
+        ; no alarm until the next one is set
+        (do (hw-alarm 18446744073709551615) n)
+        (do (hw-wait) (recur (+ n 1))))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div fs heap (err oom))
+  :body
+  (region g
+    (let ((out (new g (buf (new-arr g 256 (the u8 0)) 0 1))))
+      (let ((f (hw-freq)) (t0 (hw-time)))
+        (let ((most (loop ((i (the u64 1)) (most (the u64 0)))
+                      (if (> i 5) most
+                        (let ((n (sleep-until (+ t0 (* i (/ f 5))))))
+                          (do
+                            (buf-str out "tick ") (fmt-u64 out i) (buf-str out " at ")
+                            (fmt-u64 out (/ (* (- (hw-time) t0) 1000) f)) (buf-str out " ms, woke ")
+                            (fmt-u64 out n) (buf-str out " times") (buf-put out 10) (buf-flush out)
+                            (recur (+ i 1) (if (> n most) n most))))))))
+          ; 0 if the processor slept between the ticks
+          (if (<= most 3) 0 1)))))))

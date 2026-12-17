@@ -1,0 +1,19 @@
+; A program with no operating system: it writes to the UART of the machine virt of qemu (a PL011 at 0x9000000)
+; through a driver written in Ki, then ends qemu with its result.
+;   kic arm64-virt examples/virt/hello-arm64.ki hello
+;   qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel hello
+(publish (deftype pl011 :doc "The first registers of a PL011, 32 bits each: data, receive status, four reserved, flags." :body (struct (dr u32) (rsr u32) (r0 u32) (r1 u32) (r2 u32) (r3 u32) (fr u32))))
+
+(publish (defn uart-putc
+  :doc "Wait while the transmit queue is full (bit 5 of fr), then send c."
+  :rgn (d) :in ((u (&! d pl011)) (c u8)) :out (r unit) :eff ((mmio d) div)
+  :body (loop () (if (= (bit-and (mmio-load (. u fr)) 32) 0) (mmio-store (. u dr) (cast u32 c)) (recur)))))
+
+(publish (defn uart-puts
+  :doc "Send the bytes of s."
+  :rgn (d s) :in ((u (&! d pl011)) (t (& s str))) :out (r unit) :eff ((mmio d) div)
+  :body (loop ((i (the u64 0))) (if (>= i (len t)) () (do (uart-putc u (get t i)) (recur (+ i 1)))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div)
+  :body (device d (u pl011 150994944)
+          (do (uart-puts u "hello from a Ki driver, no OS (PL011)") (uart-putc u 10) 0))))

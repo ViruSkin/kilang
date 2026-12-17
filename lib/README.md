@@ -12,6 +12,9 @@ definition in it is named with the module's name in front.
 | `vec` | arrays that grow: `vec` (numbers) and `bvec` (bytes) — `vec-push`, `vec-pop`, `vec-get`, `vec-set`, `vec-reserve`, `bvec-push`, `bvec-str`, `bvec-read` (a whole file), `-len`, `-clear` |
 | `net` | TCP over IPv4 for a server — `net-addr`, `net-listen`, `net-accept` (raise `net-fail`), `net-close` |
 | `http` | HTTP/1.1 for a server — `http-read` (the head of a request), `http-method-end`, `http-target-end`, `http-header`, `http-value-end`, `http-path` (decoded; `..` refused), and the answer: `http-start`, `http-field`, `http-field-num`, `http-type`, `http-end-head` |
+| `hash` | BLAKE2b-256 — `hash-blake2b` (32 bytes), `hash-text` (the 52 letters of base32 by which the store names a definition) |
+| `float` | numbers with a point — the externs `f64-bits`, `bits-f64`, `f32-bits`, `bits-f32`, `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma`; `float-exp`, `float-log`, `float-sin`, `float-cos`, `float-pow`, `float-floor`, `float-ceil`, `float-trunc`, `float-round`, `float-abs`, `float-min`, `float-max`, `float-is-nan`, `float-is-inf`, the halves: `float-of-f16`, `float-to-f16`, `float-of-bf16`, `float-to-bf16`; numbers kept as bytes (little-endian): `float-le`, `float-f32-at`, `float-f64-at`, `float-f16-at`, `float-bf16-at`, `float-take` (a whole array of f32 from f32, f16 or bf16 bytes) |
+| `sort` | heapsort in place — `sort-u64`, `sort-f32` (ascending), `sort-by-f32` (indexes by descending keys, for top-k), `sort-iota` |
 | `map` | `map`: a table from keys (bytes) to numbers — `map-set` (grows), `map-put` (fixed size, raises `map-full`), `map-get`, `map-has`, `map-count`, `map-clear`, `map-grow` |
 
 Tests: `examples/kic-tests/lib-*.ki`, run by `sh examples/build-kic.sh` with `kic` on all three targets and

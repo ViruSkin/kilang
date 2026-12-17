@@ -1,0 +1,37 @@
+; Interrupts, with no operating system: what comes in on the UART (a PL011) is sent back, until a q. The processor
+; sleeps (hw-wait) until the UART has a byte: its interrupt (33) goes through the GIC, whose driver is here.
+; Result: how many bytes came in.
+;   kic arm64-virt examples/virt/echo-arm64.ki echo
+;   qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel echo
+(publish (extern hw-wait :in () :out (u unit) :eff (dev)))
+
+(publish (deftype pl011 :doc "The registers of a PL011, 32 bits each, from data (0) to interrupt clear (0x44)." :body (struct (dr u32) (rsr u32) (r08 u32) (r0c u32) (r10 u32) (r14 u32) (fr u32) (r1c u32) (ilpr u32) (ibrd u32) (fbrd u32) (lcrh u32) (cr u32) (ifls u32) (imsc u32) (ris u32) (mis u32) (icr u32))))
+(publish (deftype gicc :doc "The CPU interface of a GICv2: control, priority mask, binary point, acknowledge (read), end of interrupt (write)." :body (struct (ctlr u32) (pmr u32) (bpr u32) (iar u32) (eoir u32))))
+
+(publish (defn uart-putc
+  :rgn (d) :in ((u (&! d pl011)) (c u8)) :out (r unit) :eff ((mmio d) div)
+  :body (loop () (if (= (bit-and (mmio-load (. u fr)) 32) 0) (mmio-store (. u dr) (cast u32 c)) (recur)))))
+
+(publish (defn drain
+  :doc "Send back every byte the UART holds; the count so far is n. Result: the new count, and 2^32 more once a q came."
+  :rgn (d) :in ((u (&! d pl011)) (n u64)) :out (m u64) :eff ((mmio d) div)
+  :body (loop ((n n))
+          (if (!= (bit-and (mmio-load (. u fr)) 16) 0) n
+            (let ((c (cast% u8 (mmio-load (. u dr)))))
+              (do (uart-putc u c) (if (= c 113) (+ (+ n 1) 4294967296) (recur (+ n 1)))))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div)
+  :body
+  (device d (u pl011 150994944)
+    (device e (en u32 134217988)                ; 0x8000104: GICD_ISENABLER1, interrupts 32 to 63
+      (device c (cpu gicc 134283264)            ; 0x8010000
+        (do
+          (mmio-store en 2)                     ; 33, the UART
+          (mmio-store (. u imsc) 80)            ; an interrupt when a byte comes in, or after a pause
+          (loop ((n (the u64 0)))
+            (if (>= n 4294967296) (- n 4294967296)
+              (do
+                (hw-wait)
+                (let ((s (bit-and (mmio-load (. cpu iar)) 1023)))
+                  (let ((m (if (= s 33) (drain u n) n)))
+                    (do (if (!= s 1023) (mmio-store (. cpu eoir) (cast u32 s)) ()) (recur m)))))))))))))

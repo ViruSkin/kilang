@@ -2,6 +2,7 @@
 //!   ki run FILE [ARG...]        check the definitions of FILE and run its main
 //!   ki build FILE [-o OUT]      check FILE and build an executable from its main (needs a C compiler, cc)
 //!   ki check FILE               check FILE and print the reports
+//!   ki hash FILE                check FILE and print the name and the hash in the store of each definition
 //!   ki [-s STORE_DIR] [OP ...]  operations on a store (read from stdin when none are given)
 mod check;
 mod compile;
@@ -21,6 +22,7 @@ const USAGE: &str = "Usage:
   ki run FILE [ARG...]        check the definitions of FILE and run its main
   ki build FILE [-o OUT]      check FILE and build an executable from its main (needs cc)
   ki check FILE               check FILE and print the reports
+  ki hash FILE                check FILE and print the name and the hash in the store of each definition
   ki [-s STORE_DIR] [OP ...]  operations on a store (read from stdin when none are given)
   ki --version";
 
@@ -36,7 +38,7 @@ fn main() {
             println!("ki {}", env!("CARGO_PKG_VERSION"));
             return;
         }
-        Some("run") | Some("build") | Some("check") => std::process::exit(program(&args)),
+        Some("run") | Some("build") | Some("check") | Some("hash") => std::process::exit(program(&args)),
         _ => {}
     }
     let mut path = ".ki".to_string();
@@ -118,8 +120,8 @@ fn program(args: &[String]) -> i32 {
     for m in &mods {
         for op in &m.ops {
             let r = s.run(op);
-            let bad = r.head() == Some("rejected") || (op.head() == Some("publish") && field(&r, ":bound").map_or(true, |b| b.items().is_empty()));
-            let quiet = op.head() == Some("publish") && r.head() == Some("result") && field(&r, ":diags").map_or(true, |d| d.items().is_empty());
+            let bad = r.head() == Some("rejected") || (op.head() == Some("publish") && r.head() != Some("macro") && field(&r, ":bound").map_or(true, |b| b.items().is_empty()));
+            let quiet = op.head() == Some("publish") && (r.head() == Some("macro") || (r.head() == Some("result") && field(&r, ":diags").map_or(true, |d| d.items().is_empty())));
             if bad || !quiet {
                 eprintln!("ki: in module {} ({}):\n{}", m.name, m.path.display(), s.text(&r));
             }
@@ -133,9 +135,9 @@ fn program(args: &[String]) -> i32 {
     // every operation of the file; a definition that is refused stops here, warnings are shown
     for op in &ops_list {
         let r = s.run(op);
+        // a macro that is defined says (macro name)
         let quiet = op.head() == Some("publish")
-            && r.head() == Some("result")
-            && field(&r, ":diags").map_or(true, |d| d.items().is_empty());
+            && (r.head() == Some("macro") || (r.head() == Some("result") && field(&r, ":diags").map_or(true, |d| d.items().is_empty())));
         if r.head() == Some("rejected") || !quiet {
             let shown = s.text(&r);
             if op.head() == Some("publish") || r.head() == Some("rejected") {
@@ -144,7 +146,7 @@ fn program(args: &[String]) -> i32 {
                 println!("{}", shown);
             }
         }
-        if r.head() == Some("rejected") || (op.head() == Some("publish") && field(&r, ":bound").map_or(true, |b| b.items().is_empty())) {
+        if r.head() == Some("rejected") || (op.head() == Some("publish") && r.head() != Some("macro") && field(&r, ":bound").map_or(true, |b| b.items().is_empty())) {
             failed = true;
         }
     }
@@ -153,6 +155,13 @@ fn program(args: &[String]) -> i32 {
         return 1;
     }
     if cmd == "check" {
+        return 0;
+    }
+    if cmd == "hash" {
+        // the names the definitions are bound to in the store, and their hashes (kic hash writes the same)
+        for (n, h) in &s.store.names {
+            println!("{} {}", n, h);
+        }
         return 0;
     }
     let main_h = match s.h(&tree::sym("main")) {

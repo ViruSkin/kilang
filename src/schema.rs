@@ -18,7 +18,7 @@ pub const FORMS: &[(&str, &str)] = &[
     ("use", "e+"), ("unfold", "e"), ("intro", "Te"), ("inst", "e+"), ("witness", "e+"), ("obtain", "Tee"),
     ("forall", "Te"), ("exists", "Te"), ("rgn", "eR+"),
 ];
-const CUSTOM: &[&str] = &["hole", "match", "loop", "region", "try"];
+const CUSTOM: &[&str] = &["hole", "match", "loop", "region", "device", "try"];
 const MACRO_ONLY: &[&str] = &["quote", "quasi", "unq", "unq*"];
 pub const TEMPLATE: &str = "a template is (quasi T): in it (unq e) and (unq* e) take one expression, unq* not as the whole template, no quasi or quote; unq and unq* only in a template";
 
@@ -36,7 +36,7 @@ pub const INTS: &[(&str, i128, i128)] = &[
 pub const FLOATS: &[&str] = &["f32", "f64"];
 const OTHER_PRIMS: &[&str] = &["bool", "unit", "int", "str", "oom", "never", "tree"];
 const TYPE_HEADS: &[&str] = &["arr", "own", "&", "&!", "->", "refine"];
-pub const EFF_ATOMS: &[&str] = &["heap", "fs", "net", "io", "clock", "rand", "div", "dyn", "admit", "expand"];
+pub const EFF_ATOMS: &[&str] = &["heap", "fs", "net", "io", "clock", "rand", "div", "dyn", "admit", "expand", "dev"];
 const EFF_HEADS: &[&str] = &["alloc", "err", "mmio"];
 const MISC: &[&str] = &["true", "false", "_", "static", "val", "aff", "lin", "struct", "enum", "catch", "@", "$"];
 
@@ -443,6 +443,17 @@ impl Shape {
                 self.expr(t.at(4), &pj(p, &[4]));
             } else {
                 self.err(p, "E-SHAPE-ARITY", "region", Some(st("(region name expr) | (region name :buf expr expr)")), None);
+            }
+        } else if h == "device" {
+            // (device d (u T address) body)
+            if n == 4 && t.at(2).is_list() && t.at(2).len() == 3 {
+                self.binder(t.at(1), &pj(p, &[1]));
+                self.binder(t.at(2).at(0), &pj(p, &[2, 0]));
+                self.ty(t.at(2).at(1), &pj(p, &[2, 1]));
+                self.expr(t.at(2).at(2), &pj(p, &[2, 2]));
+                self.expr(t.at(3), &pj(p, &[3]));
+            } else {
+                self.err(p, "E-SHAPE-ARITY", "device", Some(st("(device region (name type address) expr)")), None);
             }
         } else if h == "try" {
             let exp = st("(try expr (catch (name type) expr)...)");

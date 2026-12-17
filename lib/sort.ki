@@ -1,0 +1,69 @@
+; sort: arrays put in order in place, by heapsort (n log n steps at worst, no memory of its own; not stable).
+; sort-u64, sort-f32: ascending. sort-by-f32: the indexes in idx so that keys at them descend, as for picking the
+; most likely tokens (top-k, top-p): fill idx with 0 .. n-1 (sort-iota) first. A key that is not a number goes nowhere
+; in particular. An index in idx past the end of keys aborts.
+
+(publish (defn sort-sift-u64
+  :doc "Heapsort's step: the element at i sinks below the greater of its children until the heap a[0..end) holds."
+  :rgn (r) :in ((a (&! r (arr u64))) (i u64) (end u64)) :out (u unit) :eff (div)
+  :body (loop ((i i))
+    (let ((c (+ (* 2 i) 1)))
+      (if (>= c end) ()
+        (let ((m (if (and (< (+ c 1) end) (< (get a c) (get a (+ c 1)))) (+ c 1) c)))
+          (if (< (get a i) (get a m))
+            (let ((t (get a i))) (do (set-at a i (get a m)) (set-at a m t) (recur m)))
+            ())))))))
+
+(publish (defn sort-u64
+  :doc "a in ascending order."
+  :rgn (r) :in ((a (&! r (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((n (len a)))
+    (do
+      (loop ((s (/ n 2))) (if (= s 0) () (do (borrow! a q (sort-sift-u64 q (- s 1) n)) (recur (- s 1)))))
+      (loop ((e n)) (if (<= e 1) ()
+        (let ((t (get a 0))) (do (set-at a 0 (get a (- e 1))) (set-at a (- e 1) t) (borrow! a q (sort-sift-u64 q 0 (- e 1))) (recur (- e 1))))))))))
+
+(publish (defn sort-sift-f32
+  :doc "Heapsort's step for numbers with a point."
+  :rgn (r) :in ((a (&! r (arr f32))) (i u64) (end u64)) :out (u unit) :eff (div)
+  :body (loop ((i i))
+    (let ((c (+ (* 2 i) 1)))
+      (if (>= c end) ()
+        (let ((m (if (and (< (+ c 1) end) (< (get a c) (get a (+ c 1)))) (+ c 1) c)))
+          (if (< (get a i) (get a m))
+            (let ((t (get a i))) (do (set-at a i (get a m)) (set-at a m t) (recur m)))
+            ())))))))
+
+(publish (defn sort-f32
+  :doc "a in ascending order."
+  :rgn (r) :in ((a (&! r (arr f32)))) :out (u unit) :eff (div)
+  :body (let ((n (len a)))
+    (do
+      (loop ((s (/ n 2))) (if (= s 0) () (do (borrow! a q (sort-sift-f32 q (- s 1) n)) (recur (- s 1)))))
+      (loop ((e n)) (if (<= e 1) ()
+        (let ((t (get a 0))) (do (set-at a 0 (get a (- e 1))) (set-at a (- e 1) t) (borrow! a q (sort-sift-f32 q 0 (- e 1))) (recur (- e 1))))))))))
+
+(publish (defn sort-iota
+  :doc "idx[i] = i for every i."
+  :rgn (r) :in ((idx (&! r (arr u64)))) :out (u unit) :eff ()
+  :body (loop ((i (the u64 0))) :dec ((- (len idx) i)) (if (>= i (len idx)) () (do (set-at idx i i) (recur (+ i 1)))))))
+
+(publish (defn sort-sift-by
+  :doc "Heapsort's step for sort-by-f32: a heap whose least key is on top."
+  :rgn (s r) :in ((keys (& s (arr f32))) (idx (&! r (arr u64))) (i u64) (end u64)) :out (u unit) :eff (div)
+  :body (loop ((i i))
+    (let ((c (+ (* 2 i) 1)))
+      (if (>= c end) ()
+        (let ((m (if (and (< (+ c 1) end) (> (get keys (get idx c)) (get keys (get idx (+ c 1))))) (+ c 1) c)))
+          (if (> (get keys (get idx i)) (get keys (get idx m)))
+            (let ((t (get idx i))) (do (set-at idx i (get idx m)) (set-at idx m t) (recur m)))
+            ())))))))
+
+(publish (defn sort-by-f32
+  :doc "idx in the order in which keys at its elements descend (the greatest key first)."
+  :rgn (s r) :in ((keys (& s (arr f32))) (idx (&! r (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((n (len idx)))
+    (do
+      (loop ((h (/ n 2))) (if (= h 0) () (do (borrow! idx q (sort-sift-by keys q (- h 1) n)) (recur (- h 1)))))
+      (loop ((e n)) (if (<= e 1) ()
+        (let ((t (get idx 0))) (do (set-at idx 0 (get idx (- e 1))) (set-at idx (- e 1) t) (borrow! idx q (sort-sift-by keys q 0 (- e 1))) (recur (- e 1))))))))))

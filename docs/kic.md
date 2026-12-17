@@ -19,8 +19,63 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error it prints one report in the same form as
   the Rust implementation and stops at the first error.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
-- I/O is eleven external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte, and a TCP socket: make one, bind and listen, accept.
+- I/O is twelve external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
+  put a byte, a TCP socket (make one, bind and listen, accept), and a monotonic clock (`os-clock`, not with no
+  operating system).
+- Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
+  `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
+- **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
+  not loaded, an ELF symbol table with section headers (`sym-write`): each function `f` at its copy that trusts `:pre`,
+  and `f.chk` at the copy that trusts nothing where there is one; generic copies and value entries are counted in the
+  function before them. Not for a program with no operating system, nor for one put together from units.
+- **No operating system:** `kic1 riscv64-virt prog.ki out` and `kic1 arm64-virt prog.ki out` make a program for the
+  machine `virt` of qemu, run with `qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel out` or
+  `qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel out`. The memory is laid out
+  as on Linux, moved to where the RAM is (from 0x80000000 / 0x40200000; 2 GiB of RAM are needed). The start-up
+  code (`bare-start`) sets the stack (argc 1, an empty argv[0]), turns on the FPU (and on AArch64 the MMU with the
+  identity map, so that memory is normal memory), and takes the system calls of the program in a handler of its
+  own: exit ends qemu with the code (the test device of RISC-V, semihosting on AArch64), write puts the bytes on
+  the UART, any other returns -38 (there are no files, no arguments, no sockets); any other exception ends qemu
+  with 99. A driver is written in Ki with `device` (SPEC.md, "Devices"): `examples/virt/hello-riscv64.ki`,
+  `examples/virt/hello-arm64.ki`; `sh examples/virt/test.sh` runs them and the tests that need no files.
+- **Timer and interrupts with no operating system:** four externs reach the processor — `hw-time` (its counter),
+  `hw-freq` (how fast it counts), `hw-alarm t` (the timer interrupt becomes pending when the counter reaches `t`)
+  and `hw-wait` (sleep until an interrupt is pending, `wfi`), all with the effect `dev`. The start-up code enables the
+  timer and external interrupts, but they are never taken: an interrupt only wakes `hw-wait`, and the program asks
+  the interrupt controller what came, as an event loop (no handler runs in the middle of the program). The
+  controllers (PLIC, GIC) are driven in Ki with `device`: `examples/virt/clock.ki` (ticks of the timer, one program
+  for both machines), `examples/virt/echo-riscv64.ki` and `echo-arm64.ki` (an echo woken by the interrupts of the
+  UART). On a Linux target the four are refused (`E-COMPILE`).
+- **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
+  name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
+  (`sh examples/build-kic.sh` compares them). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
+  as `analyse` in `src/scope.rs`, `cn-ser` writes); the hash is BLAKE2b-256 in base32, as in `lib/hash.ki`.
+  `kic1 hash prog.ki out text` writes the canonical texts instead. A float with more than 15 significant digits,
+  or below 1e-307 or from 1e308 on, is refused: Rust writes the shortest text of the nearest f64, which kic does
+  not compute yet.
+- **A program from a store:** when SOURCE is a store (a directory with `names` and `objects/`, as `ki -s DIR` makes
+  it), `kic1 TARGET STORE OUT` builds the definition bound to `kic-main` (else `main`) and every definition it refers
+  to by hash, each before those that refer to it (`sl-load`). A definition is written with its own name, so two
+  definitions of one name cannot both be taken (kic says so); a float the store writes with all its digits is
+  written with an exponent. `sh examples/build-kic.sh` builds kic from the store of `kic.ki` (it must compile
+  `kic.ki` to the bytes of stage 3) and every test from a store of its own.
+- **Units: a function at a time.** From a store, `kic TARGET STORE LIST order` writes the hashes of the functions
+  of the program, each after those it calls; `kic TARGET STORE HASH unit` compiles one of them alone into
+  `STORE/code/TARGET/HASH`, and `kic TARGET STORE OUT link` puts their code together into a program.
+  `sh examples/kic-units.sh KIC TARGET STORE OUT` does the three, and compiles only the functions whose unit is not
+  in the store yet: once a definition changes, it and those that refer to it (their hashes change too) are compiled
+  again, the rest is taken as it is. In a unit, the function is written whole, and of each function it calls only
+  the head, up to `:body` (`(%decl B "HASH")` stands for the body): its parameters, result, effects, `:pre` and
+  `:post`, and the types and generic functions they need (generic functions are compiled into each unit that uses
+  them). A call to such a function is noted in the object of the unit (where, which entry, the hash) and filled in by
+  the linker; the code is the same as for the whole program, at other places. What the whole program learns from
+  other functions a unit learns from their objects: whether their `:post` was shown (so they are compiled first).
+  Each unit has the copy of its function that trusts `:pre`, the entry for calls through a value and the copy that
+  trusts nothing; the linker leaves out the copies no code calls. One rule is stricter than for a whole program: a
+  function whose `:post` is not shown cannot be a value of a function type with `:post` (the units that call such
+  values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. `sh examples/build-kic.sh`
+  builds every test from its units for each target, and kic itself: from 696 units it compiles `kic.ki` to the bytes
+  of stage 3; a change of one small function compiles some twenty units again in a second instead of all in twenty.
 - The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
   exit code. `examples/kj.ki` (a small jq, `sh examples/kj-test.sh`) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.
@@ -50,8 +105,9 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | memory of a compiled program for arrays and `new` (then `oom`) | about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 
-Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Compiling one definition at a
-time against a store, so that a program can grow without these limits, is planned (SPEC.md, section 12).
+Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
+limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
+the emitted code stays within 2 MiB, and a program within 8192 functions.
 
 ## Known differences from the Rust implementation
 

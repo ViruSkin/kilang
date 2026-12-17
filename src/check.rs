@@ -24,7 +24,7 @@ fn ord(u: &str) -> u8 {
         _ => 0,
     }
 }
-const CODE_ONLY: &[&str] = &["loop", "recur", "region", "new", "box", "unbox", "borrow", "borrow!", "set!", "grow!", "raise", "try", "cast", "cast%"];
+const CODE_ONLY: &[&str] = &["loop", "recur", "region", "device", "new", "box", "unbox", "borrow", "borrow!", "set!", "grow!", "raise", "try", "cast", "cast%"];
 const ARITH: &[&str] = &["+", "-", "*", "/", "mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 const INTS_ONLY: &[&str] = &["mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 /// the forms over trees, computed at expansion: words of the language only in a function that declares the effect
@@ -1301,7 +1301,7 @@ impl<'a> Checker<'a> {
             if TREE_WORDS.contains(&h) && self.expand_fn && !matches!(env.get(h), Some(Bind::Var(_))) {
                 return self.f_tree(h, e, p, env);
             }
-            if form_spec(h).is_some() || matches!(h, "match" | "loop" | "region" | "try") {
+            if form_spec(h).is_some() || matches!(h, "match" | "loop" | "region" | "device" | "try") {
                 if self.spec && CODE_ONLY.contains(&h) {
                     self.d("E-TYPE-CODE-IN-SPEC", p, &format!("{} is not allowed in specifications and proofs", h), Dg::new());
                     return self.fresh();
@@ -1325,6 +1325,7 @@ impl<'a> Checker<'a> {
             "loop" => self.f_loop(e, p, env, hint),
             "recur" => self.f_recur(e, p, env, tail),
             "region" => self.f_region(e, p, env, hint),
+            "device" => self.f_device(e, p, env, hint),
             "new" => self.f_new(e, p, env),
             "new-arr" => self.f_new_arr(e, p, env),
             "set-at" => self.f_set_at(e, p, env),
@@ -2088,11 +2089,49 @@ impl<'a> Checker<'a> {
         t
     }
 
+    /// (device d (u T address) body): the registers of a device, a value of type T at the address, as u : (&! d T) in
+    /// body, read and written with mmio-load and mmio-store. The effect dev: the function reaches the machine itself.
+    /// (mmio d) inside does not leave the form, nor may the result refer to d; nothing can be allocated in d.
+    fn f_device(&mut self, e: &Tree, p: P, env: &Env, hint: Option<&Tree>) -> Tree {
+        let r = e.at(1).s().unwrap_or("").to_string();
+        if env.get(&r).is_some() {
+            self.d("E-NAME-SHADOW", &pj(p, &[1]), &format!("region name {} shadows another name", r), Dg::new());
+        }
+        let b = e.at(2);
+        self.check(b.at(2), &pj(p, &[2, 2]), env, &s("u64"), false);
+        let env2 = env.with(&r, Bind::Rgn("device"));
+        let t = self.ty(b.at(1), &pj(p, &[2, 1]), &env2);
+        if self.univ(&t) != "val" || self.mentions(&t, &r) || t.head_in(&["&", "&!", "arr", "own"]) {
+            let f = self.untype(&t);
+            self.d("E-TYPE-MISMATCH", &pj(p, &[2, 1]), "the registers of a device are a number or a struct of numbers", Dg::new().exp(st("a number or a struct of numbers")).found(f));
+        }
+        let ut = list(vec![s("&!"), s(&r), t]);
+        let (env3, uid) = self.declare(b.at(0), &ut, &pj(p, &[2, 0]), &env2, false);
+        let mark = self.effs.len();
+        let rt = self.infer(e.at(3), &pj(p, &[3]), &env3, hint, false);
+        self.close(&[uid]);
+        let mm = list(vec![s("mmio"), s(&r)]);
+        let tailv: Vec<(Tree, Path)> = self.effs.split_off(mark);
+        for (ef, o) in tailv {
+            if self.resolve(&ef) != mm {
+                self.effs.push((ef, o));
+            }
+        }
+        self.eff(s("dev"), p);
+        if self.mentions(&rt, &r) {
+            let f = self.untype(&rt);
+            self.d("E-RGN-ESCAPE", &pj(p, &[3]), &format!("the result refers to device {}, which ends here", r), Dg::new().found(f));
+            return self.fresh();
+        }
+        rt
+    }
+
     /// (new-arr region count init): an array of count copies of init, uniquely borrowed
     fn f_new_arr(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
         let r = self.rg(e.at(1), &pj(p, &[1]), env);
-        if let Some(Bind::Rgn("borrow")) = r.s().and_then(|n| env.get(n)) {
-            self.d("E-RGN-NOT-ARENA", &pj(p, &[1]), "cannot allocate in a borrow region", Dg::new());
+        if let Some(Bind::Rgn(k @ ("borrow" | "device"))) = r.s().and_then(|n| env.get(n)) {
+            let m = if *k == "device" { "cannot allocate in the registers of a device" } else { "cannot allocate in a borrow region" };
+            self.d("E-RGN-NOT-ARENA", &pj(p, &[1]), m, Dg::new());
         }
         self.check(e.at(2), &pj(p, &[2]), env, &s("u64"), false);
         let t = self.infer(e.at(3), &pj(p, &[3]), env, None, false);
@@ -2142,8 +2181,9 @@ impl<'a> Checker<'a> {
 
     fn f_new(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
         let r = self.rg(e.at(1), &pj(p, &[1]), env);
-        if let Some(Bind::Rgn("borrow")) = r.s().and_then(|n| env.get(n)) {
-            self.d("E-RGN-NOT-ARENA", &pj(p, &[1]), "cannot allocate in a borrow region", Dg::new());
+        if let Some(Bind::Rgn(k @ ("borrow" | "device"))) = r.s().and_then(|n| env.get(n)) {
+            let m = if *k == "device" { "cannot allocate in the registers of a device" } else { "cannot allocate in a borrow region" };
+            self.d("E-RGN-NOT-ARENA", &pj(p, &[1]), m, Dg::new());
         }
         // (new r (T a ...)) where T has arrays in it: they must be arrays of this region
         let direct = e.at(2).is_list() && e.at(2).at(0).rf().map_or(false, |x| x.member.is_none() && self.decl(&x.hash).map_or(false, |d| d.kind == "struct"));

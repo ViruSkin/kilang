@@ -1,0 +1,18 @@
+; lib/hash: BLAKE2b-256 in base32, as the store names a definition (the names below are from Python's hashlib)
+(import hash bytes)
+(publish (defn name-is
+  :doc "1 if the name of the first n bytes of a is s."
+  :rgn (r t) :in ((a (& r (arr u8))) (n u64) (s (& t str))) :out (k u64) :eff (heap (err oom) div)
+  :body (region g (let ((o (new-arr g 52 (the u8 0)))) (do (borrow! o oq (hash-text a 0 n oq)) (borrow o oq (if (bytes-eq-str oq 0 52 s) 1 0)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((a (new-arr g 300 (the u8 0))))
+      (do
+        (loop ((i (the u64 0))) (if (>= i 300) () (do (set-at a i (cast% u8 (+ (* i 7) 3))) (recur (+ i 1)))))
+        (let ((n300 (borrow a q (name-is q 300 "h5ys3cdqu6ndj3kk5v5u5aqshtvbswxzk3t6x3yr3cu5f5seonha")))
+              (n128 (borrow a q (name-is q 128 "6bib2bszpcafsk6esi2o54ia5qp7gsifruhj3g3vgucoesxynxla")))
+              (n129 (borrow a q (name-is q 129 "unfe4hqdyva57pzqthclnqkdyarm5vs4fc6x5cqq4cqjqrq25tya")))
+              (n0 (borrow a q (name-is q 0 "bzlvdqbg4vb3f2flf2ygbgo2uhi6lx2ho6hxpb72vnc434jp4oua"))))
+          (do
+            (set-at a 0 97) (set-at a 1 98) (set-at a 2 99)
+            (+ (* 10 (borrow a q (name-is q 3 "xxoycpddii4xemlr54765gcxtokjmtr3whft4qtsmlema2gvemmq"))) (+ n0 (+ (* 2 n128) (+ (* 4 n129) (* 20 n300))))))))))))

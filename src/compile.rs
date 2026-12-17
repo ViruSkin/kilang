@@ -1040,6 +1040,16 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 }
                 Ok(v)
             }
+            "device" => {
+                // the registers are at the address: u is that address
+                let av = self.expr(e.at(2).at(2), &pj(p, &[2, 2]))?;
+                let ut = self.ck.vartys.get(&pj(p, &[2, 0])).map(|t| subst(t, &self.sub)).ok_or("internal: device type")?;
+                let mark = self.env.len();
+                self.bind(e.at(2).at(0).s().unwrap_or(""), av, &ut)?;
+                let v = self.expr(e.at(3), &c(3))?;
+                self.env.truncate(mark);
+                Ok(v)
+            }
             "new-arr" => {
                 let nv = self.expr(e.at(2), &c(2))?;
                 let n = self.scalar(nv, types::I64);
@@ -2135,6 +2145,42 @@ pub mod rt {
     pub extern "C" fn ki_fs_close(f: *const i32) {
         drop(unsafe { std::fs::File::from_raw_fd(*f) });
     }
+    // Numbers with a point, as the processor has them (each also in kic):
+    //   (extern f64-bits :in ((x f64)) :out (r u64) :eff ())   the bits of x; bits-f64 back; f32-bits, bits-f32 with u32
+    //   (extern f64-sqrt :in ((x f64)) :out (r f64) :eff ())   f32-sqrt; f64-fma a b c: a b + c rounded once; f32-fma
+    //   (extern os-clock :in () :out (ns u64) :eff (io))       a monotonic clock, in nanoseconds
+    pub extern "C" fn ki_f64_bits(x: f64) -> u64 {
+        x.to_bits()
+    }
+    pub extern "C" fn ki_bits_f64(u: u64) -> f64 {
+        f64::from_bits(u)
+    }
+    pub extern "C" fn ki_f32_bits(x: f32) -> u32 {
+        x.to_bits()
+    }
+    pub extern "C" fn ki_bits_f32(u: u32) -> f32 {
+        f32::from_bits(u)
+    }
+    pub extern "C" fn ki_f64_sqrt(x: f64) -> f64 {
+        x.sqrt()
+    }
+    pub extern "C" fn ki_f32_sqrt(x: f32) -> f32 {
+        x.sqrt()
+    }
+    pub extern "C" fn ki_f64_fma(a: f64, b: f64, c: f64) -> f64 {
+        a.mul_add(b, c)
+    }
+    pub extern "C" fn ki_f32_fma(a: f32, b: f32, c: f32) -> f32 {
+        a.mul_add(b, c)
+    }
+    extern "C" {
+        fn clock_gettime(clk: i32, ts: *mut [i64; 2]) -> i32;
+    }
+    pub extern "C" fn ki_os_clock() -> u64 {
+        let mut ts = [0i64; 2];
+        unsafe { clock_gettime(1, &mut ts) };
+        (ts[0] as u64).wrapping_mul(1_000_000_000).wrapping_add(ts[1] as u64)
+    }
     pub extern "C" fn ki_print_u64(x: u64) {
         println!("{}", x);
     }
@@ -2171,6 +2217,15 @@ pub mod rt {
             ("ki_os_sock", ki_os_sock as *const u8),
             ("ki_os_serve", ki_os_serve as *const u8),
             ("ki_os_take", ki_os_take as *const u8),
+            ("ki_f64_bits", ki_f64_bits as *const u8),
+            ("ki_bits_f64", ki_bits_f64 as *const u8),
+            ("ki_f32_bits", ki_f32_bits as *const u8),
+            ("ki_bits_f32", ki_bits_f32 as *const u8),
+            ("ki_f64_sqrt", ki_f64_sqrt as *const u8),
+            ("ki_f32_sqrt", ki_f32_sqrt as *const u8),
+            ("ki_f64_fma", ki_f64_fma as *const u8),
+            ("ki_f32_fma", ki_f32_fma as *const u8),
+            ("ki_os_clock", ki_os_clock as *const u8),
             ("ki_print_u64", ki_print_u64 as *const u8),
             ("ki_print_i64", ki_print_i64 as *const u8),
             ("ki_print_str", ki_print_str as *const u8),

@@ -82,7 +82,23 @@ not stop. An abort exits with code 3, an error that `main` raises with code 1.
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
+(extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
 ~~~
+
+**Numbers with a point** have these external functions, each one instruction (or none) of the processor,
+with no effect; `lib/float.ki` declares them and builds on them `exp`, `log`, `sin`, `cos`, `pow`, `floor`,
+`round`, `min`, `max` and the halves `f16` and `bf16` (to and from `f32`):
+
+~~~lisp
+(extern f64-bits :in ((x f64)) :out (r u64) :eff ())                    ; the bits of x; bits-f64 back
+(extern bits-f64 :in ((u u64)) :out (r f64) :eff ())
+(extern f32-bits :in ((x f32)) :out (r u32) :eff ())                    ; and bits-f32 back
+(extern bits-f32 :in ((u u32)) :out (r f32) :eff ())
+(extern f64-sqrt :in ((x f64)) :out (r f64) :eff ())                    ; and f32-sqrt
+(extern f64-fma :in ((a f64) (b f64) (c f64)) :out (r f64) :eff ())     ; a b + c, rounded once; and f32-fma
+~~~
+
+On x86-64 `f64-fma` is `vfmadd213sd`, which needs a processor with FMA3 (from 2013 on).
 
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
 connection from `os-take` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
@@ -292,6 +308,11 @@ such checks stay in the code and run at run time — this is normal. The solver 
 nonlinear facts (`(* i i)`) or what is not in the facts: that a loop counter does not exceed its bound is told to it by an
 invariant `:inv`. How to prove — section 6 and example 10.1.
 
+An index of a matrix kept row after row, `(+ (* i n) j)`, is not shown (a product of two unknowns). Keep the start
+of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits, `(<= (+ ro n) (len a))`
+(an `if`, or `:pre` of a function for the row): then `(+ ro j)` with `j < n` is shown and the inner loop has no checks
+(`examples/kic-tests/proof/matvec-row.ki`).
+
 ---
 
 ## 1. Syntax and representation
@@ -348,7 +369,7 @@ Fields of `deftype`: `:doc? :gen? :tag? :univ? :body`, where `:body` is `(struct
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -439,6 +460,7 @@ A function type contains a **set of effect labels**. An empty set means the func
 | `(err E)` | may end with an error of type `E` |
 | `fs`, `net`, `io`, `clock`, `rand` | the outside world |
 | `(mmio d)` | access to the registers of device `d` |
+| `dev` | reaches the machine itself: `device` makes a reference to the registers at an address |
 | `div` | may not terminate |
 | `dyn` | calls through a `slot` (late binding) |
 | `admit` | relies on something unproven (`admit` or an untrusted `extern`) |
@@ -448,7 +470,7 @@ Rules:
 
 1. The effect of an expression is the union of the effects of its subexpressions. The declared `:eff` must cover the actual one; extra labels are a warning with a ready edit.
 2. Effect polymorphism is a row variable: `(-> (a) b (e))` and `:eff (e fs)`.
-3. Exactly three forms remove a label: `region r` removes `(alloc r)`; `try … catch (x E)` removes `(err E)`; a termination proof (`:dec`) removes `div`. The measure is not checked through a function value, so: a definition taken as a value in its own body gives `div` (even with `:dec`); a type that mentions itself inside a function type must give that function type `div` (`E-TERM-FN-TYPE`); otherwise a function could call itself through its own argument.
+3. Exactly four forms remove a label: `region r` removes `(alloc r)`; `device d` removes `(mmio d)` (and has `dev`); `try … catch (x E)` removes `(err E)`; a termination proof (`:dec`) removes `div`. The measure is not checked through a function value, so: a definition taken as a value in its own body gives `div` (even with `:dec`); a type that mentions itself inside a function type must give that function type `div` (`E-TERM-FN-TYPE`); otherwise a function could call itself through its own argument.
 4. There are no user-defined effects with handlers. Dependencies are passed as arguments.
 5. `admit` is contagious, like any effect: a function without `admit` in its type is proven transitively down to the `extern` axioms.
 6. `(err E)` compiles to returning a tagged result; there is no stack unwinding and no exception tables.
@@ -462,6 +484,13 @@ There is no garbage collector. Data lives in three places:
 1. **Stack** — `val` values and structs by value.
 2. **Region (arena).** `(region r body)` creates an arena; `(new r e)` puts a value into it and returns `(&! r T)`; when `body` is left by any path (a value or `raise`), the whole arena is freed. The type of the result of `body` cannot mention `r`. A growing region takes memory from the system (effect `heap`); `(region r :buf b body)` works in a buffer `b` given in advance, without `heap` — the bare-metal mode. `new` has the effects `(alloc r)` and `(err oom)`.
 3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell.
+
+**Devices.** `(device d (u T address) body)` binds `u : (&! d T)` in `body` to the registers of a device at
+`address` (a `u64`): `T` is a number or a struct of numbers laid out as the registers are, read and written
+with `mmio-load` and `mmio-store`, `(. u f)` for a register. `d` is a new region: `(mmio d)` does not leave the
+form, the result may not refer to `d` (`E-RGN-ESCAPE`), nothing is allocated in it (`E-RGN-NOT-ARENA`), and `T`
+must be a number or a struct of numbers (`E-TYPE-MISMATCH`). The form has the effect `dev`: a function that
+names an address is marked, the drivers it calls only need `(mmio d)` for their own parameter `d`.
 
 **Linearity.** A `lin` value must be used exactly once on every execution path:
 passed to a function, returned, or taken apart by `match`/`unbox`. There are no implicit destructors — a resource
@@ -961,25 +990,30 @@ The signatures of the functions used are all one needs to know to read this code
 
 Remove any `catch` and you get `E-LIN-ESCAPE` on `fs-read-all` with a ready `wrap` edit.
 
-### 10.3. Bare metal: sending a byte to a UART
+### 10.3. Bare metal: a UART driver
 
 ~~~lisp
-(deftype uart :tag "ns16550" :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8)))
+(deftype uart :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8)))   ; a 16550
 
 (defn uart-putc
   :rgn  (d)
   :in   ((u (&! d uart)) (c u8))
-  :out  (u2 (&! d uart))
+  :out  (r unit)
   :eff  ((mmio d) div)                              ; wait for readiness with no upper bound
   :body
-  (loop ((u u))
+  (loop ()
     (if (= (bit-and (mmio-load (. u lsr)) 32) 0)
-        (recur u)
-        (do (mmio-store (. u thr) c) u))))
+        (recur)
+        (mmio-store (. u thr) c))))
+
+(defn main :in () :out (code u64) :eff (dev div)
+  :body (device d (u uart 268435456)                ; 0x10000000 on the machine virt of qemu
+          (do (uart-putc u 104) (uart-putc u 105) 0)))
 ~~~
 
-Neither `heap` nor `alloc` is in the type: the function needs no allocator. `div` states honestly that the loop
-may not end; `:dec` would require an attempt counter and `(err timeout)`.
+Neither `heap` nor `alloc` is in the type: the driver needs no allocator. `div` states honestly that the loop
+may not end; `:dec` would require an attempt counter and `(err timeout)`. Only `main` names the address, and only it
+has `dev`. `kic riscv64-virt` makes it a program with no operating system (`examples/virt/`, docs/kic.md).
 
 ### 10.4. An editing session
 
@@ -1089,6 +1123,12 @@ loops and for waiting on devices (10.3). The alternative is `div` by default and
 for logic. The strict option was chosen: `div` in a type is a useful signal, and adding it is
 cheap.
 
+**13. Interrupts as events, not handlers.** A handler that runs in the middle of the program would share
+mutable state with it, which linear values and unique borrows do not allow without locks. With no operating
+system Ki waits for an interrupt (`hw-wait`) and then asks the controller what came: an event loop, checked like
+any loop. The cost is latency while the program is busy; preemption, when it comes, will be done by the
+scheduler of the OS, not by the language.
+
 ---
 
 ## 12. Status and plans
@@ -1102,18 +1142,27 @@ cheap.
   recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
   AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
   byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eleven system calls `os-*` (files, arguments, TCP sockets).
-- The language already has device access (`mmio-load`, `mmio-store`, the effect `(mmio r)`; example 10.3
+- The language already has device access (`device`, `mmio-load`, `mmio-store`, the effects `dev` and `(mmio r)`; example 10.3
   sends a byte to a UART without an OS), function values, macros, errors and regions.
 
 ### What the language still lacks
 
-1. **A bare-metal target in `kic`.** Start-up code (stack, memory, load address), an image for qemu `virt`
-   (RISC-V, AArch64), then for boards; the I/O of the program through drivers written in Ki instead of `os-*`.
+1. **Bare metal beyond qemu `virt`.** `kic` makes programs with no operating system for the machine `virt` of qemu
+   (`arm64-virt`, `riscv64-virt`): its start-up code, and a handler of the system calls of the program (exit, and
+   write to the UART); drivers are written in Ki with `device`. Still missing: boards (their
+   addresses and start-up), the rest of the I/O through drivers instead of system calls. Interrupts are there as
+   events: `hw-wait` sleeps until one is pending, the program then asks the controller (the timer through
+   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); handlers that interrupt the program are not, and switching
+   between tasks is next.
 2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
    its fixed tables (hence its limits: 1024 functions, 20 function types, 2 MiB of text). A program that grows
    for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
    calls, taken from the store by hash (section 2: callers depend only on the signature). Together with this:
    the store and the tree edits (`publish`, `replace`, `rename`, …), which exist only in Rust today, in Ki;
+   so far `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a
+   program from a store by hash, and compiles it a function at a time: each function into a unit of its own in
+   the store, against the heads of what it calls, only if that unit is not there yet, and the units linked into a
+   program (docs/kic.md, "Units");
    compiling into memory and calling the result; replacing a function at run time (`slot`, section 9).
 3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
    code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.

@@ -1,0 +1,17 @@
+; a matrix by rows, with one check per row: the row fits (ro + n <= len w), so in dot-row every index is shown
+; (j < n), though i n is not (the prover has no multiplication of two unknowns)
+(publish (defn dot-row
+  :doc "The sum of a[ro + j] b[j] for j below n, where the row fits: ro + n <= len a, n <= len b."
+  :rgn (r s) :in ((a (& r (arr f32))) (b (& s (arr f32))) (ro u64) (n u64)) :out (x f32) :eff ()
+  :pre (and (<= (+ ro n) (len a)) (<= n (len b)))
+  :body (loop ((j (the u64 0)) (acc (the f32 0.0))) :inv (<= j n) :dec ((- n j))
+    (if (>= j n) acc (recur (+ j 1) (+ acc (* (get a (+ ro j)) (get b j))))))))
+(publish (defn matvec
+  :doc "y = W x for W of rows by n kept row after row in w."
+  :rgn (r s t) :in ((w (& r (arr f32))) (x (& s (arr f32))) (y (&! t (arr f32))) (n u64)) :out (u unit) :eff ()
+  :pre (<= n (len x))
+  :body (loop ((i (the u64 0)) (ro (the u64 0))) :dec ((- (len y) i))
+    (if (>= i (len y)) ()
+      (if (> (+ ro n) (len w)) ()
+        (do (set-at y i (dot-row w x ro n)) (recur (+ i 1) (+ ro n))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((w (new-arr g 6 (the f32 1.0))) (x (new-arr g 3 (the f32 2.0))) (y (new-arr g 2 (the f32 0.0)))) (do (borrow w wq (borrow x xq (borrow! y yq (matvec wq xq yq 3)))) (cast u64 (get y 1)))))))

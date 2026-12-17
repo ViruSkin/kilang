@@ -1,0 +1,35 @@
+; lib/sort and lib/float on bytes: 1000 numbers in ascending order (none lost: the same sum), as f32 too; indexes by
+; descending keys; f32, f16 and bf16 read from bytes. Exit 15: all four (the second f32 of the bytes is 00 3c c0 3f).
+(import sort float)
+(publish (defn lcg :in ((x u64)) :out (r u64) :eff () :body (+% (*% x 6364136223846793005) 1442695040888963407)))
+(publish (defn sorted-u64 :rgn (r) :in ((a (& r (arr u64)))) :out (b bool) :eff (div)
+  :body (loop ((i (the u64 1))) (if (>= i (len a)) true (if (> (get a (- i 1)) (get a i)) false (recur (+ i 1)))))))
+(publish (defn sum-u64 :rgn (r) :in ((a (& r (arr u64)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (recur (+ i 1) (+% s (get a i)))))))
+(publish (defn sorted-f32 :rgn (r) :in ((a (& r (arr f32)))) :out (b bool) :eff (div)
+  :body (loop ((i (the u64 1))) (if (>= i (len a)) true (if (> (get a (- i 1)) (get a i)) false (recur (+ i 1)))))))
+(publish (defn desc-by :rgn (s r) :in ((k (& s (arr f32))) (x (& r (arr u64)))) :out (b bool) :eff (div)
+  :body (loop ((i (the u64 1))) (if (>= i (len x)) true (if (< (get k (get x (- i 1))) (get k (get x i))) false (recur (+ i 1)))))))
+(publish (defn main :in () :out (code u64) :eff (heap (err oom) div)
+  :body (region g
+    (let ((a (new-arr g 1000 (the u64 0))) (f (new-arr g 1000 (the f32 0.0))) (x (new-arr g 1000 (the u64 0))) (b (new-arr g 10 (the u8 0))) (d (new-arr g 2 (the f32 0.0))))
+      (do
+        (loop ((i (the u64 0)) (s (the u64 7))) (if (>= i 1000) ()
+          (do (set-at a i (mod (shr s 20) 100000)) (set-at f i (- (cast f32 (mod (shr s 30) 1000)) (the f32 500.0))) (recur (+ i 1) (lcg s)))))
+        (let ((s0 (borrow a q (sum-u64 q))))
+          (do
+            (borrow! a q (sort-u64 q))
+            (borrow! x q (sort-iota q))
+            (borrow f k (borrow! x q (sort-by-f32 k q)))
+            (let ((ok-by (borrow f k (borrow x q (desc-by k q)))))
+              (do
+                (borrow! f q (sort-f32 q))
+                ; 1.5 as f32: 00 00 c0 3f; 1.0 as f16: 00 3c; 1.5 as bf16: c0 3f
+                (set-at b 2 192) (set-at b 3 63) (set-at b 5 60) (set-at b 6 192) (set-at b 7 63)
+                (let ((r0 (borrow b q (float-f32-at q 0))) (r1 (borrow b q (float-f16-at q 4))) (r2 (borrow b q (float-bf16-at q 6))))
+                  (do
+                    (borrow! d dq (borrow b q (float-take dq q 0 4)))
+                    (+ (if (and (borrow a q (sorted-u64 q)) (= s0 (borrow a q (sum-u64 q)))) 1 0)
+                    (+ (if (borrow f q (sorted-f32 q)) 2 0)
+                    (+ (if ok-by 4 0)
+                       (if (and (= r0 (the f32 1.5)) (= r1 (the f32 1.0)) (= r2 (the f32 1.5)) (= (get d 0) (the f32 1.5)) (= (f32-bits (get d 1)) (the u32 1069562880))) 8 0)))))))))))))))

@@ -19,6 +19,9 @@
 #    copy that trusts :pre is called only where :pre is shown; such a call is counted as a check) and :inv of
 #    a loop (relied on only if it holds for the first values and every recur is shown to keep it), and :post
 #    (shown wherever the function gives its result; then known of a variable that a let binds to a call).
+# 7. The hashes of the definitions: kic hash against ki hash (see the end).
+# 8. Programs built from a store (see the end).
+# 9. Units, and 10. the names of the functions in the file (see the end).
 # Random programs against the Rust implementation, and known ways to spoil the prover that the tests must
 # notice: node examples/kic-fuzz.mjs (not run here: it takes minutes).
 # Programs for a target that is not this machine run here through qemu-user (binfmt_misc).
@@ -126,3 +129,68 @@ proved=$(echo "$res" | grep -c '^proved$' || true); wrong=$(echo "$res" | grep -
 echo "$res" | grep -v '^proved$' || true
 echo "proofs: $proved as expected, $wrong not"
 [ "$wrong" = 0 ]
+
+# 7. Names in the store: kic1 hash and a self-built compiler give each definition the hash the Rust implementation
+#    gives it (ki hash; SPEC.md, section 2); a float that kic cannot write as Rust does is refused
+res=$(for f in examples/kic-tests/*.ki examples/kic.ki examples/kj.ki examples/serve.ki; do for c in kic1 s3-x86_64; do echo "$c $f"; done; done |
+  par 2 'n=$(basename "$2" .ki); h=$out/t/hash-$1-$n
+    case $n in flt-lit[0-9]) if "$out/$1" hash "$2" "$h" 2>&1 | grep -q "^kic hash: a float"; then echo same; else echo "NOT REFUSED (hash, $1): $2"; fi; exit 0;; esac
+    if "$out/$1" hash "$2" "$h" >/dev/null 2>&1 && awk "{ h[\$1] = \$2 } END { for (n in h) print n, h[n] }" "$h" | sort > "$h.k" && target/debug/ki hash "$2" 2>/dev/null | sort > "$h.r" && cmp -s "$h.k" "$h.r"; then echo same; else echo "HASHES DIFFER ($out/$1 hash): $2"; fi')
+same=$(echo "$res" | grep -c '^same$' || true); differ=$(echo "$res" | grep -cvE '^same$' || true)
+echo "$res" | grep -v '^same$' || true
+echo "names in the store: $same as the Rust implementation, $differ not"
+[ "$differ" = 0 ]
+
+# 8. A program from the store: kic1 builds kic from the store the Rust implementation made of kic.ki (step 1), and that
+#    compiler compiles kic.ki to the bytes of stage 3; each test (without import) is published into a store of its own
+#    and built from there, and must exit with its code; name-later needs two definitions of one name and is refused
+"$out/kic1" x86_64 "$out/store" "$out/kic-store"
+"$out/kic-store" x86_64 examples/kic.ki "$out/s3-store"
+if ! cmp -s "$out/s3-store" "$out/s3-x86_64"; then echo "kic built from the store compiles kic.ki to other bytes"; exit 1; fi
+res=$(for f in $(grep -L "^(import" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); awk -v n="$n" '$2 == n { print n, $1 }' examples/kic-tests/expected.txt; done |
+  par 2 'd=$out/t/store-$1; rm -rf "$d"; target/debug/ki -s "$d" < examples/kic-tests/$1.ki > /dev/null 2>&1
+    if [ "$1" = name-later ]; then if "$out/kic1" x86_64 "$d" "$d.p" 2>&1 | grep -q "two definitions in the store named"; then echo built; else echo "NOT REFUSED (store): $1"; fi; exit 0; fi
+    case $1 in arg|fs-*) echo built; exit 0;; esac
+    "$out/kic1" x86_64 "$d" "$d.p" > /dev/null 2>&1; "$d.p" > /dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo built; else echo "FROM THE STORE: $1 => $got, expected $2"; fi')
+built=$(echo "$res" | grep -c '^built$' || true); notb=$(echo "$res" | grep -cv '^built$' || true)
+echo "$res" | grep -v '^built$' || true
+echo "programs from the store: kic built from it as stage 3, $built tests built from their stores, $notb not"
+[ "$notb" = 0 ]
+
+# 9. Units (SPEC.md, section 12): each function of a store compiled on its own and their code put together
+#    (kic-units.sh). Every test without import, from its store of step 8, for each target, must exit with its code;
+#    ct-post-bad and ct-post-bad-ok are refused (a function whose :post is not shown used as a value of a function type
+#    with :post). kic built so from the store of kic.ki compiles kic.ki to the bytes of stage 3, and built once more
+#    nothing is compiled again
+res=$(for f in $(grep -L "^(import" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); for t in arm64 riscv64 x86_64; do awk -v n="$n" -v t=$t '$2 == n { print n, $1, t }' examples/kic-tests/expected.txt; done; done |
+  par 3 'd=$out/t/store-$1
+    case $1 in arg|fs-*|name-later) echo built; exit 0;; esac
+    if ! o=$(sh examples/kic-units.sh "$out/kic1" $3 "$d" "$d.u-$3" 2>&1); then
+      case $1 in ct-post-bad|ct-post-bad-ok) if echo "$o" | grep -q "cannot be a value of a function type with :post"; then echo built; else echo "NOT REFUSED (units, $3): $1"; fi;; *) echo "UNITS ($3): $1: $(echo "$o" | tail -1)";; esac; exit 0; fi
+    "$d.u-$3" > /dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo built; else echo "FROM UNITS ($3): $1 => $got, expected $2"; fi')
+built=$(echo "$res" | grep -c '^built$' || true); notb=$(echo "$res" | grep -cv '^built$' || true)
+echo "$res" | grep -v '^built$' || true
+[ "$notb" = 0 ] || { echo "units: $built tests built from their units, $notb not"; exit 1; }
+for t in arm64 riscv64 x86_64; do
+  rm -rf "$out/store/code/$t"
+  sh examples/kic-units.sh "$out/kic1" $t "$out/store" "$out/kic-units-$t"
+  "$out/kic-units-$t" $t examples/kic.ki "$out/s3-units-$t"
+  if ! cmp -s "$out/s3-units-$t" "$out/s3-$t"; then echo "kic built from units compiles kic.ki to other bytes ($t)"; exit 1; fi
+done
+again=$(sh -x examples/kic-units.sh "$out/kic1" x86_64 "$out/store" "$out/kic-units-again" 2>&1 | grep -c ' unit$' || true)
+cmp -s "$out/kic-units-again" "$out/kic-units-x86_64" || { echo "kic built again from its units differs"; exit 1; }
+[ "$again" = 0 ] || { echo "built again, $again units were compiled again"; exit 1; }
+echo "units: $built tests built from their units, kic built so for each target as stage 3, $(ls "$out/store/code/x86_64" | wc -l) units, none compiled again"
+
+# 10. Names: with names, the program is the same bytes up to its end, then an ELF symbol table that readelf reads, for
+#    each target; and it runs as before
+for t in arm64 riscv64 x86_64; do
+  "$out/kic1" $t examples/kic-tests/lib-float.ki "$out/t/names-$t" names > /dev/null
+  "$out/kic1" $t examples/kic-tests/lib-float.ki "$out/t/plain-$t"
+  n=$(stat -c %s "$out/t/plain-$t")
+  head -c "$n" "$out/t/names-$t" | tail -c +65 | cmp -s - "$out/t/plain-$t" -i 0:64 || { echo "names ($t): the code differs"; exit 1; }
+  readelf -s "$out/t/names-$t" | grep -q ' float-exp$' || { echo "names ($t): no symbol float-exp"; exit 1; }
+  readelf -s "$out/t/names-$t" | grep -q ' float-pow2.chk$' || { echo "names ($t): no symbol float-pow2.chk"; exit 1; }
+  got=0; "$out/t/names-$t" || got=$?; [ "$got" = 7 ] || { echo "names ($t): exit $got"; exit 1; }
+done
+echo "names: the functions of a program in its ELF file for each target, its code as without them"

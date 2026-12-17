@@ -12,7 +12,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.2.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.6.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -38,9 +38,9 @@ Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilan
 your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.5.0/ki-0.5.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.5.0-x86_64-linux/ki ki-0.5.0-x86_64-linux/kic ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.5.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.6.0/ki-0.6.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.6.0-x86_64-linux/ki ki-0.6.0-x86_64-linux/kic ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.6.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 ki --version
 ~~~
@@ -63,9 +63,12 @@ A program is a file of `(publish …)` definitions with a `main` that takes no p
 code; input and output go through a few external functions (SPEC.md, section 0, "Running"). A file takes
 modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the program or one above it, or
 `NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — an output buffer, numbers as text,
-ranges of bytes, a table, arrays that grow — are
+ranges of bytes, a table, arrays that grow, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
 listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, and `examples/serve.ki`, a small web
 server (`sh examples/serve-test.sh`), are written with them.
+
+`kic` also makes programs that run with no operating system on the machine `virt` of qemu (`riscv64-virt`,
+`arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md).
 
 Under these commands `ki` is a store of definitions that takes operations:
 

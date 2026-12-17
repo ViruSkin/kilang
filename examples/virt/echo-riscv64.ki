@@ -1,0 +1,40 @@
+; Interrupts, with no operating system: what comes in on the UART (a 16550) is sent back, until a q. The processor
+; sleeps (hw-wait) until the UART has a byte: its interrupt (source 10) goes through the PLIC, whose driver is here.
+; Result: how many bytes came in.
+;   kic riscv64-virt examples/virt/echo-riscv64.ki echo
+;   qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel echo
+(publish (extern hw-wait :in () :out (u unit) :eff (dev)))
+
+(publish (deftype uart :doc "A 16550: rbr (read) and thr (write) share the first byte." :body (struct (rbr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8))))
+(publish (deftype plic-ctx :doc "The PLIC for one context (hart 0, machine mode): the threshold, then claim (read) and complete (write)." :body (struct (threshold u32) (claim u32))))
+
+(publish (defn uart-putc
+  :rgn (d) :in ((u (&! d uart)) (c u8)) :out (r unit) :eff ((mmio d) div)
+  :body (loop () (if (= (bit-and (mmio-load (. u lsr)) 32) 0) (recur) (mmio-store (. u rbr) c)))))
+
+(publish (defn drain
+  :doc "Send back every byte the UART holds; the count so far is n. Result: the new count, and 2^32 more once a q came."
+  :rgn (d) :in ((u (&! d uart)) (n u64)) :out (m u64) :eff ((mmio d) div)
+  :body (loop ((n n))
+          (if (= (bit-and (mmio-load (. u lsr)) 1) 0) n
+            (let ((c (mmio-load (. u rbr))))
+              (do (uart-putc u c) (if (= c 113) (+ (+ n 1) 4294967296) (recur (+ n 1)))))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div)
+  :body
+  (device d (u uart 268435456)
+    (device p (prio u32 201326632)             ; 0xc000000 + 4 * 10: the priority of source 10
+      (device e (en u32 201334784)             ; 0xc002000: the sources enabled for context 0
+        (device c (ctx plic-ctx 203423744)     ; 0xc200000
+          (do
+            (mmio-store prio 1)
+            (mmio-store en 1024)
+            (mmio-store (. ctx threshold) 0)
+            (mmio-store (. u ier) 1)            ; an interrupt when a byte comes in
+            (loop ((n (the u64 0)))
+              (if (>= n 4294967296) (- n 4294967296)
+                (do
+                  (hw-wait)
+                  (let ((s (mmio-load (. ctx claim))))
+                    (let ((m (if (= s 10) (drain u n) n)))
+                      (do (if (!= s 0) (mmio-store (. ctx claim) s) ()) (recur m))))))))))))))

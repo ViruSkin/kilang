@@ -1,0 +1,5 @@
+; refused: the registers of a device get out of the form
+(publish (deftype uart :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8))))
+(publish (defn uart-putc :rgn (d) :in ((u (&! d uart)) (c u8)) :out (r unit) :eff ((mmio d) div)
+  :body (loop () (if (= (bit-and (mmio-load (. u lsr)) 32) 0) (recur) (mmio-store (. u thr) c)))))
+(publish (defn main :in () :out (code u64) :eff (dev) :body (let ((x (device d (u uart 268435456) u))) 7)))

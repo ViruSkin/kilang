@@ -1,0 +1,6 @@
+; device: the registers of a device at an address, read and written with mmio-load and mmio-store (here, on Linux, a place in the memory of the program: 0x41000000)
+(publish (deftype regs :body (struct (a u64) (b u8) (c u32))))
+(publish (defn poke :rgn (d) :in ((r (&! d regs)) (v u64)) :out (x u64) :eff ((mmio d))
+  :body (do (mmio-store (. r a) v) (mmio-store (. r b) (cast% u8 v)) (mmio-store (. r c) 7) (+ (mmio-load (. r a)) (+ (cast u64 (mmio-load (. r b))) (cast u64 (mmio-load (. r c))))))))
+(publish (defn main :in () :out (code u64) :eff (dev)
+  :body (device d (r regs 1090519040) (poke r 300))))
