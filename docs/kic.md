@@ -19,8 +19,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error it prints one report in the same form as
   the Rust implementation and stops at the first error.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
-- I/O is eight external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte.
+- I/O is eleven external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
+  put a byte, and a TCP socket: make one, bind and listen, accept.
 - The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
   exit code. `examples/kj.ki` (a small jq, `sh examples/kj-test.sh`) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.

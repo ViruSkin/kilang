@@ -1267,6 +1267,11 @@ impl<'a> Vc<'a> {
                 self.eval(e.at(2), &c(2))?;
                 Some(unit())
             }
+            "grow!" => {
+                self.eval(e.at(2), &c(2))?;
+                self.eval(e.at(3), &c(3))?;
+                Some(unit())
+            }
             "." => Some(match self.pointee(e) {
                 Some(v) => v,
                 None => self.fresh("field", None),

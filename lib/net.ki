@@ -1,0 +1,36 @@
+; net: TCP over IPv4, for a server. Listen at an address, take connections one by one; a connection is a file
+; descriptor: read the request with os-read, write the answer through a buf (lib/buf.ki, its fd the connection).
+;
+;   (let ((s (net-listen (net-addr 127 0 0 1 8080))))       ; raises net-fail
+;     (loop () (let ((c (net-accept s))) (do ... (net-close c) (recur)))))
+;
+; A write to a connection that the other side has closed is an error of os-write, not the end of the program
+; (os-serve makes SIGPIPE ignored).
+
+(publish (extern os-sock :in () :out (fd u64) :eff (fs)))
+(publish (extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)))
+(publish (extern os-take :in ((fd u64)) :out (c u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+
+(publish (deftype net-fail :doc "step: 1 no socket, 2 the address cannot be bound or listened at, 3 no connection was taken" :body (struct (step u64))))
+
+(publish (defn net-addr
+  :doc "The address a.b.c.d and port as net-listen takes them: the first 8 bytes of a sockaddr_in."
+  :in ((a u64) (b u64) (c u64) (d u64) (port u64)) :out (sa u64) :eff ()
+  :body (bit-or 2 (bit-or (shl (bit-and (shr port 8) 255) 16) (bit-or (shl (bit-and port 255) 24)
+          (bit-or (shl (bit-and a 255) 32) (bit-or (shl (bit-and b 255) 40) (bit-or (shl (bit-and c 255) 48) (shl (bit-and d 255) 56)))))))))
+
+(publish (defn net-listen
+  :doc "A socket that listens at sa (net-addr)."
+  :in ((sa u64)) :out (fd u64) :eff (fs (err net-fail))
+  :body
+  (let ((s (os-sock)))
+    (if (> s 4294967295) (raise (net-fail 1))
+      (if (> (os-serve s sa) 4294967295) (do (os-close s) (raise (net-fail 2))) s)))))
+
+(publish (defn net-accept
+  :doc "The next connection to the listening socket s, waited for."
+  :in ((s u64)) :out (c u64) :eff (fs (err net-fail))
+  :body (let ((c (os-take s))) (if (> c 4294967295) (raise (net-fail 3)) c))))
+
+(publish (defn net-close :doc "Close a connection or a socket." :in ((fd u64)) :out (u unit) :eff (fs) :body (os-close fd)))

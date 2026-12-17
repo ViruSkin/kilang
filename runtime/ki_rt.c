@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/socket.h>
+#include <signal.h>
 
 typedef struct chunk { struct chunk *next; } chunk;
 typedef struct { chunk *chunks; uint8_t *cur; size_t left; } region;
@@ -40,6 +42,30 @@ void *ki_region_alloc(region *r, uint64_t size, uint64_t align) {
     r->cur = out + size;
     r->left -= pad + size;
     return out;
+}
+
+/* The array of old bytes at p made new bytes long: in place when it is the last thing allocated in the chunk and the
+ * chunk has room; else in a new place (a chunk with room to grow as much again), the old bytes copied. */
+void *ki_region_grow(region *r, uint8_t *p, uint64_t old, uint64_t new, uint64_t align) {
+    if (!r || new > ((uint64_t)1 << 46)) return NULL;
+    if (p && r->cur && p + old == r->cur && new - old <= r->left) {
+        r->cur = p + new;
+        r->left -= new - old;
+        return p;
+    }
+    size_t pad = (align - (uintptr_t)r->cur % align) % align;
+    if (!r->cur || pad + new > r->left) {
+        size_t n = 2 * new + align > 65536 ? 2 * new + align : 65536;
+        chunk *c = malloc(sizeof(chunk) + 16 + n);
+        if (!c) return NULL;
+        c->next = r->chunks;
+        r->chunks = c;
+        r->cur = (uint8_t *)c + 16;
+        r->left = n;
+    }
+    uint8_t *q = ki_region_alloc(r, new, align);
+    if (q && old) memcpy(q, p, old);
+    return q;
 }
 
 void ki_region_free(region *r) {
@@ -156,3 +182,24 @@ static void ki_out(const void *p, size_t n) { /* unbuffered, so it keeps its ord
 void ki_print_u64(uint64_t x) { char b[32]; int n = snprintf(b, sizeof b, "%llu\n", (unsigned long long)x); ki_out(b, (size_t)n); }
 void ki_print_i64(int64_t x) { char b[32]; int n = snprintf(b, sizeof b, "%lld\n", (long long)x); ki_out(b, (size_t)n); }
 void ki_print_str(region *p, const fat *s) { (void)p; ki_out(s->ptr, s->len); ki_out("\n", 1); }
+
+/* Sockets (TCP, IPv4): a socket with SO_REUSEADDR; bind to the sockaddr_in whose first 8 bytes are sa, then listen;
+ * accept. Each gives UINT64_MAX when it fails. */
+uint64_t ki_os_sock(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return UINT64_MAX;
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    return (uint64_t)fd;
+}
+uint64_t ki_os_serve(uint64_t fd, uint64_t sa) {
+    signal(SIGPIPE, SIG_IGN); /* a write to a connection that is gone is an error, not the end of the program */
+    uint8_t a[16] = {0};
+    memcpy(a, &sa, 8);
+    if (bind((int)fd, (const struct sockaddr *)a, 16) < 0 || listen((int)fd, 128) < 0) return UINT64_MAX;
+    return 0;
+}
+uint64_t ki_os_take(uint64_t fd) {
+    int c = accept((int)fd, NULL, NULL);
+    return c < 0 ? UINT64_MAX : (uint64_t)c;
+}

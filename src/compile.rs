@@ -1196,6 +1196,62 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 let t = self.ty_at(p)?;
                 self.load_v(&t, ptr, 0)
             }
+            "grow!" => {
+                // (grow! (. c f) n x): the array in the field gets n elements, the new ones x
+                let pv = self.place(e.at(1), &c(1))?;
+                let fat = match pv {
+                    V::M(a) => a,
+                    pv => self.scalar(pv, PTR),
+                };
+                let nv = self.expr(e.at(2), &c(2))?;
+                let n = self.scalar(nv, types::I64);
+                let v = self.expr(e.at(3), &c(3))?;
+                let t = self.ty_at(&c(3))?;
+                let (size, align) = self.tys().size_align(&t)?;
+                let at = self.ty_at(&c(1))?;
+                let h = self.region(at.at(1));
+                let f = self.flags();
+                let old_ptr = self.b.ins().load(PTR, f, fat, 0);
+                let old_len = self.b.ins().load(types::I64, f, fat, 8);
+                let (grow, done) = (self.new_block(), self.new_block());
+                let more = self.b.ins().icmp(IntCC::UnsignedGreaterThan, n, old_len);
+                self.branch(more, grow, done);
+                self.b.switch_to_block(grow);
+                let bytes = self.b.ins().imul_imm_s(n, size as i64);
+                let hi = { let k = self.iconst(types::I64, size as i64); self.b.ins().umulhi(n, k) };
+                let huge = self.iconst(types::I64, -1);
+                let bytes = self.b.ins().select(hi, huge, bytes);
+                let old_bytes = self.b.ins().imul_imm_s(old_len, size as i64);
+                let al = self.iconst(types::I64, align as i64);
+                let ptr = self.rt_call("ki_region_grow", &[PTR, PTR, types::I64, types::I64, types::I64], Some(PTR), &[h, old_ptr, old_bytes, bytes, al])?.unwrap();
+                let (fail, ok) = (self.new_block(), self.new_block());
+                self.b.ins().brif(ptr, ok, &[], fail, &[]);
+                self.b.switch_to_block(fail);
+                self.throw(&sym("oom"), V::Unit)?;
+                self.b.ins().trap(TrapCode::unwrap_user(2));
+                self.goto(ok);
+                let i = self.b.declare_var(types::I64);
+                self.b.def_var(i, old_len);
+                let (head, body, filled) = (self.new_block(), self.new_block(), self.new_block());
+                self.jump(head);
+                self.b.switch_to_block(head);
+                let iv = self.b.use_var(i);
+                let lt = self.b.ins().icmp(IntCC::UnsignedLessThan, iv, n);
+                self.branch(lt, body, filled);
+                self.b.switch_to_block(body);
+                let off = self.b.ins().imul_imm_s(iv, size as i64);
+                let addr = self.b.ins().iadd(ptr, off);
+                self.store_v(v, &t, addr, 0)?;
+                let next = self.b.ins().iadd_imm_s(iv, 1);
+                self.b.def_var(i, next);
+                self.jump(head);
+                self.goto(filled);
+                self.b.ins().store(f, ptr, fat, 0);
+                self.b.ins().store(f, n, fat, 8);
+                self.jump(done);
+                self.goto(done);
+                Ok(V::Unit)
+            }
             "set!" => {
                 let pv = self.place(e.at(1), &c(1))?;
                 // a field that is an array is the place of its pair (pointer, length): a new array goes there
@@ -1853,6 +1909,41 @@ pub mod rt {
         r.left -= pad + size;
         out
     }
+    /// The array of old bytes at p, in region r, made new bytes long: in place when it is the last thing allocated in
+    /// the chunk and the chunk has room; else in a new place (a chunk with room to grow as much again), the old bytes
+    /// copied. Null if there is no memory.
+    pub extern "C" fn ki_region_grow(r: *mut Region, p: *mut u8, old: u64, new: u64, align: u64) -> *mut u8 {
+        if r.is_null() || new > (1u64 << 46) {
+            return std::ptr::null_mut();
+        }
+        let rr = unsafe { &mut *r };
+        let (old, new, al) = (old as usize, new as usize, (align as usize).max(1));
+        if !p.is_null() && !rr.cur.is_null() && unsafe { p.add(old) } == rr.cur && new - old <= rr.left {
+            rr.cur = unsafe { p.add(new) };
+            rr.left -= new - old;
+            return p;
+        }
+        let pad = (al - (rr.cur as usize) % al) % al;
+        if rr.cur.is_null() || pad + new > rr.left {
+            let n = (2 * new + al).max(CHUNK);
+            let layout = match Layout::from_size_align(n, 16) {
+                Ok(l) => l,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            let c = unsafe { alloc(layout) };
+            if c.is_null() {
+                return c;
+            }
+            rr.chunks.push((c, layout));
+            rr.cur = c;
+            rr.left = n;
+        }
+        let q = ki_region_alloc(r, new as u64, al as u64);
+        if !q.is_null() && old > 0 {
+            unsafe { std::ptr::copy_nonoverlapping(p, q, old) };
+        }
+        q
+    }
     pub extern "C" fn ki_region_free(r: *mut Region) {
         if r.is_null() {
             return;
@@ -1981,6 +2072,38 @@ pub mod rt {
         let mut f = std::mem::ManuallyDrop::new(unsafe { File::from_raw_fd(fd as i32) });
         f.write(unsafe { std::slice::from_raw_parts(p, n) }).map_or(u64::MAX, |k| k as u64)
     }
+    extern "C" {
+        fn socket(domain: i32, ty: i32, proto: i32) -> i32;
+        fn setsockopt(fd: i32, level: i32, name: i32, val: *const u8, len: u32) -> i32;
+        fn bind(fd: i32, addr: *const u8, len: u32) -> i32;
+        fn listen(fd: i32, backlog: i32) -> i32;
+        fn accept(fd: i32, addr: *mut u8, len: *mut u32) -> i32;
+    }
+    /// (extern os-sock :in () :out (fd u64) :eff (fs)): a TCP socket (IPv4) with SO_REUSEADDR; 2^64 - 1 if none
+    pub extern "C" fn ki_os_sock() -> u64 {
+        let fd = unsafe { socket(2, 1, 0) };
+        if fd < 0 {
+            return u64::MAX;
+        }
+        let one: i32 = 1;
+        unsafe { setsockopt(fd, 1, 2, &one as *const i32 as *const u8, 4) };
+        fd as u64
+    }
+    /// (extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)): bind to the sockaddr_in whose first 8 bytes
+    /// are sa (family, port, address; lib/net.ki makes it), then listen; 0, or 2^64 - 1 if either fails
+    pub extern "C" fn ki_os_serve(fd: u64, sa: u64) -> u64 {
+        let mut a = [0u8; 16];
+        a[..8].copy_from_slice(&sa.to_le_bytes());
+        if unsafe { bind(fd as i32, a.as_ptr(), 16) } < 0 || unsafe { listen(fd as i32, 128) } < 0 {
+            return u64::MAX;
+        }
+        0
+    }
+    /// (extern os-take :in ((fd u64)) :out (c u64) :eff (fs)): the next connection (accept); 2^64 - 1 if none
+    pub extern "C" fn ki_os_take(fd: u64) -> u64 {
+        let c = unsafe { accept(fd as i32, std::ptr::null_mut(), std::ptr::null_mut()) };
+        if c < 0 { u64::MAX } else { c as u64 }
+    }
     pub extern "C" fn ki_os_close(fd: u64) {
         drop(unsafe { File::from_raw_fd(fd as i32) });
     }
@@ -2028,6 +2151,7 @@ pub mod rt {
         vec![
             ("ki_region_new", ki_region_new as *const u8),
             ("ki_region_alloc", ki_region_alloc as *const u8),
+            ("ki_region_grow", ki_region_grow as *const u8),
             ("ki_region_free", ki_region_free as *const u8),
             ("ki_alloc", ki_alloc as *const u8),
             ("ki_free", ki_free as *const u8),
@@ -2044,6 +2168,9 @@ pub mod rt {
             ("ki_os_close", ki_os_close as *const u8),
             ("ki_os_exit", ki_os_exit as *const u8),
             ("ki_os_put", ki_os_put as *const u8),
+            ("ki_os_sock", ki_os_sock as *const u8),
+            ("ki_os_serve", ki_os_serve as *const u8),
+            ("ki_os_take", ki_os_take as *const u8),
             ("ki_print_u64", ki_print_u64 as *const u8),
             ("ki_print_i64", ki_print_i64 as *const u8),
             ("ki_print_str", ki_print_str as *const u8),

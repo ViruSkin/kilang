@@ -14,7 +14,7 @@ const UNSUPPORTED_DEFS: &[&str] = &["defmacro", "slot"];
 pub const FORMS: &[(&str, &str)] = &[
     ("let", "Be"), ("do", "e+"), ("if", "eee"), ("the", "te"), ("cast", "te"), ("cast%", "te"), ("recur", "e*"),
     ("new", "re"), ("new-arr", "ree"), ("set-at", "eee"), ("box", "e"), ("unbox", "e"), ("borrow", "vse"), ("borrow!", "vse"), ("deref", "e"),
-    ("set!", "ee"), (".", "ef"), ("get", "ee"), ("len", "e"), ("raise", "e"), ("assert", "e"), ("admit", "e"),
+    ("set!", "ee"), ("grow!", "eee"), (".", "ef"), ("get", "ee"), ("len", "e"), ("raise", "e"), ("assert", "e"), ("admit", "e"),
     ("use", "e+"), ("unfold", "e"), ("intro", "Te"), ("inst", "e+"), ("witness", "e+"), ("obtain", "Tee"),
     ("forall", "Te"), ("exists", "Te"), ("rgn", "eR+"),
 ];

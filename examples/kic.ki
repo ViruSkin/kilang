@@ -698,6 +698,12 @@
     :body
     (if (>= t 50000) (- t 10000) (if (>= t 40000) t (if (= t 11) 10 (if (= t 13) 12 (if (>= t 20000) (- t 10000) t)))))))
 
+(publish (defn is-sref
+    :doc "A shared borrow: (& r T) or (& r (arr T))? (Not a string.)"
+    :in ((t u64)) :out (r bool) :eff ()
+    :body
+    (or (= t 10) (= t 12) (and (>= t 10000) (< t 20000)) (and (>= t 40000) (< t 50000)))))
+
 (publish (defn mk-arr
     :doc "The type of an array of el: shared (excl = 0) or unique (excl = 1). Arrays of u8 and of u64 keep their own numbers."
     :in ((el u64) (excl u64)) :out (r u64) :eff ()
@@ -1963,7 +1969,7 @@ pos)
         true
         (if (loop ((i p)) (if (>= i e) false (if (= (peek src i) 46) true (recur (+ i 1)))))
           true
-          (let ((ws "let do if the cast cast% recur new new-arr set-at box unbox borrow borrow! deref set! . get len raise assert admit use unfold intro inst witness obtain forall exists rgn hole match loop region try quote quasi unq unq* + - * / mod +% -% *% < <= > >= = != and or not bit-and bit-or bit-xor shl shr mmio-load mmio-store i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit int str oom never tree arr own & &! -> refine heap fs net io clock rand div dyn admit expand alloc err mmio defn defspec deflemma extern deftype defmacro slot true false _ static val aff lin struct enum catch @ $"))
+          (let ((ws "let do if the cast cast% recur new new-arr set-at box unbox borrow borrow! deref set! grow! . get len raise assert admit use unfold intro inst witness obtain forall exists rgn hole match loop region try quote quasi unq unq* + - * / mod +% -% *% < <= > >= = != and or not bit-and bit-or bit-xor shl shr mmio-load mmio-store i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit int str oom never tree arr own & &! -> refine heap fs net io clock rand div dyn admit expand alloc err mmio defn defspec deflemma extern deftype defmacro slot true false _ static val aff lin struct enum catch @ $"))
             (loop ((i (the u64 0)) (st (the u64 0)))
               (if (> i (len ws))
                 false
@@ -2402,7 +2408,7 @@ h))))))
     :doc "x86-64: the number of the Linux system call that has number n on AArch64; 99999 if none."
     :in ((n u64)) :out (r u64) :eff ()
     :body
-    (if (= n 56) 257 (if (= n 57) 3 (if (= n 63) 0 (if (= n 64) 1 (if (= n 93) 60 (if (= n 94) 231 (if (= n 222) 9 (if (= n 215) 11 99999))))))))))
+    (if (= n 56) 257 (if (= n 57) 3 (if (= n 63) 0 (if (= n 64) 1 (if (= n 93) 60 (if (= n 94) 231 (if (= n 222) 9 (if (= n 215) 11 (if (= n 198) 41 (if (= n 208) 54 (if (= n 200) 49 (if (= n 201) 50 (if (= n 202) 43 (if (= n 134) 13 99999))))))))))))))))
 
 (publish (defn xbm
     :doc "The value of an AArch64 logical immediate (N, immr, imms); sf 0: 32 bits."
@@ -3660,7 +3666,7 @@ h))))))
                   2
                   (if (= w 128047742022511)
                     2
-                    0))))))))))
+                    (if (= w 30227152832918383) 1 (if (= w 7311156825132200815) 3 (if (= w 28547038952911727) 2 0)))))))))))))
 
 (publish (defn prim-type
     :doc "The types of the extern w: its result (i = 0) and its parameters (i = 1, 2, ...)."
@@ -3730,13 +3736,13 @@ h))))))
                       (if (= i 1)
                         1
                         0))
-                    0))))))))))
+                    (if (or (= w 30227152832918383) (= w 7311156825132200815) (= w 28547038952911727)) (if (= i 0) 1 (if (and (>= i 1) (<= i (the u64 (if (= w 7311156825132200815) 2 (if (= w 28547038952911727) 1 0))))) 1 0)) 0)))))))))))
 
 (publish (defn prim-eff
-    :doc "The effect of the extern w: fs (4) or io (2)."
+    :doc "The effect of the extern w: fs (4) or io (2). The sockets (os-sock, os-serve, os-take) are fs, like the files."
     :in ((w u64)) :out (r u64) :eff ()
     :body
-    (if (or (= w 31073781014164335) (= w 28254586006238063) (= w 7310584035475813231) (= w 7310309131463521135)) 4 2)))
+    (if (or (= w 31073781014164335) (= w 28254586006238063) (= w 7310584035475813231) (= w 7310309131463521135) (= w 30227152832918383) (= w 7311156825132200815) (= w 28547038952911727)) 4 2)))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -3878,7 +3884,28 @@ h))))))
                           (borrow! ks ksq (emit4 ksq 67111059))
                           (borrow! ks ksq (emit4 ksq 115))
                           (borrow! ks ksq (emit4 ksq 16843027)))))
-                    (borrow ks ksq (diag ksq 0 0 0 0))))))))))))
+                    (if ; os-sock: socket(2, 1, 0), then setsockopt(fd, 1, 2, [1], 4) (SO_REUSEADDR); the result is fd
+                      (= w 30227152832918383)
+                      (do
+                        
+                        (if (!= (deref (. ks target)) 1)
+                          (do (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531604001)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531610312)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2852127717)) (borrow! ks ksq (emit4 ksq 3531604003)) (borrow! ks ksq (emit4 ksq 4162785251)) (borrow! ks ksq (emit4 ksq 2852455392)) (borrow! ks ksq (emit4 ksq 3531604001)) (borrow! ks ksq (emit4 ksq 3531604034)) (borrow! ks ksq (emit4 ksq 2432697315)) (borrow! ks ksq (emit4 ksq 3531604100)) (borrow! ks ksq (emit4 ksq 3531610632)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432713727)) (borrow! ks ksq (emit4 ksq 2852455392)))
+                          (do (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 207620243)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 329619)) (borrow! ks ksq (emit4 ksq 4278255891)) (borrow! ks ksq (emit4 ksq 1050259)) (borrow! ks ksq (emit4 ksq 13709347)) (borrow! ks ksq (emit4 ksq 492819)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 2098707)) (borrow! ks ksq (emit4 ksq 67219)) (borrow! ks ksq (emit4 ksq 4196115)) (borrow! ks ksq (emit4 ksq 218106003)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 16843027)) (borrow! ks ksq (emit4 ksq 492819)))))
+                    (if ; os-serve fd sa: rt_sigaction(SIGPIPE, [SIG_IGN, 0, 0, 0], 0, 8), so that writing to a connection that is gone is an error and does not stop the program; bind(fd, [sa, 0], 16), sa the first 8 bytes of a sockaddr_in; then listen(fd, 128)
+                      (= w 7311156825132200815)
+                      (do
+                        (borrow! ks ksq (pop-arg ksq 0)) (borrow! ks ksq (pop-arg ksq 1))
+                        (if (!= (deref (. ks target)) 1)
+                          (do (borrow! ks ksq (emit4 ksq 2852127718)) (borrow! ks ksq (emit4 ksq 2852193255)) (borrow! ks ksq (emit4 ksq 3531604003)) (borrow! ks ksq (emit4 ksq 4162785279)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 4162785251)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 3531604384)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 2852520928)) (borrow! ks ksq (emit4 ksq 2852586465)) (borrow! ks ksq (emit4 ksq 4162785248)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 2852193253)) (borrow! ks ksq (emit4 ksq 2852455392)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531604482)) (borrow! ks ksq (emit4 ksq 3531610376)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432713727)) (borrow! ks ksq (emit4 ksq 4043309087)) (borrow! ks ksq (emit4 ksq 1409286315)) (borrow! ks ksq (emit4 ksq 2852455392)) (borrow! ks ksq (emit4 ksq 3531608065)) (borrow! ks ksq (emit4 ksq 3531610408)) (borrow! ks ksq (emit4 ksq 3556769793)))
+                          (do (borrow! ks ksq (emit4 ksq 328467)) (borrow! ks ksq (emit4 ksq 361363)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 1050259)) (borrow! ks ksq (emit4 ksq 13709347)) (borrow! ks ksq (emit4 ksq 78883)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 13632787)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 197907)) (borrow! ks ksq (emit4 ksq 230803)) (borrow! ks ksq (emit4 ksq 4278255891)) (borrow! ks ksq (emit4 ksq 10563619)) (borrow! ks ksq (emit4 ksq 78883)) (borrow! ks ksq (emit4 ksq 362387)) (borrow! ks ksq (emit4 ksq 492819)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 16778771)) (borrow! ks ksq (emit4 ksq 209717395)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 16843027)) (borrow! ks ksq (emit4 ksq 346723)) (borrow! ks ksq (emit4 ksq 492819)) (borrow! ks ksq (emit4 ksq 134219155)) (borrow! ks ksq (emit4 ksq 210765971)) (borrow! ks ksq (emit4 ksq 115)))))
+                    (if ; os-take fd: accept(fd, 0, 0)
+                      (= w 28547038952911727)
+                      (do
+                        (borrow! ks ksq (pop-arg ksq 0))
+                        (if (!= (deref (. ks target)) 1)
+                          (do (borrow! ks ksq (emit4 ksq 3531603969)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531610440)) (borrow! ks ksq (emit4 ksq 3556769793)))
+                          (do (borrow! ks ksq (emit4 ksq 1427)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 211814547)) (borrow! ks ksq (emit4 ksq 115)))))
+                    (borrow ks ksq (diag ksq 0 0 0 0)))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -10489,7 +10516,7 @@ r))))))))))))))))
                       (do
                         (borrow! ks ksq (spec-names src ksq (skip-ws src (skip-form src b)) (+ np m) rn))
                         (borrow! ks ksq (q-close ksq np m))))))
-              (if (and (!= (peek src hp) 40) (or (= w 1886351212) (= w 491595720050) (= w 121424788809074) (= w 7824750) (= w 7892834) (= w 517264797301) (= w 131320545177442) (= w 9419994776629090) (= w 561276275) (= w 435727982962) (= w 7959156) (= w 1953718627) (= w 160867508579)))
+              (if (and (!= (peek src hp) 40) (or (= w 1886351212) (= w 491595720050) (= w 121424788809074) (= w 7824750) (= w 7892834) (= w 517264797301) (= w 131320545177442) (= w 9419994776629090) (= w 561276275) (= w 143737713255) (= w 435727982962) (= w 7959156) (= w 1953718627) (= w 160867508579)))
                 ; a form only code has (Rust's CODE_ONLY): E-TYPE-CODE-IN-SPEC
                 (borrow ks ksq (diag ksq 58 p 0 0))
               ; (use L t*) names a lemma, not a value: use-at looks at it where a proof takes it
@@ -12904,6 +12931,85 @@ r))))))))))))))))
                                     ()))))
                             (expect src fe)))))))))))))))
 
+(publish (defn emit-grow
+    :doc "The end of (grow! (. c f) n x) (gen-grow), its elements s bytes each: B, a new array of n copies of x, in x0 / a0; n and the place of the field saved. ldr x3, [x2] (A); ldr x4, [x3] (its length L); if n is not more than L, B is given back (mov x28, x0) and that is all. Else the L * s bytes of A are copied into B (a byte at a time); if A ends (rounded up to 16) where B begins, A was the last thing allocated: the n * s bytes of B move down onto A, its length becomes n and the free address goes past it; else B goes into the field."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((arm (!= (deref (. ks target)) 1)))
+      (do
+        (borrow! ks ksq (pop-arg ksq 1))
+        (borrow! ks ksq (pop-arg ksq 2))
+        ; ldr x3, [x2]; ldr x4, [x3]; cmp x1, x4; b.hi +3; mov x28, x0 / ld a3, 0(a2); ld a4, 0(a3); bltu a4, a1, +12; addi s11, a0, 0
+        (if arm (do (borrow! ks ksq (emit4 ksq 4181721155)) (borrow! ks ksq (emit4 ksq 4181721188)) (borrow! ks ksq (emit4 ksq 3942907967)) (borrow! ks ksq (emit4 ksq 1409286248)) (borrow! ks ksq (emit4 ksq 2852127740))) (do (borrow! ks ksq (emit4 ksq 407171)) (borrow! ks ksq (emit4 ksq 440067)) (borrow! ks ksq (emit4 ksq 12019299)) (borrow! ks ksq (emit4 ksq 331155))))
+        (let ((j1 (deref (. ks outp))))
+          (do
+            (borrow! ks ksq (emit4 ksq 0))
+            ; movz x5, #s; mul x6, x4, x5; add x5, x3, #8; add x7, x0, #8; copy x6 bytes from x5 to x7; add x5, x5, #15; and x5, x5, #-16; cmp x5, x0; b.eq +3; str x0, [x2]
+            (if arm
+              (do (borrow! ks ksq (emit4 ksq (bit-or 3531603973 (shl s 5)))) (borrow! ks ksq (emit4 ksq 2600828038)) (borrow! ks ksq (emit4 ksq 2432704613)) (borrow! ks ksq (emit4 ksq 2432704519)) (borrow! ks ksq (emit4 ksq 3019899046)) (borrow! ks ksq (emit4 ksq 943723696)) (borrow! ks ksq (emit4 ksq 939529456)) (borrow! ks ksq (emit4 ksq 3506439366)) (borrow! ks ksq (emit4 ksq 402653180)) (borrow! ks ksq (emit4 ksq 2432711845)) (borrow! ks ksq (emit4 ksq 2457660581)) (borrow! ks ksq (emit4 ksq 3942645951)) (borrow! ks ksq (emit4 ksq 1409286240)) (borrow! ks ksq (emit4 ksq 4177526848)))
+              (do (borrow! ks ksq (emit4 ksq (bit-or 1939 (shl s 20)))) (borrow! ks ksq (emit4 ksq 49743923)) (borrow! ks ksq (emit4 ksq 8816531)) (borrow! ks ksq (emit4 ksq 8718483)) (borrow! ks ksq (emit4 ksq 527971)) (borrow! ks ksq (emit4 ksq 508547)) (borrow! ks ksq (emit4 ksq 5799971)) (borrow! ks ksq (emit4 ksq 1542035)) (borrow! ks ksq (emit4 ksq 1607827)) (borrow! ks ksq (emit4 ksq 4294445075)) (borrow! ks ksq (emit4 ksq 4271894639)) (borrow! ks ksq (emit4 ksq 16222099)) (borrow! ks ksq (emit4 ksq 4278712211)) (borrow! ks ksq (emit4 ksq 10978915)) (borrow! ks ksq (emit4 ksq 10891299))))
+            (let ((j2 (deref (. ks outp))))
+              (do
+                (borrow! ks ksq (emit4 ksq 0))
+                ; A was the last thing allocated: movz x5, #s; mul x6, x1, x5; add x5, x0, #8; add x7, x3, #8; copy x6 bytes from x5 to x7; str x1, [x3]; add x7, x7, #15; and x28, x7, #-16
+                (if arm
+                  (do (borrow! ks ksq (emit4 ksq (bit-or 3531603973 (shl s 5)))) (borrow! ks ksq (emit4 ksq 2600827942)) (borrow! ks ksq (emit4 ksq 2432704517)) (borrow! ks ksq (emit4 ksq 2432704615)) (borrow! ks ksq (emit4 ksq 3019899046)) (borrow! ks ksq (emit4 ksq 943723696)) (borrow! ks ksq (emit4 ksq 939529456)) (borrow! ks ksq (emit4 ksq 3506439366)) (borrow! ks ksq (emit4 ksq 402653180)) (borrow! ks ksq (emit4 ksq 4177526881)) (borrow! ks ksq (emit4 ksq 2432711911)) (borrow! ks ksq (emit4 ksq 2457660668)))
+                  (do (borrow! ks ksq (emit4 ksq (bit-or 1939 (shl s 20)))) (borrow! ks ksq (emit4 ksq 49645619)) (borrow! ks ksq (emit4 ksq 8718227)) (borrow! ks ksq (emit4 ksq 8816787)) (borrow! ks ksq (emit4 ksq 527971)) (borrow! ks ksq (emit4 ksq 508547)) (borrow! ks ksq (emit4 ksq 5799971)) (borrow! ks ksq (emit4 ksq 1542035)) (borrow! ks ksq (emit4 ksq 1607827)) (borrow! ks ksq (emit4 ksq 4294445075)) (borrow! ks ksq (emit4 ksq 4271894639)) (borrow! ks ksq (emit4 ksq 11972643)) (borrow! ks ksq (emit4 ksq 16287891)) (borrow! ks ksq (emit4 ksq 4278779283))))
+                (let ((done (deref (. ks outp))))
+                  (do
+                    (borrow! ks ksq (patch-jmp ksq j1 done))
+                    (borrow! ks ksq (patch-jmp ksq j2 done))))))))))))
+
+(publish (defn gen-grow
+    :doc "The form (grow! (. c f) n x), from just after its first word (e); g is gen. The array in the field f of the unique borrow c gets n elements if it has fewer, the new ones x, in the region of c: in place when it was the last thing allocated (emit-grow), as Rust does."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (set! (. ks use) 2)
+      ; gen-dot leaves the place of the field, as for set! (gen-set)
+      (let ((pp (skip-ws src e)))
+        (set-at (. ks targs) 469 (the u64 (if (and (= (peek src pp) 40) (= (peek src (skip-ws src (+ pp 1))) 46) (= (sym-end src (skip-ws src (+ pp 1))) (+ (skip-ws src (+ pp 1)) 1))) (+ (sym-end src (skip-ws src (+ pp 1))) 1) 0))))
+      (let ((pa (borrow! ks ksq (g src ksq e nl))))
+        (let ((af (= (get (. ks targs) 469) 1)) (prg (deref (. ks rgn))) (ta (deref (. ks ty))) (x (skip-ws src e)))
+          (do
+            (set-at (. ks targs) 469 0)
+            ; only an array field of a unique borrow grows
+            (if (and af (not (or (= ta 10) (= ta 12) (and (>= ta 40000) (< ta 50000))))) () (borrow ks ksq (diag ksq 23 x 0 0)))
+            ; it is allocated in the region of the struct, which must be a real region, not a borrow (as call-allocs)
+            (if (and af (not (or (= ta 10) (= ta 12) (and (>= ta 40000) (< ta 50000)))))
+              (if (or (>= prg 48) (= (get (. ks rgns) (+ 3 (* 2 prg))) 0))
+                (borrow ks ksq (diag ksq 14 x 0 0))
+                (set! (. ks allocs) (bit-or (deref (. ks allocs)) (shl 1 prg))))
+              ())
+            (borrow! ks ksq (add-err ksq 63))
+            (borrow! ks ksq (lin-escape ksq nl x (shl 1 63)))
+            (borrow! ks ksq (push ksq))
+            (let ((np (skip-ws src pa)))
+              (let ((pn (do (set! (. ks hint) 1) (borrow! ks ksq (g src ksq np nl)))))
+                (let ((tn (deref (. ks ty))))
+                  (do
+                    (do (borrow! ks ksq (check ksq np tn 1)) (borrow ks ksq (lit-range ksq np tn 1 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
+                    (borrow! ks ksq (push ksq))
+                    (borrow! ks ksq (push ksq))
+                    (let ((xp (skip-ws src pn)) (el (the u64 (if af (elem-of ta) 1))))
+                      (let ((pe (do (set! (. ks hint) el) (borrow! ks ksq (g src ksq xp nl)))))
+                        (let ((tv (deref (. ks ty))))
+                          (do
+                            (do (borrow! ks ksq (check ksq xp tv el)) (borrow ks ksq (lit-range ksq xp tv el (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
+                            ; the new elements are copies
+                            (if (borrow! ks ksq (is-lin ksq el)) (borrow ks ksq (diag ksq 13 xp el 0)) ())
+                            (if (or (= el 1) (= el 2))
+                              (borrow! ks ksq (emit-new ksq (the u64 (if (= el 2) 1 2))))
+                              (borrow! ks ksq (emit-new-t ksq el)))
+                            (let ((sz (the u64 (if (= el 2) 1 (if (= el 1) 8 (borrow! ks ksq (lay ksq el 0 0 0 0)))))))
+                              (borrow! ks ksq (emit-grow ksq sz)))
+                            (set! (. ks ty) 4)
+                            (expect src pe)))))))))))))))
+
 (publish (defn gen-set
     :doc "The form (set! place e) or (mmio-store ...), from just after its first word (e); g is gen."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (p1 u64) (e u64) (nl u64) (ex u64)) :out (r u64) :eff (div io)
@@ -13141,7 +13247,7 @@ r))))))))))))))))
             (recur (skip-form src x) (+ n 1))))))))
 
 (publish (defn lend-arg
-    :doc "Argument n of a call, at x: a variable that is a unique borrow, or a field (of a field ...) of one, where the parameter is a unique borrow too? Then the variable is lent for the call, not used up (as Rust does it): its number, else 1000000. Not for a variant or a struct (ck 2, 3)."
+    :doc "Argument n of a call, at x: a variable that is a unique borrow, or a field (of a field ...) of one, where the parameter is a borrow (unique, or shared: then it is lent as with borrow)? Then the variable is lent for the call, not used up (as Rust does it): its number, else 1000000. Not for a variant or a struct (ck 2, 3)."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (ck u64) (ci u64) (n u64) (x u64) (nl u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -13154,12 +13260,12 @@ r))))))))))))))))
         (let ((k (borrow! ks ksq (has-local src ksq nl x (- (sym-end src x) x)))))
           (if (= k 1000000)
             1000000
-            (if (and (is-uref (borrow ks ksq (var-type (. ksq vars) k))) (is-uref (borrow! ks ksq (param-type ksq ck ci n))))
+            (if (and (is-uref (borrow ks ksq (var-type (. ksq vars) k))) (let ((pt (borrow! ks ksq (param-type ksq ck ci n)))) (or (is-uref pt) (is-sref pt))))
               k
               1000000))))))))
 
 (publish (defn lend-check
-    :doc "After the arguments of a call (from as) are compiled: each variable lent to it must not be used up or borrowed, nor lent twice; if the result may hold a borrow of its region (a reference or an array in the region found for that of the result), it is used up after all, as without lending. fr: the regions found for the region parameters of the callee, rt its result type."
+    :doc "After the arguments of a call (from as) are compiled: each variable lent to it must not be used up or borrowed, nor lent twice unless both times shared; if the result may hold a borrow of its region (a reference or an array in the region found for that of the result), it is used up after all, as without lending. fr: the regions found for the region parameters of the callee, rt its result type."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (ck u64) (ci u64) (as u64) (nl u64) (fr u64) (rt u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -13174,7 +13280,7 @@ r))))))))))))))))
                 ()
                 (let ((dup (loop ((bp as) (m (the u64 0))) :inv (ok-ks ks)
                              (let ((y (skip-ws src bp)))
-                               (if (>= m n) false (if (= (borrow! ks ksq (lend-arg src ksq ck ci m y nl)) k) true (recur (skip-form src y) (+ m 1))))))))
+                               (if (>= m n) false (if (and (= (borrow! ks ksq (lend-arg src ksq ck ci m y nl)) k) (not (and (is-sref (borrow! ks ksq (param-type ksq ck ci n))) (is-sref (borrow! ks ksq (param-type ksq ck ci m)))))) true (recur (skip-form src y) (+ m 1))))))))
                   (if dup
                     (borrow ks ksq (diag ksq 7 x (+ k 1) 3))
                     (let ((ty (borrow ks ksq (var-type (. ksq vars) k))))
@@ -13258,7 +13364,8 @@ r))))))))))))))))
                                                 ; a unique borrow given where one is asked for is lent, not used up (lend-check)
                                                 (if (!= (borrow! ks ksq (lend-arg src ksq ck ci n x nl)) 1000000) (set! (. ks use) 3) ())
                                                 (borrow! ks ksq (g src ksq x nl)))))
-                                          (let ((ta (deref (. ks ty))))
+                                          ; a unique borrow lent where a shared one is asked for is given as a shared one
+                                          (let ((ta (let ((t0 (deref (. ks ty)))) (if (and (is-uref t0) (!= (borrow! ks ksq (lend-arg src ksq ck ci n x nl)) 1000000) (is-sref (borrow! ks ksq (param-type ksq ck ci n)))) (shared-of t0) t0))))
                                             (let ((arg (deref (. ks rgn))))
                                               (do
                                                 (if (and (= ck 3) (!= nrg 0))
@@ -13731,6 +13838,10 @@ q)
 (or (= w 561276275) (and (= ex 0) (= (- e p1) 10) (= (word src p1 (+ p1 8)) 8031170674488339821) (= (word src (+ p1 8) e) 25970)))
 ; (set! r e): the value goes where the reference r leads; (mmio-store r e): the same, written to a register of a device
 (borrow! ks ksq (gen-set src ksq gen p1 e nl ex))
+(if ; grow!
+(= w 143737713255)
+; (grow! (. c f) n x): the array in the field gets n elements
+(borrow! ks ksq (gen-grow src ksq gen e nl))
 (if ; new
 (= w 7824750)
 ; (new r e): a place in region r that holds the value; a unique reference to it
@@ -13813,7 +13924,7 @@ q)
     (borrow! ks ksq (num ksq 0))
     (set! (. ks ty) 0)
     (skip-form src p))
-  (borrow! ks ksq (gen-call src ksq gen p nl hint nrg as))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (borrow! ks ksq (gen-call src ksq gen p nl hint nrg as)))))))))))))))))))))))))))))))))))))))))))))))))))))))
               (do
                 (borrow! ks ksq (sym-exit ksq))
                 ; between which numbers its value lies is known for one expression more
@@ -14204,7 +14315,7 @@ after)))))))
     :doc "The children a form of the language has, as Rust's schema writes them (e expr, t type, s name, r and R region, f field, v variable, B ((name expr)...), T ((name type)...); + more of the last, * maybe more), one byte each, first lowest; 0 if w (see word) is not such a form."
     :in ((w u64)) :out (r u64) :eff ()
     :body
-    (if (= w 7628140) 25922 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (= w 7234924) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0)))))))))))))))))))))))))))))))))
+    (if (= w 7628140) 25922 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 143737713255) 6645093 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (= w 7234924) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0))))))))))))))))))))))))))))))))))
 
 (publish (defn op-arity
     :doc "How many operands the operator w (see word) takes; 100 for one or more, 0 if w is not an operator."

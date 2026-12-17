@@ -89,9 +89,7 @@
       (if (>= (* 4 (+ c 1)) (* 3 n)) (map-grow m (if (< n 8) 16 (*% 2 n))) ())
       (let ((kn (deref (. m kn))) (old (len (. m keys))))
         (if (<= (+ kn (- e p)) old) ()
-          (let ((nk (new-arr r (if (> (*% 2 old) (+ (+ kn (- e p)) 64)) (*% 2 old) (+ (+ kn (- e p)) 64)) (the u8 0))))
-            (let ((z (borrow m mq (bytes-copy (. mq keys) 0 kn nk 0))))
-              (set! (. m keys) nk)))))
+          (grow! (. m keys) (if (> (*% 2 old) (+ (+ kn (- e p)) 64)) (*% 2 old) (+ (+ kn (- e p)) 64)) (the u8 0))))
       (try (map-put m a p e v) (catch (x map-full) ()))))))
 
 (publish (defn map-count :doc "How many keys the table holds." :rgn (r) :in ((m (& r map))) :out (n u64) :eff () :body (deref (. m count))))

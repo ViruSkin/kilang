@@ -1,0 +1,10 @@
+; grow! of an array of structs and one of u16, inside a region that allocates too
+(publish (deftype pt :body (struct (x u64) (y u32))))
+(publish (deftype st :body (struct (ps (arr pt)) (hs (arr u16)) (n u64))))
+(publish (defn add :rgn (r) :in ((c (&! r st)) (k u64)) :out (u unit) :eff ((alloc r) (err oom))
+  :body (do (grow! (. c ps) (+ (len (. c ps)) 3) (pt k 7)) (grow! (. c hs) (+ (len (. c hs)) 1) (cast% u16 k)))))
+(publish (defn main :in () :out (r u64) :eff (heap div (err oom))
+  :body (region g (let ((c (new g (st (new-arr g 1 (pt 1 2)) (new-arr g 0 (the u16 0)) 0))))
+    (do
+      (loop ((i (the u64 0))) (if (>= i 1000) () (do (region h (let ((t (new-arr h 3 (the u64 1)))) (add c i))) (recur (+ i 1)))))
+      (match (get (. c ps) 3000) ((pt x y) (+ (if (= x 999) 1 0) (+ (if (= y 7) 2 0) (+ (if (= (len (. c ps)) 3001) 4 0) (if (and (= (len (. c hs)) 1000) (= (get (. c hs) 999) 999)) 8 0)))))))))))

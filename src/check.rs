@@ -24,7 +24,7 @@ fn ord(u: &str) -> u8 {
         _ => 0,
     }
 }
-const CODE_ONLY: &[&str] = &["loop", "recur", "region", "new", "box", "unbox", "borrow", "borrow!", "set!", "raise", "try", "cast", "cast%"];
+const CODE_ONLY: &[&str] = &["loop", "recur", "region", "new", "box", "unbox", "borrow", "borrow!", "set!", "grow!", "raise", "try", "cast", "cast%"];
 const ARITH: &[&str] = &["+", "-", "*", "/", "mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 const INTS_ONLY: &[&str] = &["mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 /// the forms over trees, computed at expansion: words of the language only in a function that declares the effect
@@ -1333,6 +1333,7 @@ impl<'a> Checker<'a> {
             "borrow" | "borrow!" => self.f_borrow(e, p, env, hint, tail),
             "deref" => self.f_deref(e, p, env),
             "set!" => self.f_set(e, p, env),
+            "grow!" => self.f_grow(e, p, env),
             "." => self.f_dot(e, p, env),
             "get" => self.f_get(e, p, env),
             "len" => self.f_len(e, p, env),
@@ -1682,20 +1683,25 @@ impl<'a> Checker<'a> {
                 self.unify(&ret, h);
             }
         }
-        // a variable that is a unique borrow, given where a unique borrow is asked for, is lent for the call: it is not
-        // consumed (as if the call were inside (borrow! v q ...)); it is checked after the other arguments, which may use it
-        let mut lent: Vec<(usize, usize)> = vec![];
+        // a variable that is a unique borrow, given where a borrow is asked for, is lent for the call: it is not consumed
+        // (as if the call were inside (borrow! v q ...), or (borrow v q ...) where a shared borrow is asked for); it is
+        // checked after the other arguments, which may use it
+        let mut lent: Vec<(usize, usize, bool)> = vec![];
         for ((i, a), pt) in args.iter().zip(params.iter()) {
             if !self.spec {
+                let ph = self.prune(pt).head().map(|x| x.to_string());
+                let shared = ph.as_deref() == Some("&");
                 if let Some(vid) = env.var_of(a) {
                     let vt = self.vars[vid].ty.clone();
-                    if self.prune(&vt).head() == Some("&!") && self.prune(pt).head() == Some("&!") {
+                    let vtp = self.prune(&vt);
+                    if vtp.head() == Some("&!") && (shared || ph.as_deref() == Some("&!")) {
                         // its type now, in its place (it may tell the type parameters the other arguments need)
                         let ap = pj(p, &[*i]);
-                        if !self.unify(&vt, pt) {
-                            self.mismatch(&ap, pt, &vt, "type mismatch");
+                        let lt = if shared { list(vec![s("&"), vtp.at(1).clone(), vtp.at(2).clone()]) } else { vt.clone() };
+                        if !self.unify(&lt, pt) {
+                            self.mismatch(&ap, pt, &lt, "type mismatch");
                         }
-                        lent.push((*i, vid));
+                        lent.push((*i, vid, shared));
                         continue;
                     }
                 }
@@ -1707,11 +1713,21 @@ impl<'a> Checker<'a> {
                 if a.head() == Some(".") {
                     if let Some(vid) = env.var_of(root) {
                         let vt = self.vars[vid].ty.clone();
-                        if self.prune(&vt).head() == Some("&!") && self.prune(pt).head() == Some("&!") {
+                        if self.prune(&vt).head() == Some("&!") && (shared || ph.as_deref() == Some("&!")) {
+                            let ap = pj(p, &[*i]);
                             self.dot_lend = true;
-                            self.check(a, &pj(p, &[*i]), env, pt, false);
+                            if shared {
+                                let t = self.infer(a, &ap, env, None, false);
+                                let t = self.prune(&t);
+                                let lt = if t.head() == Some("&!") { list(vec![s("&"), t.at(1).clone(), t.at(2).clone()]) } else { t };
+                                if !self.unify(&lt, pt) {
+                                    self.mismatch(&ap, pt, &lt, "type mismatch");
+                                }
+                            } else {
+                                self.check(a, &ap, env, pt, false);
+                            }
                             self.dot_lend = false;
-                            lent.push((*i, vid));
+                            lent.push((*i, vid, shared));
                             continue;
                         }
                     }
@@ -1719,10 +1735,11 @@ impl<'a> Checker<'a> {
             }
             self.check(a, &pj(p, &[*i]), env, pt, false);
         }
-        for (k, &(i, vid)) in lent.iter().enumerate() {
+        for (k, &(i, vid, sh)) in lent.iter().enumerate() {
             let ap = pj(p, &[i]);
             let (name, t) = (self.vars[vid].name.clone(), self.vars[vid].ty.clone());
-            if lent[..k].iter().any(|x| x.1 == vid) {
+            // lent shared more than once is fine; lent uniquely, only once
+            if lent[..k].iter().any(|x| x.1 == vid && !(sh && x.2)) {
                 self.d("E-LIN-BORROWED", &ap, &format!("{} is lent twice in one call", name), Dg::new());
                 continue;
             }
@@ -1769,7 +1786,7 @@ impl<'a> Checker<'a> {
             self.calls.insert(p.to_vec(), CallRec { target: c.target, params: c.params, ret: c.ret, effs: c.effs, rgns: c.rtvs, gens: c.gens });
         }
         // a result that may hold a borrow of the region lent: the borrow is not given back, it is consumed (as before lending)
-        for &(i, vid) in &lent {
+        for &(i, vid, _) in &lent {
             let vt = self.prune(&self.vars[vid].ty.clone());
             let r = self.prune(vt.at(1));
             let rr = self.resolve(&ret);
@@ -2261,6 +2278,33 @@ impl<'a> Checker<'a> {
             self.d("E-LIN-DEREF", p, "set! would silently drop the old non-copyable value", Dg::new().found(f));
         }
         self.check(e.at(2), &pj(p, &[2]), env, &inner, false);
+        s("unit")
+    }
+
+    /// (grow! (. c f) n x): the array in the field f of the unique borrow c gets n elements if it has fewer, the new
+    /// ones x; it is allocated in the region of c (in place when it is the last thing allocated there)
+    fn f_grow(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
+        let (k, r0, inner) = self.borrowed(e.at(1), &pj(p, &[1]), env, "grow!");
+        self.check(e.at(2), &pj(p, &[2]), env, &s("u64"), false);
+        let inner = inner.map(|x| self.prune(&x));
+        let elem = match &inner {
+            Some(x) if e.at(1).head() == Some(".") && x.head() == Some("arr") && k.as_deref() == Some("&!") => x.at(1).clone(),
+            _ => {
+                self.d("E-TYPE-MISMATCH", &pj(p, &[1]), "grow! needs an array field of a unique borrow", Dg::new().exp(st("(. (&! region S) f), f an array")));
+                self.infer(e.at(3), &pj(p, &[3]), env, None, false);
+                return s("unit");
+            }
+        };
+        self.check(e.at(3), &pj(p, &[3]), env, &elem, false);
+        if self.univ(&elem) != "val" {
+            let f = self.untype(&elem);
+            self.d("E-LIN-DEREF", &pj(p, &[3]), "the new elements are copies, so they must be copyable", Dg::new().found(f));
+        }
+        // in the region of a borrow (borrow! c q ...) it cannot be declared: E-EFF-UNDECLARED, as for a call that allocates
+        let r = r0.unwrap_or_else(|| self.fresh());
+        self.eff(list(vec![s("alloc"), r]), p);
+        self.eff(list(vec![s("err"), s("oom")]), p);
+        self.escape(&s("oom"), p, env);
         s("unit")
     }
 

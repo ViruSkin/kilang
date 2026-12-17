@@ -1,0 +1,120 @@
+; serve: a small web server written in Ki. It answers GET and HEAD with the files of a directory, one connection
+; at a time, at 127.0.0.1 (this machine only). A path that ends with / means its index.html.
+;   serve [PORT [DIR [N]]]     PORT 8080, DIR ., N: stop after N requests (0: never)
+; Each request is handled in a region of its own, given back whole when the answer is sent. A line for each
+; request goes to the error stream: the method, the target, the status and the bytes of the body.
+; Exit: 0 after N requests; 1 the port cannot be listened at; 2 the command line.
+; Build: kic x86_64 examples/serve.ki serve   (or ki build examples/serve.ki -o serve)
+(import net http buf fmt bytes vec)
+
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+
+(publish (defn arg-num
+  :doc "Command-line argument i as a number; 2^64 - 1 if it is not all digits, empty, or too large."
+  :in ((i u64)) :out (v u64) :eff (io div)
+  :body (loop ((j (the u64 0)) (v (the u64 0)))
+          (let ((c (cast u64 (os-arg i j))))
+            (if (= c 0) (if (= j 0) 18446744073709551615 v)
+              (if (and (>= c 48) (<= c 57) (< v 100000000)) (recur (+ j 1) (+ (* v 10) (- c 48))) 18446744073709551615))))))
+
+(publish (defn arg-copy
+  :doc "Copy command-line argument i into dst from 0; its length (cut at the length of dst)."
+  :rgn (d) :in ((dst (&! d (arr u8))) (i u64)) :out (n u64) :eff (io div)
+  :body (loop ((j (the u64 0))) (let ((c (os-arg i j))) (if (or (= c 0) (>= j (len dst))) j (do (set-at dst j c) (recur (+ j 1))))))))
+
+(publish (defn send-err
+  :doc "An answer with no file: the status code, its reason, and that as the body (as text)."
+  :rgn (o) :in ((out (&! o buf)) (code u64) (body bool)) :out (n u64) :eff (fs div)
+  :body
+  (let ((reason (if (= code 400) "Bad Request" (if (= code 404) "Not Found" "Method Not Allowed"))))
+    (do
+      (http-start out code reason)
+      (http-field out "Content-Type" "text/plain; charset=utf-8")
+      (http-field-num out "Content-Length" (+ (len reason) 5))
+      (http-field out "Connection" "close")
+      (http-end-head out)
+      (if body (do (fmt-u64 out code) (buf-put out 32) (buf-str out reason) (buf-put out 10)) ())
+      (+ (len reason) 5)))))
+
+(publish (defn respond
+  :doc "Answer the request whose head is a[0..hd) (0: it did not come whole) into out: the file under dir[0..dl) that its path names, its path put together in pb. Result: the status, and the bytes of the body times 1024."
+  :rgn (r o p d) :in ((a (& r (arr u8))) (hd u64) (out (&! o buf)) (pb (&! p (arr u8))) (dir (& d (arr u8))) (dl u64)) :out (st u64) :eff (fs div heap (err oom))
+  :body
+  (if (= hd 0) (* 1024 (send-err out 400 true))
+    (let ((me (http-method-end a hd)))
+      (let ((isget (bytes-eq-str a 0 me "GET")) (head (bytes-eq-str a 0 me "HEAD")))
+        (if (not (or isget head)) (+ 405 (* 1024 (send-err out 405 true)))
+          (let ((tp (+ me 1)))
+            (let ((te (http-target-end a tp hd)) (o1 (bytes-copy dir 0 dl pb 0)))
+              (let ((o2 (http-path a tp te pb o1)))
+                (if (> o2 (len pb)) (+ 400 (* 1024 (send-err out 400 isget)))
+                  ; a directory: its index.html
+                  (let ((o3 (if (and (> o2 0) (= (get pb (- o2 1)) 47) (< (+ o2 11) (len pb)))
+                              (let ((s "index.html")) (loop ((i (the u64 0))) (if (>= i (len s)) (+ o2 i) (do (set-at pb (+ o2 i) (get s i)) (recur (+ i 1))))))
+                              o2)))
+                    (if (>= o3 (len pb)) (+ 404 (* 1024 (send-err out 404 isget)))
+                      (do
+                        (set-at pb o3 0)
+                        (let ((fd (os-open pb 0 0)))
+                          (if (> fd 4294967295) (+ 404 (* 1024 (send-err out 404 isget)))
+                            (region f
+                              (let ((fb (new f (bvec (new-arr f 0 (the u8 0)) 0))))
+                                (let ((ok (bvec-read fb fd)))
+                                  (do
+                                    (net-close fd)
+                                    ; a directory opens, but cannot be read
+                                    (if (not ok) (+ 404 (* 1024 (send-err out 404 isget)))
+                                      (let ((n (bvec-len fb)))
+                                        (do
+                                          (http-start out 200 "OK")
+                                          (http-type out pb 0 o3)
+                                          (http-field-num out "Content-Length" n)
+                                          (http-field out "Connection" "close")
+                                          (http-end-head out)
+                                          (if isget (buf-bytes out (. fb data) 0 n) ())
+                                          (+ 200 (* 1024 n))))))))))))))))))))))))
+
+(publish (defn serve-one
+  :doc "Take the next connection on s and answer one request on it; a line about it into eb."
+  :rgn (d e) :in ((s u64) (dir (& d (arr u8))) (dl u64) (eb (&! e buf))) :out (u unit) :eff (fs div heap (err oom))
+  :body
+  (let ((c (try (net-accept s) (catch (x net-fail) (the u64 18446744073709551615)))))
+    (if (= c 18446744073709551615) (do (buf-str eb "serve: no connection") (buf-put eb 10) (buf-flush eb))
+      (do
+        (region h
+          (let ((rb (new h (bvec (new-arr h 4096 (the u8 0)) 0))) (ob (new-arr h 65536 (the u8 0))) (pb (new-arr h 8192 (the u8 0))))
+            (let ((out (new h (buf ob 0 c))) (hd (http-read c rb 65536)))
+              (let ((st (respond (. rb data) hd out pb dir dl)))
+                (do
+                  (buf-flush out)
+                  (borrow rb q
+                    (let ((a (. q data)) (n (deref (. q n))))
+                      (let ((me (if (= hd 0) 0 (http-method-end a hd))))
+                        (let ((te (if (= hd 0) 0 (http-target-end a (+ me 1) hd))))
+                          (do
+                            (buf-bytes eb a 0 me) (buf-put eb 32)
+                            (if (> te me) (buf-bytes eb a (+ me 1) te) ()) (buf-put eb 32)
+                            (fmt-u64 eb (mod st 1024)) (buf-put eb 32) (fmt-u64 eb (/ st 1024)) (buf-put eb 10)
+                            (buf-flush eb)))))))))))
+        (net-close c))))))
+
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+  :body
+  (region g
+    (let ((ed (new-arr g 4096 (the u8 0))) (dir (new-arr g 4096 (the u8 0))))
+      (let ((eb (new g (buf ed 0 2))))
+        (let ((port (if (> (os-argc) 1) (arg-num 1) 8080))
+              (dl (if (> (os-argc) 2) (arg-copy dir 2) (do (set-at dir 0 46) 1)))
+              (most (if (> (os-argc) 3) (arg-num 3) 0)))
+          (if (or (= port 0) (> port 65535) (= most 18446744073709551615) (> (os-argc) 4))
+            (do (buf-str eb "usage: serve [PORT [DIR [N]]]") (buf-put eb 10) (buf-flush eb) 2)
+            (let ((s (try (net-listen (net-addr 127 0 0 1 port)) (catch (x net-fail) (the u64 18446744073709551615)))))
+              (if (= s 18446744073709551615)
+                (do (buf-str eb "serve: cannot listen at port ") (fmt-u64 eb port) (buf-put eb 10) (buf-flush eb) 1)
+                (do
+                  (buf-str eb "serve: http://127.0.0.1:") (fmt-u64 eb port) (buf-str eb "/ ") (buf-bytes eb dir 0 dl) (buf-put eb 10) (buf-flush eb)
+                  (loop ((k (the u64 0)))
+                    (if (and (> most 0) (>= k most)) 0
+                      (do (serve-one s dir dl eb) (recur (+ k 1)))))))))))))))

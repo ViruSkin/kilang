@@ -1,0 +1,3 @@
+; grow! refused: var
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((c (new g (st (new-arr g 1 (the u64 0)) 0)))) (let ((d (new-arr g 2 (the u64 0)))) (do (grow! d 5 0) 0))))))

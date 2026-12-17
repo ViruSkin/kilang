@@ -301,23 +301,23 @@
   :doc "jq keeps one member for each key of an object: where the key first stands, with the value it last has. Each key that is repeated gets kind 0 on the tape: its end field is 0 where the member is left out, else the tape index of the value to print at the first place. Keys are found again through ht, a table of tape indices + 1 (open addressing), cleared after each object."
   :rgn (s t h) :in ((src (& s (arr u8))) (n u64) (tp (&! t (arr u64))) (ht (&! h (arr u32)))) :out (r u64) :eff (div)
   :body
-  (let ((cnt (borrow tp q (skip q 0))))
+  (let ((cnt (skip tp 0)))
     (loop ((i (the u64 0)))
       (if (>= i cnt) 0
         (let ((v (get tp i)))
           (if (or (!= (t-kind v) 7) (= (t-end v) (+ i 1))) (recur (+ i 1))
-            (let ((nk (loop ((j (+ i 1)) (c (the u64 0))) (if (>= j (t-end v)) c (recur (borrow tp q (skip q (+ j 1))) (+ c 1))))))
+            (let ((nk (loop ((j (+ i 1)) (c (the u64 0))) (if (>= j (t-end v)) c (recur (skip tp (+ j 1)) (+ c 1))))))
               (let ((size (loop ((z (the u64 1))) (if (>= z (* 2 nk)) z (recur (* z 2))))))
                 (if (> size (len ht)) (recur (+ i 1))
                   (do
                     (loop ((j (+ i 1)))
                       (if (>= j (t-end v)) ()
-                        (let ((next (borrow tp q (skip q (+ j 1)))) (hh (borrow tp q (key-hash src n q j))))
+                        (let ((next (skip tp (+ j 1))) (hh (key-hash src n tp j)))
                           (do
                             (loop ((x (bit-and hh (- size 1))))
                               (let ((y (cast u64 (get ht x))))
                                 (if (= y 0) (set-at ht x (cast% u32 (+ j 1)))
-                                  (if (borrow tp q (key-eq src n q (- y 1) j))
+                                  (if (key-eq src n tp (- y 1) j)
                                     (let ((f (- y 1)))
                                       (do
                                         (set-at tp f (bit-or (shl (t-start (get tp f)) 3) (shl (+ j 1) 33)))
@@ -481,14 +481,14 @@
                         (if (and (!= c0 45) (= hasf 0) (> (arg-len i) 0)) (do (let ((k (arg-copy fname i))) ()) (recur (+ i 1) o pl 1))
                           (bit-or o 2)))))))))
         (let ((pretty (= (bit-and opts 1) 0)) (pl (bit-and (shr opts 8) 4294967295)) (hasf (= (shr opts 40) 1)))
-          (if (or (= (bit-and opts 2) 2) (and (> pl 0) (not (borrow pa q (path-ok q pl)))))
+          (if (or (= (bit-and opts 2) 2) (and (> pl 0) (not (path-ok pa pl))))
             (do (buf-str eb "usage: kj [-c] [PATH] [FILE]   PATH: . .key .key[2] .[-1] ...") (buf-put eb 10) 2)
-            (let ((fd (if hasf (borrow fname q (os-open q 0 0)) 0)))
+            (let ((fd (if hasf (os-open fname 0 0) 0)))
               (if (> fd 1000000000)
                 (do (buf-str eb "kj: cannot open the file") (buf-put eb 10) 2)
                 ; the whole input, however long, in an array that grows (lib/vec)
                 (let ((inp (new g (bvec (new-arr g 65536 (the u8 0)) 0))))
-                  (let ((rok (bvec-read inp fd)) (n (borrow inp q (bvec-len q))))
+                  (let ((rok (bvec-read inp fd)) (n (bvec-len inp)))
                   (let ((src (. inp data)))
                     (do
                       (if hasf (os-close fd) ())
@@ -497,7 +497,7 @@
                         (do (buf-str eb (if rok "kj: the input is larger than 1 GiB" "kj: cannot read the input")) (buf-put eb 10) 2)
                         (let ((tp (new-arr g (+ (/ n 2) 2) (the u64 0))) (ps (new-arr g 10001 (the u64 0))) (pst (new-arr g 40008 (the u64 0))) (ht (new-arr g (loop ((z (the u64 1))) (if (>= z (+ (/ n 2) 2)) z (recur (* z 2)))) (the u32 0))))
                           (loop ((p (the u64 0)) (code (the u64 0)))
-                            (let ((p1 (loop ((p p)) (if (and (< p n) (borrow src q (bytes-is-space (byte-at q n p)))) (recur (+ p 1)) p))))
+                            (let ((p1 (loop ((p p)) (if (and (< p n) (bytes-is-space (byte-at src n p))) (recur (+ p 1)) p))))
                               (if (>= p1 n)
                                 code
                                 (let ((q (try (borrow src s (parse s n p1 tp ps))

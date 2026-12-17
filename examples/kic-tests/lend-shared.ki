@@ -1,0 +1,13 @@
+; a unique borrow given where a shared one is asked for is lent, as with borrow: twice in one call, a field of it, and used after
+(import vec bytes)
+(publish (defn two :rgn (r s) :in ((a (& r (arr u64))) (b (& s (arr u64)))) :out (s u64) :eff () :body (+ (get a 0) (get b 1))))
+(publish (defn sum :rgn (r) :in ((a (& r (arr u64)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))))
+(publish (defn bump :rgn (r) :in ((a (&! r (arr u64)))) :out (s u64) :eff (div)
+  :body (do (set-at a 0 (+ (get a 0) 1)) (sum a))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((a (new-arr g 3 (the u64 5))) (v (new g (bvec (new-arr g 4 (the u8 65)) 4))))
+      (do (set-at a 1 7)
+        (let ((x (two a a)) (y (bytes-at (. v data) 2)) (z (bvec-len v)) (w (bump a)))
+          (do (set-at a 0 1) (+ x (+ y (+ z (+ w (get a 0))))))))))))

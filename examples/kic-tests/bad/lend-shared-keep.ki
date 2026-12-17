@@ -1,0 +1,4 @@
+; refused: a shared borrow the call gives back keeps the unique one used up
+(publish (defn first :rgn (r) :in ((a (& r (arr u64)))) :out (x (& r (arr u64))) :eff () :body a))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 3 (the u64 5)))) (let ((b (first a))) (do (set-at a 0 1) (get b 0)))))))

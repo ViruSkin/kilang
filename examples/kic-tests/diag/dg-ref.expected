@@ -6,4 +6,4 @@
             :column 125
             :msg "type mismatch"
             :expected (& _ st)
-            :found (&! _ (arr u8)))))
+            :found (& _ (arr u8)))))

@@ -359,3 +359,10 @@
 8 arr-field-shrink
 15 lib-vec
 15 lib-map-grow
+7 grow-field
+2 grow-shrink
+18 grow-copy
+20 grow-inplace
+15 grow-structs
+7 lib-http
+100 lend-shared

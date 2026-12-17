@@ -10,11 +10,13 @@ definition in it is named with the module's name in front.
 | `fmt` | numbers as text into a `buf` — `fmt-u64`, `fmt-i64`, `fmt-pad`, `fmt-hex`; and back — `fmt-parse-u64`, `fmt-parse-i64` (raise `fmt-bad`), `fmt-digits-end` |
 | `bytes` | ranges of arrays of bytes — `bytes-eq`, `bytes-eq-str`, `bytes-find`, `bytes-skip-space`, `bytes-hash` (FNV-1a), `bytes-copy`, `bytes-line`, `bytes-line-start`, and the classes `bytes-is-digit`, `bytes-is-space`, `bytes-is-alpha`, `bytes-lower` |
 | `vec` | arrays that grow: `vec` (numbers) and `bvec` (bytes) — `vec-push`, `vec-pop`, `vec-get`, `vec-set`, `vec-reserve`, `bvec-push`, `bvec-str`, `bvec-read` (a whole file), `-len`, `-clear` |
+| `net` | TCP over IPv4 for a server — `net-addr`, `net-listen`, `net-accept` (raise `net-fail`), `net-close` |
+| `http` | HTTP/1.1 for a server — `http-read` (the head of a request), `http-method-end`, `http-target-end`, `http-header`, `http-value-end`, `http-path` (decoded; `..` refused), and the answer: `http-start`, `http-field`, `http-field-num`, `http-type`, `http-end-head` |
 | `map` | `map`: a table from keys (bytes) to numbers — `map-set` (grows), `map-put` (fixed size, raises `map-full`), `map-get`, `map-has`, `map-count`, `map-clear`, `map-grow` |
 
 Tests: `examples/kic-tests/lib-*.ki`, run by `sh examples/build-kic.sh` with `kic` on all three targets and
-checked by the Rust implementation. `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`.
+checked by the Rust implementation. `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too.
 
-A `vec` grows: when full, it takes an array twice as large in its region (SPEC.md, "Replacing an array field"); the
-old one stays until the region ends. A `map` grows the same way with `map-set`;
+A `vec` grows: when full, its array becomes twice as large with `grow!` (SPEC.md, "Growing an array field"): in place
+when nothing was allocated after it, else as a copy, and then the old one stays until the region ends. A `map` grows the same way with `map-set`;
 with `map-put` it holds at most 3/4 of its places. A `buf` writes out when its array is full.

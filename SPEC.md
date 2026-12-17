@@ -75,12 +75,18 @@ not stop. An abort exits with code 3, an error that `main` raises with code 1.
 (extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
 (extern os-exit :in ((code u64)) :out (u unit) :eff (io))
 (extern os-put :in ((c u64)) :out (u unit) :eff (io))                   ; one byte to stderr
+(extern os-sock :in () :out (fd u64) :eff (fs))                         ; a TCP socket (IPv4), SO_REUSEADDR
+(extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))        ; bind to the sockaddr_in whose first 8 bytes
+                                                                        ; are sa, listen; SIGPIPE is then ignored
+(extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
 ~~~
 
-stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program.
+stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
+connection from `os-take` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
+them, and `examples/serve.ki` is a small web server.
 
 ### Modules
 
@@ -236,8 +242,9 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `a` of an `&!` type passed itself to an `&!` parameter is lent for the call (an implicit reborrow, as in Rust): `a` is
   usable again after it, also in a loop: `(do (fill a) (fill a))`, `(put a (put a 0 7) 9)`. It is consumed only if the
   result of the call may hold the borrow (its `:out` is a reference or an array in the same region); after that
-  `a` is `E-LIN-REUSE`. One variable lent twice in one call, or lent while it is borrowed, is `E-LIN-BORROWED`;
-  passing `&!` where `&` is expected is `E-TYPE-MISMATCH`.
+  `a` is `E-LIN-REUSE`. Passed to an `&` parameter, `a` is lent the same way as a shared borrow, as with
+  `(borrow a q (f q))`: `(sum a)`, and `(two a a)` with both parameters `&`. One variable lent twice in one call,
+  unless both times to `&` parameters, or lent while it is borrowed, is `E-LIN-BORROWED`.
 - An index out of the array's bounds is an abort (unless `prove` has proved that it cannot happen).
 - An array of structs: `(get a i)` gives a copy of the element (a struct of numbers is copied); it is taken apart with `match`;
   `(set-at a i (point 1 2))` writes.
@@ -341,7 +348,7 @@ Fields of `deftype`: `:doc? :gen? :tag? :univ? :body`, where `:body` is `(struct
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -486,9 +493,16 @@ this is how arrays grow (`lib/vec.ki`). Inside `(borrow! c q …)` the region of
 `r` does not fit (`E-TYPE-MISMATCH`), and a function that allocates in its region cannot be given `q`
 (`E-EFF-UNDECLARED`) — pass `c` itself, it is lent to the call. A shared borrow cannot replace a field.
 
+**Growing an array field.** `(grow! (. c f) n x)`, with `c : (&! r S)` and `f` an array field of `S`, gives the array
+`n` elements if it has fewer, the new ones `x` (copied, so of a copyable type); with `n` not more than its length
+it changes nothing. It allocates in `r`: `:eff` must have `(alloc r)` and `(err oom)`, and inside `(borrow! c q …)`
+it cannot be declared (`E-EFF-UNDECLARED`). When the array is the last thing allocated in its region, it grows in
+place; else it is copied, and the old array stays in the region until the region ends. A `vec` that grows alone
+thus takes no more room than its own array (`lib/vec.ki`).
+
 **Field as a value.** `(. c f)` of a unique borrow, taken as a value (in `let`, as an argument where a
 value is asked for), consumes `c`: otherwise one field could be uniquely borrowed twice. Passed to an `&!`
-parameter, it is lent as `c` itself would be (see Arrays): `(bytes-copy a p e (. m keys) k)` keeps `m`, unless the
+or an `&` parameter, it is lent as `c` itself would be (see Arrays): `(bytes-copy a p e (. m keys) k)` keeps `m`, unless the
 result may hold the borrow; two fields of one `c` in one call are `E-LIN-BORROWED` (lent twice), for they could be
 the same. `(borrow! c q (f (. q mem)))` does the same explicitly. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
 
@@ -1087,7 +1101,7 @@ cheap.
 - **`kic`** (`examples/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
   recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
   AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
-  byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eight system calls `os-*`.
+  byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eleven system calls `os-*` (files, arguments, TCP sockets).
 - The language already has device access (`mmio-load`, `mmio-store`, the effect `(mmio r)`; example 10.3
   sends a byte to a UART without an OS), function values, macros, errors and regions.
 
@@ -1104,8 +1118,8 @@ cheap.
 3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
    code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.
 4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
-   (`lib/vec.ki`), but the old arrays stay until the region ends: long-running programs need a way to free what is
-   no longer used, and maps that grow.
+   (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
+   region ends, and long-running programs need a way to free what is no longer used.
 5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
    sockets — enough to write a server or a utility on Linux and so to try the language on real work.
 

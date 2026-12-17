@@ -1,0 +1,135 @@
+; http: requests and answers of HTTP/1.1 over a connection (lib/net.ki), for a server.
+;
+; http-read reads the head of a request into a bvec; http-method-end, http-target-end and http-header find its
+; parts; http-path decodes the path of the target and refuses paths that would leave the directory (..). An answer
+; is written into a buf whose fd is the connection: http-start, http-field, http-field-num, http-end-head, then
+; the body.
+
+(import bytes buf fmt vec)
+
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+
+(publish (defn http-head-end
+  :doc "Where the head of a request in a[p..e) ends: just after the first CR LF CR LF; 0 if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (h u64) :eff (div)
+  :body (loop ((i p))
+          (if (> (+ i 4) e) 0
+            (if (and (= (bytes-at a i) 13) (= (bytes-at a (+ i 1)) 10) (= (bytes-at a (+ i 2)) 13) (= (bytes-at a (+ i 3)) 10)) (+ i 4)
+              (recur (+ i 1)))))))
+
+(publish (defn http-read
+  :doc "Read from the connection c onto the end of b until the head of a request is there, c ends, or b holds max bytes. Result: where the head ends in b; 0 if it did not come whole."
+  :rgn (r) :in ((c u64) (b (&! r bvec)) (max u64)) :out (h u64) :eff (div fs (alloc r) (err oom))
+  :body
+  (loop ((from (the u64 0)))
+    (let ((n (deref (. b n))))
+      (let ((h (http-head-end (. b data) from n)))
+        (if (!= h 0) h
+          (if (>= n max) 0
+            (do
+              (if (< (- (len (. b data)) n) 1024) (bvec-reserve b (+ n 4096)) ())
+              (let ((room (- (len (. b data)) n)))
+                (let ((want (if (< room (- max n)) room (- max n))))
+                  (let ((k (os-read c (. b data) n want)))
+                    (if (or (= k 0) (> k want)) 0
+                      (do (set! (. b n) (+ n k)) (recur (if (> n 3) (- n 3) 0)))))))))))))))
+
+(publish (defn http-method-end
+  :doc "Where the method of the request in a[0..h) ends: at the first space; h if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (h u64)) :out (e u64) :eff (div)
+  :body (bytes-find a 0 h 32)))
+
+(publish (defn http-target-end
+  :doc "Where the target that begins at p in a[0..h) ends: at the next space; h if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (h u64)) :out (e u64) :eff (div)
+  :body (bytes-find a p h 32)))
+
+(publish (defn http-same
+  :doc "Does a[p..) begin with name (written in small letters), letters of either size?"
+  :rgn (s t) :in ((a (& s (arr u8))) (p u64) (name (& t str))) :out (b bool) :eff (div)
+  :body (loop ((j (the u64 0))) (if (>= j (len name)) true (if (= (bytes-lower (bytes-at a (+ p j))) (cast u64 (get name j))) (recur (+ j 1)) false)))))
+
+(publish (defn http-header
+  :doc "Where the value of the header name (written in small letters) begins in the head a[0..h), after the colon and any spaces; 0 if the head has no such header. The value ends at http-value-end."
+  :rgn (s t) :in ((a (& s (arr u8))) (h u64) (name (& t str))) :out (v u64) :eff (div)
+  :body
+  (loop ((i (bytes-find a 0 h 10)))
+    (if (>= (+ i 1) h) 0
+      (let ((ls (+ i 1)))
+        (if (and (< (+ ls (len name)) h) (= (bytes-at a (+ ls (len name))) 58) (http-same a ls name))
+          (loop ((v (+ (+ ls (len name)) 1))) (if (and (< v h) (or (= (bytes-at a v) 32) (= (bytes-at a v) 9))) (recur (+ v 1)) v))
+          (recur (bytes-find a ls h 10))))))))
+
+(publish (defn http-value-end
+  :doc "Where the value of a header that begins at v in a[0..h) ends: at its CR."
+  :rgn (s) :in ((a (& s (arr u8))) (v u64) (h u64)) :out (e u64) :eff (div)
+  :body (bytes-find a v h 13)))
+
+(publish (defn http-hex :doc "The value of the hex digit c; 16 if it is none." :in ((c u64)) :out (v u64) :eff ()
+  :body (if (and (>= c 48) (<= c 57)) (- c 48) (if (and (>= c 97) (<= c 102)) (- c 87) (if (and (>= c 65) (<= c 70)) (- c 55) 16)))))
+
+(publish (defn http-dots
+  :doc "Is one of the segments of the path d[p..e) (parted by /) . or ..?"
+  :rgn (s) :in ((d (& s (arr u8))) (p u64) (e u64)) :out (b bool) :eff (div)
+  :body (loop ((i p))
+          (if (>= i e) false
+            (if (and (= (get d i) 46) (or (= i p) (= (get d (- i 1)) 47))
+                     (or (= (+ i 1) e) (= (get d (+ i 1)) 47) (and (= (get d (+ i 1)) 46) (or (= (+ i 2) e) (= (bytes-at d (+ i 2)) 47)))))
+              true
+              (recur (+ i 1)))))))
+
+(publish (defn http-path
+  :doc "The path of the target a[p..e) (up to a ? or #), %XX decoded, into dst from at. Result: where it ends in dst; 2^64 - 1 if it is not a safe path: not beginning with /, with a . or .. segment, a byte 0, a bad %XX, or too long for dst."
+  :rgn (s d) :in ((a (& s (arr u8))) (p u64) (e u64) (dst (&! d (arr u8))) (at u64)) :out (r u64) :eff (div)
+  :body
+  (if (!= (bytes-at a p) 47) 18446744073709551615
+    (let ((o (loop ((i p) (o at))
+               (let ((c (bytes-at a i)))
+                 (if (or (>= i e) (= c 63) (= c 35)) o
+                   (let ((v (if (= c 37) (let ((h1 (http-hex (bytes-at a (+ i 1)))) (h2 (http-hex (bytes-at a (+ i 2))))) (if (or (> h1 15) (> h2 15)) 0 (+ (* h1 16) h2))) c)))
+                     (if (or (= v 0) (>= o (len dst))) 18446744073709551615
+                       (do (set-at dst o (cast% u8 v)) (recur (if (= c 37) (+ i 3) (+ i 1)) (+ o 1))))))))))
+      (if (= o 18446744073709551615) o
+        (if (http-dots dst at o) 18446744073709551615 o))))))
+
+(publish (defn http-start
+  :doc "Begin an answer: the status line HTTP/1.1 code reason."
+  :rgn (r a) :in ((out (&! r buf)) (code u64) (reason (& a str))) :out (u unit) :eff (fs div)
+  :body (do (buf-str out "HTTP/1.1 ") (fmt-u64 out code) (buf-put out 32) (buf-str out reason) (buf-put out 13) (buf-put out 10))))
+
+(publish (defn http-field
+  :doc "A header line: name: value."
+  :rgn (r a b) :in ((out (&! r buf)) (name (& a str)) (value (& b str))) :out (u unit) :eff (fs div)
+  :body (do (buf-str out name) (buf-str out ": ") (buf-str out value) (buf-put out 13) (buf-put out 10))))
+
+(publish (defn http-field-num
+  :doc "A header line whose value is the number v."
+  :rgn (r a) :in ((out (&! r buf)) (name (& a str)) (v u64)) :out (u unit) :eff (fs div)
+  :body (do (buf-str out name) (buf-str out ": ") (fmt-u64 out v) (buf-put out 13) (buf-put out 10))))
+
+(publish (defn http-end-head :doc "The empty line that ends the head; the body follows." :rgn (r) :in ((out (&! r buf))) :out (u unit) :eff (fs div)
+  :body (do (buf-put out 13) (buf-put out 10))))
+
+(publish (defn http-ends
+  :doc "Does a[p..e) end with w, letters of either size (w in small letters)?"
+  :rgn (s t) :in ((a (& s (arr u8))) (p u64) (e u64) (w (& t str))) :out (b bool) :eff (div)
+  :body (and (>= (- e p) (len w)) (http-same a (- e (len w)) w))))
+
+(publish (defn http-type
+  :doc "The header Content-Type for a file named a[p..e), by how its name ends: html, txt, css, js, json, svg, png, jpg, gif, ico, wasm, pdf; application/octet-stream for others."
+  :rgn (r s) :in ((out (&! r buf)) (a (& s (arr u8))) (p u64) (e u64)) :out (u unit) :eff (fs div)
+  :body
+  (http-field out "Content-Type"
+    (if (or (http-ends a p e ".html") (http-ends a p e ".htm")) "text/html; charset=utf-8"
+    (if (http-ends a p e ".txt") "text/plain; charset=utf-8"
+    (if (http-ends a p e ".css") "text/css"
+    (if (http-ends a p e ".js") "text/javascript"
+    (if (http-ends a p e ".json") "application/json"
+    (if (http-ends a p e ".svg") "image/svg+xml"
+    (if (http-ends a p e ".png") "image/png"
+    (if (or (http-ends a p e ".jpg") (http-ends a p e ".jpeg")) "image/jpeg"
+    (if (http-ends a p e ".gif") "image/gif"
+    (if (http-ends a p e ".ico") "image/x-icon"
+    (if (http-ends a p e ".wasm") "application/wasm"
+    (if (http-ends a p e ".pdf") "application/pdf"
+      "application/octet-stream")))))))))))))))

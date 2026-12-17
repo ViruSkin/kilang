@@ -1,0 +1,4 @@
+; refused: lent shared and uniquely in one call
+(publish (defn two :rgn (r s) :in ((a (& r (arr u64))) (b (&! s (arr u64)))) :out (s u64) :eff () :body (get a 0)))
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 3 (the u64 5)))) (two a a)))))

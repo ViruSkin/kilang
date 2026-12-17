@@ -21,7 +21,7 @@
     (do
       (loop ((at (the u64 0)))
         (if (>= at n) ()
-          (let ((w (borrow b q (os-write fd (. q data) at (- n at)))))
+          (let ((w (os-write fd (. b data) at (- n at))))
             (if (or (= w 0) (> w (- n at))) () (recur (+ at w))))))
       (set! (. b n) 0)))))
 
