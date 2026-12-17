@@ -1,0 +1,2 @@
+(publish (defn f :in ((c bool) (x u64)) :out (r u64) :eff () :body (let ((y (if c 7 (if (> x 3) 1 x)))) y)))
+(publish (defn main :in () :out (r u64) :eff () :body (+ (f true 5) (f false 9))))

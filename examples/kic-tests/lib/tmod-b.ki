@@ -1,0 +1,2 @@
+; a module for the tests of import
+(publish (defn tmod-b-g :in ((x u64)) :out (r u64) :eff () :body (* x 10)))

@@ -3,5 +3,5 @@
             :code E-LIN-REUSE
             :severity error
             :line 19
-            :column 171
+            :column 177
             :msg "a was already consumed")))

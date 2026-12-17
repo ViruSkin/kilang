@@ -40,7 +40,7 @@ tail -1 "$out/check.txt"
 cc -O2 -Wall -o "$out/kic1" examples/kic-main.c runtime/ki_rt.c "$out/kic.o"
 
 # every test must be a program the Rust implementation accepts without a word
-objected=$(ls examples/kic-tests/*.ki | par 1 's=$out/st/$(basename "$1"); if target/debug/ki -s "$s" < "$1" | grep -q ":code "; then echo "the Rust implementation objects to $1"; fi; rm -rf "$s"')
+objected=$(ls examples/kic-tests/*.ki | par 1 's=$out/st/$(basename "$1"); if if grep -q "^(import" "$1"; then { target/debug/ki check "$1" 2>&1 || echo ":code (exit)"; }; else target/debug/ki -s "$s" < "$1"; fi | grep -q ":code "; then echo "the Rust implementation objects to $1"; fi; rm -rf "$s"')
 if [ -n "$objected" ]; then echo "$objected"; exit 1; fi
 
 # the self-compilation (below) runs while the tests are run: kic1 for every target, then each stage 2 compiles stage 3,
@@ -62,7 +62,7 @@ selfc > "$out/selfc.txt" 2>&1 &
 selfpid=$!
 
 res=$(for target in arm64 riscv64 x86_64; do awk -v t=$target 'NF == 2 { print t, $1, $2 }' examples/kic-tests/expected.txt; done |
-  par 3 'b=$out/t/$3-$1; "$out/kic1" $1 examples/kic-tests/$3.ki "$b"; "$b" 2>/dev/null; got=$?; if [ "$got" = "$2" ]; then echo ok; else echo "FAIL ($1): $3 => $got, expected $2"; fi')
+  par 3 'b=$out/t/$3-$1; "$out/kic1" $1 examples/kic-tests/$3.ki "$b"; "$b" >/dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo ok; else echo "FAIL ($1): $3 => $got, expected $2"; fi')
 ok=$(echo "$res" | grep -c '^ok$' || true); bad=$(echo "$res" | grep -c '^FAIL (' || true)
 echo "$res" | grep -v '^ok$' || true
 echo "kic tests: $ok passed, $bad failed"
@@ -91,7 +91,7 @@ echo "self-built compiler against kic1: $same agree, $diff differ"
 compilers="kic1:arm64 s3-arm64:arm64 s3-riscv64:riscv64 s3-x86_64:x86_64"
 res=$(for f in examples/kic-tests/bad/*.ki; do echo "rust:- $f"; for c in $compilers; do echo "$c $f"; done; done |
   par 2 'c=${1%%:*}; t=${1#*:}; b=$out/t/bad-$c-$(basename "$2")
-    if [ "$c" = rust ]; then if target/debug/ki -s "$b.st" < "$2" | grep -q ":severity error"; then :; else echo "ACCEPTED by the Rust implementation: $2"; fi; rm -rf "$b.st"; exit 0; fi
+    if [ "$c" = rust ]; then if if grep -q "^(import" "$2"; then { target/debug/ki check "$2" 2>&1 || echo ":severity error"; }; else target/debug/ki -s "$b.st" < "$2"; fi | grep -q ":severity error"; then :; else echo "ACCEPTED by the Rust implementation: $2"; fi; rm -rf "$b.st"; exit 0; fi
     msg=$("$out/$c" $t "$2" "$b" 2>&1); got=$?
     case "$got:$msg" in 1:*":severity error"*) echo refused;; *) echo "NOT REFUSED ($out/$c $t): $2 => $got $msg";; esac')
 refused=$(echo "$res" | grep -c '^refused$' || true); taken=$(echo "$res" | grep -cE '^(NOT REFUSED|ACCEPTED by)' || true)
@@ -119,7 +119,7 @@ echo "reports of asserts: $said as expected, $unsaid not"
 
 res=$(awk 'NF == 3 { print "rust:-", $1, $2, $3; print "kic1:arm64", $1, $2, $3; print "s3-arm64:arm64", $1, $2, $3; print "s3-riscv64:riscv64", $1, $2, $3; print "s3-x86_64:x86_64", $1, $2, $3 }' examples/kic-tests/proof/expected.txt |
   par 4 'c=${1%%:*}; t=${1#*:}; f=examples/kic-tests/proof/$4.ki; b=$out/t/proof-$c-$4
-    if [ "$c" = rust ]; then if target/debug/ki -s "$b.st" < "$f" 2>&1 | grep -q ":code E-"; then echo "REFUSED BY RUST: $f"; fi; rm -rf "$b.st"; exit 0; fi
+    if [ "$c" = rust ]; then if if grep -q "^(import" "$f"; then { target/debug/ki check "$f" 2>&1 || echo ":code E-(exit)"; }; else target/debug/ki -s "$b.st" < "$f" 2>&1; fi | grep -q ":code E-"; then echo "REFUSED BY RUST: $f"; fi; rm -rf "$b.st"; exit 0; fi
     got=$("$out/$c" $t "$f" "$b" stats 2>&1)
     if [ "$got" = "kic: checks $2, left out $3" ]; then echo proved; else echo "PROOF ($out/$c $t): $f => $got, expected $2 $3"; fi')
 proved=$(echo "$res" | grep -c '^proved$' || true); wrong=$(echo "$res" | grep -cE '^(PROOF|REFUSED BY RUST)' || true)

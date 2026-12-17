@@ -1,0 +1,4 @@
+; an error in the program after a module: the line is counted in the program
+(import tmod-b)
+
+(publish (defn main :in () :out (r u64) :eff () :body (tmod-b-g nope)))

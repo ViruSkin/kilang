@@ -1,0 +1,3 @@
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (defn rd :rgn (o) :in ((b (&! o (arr u8)))) :out (r u64) :eff (fs div) :body (loop ((i (the u64 0)) (s (the u64 0))) (if (> i 2) s (recur (+ i 1) (+ s (os-read 99 b 0 1)))))))
+(publish (defn main :in () :out (r u64) :eff (heap fs div (err oom)) :body (region g (let ((a (new-arr g 4 (the u8 0)))) (borrow! a q (- (rd q) (rd q)))))))

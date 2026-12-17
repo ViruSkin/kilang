@@ -3,5 +3,5 @@
             :code E-LIN-LOOP
             :severity error
             :line 19
-            :column 219
+            :column 224
             :msg "a is declared outside the loop and cannot be consumed inside it")))

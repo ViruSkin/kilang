@@ -2,5 +2,5 @@
 (publish (deftype hb :body (struct (b (own oom)) (k u64))))
 (publish (defn f :in ((e oom)) :out (r u64) :eff () :body 7))
 (publish (defn kic-main :in () :out (r u64) :eff (heap) :body
-  (try (region g (let ((a (new-arr g (the u64 100000000) (the u64 0)))) (len a)))
+  (try (region g (let ((a (new-arr g (the u64 200000000) (the u64 0)))) (len a)))
     (catch (e oom) (+ (f e) (match (h e 9) ((h b k) k)))))))

@@ -82,6 +82,27 @@ not stop. An abort exits with code 3, an error that `main` raises with code 1.
 
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program.
 
+### Modules
+
+`(import NAME ...)` at the top of a file takes the modules named: module `NAME` is the file `lib/NAME.ki`,
+looked for in the directory of the program and then in each directory above it (the nearest wins), and then as
+`NAME.ki` in each directory named by the environment variable `KI_LIB` (parted by `:`, in order). A module is a
+file like any other: `publish` forms, and imports of its own (looked for from the directory of the program too).
+Every module is taken once, after the modules it imports, and all of them before the program; then the program is
+checked as if their definitions were written above it. A name of a module is of `a-z`, `0-9` and `-`;
+definitions in a module are named with the module's name in front (`buf-put` in `buf`), for all names share one
+space. The externs a module uses are declared in it; the program may declare them again.
+
+~~~lisp
+(import buf fmt)
+(publish (defn main :in () :out (code u64) :eff (io) :body …))
+~~~
+
+`E-IMPORT-MISSING`: no such file. `E-IMPORT-CYCLE`: modules import each other. `E-IMPORT-SHAPE`: an import that
+names nothing, or a name with other characters. An error in a module is reported with its line in the module and,
+from `kic`, the field `:module NAME`. `import` is for files (`ki run`, `ki build`, `ki check`, `kic`), not for
+operations on a store.
+
 **The store.** Under the commands above, `ki` is a store of definitions that takes operations — `publish`,
 `run`, `prove`, the tree edits of section 8. `ki run` uses a store in memory; with `-s` it is a directory:
 
@@ -131,8 +152,9 @@ The order of the fields is fixed. `:out` names the result (`r`); it can be menti
 ### Number literals
 
 A number without an annotation takes its type from the place where it stands: `(+ x 1)`, an `if` branch
-when `:out` is known, a function argument. Where nothing tells the type — in `let`, in the initial value of `loop` — an
-annotation is needed: `(let ((n (the u64 5))) …)`, `(loop ((i (the u64 0))) …)`. Otherwise `E-TYPE-LITERAL`.
+when `:out` is known, a function argument, the other branch of an `if` when that one is of an integer type:
+`(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`. Where nothing tells the type — in `let`, in the initial
+value of `loop` — an annotation is needed: `(let ((n (the u64 5))) …)`, `(loop ((i (the u64 0))) …)`. Otherwise `E-TYPE-LITERAL`.
 Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(- a)`.
 
 ### Built-in operations
@@ -210,9 +232,12 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 ~~~
 
 - `get`, `set-at`, `len` work directly on `a` and do not consume it.
-- An array is passed to a function through `borrow` (an `&` parameter) or `borrow!` (an `&!` parameter). If you pass
-  `a` itself to an `&!` parameter, it is consumed (a unique borrow is used at most once),
-  and it cannot be used after that (`E-LIN-REUSE`); passing `&!` where `&` is expected is `E-TYPE-MISMATCH`.
+- An array is passed to a function through `borrow` (an `&` parameter) or `borrow!` (an `&!` parameter). A variable
+  `a` of an `&!` type passed itself to an `&!` parameter is lent for the call (an implicit reborrow, as in Rust): `a` is
+  usable again after it, also in a loop: `(do (fill a) (fill a))`, `(put a (put a 0 7) 9)`. It is consumed only if the
+  result of the call may hold the borrow (its `:out` is a reference or an array in the same region); after that
+  `a` is `E-LIN-REUSE`. One variable lent twice in one call, or lent while it is borrowed, is `E-LIN-BORROWED`;
+  passing `&!` where `&` is expected is `E-TYPE-MISMATCH`.
 - An index out of the array's bounds is an abort (unless `prove` has proved that it cannot happen).
 - An array of structs: `(get a i)` gives a copy of the element (a struct of numbers is copied); it is taken apart with `match`;
   `(set-at a i (point 1 2))` writes.
@@ -454,14 +479,25 @@ replaced as a whole (`set!`) or taken apart by `match`. From `c : (&! q state)` 
 `(len (. c mem))`, `(deref (. c n))`, `(set! (. c n) e)` work with the field in place and do not consume `c`. This way
 the state of a program — several tables and counters — is passed as one parameter.
 
-**Field as a value.** `(. c f)` of a unique borrow, taken as a value (in `let`, as a call argument),
-consumes `c`: otherwise one field could be uniquely borrowed twice. To pass a field to a function and
-keep `c`, it is reborrowed: `(borrow! c q (f (. q mem)))`. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
+**Replacing an array field.** `(set! (. c f) a)`, where `c : (&! r S)` and `f` is an array field of `S`, puts the
+array `a : (&! r (arr T))` of the same region `r` in the field (`a` is consumed); the old array stays in the region,
+unused, until the region ends. A function makes a larger array with `(new-arr r n x)` and `:eff ((alloc r) (err oom))`;
+this is how arrays grow (`lib/vec.ki`). Inside `(borrow! c q …)` the region of `q` is the borrow, not `r`: an array of
+`r` does not fit (`E-TYPE-MISMATCH`), and a function that allocates in its region cannot be given `q`
+(`E-EFF-UNDECLARED`) — pass `c` itself, it is lent to the call. A shared borrow cannot replace a field.
+
+**Field as a value.** `(. c f)` of a unique borrow, taken as a value (in `let`, as an argument where a
+value is asked for), consumes `c`: otherwise one field could be uniquely borrowed twice. Passed to an `&!`
+parameter, it is lent as `c` itself would be (see Arrays): `(bytes-copy a p e (. m keys) k)` keeps `m`, unless the
+result may hold the borrow; two fields of one `c` in one call are `E-LIN-BORROWED` (lent twice), for they could be
+the same. `(borrow! c q (f (. q mem)))` does the same explicitly. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
 
 **Reborrow.** `borrow`/`borrow!` of a variable that is itself a borrow gives
 a shorter borrow of the same place, not a pointer to a pointer: from `(&! r T)` one gets
 `(&! ρ T)` or `(& ρ T)`, from `(& r T)` — only `(& ρ T)`. This is how a unique borrow is passed to
-a function without losing it: `(borrow! buf q (put-le q 0 8 x))`.
+a function without losing it: `(borrow! buf q (put-le q 0 8 x))`; for a variable passed itself to an `&!`
+parameter this is done implicitly (see Arrays): `(put-le buf 0 8 x)`. A unique borrow given up on one branch of an
+`if` or `match` and only lent on another is gone after them (not `E-LIN-BRANCH`).
 
 **Regions in signatures** are written explicitly (`:rgn (r)`); inside bodies they are inferred. The
 "outlives" relation is inferred from the nesting of `region`/`borrow`.
@@ -739,7 +775,7 @@ The output of a check is a list of `diag`. The format is the same for all errors
 - `:fixes` are ready edit operations; the agent can apply any of them as is. The fixes are ordered from those that keep the contract to those that change it.
 - **Intended, not implemented yet:** for an unproved proof obligation, the implementation answers with the warning `W-PROOF-UNPROVED` with the fields `:kind`, `:goal`, `:known` (section 6), without `:fixes`, `:missing` and `:counterexample`.
 - `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
-- The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-STORE-*` (store conflicts).
+- The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-IMPORT-*` (modules of a file), `E-STORE-*` (store conflicts).
 - Errors do not cascade: a node with an error gets a hole type, and the rest is checked further.
 
 ---
@@ -1067,8 +1103,9 @@ cheap.
    compiling into memory and calling the result; replacing a function at run time (`slot`, section 9).
 3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
    code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.
-4. **Long-lived data.** A region is freed as a whole when it ends; long-running programs need growable arrays
-   and buffers, maps, string building, and a way to free what is no longer used.
+4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
+   (`lib/vec.ki`), but the old arrays stay until the region ends: long-running programs need a way to free what is
+   no longer used, and maps that grow.
 5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
    sockets — enough to write a server or a utility on Linux and so to try the language on real work.
 

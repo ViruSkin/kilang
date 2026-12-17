@@ -2,7 +2,7 @@
   :diags ((diag
             :code E-LIN-BRANCH
             :severity error
-            :line 11
-            :column 147
+            :line 10
+            :column 126
             :msg "z is consumed on some paths but not on others"
             :expected (consumed-on-every-path z))))

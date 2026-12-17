@@ -1,0 +1,21 @@
+; lib/bytes: ranges of an array of bytes
+(import bytes)
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((a (new-arr g 32 (the u8 0))) (c (new-arr g 8 (the u8 0))))
+      (let ((s "  ab,cd\nef ab"))
+        (do
+          (loop ((i (the u64 0))) (if (>= i (len s)) () (do (set-at a i (get s i)) (recur (+ i 1)))))
+          (let ((n (len s)))
+            (borrow a q
+              (+ (if (bytes-eq q 2 q 11 2) 1 0)
+              (+ (if (bytes-eq q 2 q 5 2) 100 0)
+              (+ (if (bytes-eq-str q 5 7 "cd") 2 0)
+              (+ (if (bytes-eq-str q 5 8 "cd") 100 0)
+              (+ (bytes-find q 0 n 44)
+              (+ (if (= (bytes-find q 0 n 63) n) 3 0)
+              (+ (bytes-skip-space q 0 n)
+              (+ (if (= (bytes-hash q 2 3) 12638187200555641996) 4 0)
+              (+ (borrow! c cq (bytes-copy q 2 7 cq 1))
+              (+ (* 10 (bytes-line q 12))
+                 (bytes-line-start q 12)))))))))))))))))))

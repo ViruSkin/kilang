@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-IMPORT-MISSING
+            :severity error
+            :line 2
+            :column 16
+            :msg "no module tmod-zz: there is no lib/NAME.ki in the directory of the program or one above it, nor NAME.ki in a directory of KI_LIB")))

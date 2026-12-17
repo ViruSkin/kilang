@@ -1,0 +1,2 @@
+kj: parse error: unfinished JSON term at line 1, column 5
+exit 5

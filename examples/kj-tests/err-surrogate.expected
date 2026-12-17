@@ -1,0 +1,2 @@
+kj: parse error: invalid surrogate pair escape at line 1, column 2
+exit 5

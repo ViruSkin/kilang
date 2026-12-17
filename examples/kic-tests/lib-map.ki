@@ -1,0 +1,23 @@
+; lib/map: 600 keys in a table of 1024 places, then one too many
+(import map bytes)
+(publish (defn key :rgn (k) :in ((b (&! k (arr u8))) (i u64)) :out (n u64) :eff ()
+  :body (do (set-at b 0 (the u8 107)) (set-at b 1 (cast% u8 (+ 48 (/ i 100)))) (set-at b 2 (cast% u8 (+ 48 (mod (/ i 10) 10)))) (set-at b 3 (cast% u8 (+ 48 (mod i 10)))) 4)))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((kb (new-arr g 4096 (the u8 0))) (sl (new-arr g 3072 (the u64 0))) (b (new-arr g 8 (the u8 0))))
+      (let ((m (new g (map kb 0 sl 0))))
+        (try
+          (do
+            (loop ((i (the u64 0))) (if (>= i 600) () (let ((n (key b i))) (do (borrow b q (map-put m q 0 n (* i 3))) (recur (+ i 1))))))
+            (let ((n (key b 77))) (borrow b q (map-put m q 0 n 1)))
+            (let ((ok (loop ((i (the u64 0)) (ok (the u64 0))) (if (>= i 600) ok (let ((n (key b i))) (recur (+ i 1) (+ ok (borrow b q (borrow m mq (if (= (map-get mq q 0 n 9) (if (= i 77) 1 (* i 3))) 1 0))))))))))
+              (let ((miss (borrow b q (borrow m mq (map-get mq q 0 3 12345)))))
+                (do
+                  (loop ((i (the u64 600))) (if (>= i 999) () (let ((n (key b i))) (do (borrow b q (map-put m q 0 n i)) (recur (+ i 1))))))
+                  0))))
+          (catch (e map-full)
+            (let ((c (match e ((map-full k) k))))
+              (let ((had (let ((n (key b 5))) (borrow b q (borrow m mq (map-has mq q 0 n))))))
+                (do
+                  (map-clear m)
+                  (+ (- c 700) (+ (if had 1 0) (* 2 (borrow m mq (map-count mq)))))))))))))))

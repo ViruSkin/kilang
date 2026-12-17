@@ -1,0 +1,5 @@
+; an array of another region cannot go into the field
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn grow :rgn (r) :in ((c (&! r st))) :out (u unit) :eff ((alloc r) (err oom)) :body (let ((b (new-arr r 8 (the u64 7)))) (set! (. c a) b))))
+(publish (defn bad :rgn (r q) :in ((c (&! r st)) (b (&! q (arr u64)))) :out (u unit) :eff () :body (set! (. c a) b)))
+(publish (defn main :in () :out (r u64) :eff () :body 0))

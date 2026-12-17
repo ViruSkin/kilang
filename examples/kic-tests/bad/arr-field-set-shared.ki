@@ -1,0 +1,3 @@
+; a shared borrow cannot replace the field
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((d (new-arr g 100000 (the u64 1)))) (let ((c (new g (st d 0)))) (let ((b (new-arr g 3 (the u64 2)))) (borrow c q (set! (. q a) b))))))))

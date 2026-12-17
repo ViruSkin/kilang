@@ -1,0 +1,3 @@
+(publish (defn same :rgn (o) :in ((b (&! o (arr u8)))) :out (r (&! o (arr u8))) :eff () :body b))
+(publish (defn wr :rgn (a) :in ((xs (&! a (arr u8))) (i u64)) :out (r u64) :eff () :body (+ i 1)))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u8 3))) (n (the u64 1))) (+ (if (= n 1) (len (same a)) (wr a 0)) (len a))))))

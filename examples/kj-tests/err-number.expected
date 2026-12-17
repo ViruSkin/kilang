@@ -1,0 +1,2 @@
+kj: error: Cannot index object with number (0)
+exit 5

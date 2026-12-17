@@ -38,8 +38,10 @@ Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilan
 your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.3.0/ki-0.3.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.3.0-x86_64-linux/ki ~/.local/bin/ki
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.4.0/ki-0.4.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.4.0-x86_64-linux/ki ki-0.4.0-x86_64-linux/kic ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.4.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 ki --version
 ~~~
 
@@ -58,7 +60,11 @@ ki check examples/echo.ki              # only check
 ~~~
 
 A program is a file of `(publish …)` definitions with a `main` that takes no parameters and returns the exit
-code; input and output go through a few external functions (SPEC.md, section 0, "Running").
+code; input and output go through a few external functions (SPEC.md, section 0, "Running"). A file takes
+modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the program or one above it, or
+`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — an output buffer, numbers as text,
+ranges of bytes, a table, arrays that grow — are
+listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, is written with them.
 
 Under these commands `ki` is a store of definitions that takes operations:
 
@@ -167,6 +173,7 @@ sh conformance/cli.sh target/debug/ki                    # ki run / build / chec
 
 - Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products, struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
 - `slot`, mutual recursion (groups), effect row variables.
+- Modules have no name spaces of their own (a name says its module: `buf-put`); `import` works for files, not for operations on a store; a release does not install `lib/` yet.
 - Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.
 - The "outlives" relation between regions beyond the check on leaving the scope; aliases when taking a field through `&!` are not tracked.
 - The hash is BLAKE2b-256 instead of BLAKE3.

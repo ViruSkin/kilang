@@ -1,0 +1,27 @@
+# name, then the arguments before the file; NAME.json is the input, NAME.expected what kj writes (out, then err) and its exit code
+basic
+empty
+compact -c
+strings
+lone-low
+numbers -c
+dup-keys -c
+dup-escaped -c
+many
+path-key .a.b
+path-index .a.b[1]
+path-neg .[-1]
+path-out .[9]
+path-null .x.y[2]
+path-missing .nope
+path-dup .a
+path-each .n
+err-index .a.b
+err-number .[0]
+err-trailing
+err-colon
+err-control
+err-unfinished
+err-after
+err-surrogate
+empty-input

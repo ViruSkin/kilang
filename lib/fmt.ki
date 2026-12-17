@@ -1,0 +1,62 @@
+; fmt: numbers written as text into a buf, and read back from bytes.
+
+(import buf bytes)
+
+(publish (deftype fmt-bad :doc "bytes that are not a number, or one that does not fit: where the reading stopped" :body (struct (at u64))))
+
+(publish (defn fmt-u64
+  :doc "Add the decimal digits of v."
+  :rgn (r) :in ((b (&! r buf)) (v u64)) :out (u unit) :eff (fs div)
+  :body
+  (let ((top (loop ((t (the u64 1))) (if (> t (/ v 10)) t (recur (* t 10))))))
+    (loop ((t top)) (if (= t 0) () (do (buf-put b (+ 48 (mod (/ v t) 10))) (recur (/ t 10))))))))
+
+(publish (defn fmt-i64
+  :doc "Add v in decimal, with a - if it is below 0."
+  :rgn (r) :in ((b (&! r buf)) (v i64)) :out (u unit) :eff (fs div)
+  :body (if (< v -1) (do (buf-put b 45) (fmt-u64 b (+ (cast u64 (- -1 v)) 1)))
+          (if (= v -1) (buf-str b "-1") (fmt-u64 b (cast u64 v))))))
+
+(publish (defn fmt-pad
+  :doc "Add the decimal digits of v, with the byte c (48 for 0, 32 for a space) before them to make at least w bytes."
+  :rgn (r) :in ((b (&! r buf)) (v u64) (w u64) (c u64)) :out (u unit) :eff (fs div)
+  :body
+  (let ((n (loop ((t v) (n (the u64 1))) (if (< t 10) n (recur (/ t 10) (+ n 1))))))
+    (do (if (< n w) (buf-repeat b c (- w n)) ()) (fmt-u64 b v)))))
+
+(publish (defn fmt-hex-digit :doc "The byte of the hex digit h (0-15), small letters." :in ((h u64)) :out (c u64) :eff () :body (if (< h 10) (+ h 48) (+ h 87))))
+
+(publish (defn fmt-hex
+  :doc "Add v in hex, small letters, no 0x before it."
+  :rgn (r) :in ((b (&! r buf)) (v u64)) :out (u unit) :eff (fs div)
+  :body
+  (let ((sh (loop ((s (the u64 60))) (if (or (= s 0) (!= (bit-and (shr v s) 15) 0)) s (recur (- s 4))))))
+    (loop ((s sh)) (do (buf-put b (fmt-hex-digit (bit-and (shr v s) 15))) (if (= s 0) () (recur (- s 4))))))))
+
+(publish (defn fmt-parse-u64
+  :doc "The number written in decimal digits a[p..e), all of them digits and at least one."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div (err fmt-bad))
+  :body
+  (if (>= p e) (raise (fmt-bad p))
+    (loop ((i p) (v (the u64 0)))
+      (if (>= i e) v
+        (let ((c (bytes-at a i)))
+          (if (not (bytes-is-digit c)) (raise (fmt-bad i))
+            (if (> v (/ (- 18446744073709551615 (- c 48)) 10)) (raise (fmt-bad i))
+              (recur (+ i 1) (+ (* v 10) (- c 48)))))))))))
+
+(publish (defn fmt-parse-i64
+  :doc "The number a[p..e): decimal digits, a - before them for one below 0."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r i64) :eff (div (err fmt-bad))
+  :body
+  (if (and (< p e) (= (bytes-at a p) 45))
+    (let ((m (fmt-parse-u64 a (+ p 1) e)))
+      (if (> m 9223372036854775808) (raise (fmt-bad p))
+        (if (= m 9223372036854775808) -9223372036854775808 (- 0 (cast i64 m)))))
+    (let ((m (fmt-parse-u64 a p e)))
+      (if (> m 9223372036854775807) (raise (fmt-bad p)) (cast i64 m))))))
+
+(publish (defn fmt-digits-end
+  :doc "Where the decimal digits that start at p in a end (p if there are none), at most up to e."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (if (and (< i e) (bytes-is-digit (bytes-at a i))) (recur (+ i 1)) i))))

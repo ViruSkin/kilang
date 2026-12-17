@@ -1,0 +1,53 @@
+; bytes: arrays of bytes, read in place. A range is given by where it starts and where it ends (p, e: the
+; bytes p .. e-1); what lies past the end of the array is not read.
+
+(publish (defn bytes-is-digit :doc "Is c an ASCII digit?" :in ((c u64)) :out (r bool) :eff () :body (and (>= c 48) (<= c 57))))
+(publish (defn bytes-is-space :doc "Is c a space, a tab, a carriage return or a newline?" :in ((c u64)) :out (r bool) :eff () :body (or (= c 32) (= c 9) (= c 13) (= c 10))))
+(publish (defn bytes-is-alpha :doc "Is c an ASCII letter?" :in ((c u64)) :out (r bool) :eff () :body (or (and (>= c 97) (<= c 122)) (and (>= c 65) (<= c 90)))))
+(publish (defn bytes-lower :doc "c with an ASCII capital made small." :in ((c u64)) :out (r u64) :eff () :body (if (and (>= c 65) (<= c 90)) (+ c 32) c)))
+
+(publish (defn bytes-at
+  :doc "The byte at i, or 256 past the end of a."
+  :rgn (s) :in ((a (& s (arr u8))) (i u64)) :out (r u64) :eff ()
+  :body (if (< i (len a)) (cast u64 (get a i)) 256)))
+
+(publish (defn bytes-eq
+  :doc "Are the n bytes of a from ap those of b from bp?"
+  :rgn (s t) :in ((a (& s (arr u8))) (ap u64) (b (& t (arr u8))) (bp u64) (n u64)) :out (r bool) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i n) true (if (and (< (+ ap i) (len a)) (< (+ bp i) (len b)) (= (get a (+ ap i)) (get b (+ bp i)))) (recur (+ i 1)) false)))))
+
+(publish (defn bytes-eq-str
+  :doc "Are the bytes a[p..e) the string s?"
+  :rgn (s t) :in ((a (& s (arr u8))) (p u64) (e u64) (w (& t str))) :out (r bool) :eff (div)
+  :body (if (!= (- e (if (< p e) p e)) (len w)) false
+          (loop ((i (the u64 0))) (if (>= i (len w)) true (if (and (< (+ p i) (len a)) (= (get a (+ p i)) (get w i))) (recur (+ i 1)) false))))))
+
+(publish (defn bytes-find
+  :doc "Where the first byte c is in a[p..e); e if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64) (c u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (if (>= i e) e (if (= (bytes-at a i) c) i (recur (+ i 1)))))))
+
+(publish (defn bytes-skip-space
+  :doc "Where the first byte of a[p..e) that is not a space (bytes-is-space) is; e if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (if (>= i e) e (if (bytes-is-space (bytes-at a i)) (recur (+ i 1)) i)))))
+
+(publish (defn bytes-hash
+  :doc "FNV-1a (64 bits) of the bytes a[p..e)."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (loop ((i p) (h (the u64 14695981039346656037))) (if (or (>= i e) (>= i (len a))) h (recur (+ i 1) (*% (bit-xor h (cast u64 (get a i))) 1099511628211))))))
+
+(publish (defn bytes-copy
+  :doc "Copy the bytes src[p..e) into dst from at, as far as dst goes. Result: where they end in dst."
+  :rgn (s d) :in ((src (& s (arr u8))) (p u64) (e u64) (dst (&! d (arr u8))) (at u64)) :out (r u64) :eff (div)
+  :body (loop ((i p) (o at)) (if (or (>= i e) (>= i (len src)) (>= o (len dst))) o (do (set-at dst o (get src i)) (recur (+ i 1) (+ o 1)))))))
+
+(publish (defn bytes-line
+  :doc "The line (from 1) of a that the offset pos is in; the column is (- pos (bytes-line-start a pos)) + 1."
+  :rgn (s) :in ((a (& s (arr u8))) (pos u64)) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 0)) (n (the u64 1))) (if (or (>= i pos) (>= i (len a))) n (recur (+ i 1) (if (= (get a i) 10) (+ n 1) n))))))
+
+(publish (defn bytes-line-start
+  :doc "Where the line that the offset pos is in starts."
+  :rgn (s) :in ((a (& s (arr u8))) (pos u64)) :out (r u64) :eff (div)
+  :body (loop ((i (if (< pos (len a)) pos (len a)))) (if (= i 0) 0 (if (= (get a (- i 1)) 10) i (recur (- i 1)))))))

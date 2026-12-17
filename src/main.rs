@@ -5,6 +5,7 @@
 //!   ki [-s STORE_DIR] [OP ...]  operations on a store (read from stdin when none are given)
 mod check;
 mod compile;
+mod import;
 mod macros;
 mod ops;
 mod schema;
@@ -96,9 +97,40 @@ fn program(args: &[String]) -> i32 {
             return 1;
         }
     };
+    // the modules it imports come first, each once
+    let (names, ops_list) = match import::split(ops_list) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("ki: {}: {}", file, e);
+            return 1;
+        }
+    };
+    let dir = std::path::Path::new(file).parent().unwrap_or(std::path::Path::new("")).to_path_buf();
+    let mods = match import::load(&dir, &names) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("ki: {}: {}", file, e);
+            return 1;
+        }
+    };
     let mut s = ops::Session::new(store::Store::new(None).expect("a store in memory"));
-    // every operation of the file; a definition that is refused stops here, warnings are shown
     let mut failed = false;
+    for m in &mods {
+        for op in &m.ops {
+            let r = s.run(op);
+            let bad = r.head() == Some("rejected") || (op.head() == Some("publish") && field(&r, ":bound").map_or(true, |b| b.items().is_empty()));
+            let quiet = op.head() == Some("publish") && r.head() == Some("result") && field(&r, ":diags").map_or(true, |d| d.items().is_empty());
+            if bad || !quiet {
+                eprintln!("ki: in module {} ({}):\n{}", m.name, m.path.display(), s.text(&r));
+            }
+            failed = failed || bad;
+        }
+    }
+    if failed {
+        eprintln!("ki: a module that {} imports has errors", file);
+        return 1;
+    }
+    // every operation of the file; a definition that is refused stops here, warnings are shown
     for op in &ops_list {
         let r = s.run(op);
         let quiet = op.head() == Some("publish")

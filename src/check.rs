@@ -521,6 +521,8 @@ pub struct Checker<'a> {
     arr_rgn: Option<Tree>,
     /// set by `place` for a field access that is used where it stands (get, set-at, len, deref, set!, another field)
     dot_in_place: bool,
+    /// a field of a unique borrow is being lent to a call (call): it does not use up the borrow it is taken from
+    dot_lend: bool,
     frames: Vec<Frame>,
     loops: Vec<Loop>,
     effs: Vec<(Tree, Path)>,
@@ -567,6 +569,7 @@ impl<'a> Checker<'a> {
             dead: false,
             arr_rgn: None,
             dot_in_place: false,
+            dot_lend: false,
             frames: vec![],
             loops: vec![],
             effs: vec![],
@@ -1139,7 +1142,11 @@ impl<'a> Checker<'a> {
             for vid in 0..pre.0.len() {
                 let (a, b) = (base[vid].moved(), sn.0[vid].moved());
                 if a != b {
-                    msgs.push(vid);
+                    // a unique borrow may be given up on one path and lent or left on another: after the branches it is gone
+                    let vt = self.vars[vid].ty.clone();
+                    if self.prune(&vt).head() != Some("&!") {
+                        msgs.push(vid);
+                    }
                     if b {
                         base[vid] = sn.0[vid].clone();
                     }
@@ -1675,8 +1682,64 @@ impl<'a> Checker<'a> {
                 self.unify(&ret, h);
             }
         }
+        // a variable that is a unique borrow, given where a unique borrow is asked for, is lent for the call: it is not
+        // consumed (as if the call were inside (borrow! v q ...)); it is checked after the other arguments, which may use it
+        let mut lent: Vec<(usize, usize)> = vec![];
         for ((i, a), pt) in args.iter().zip(params.iter()) {
+            if !self.spec {
+                if let Some(vid) = env.var_of(a) {
+                    let vt = self.vars[vid].ty.clone();
+                    if self.prune(&vt).head() == Some("&!") && self.prune(pt).head() == Some("&!") {
+                        // its type now, in its place (it may tell the type parameters the other arguments need)
+                        let ap = pj(p, &[*i]);
+                        if !self.unify(&vt, pt) {
+                            self.mismatch(&ap, pt, &vt, "type mismatch");
+                        }
+                        lent.push((*i, vid));
+                        continue;
+                    }
+                }
+                // a field (of a field ...) of such a variable is lent the same way: the variable is
+                let mut root = a;
+                while root.head() == Some(".") {
+                    root = root.at(1);
+                }
+                if a.head() == Some(".") {
+                    if let Some(vid) = env.var_of(root) {
+                        let vt = self.vars[vid].ty.clone();
+                        if self.prune(&vt).head() == Some("&!") && self.prune(pt).head() == Some("&!") {
+                            self.dot_lend = true;
+                            self.check(a, &pj(p, &[*i]), env, pt, false);
+                            self.dot_lend = false;
+                            lent.push((*i, vid));
+                            continue;
+                        }
+                    }
+                }
+            }
             self.check(a, &pj(p, &[*i]), env, pt, false);
+        }
+        for (k, &(i, vid)) in lent.iter().enumerate() {
+            let ap = pj(p, &[i]);
+            let (name, t) = (self.vars[vid].name.clone(), self.vars[vid].ty.clone());
+            if lent[..k].iter().any(|x| x.1 == vid) {
+                self.d("E-LIN-BORROWED", &ap, &format!("{} is lent twice in one call", name), Dg::new());
+                continue;
+            }
+            match self.state[vid].clone() {
+                St::Moved(at) => {
+                    self.d("E-LIN-REUSE", &ap, &format!("{} was already consumed", name),
+                           Dg::new().exp(list(vec![s("consumed-once"), s(&name)])).rel(&at));
+                    continue;
+                }
+                St::Locked(_) => {
+                    self.d("E-LIN-BORROWED", &ap, &format!("{} is borrowed here and cannot be used", name), Dg::new());
+                    continue;
+                }
+                St::Live => {}
+            }
+            self.types.insert(ap.clone(), t.clone());
+            self.ctxs.insert(ap.clone(), (env.clone(), self.state.clone()));
         }
         // a type parameter stands only for types of its universe: the body was checked for those
         if !self.spec {
@@ -1704,6 +1767,15 @@ impl<'a> Checker<'a> {
         }
         if !proof && !self.spec {
             self.calls.insert(p.to_vec(), CallRec { target: c.target, params: c.params, ret: c.ret, effs: c.effs, rgns: c.rtvs, gens: c.gens });
+        }
+        // a result that may hold a borrow of the region lent: the borrow is not given back, it is consumed (as before lending)
+        for &(i, vid) in &lent {
+            let vt = self.prune(&self.vars[vid].ty.clone());
+            let r = self.prune(vt.at(1));
+            let rr = self.resolve(&ret);
+            if r.s().map_or(true, |n| self.mentions(&rr, n)) && self.state[vid] == St::Live {
+                self.use_var(vid, &pj(p, &[i]), false);
+            }
         }
         ret
     }
@@ -1844,6 +1916,23 @@ impl<'a> Checker<'a> {
     fn f_if(&mut self, e: &Tree, p: P, env: &Env, hint: Option<&Tree>, tail: bool) -> Tree {
         self.check(e.at(1), &pj(p, &[1]), env, &s("bool"), false);
         let pre = self.snap();
+        // (if c 0 x) where nothing asks for a type: the integer written out takes the type of the other branch, if that is an
+        // integer type (as an operand of + does)
+        let free = hint.map_or(true, |h| self.is_tv(h));
+        if free && matches!(e.at(2), Tree::Int(_)) && !matches!(e.at(3), Tree::Int(_) | Tree::Float(_)) {
+            let b = self.infer(e.at(3), &pj(p, &[3]), env, hint, tail);
+            let sb = self.snap();
+            self.restore(&pre);
+            let pb = self.prune(&b);
+            let int_b = pb.s().map_or(false, |n| int_range(n).is_some());
+            let a = self.infer(e.at(2), &pj(p, &[2]), env, if int_b { Some(&pb) } else { hint }, tail);
+            let sa = self.snap();
+            self.merge(&pre, vec![sa, sb], p);
+            if !self.unify(&a, &b) {
+                self.mismatch(&pj(p, &[3]), &a, &b, "branches of if have different types");
+            }
+            return if self.prune(&a).is("never") { b } else { a };
+        }
         let a = self.infer(e.at(2), &pj(p, &[2]), env, hint, tail);
         let sa = self.snap();
         self.restore(&pre);
@@ -2148,7 +2237,7 @@ impl<'a> Checker<'a> {
     }
 
     fn f_set(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
-        let (k, _, inner) = self.borrowed(e.at(1), &pj(p, &[1]), env, "set!");
+        let (k, r0, inner) = self.borrowed(e.at(1), &pj(p, &[1]), env, "set!");
         let inner = match inner {
             Some(x) => x,
             None => {
@@ -2158,6 +2247,14 @@ impl<'a> Checker<'a> {
         };
         if k.as_deref() != Some("&!") {
             self.d("E-TYPE-MISMATCH", &pj(p, &[1]), "set! needs a unique borrow", Dg::new().exp(st("(&! region T)")));
+        }
+        // a field that is an array takes another array of the region of the struct: the old one stays in the region,
+        // unused, until the region ends (this is how an array in a struct grows)
+        let inner = self.prune(&inner);
+        if e.at(1).head() == Some(".") && inner.head() == Some("arr") && k.as_deref() == Some("&!") {
+            let want = list(vec![s("&!"), r0.unwrap_or_else(|| self.fresh()), inner.clone()]);
+            self.check(e.at(2), &pj(p, &[2]), env, &want, false);
+            return s("unit");
         }
         if self.univ(&inner) != "val" {
             let f = self.untype(&inner);
@@ -2172,7 +2269,7 @@ impl<'a> Checker<'a> {
         let (k, r, inner) = self.borrowed(e.at(1), &pj(p, &[1]), env, "field access");
         // a unique borrow of a field taken as a value uses up the borrow it was taken from: otherwise the same
         // field could be borrowed uniquely twice
-        if !in_place && !self.spec && k.as_deref() == Some("&!") {
+        if !in_place && !self.dot_lend && !self.spec && k.as_deref() == Some("&!") {
             // the variable the chain of fields starts from: (. (. q p) y) borrows q as (. q p) does
             let mut root = e.at(1);
             while root.head() == Some(".") {

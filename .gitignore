@@ -1,4 +1,4 @@
-# build output
+# build output (also of the Rust projects under experiment/runs)
 target/
 # a local store made by trying things out: ki -s .ki
 /.ki/

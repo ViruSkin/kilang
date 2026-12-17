@@ -1,0 +1,525 @@
+; kj: a small jq, written in Ki. Reads JSON values and prints them back as jq does (two-space indents, or
+; with -c on one line), or what a path picks out of each of them.
+;   kj [-c] [PATH] [FILE]      PATH: . .key .key[2] .[-1] ...   FILE: or the standard input
+; Exit: 0; 2 the command line or the file; 5 JSON that cannot be read, or a path that does not fit the value.
+; Unlike jq, only JSON as RFC 8259 has it is read (no 01, 1., NaN); a path key may be any name of letters, digits, _ and
+; non-ASCII bytes.
+; Build: kic x86_64 examples/kj.ki kj   (or ki build examples/kj.ki)
+
+(import buf fmt bytes vec)
+
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+
+(publish (deftype jerr :doc "JSON that cannot be read: the offset, and what is wrong (see parse-msg)" :body (struct (at u64) (what u64))))
+(publish (deftype perr :doc "a path step that does not fit the value: the kind of the value, the step (0: a key, 1: an index) and where its key or number starts in the path" :body (struct (kind u64) (step u64) (at u64))))
+
+; ---- the tape: one u64 per value, kind | start << 3 | end << 33. Kinds: 1 null, 2 false, 3 true, 4 number,
+; 5 string, 6 array, 7 object. For a scalar, end is the offset after its text; for an array or an object, the
+; tape index after its last member (so a container is skipped in one step).
+
+(publish (defn t-kind :in ((v u64)) :out (k u64) :eff () :body (bit-and v 7)))
+(publish (defn t-start :in ((v u64)) :out (s u64) :eff () :body (bit-and (shr v 3) 1073741823)))
+(publish (defn t-end :in ((v u64)) :out (e u64) :eff () :body (shr v 33)))
+
+(publish (defn skip
+  :doc "The tape index after the value at i."
+  :rgn (t) :in ((tp (& t (arr u64))) (i u64)) :out (r u64) :eff ()
+  :body (let ((v (get tp i))) (if (>= (t-kind v) 6) (t-end v) (+ i 1)))))
+
+; ---- reading
+
+(publish (defn byte-at
+  :doc "The byte at p, or 256 past the end."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (b u64) :eff ()
+  :body (if (and (< p n) (< p (len src))) (cast u64 (get src p)) 256)))
+
+(publish (defn hex-val :in ((b u64)) :out (v u64) :eff ()
+  :body (if (bytes-is-digit b) (- b 48) (if (and (>= b 97) (<= b 102)) (- b 87) (if (and (>= b 65) (<= b 70)) (- b 55) 16)))))
+
+(publish (defn hex4
+  :doc "The four hex digits at p, or 65536 if they are not."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (v u64) :eff (div)
+  :body (loop ((i (the u64 0)) (v (the u64 0)))
+          (if (>= i 4) v
+            (let ((h (hex-val (byte-at src n (+ p i)))))
+              (if (> h 15) 65536 (recur (+ i 1) (+ (* v 16) h))))))))
+
+(publish (defn scan-str
+  :doc "The offset after the string that starts (with its quote) at p."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (q u64) :eff (div (err jerr))
+  :body (loop ((q (+ p 1)))
+          (let ((b (byte-at src n q)))
+            (if (= b 256) (raise (jerr q 1))
+            (if (= b 34) (+ q 1)
+            (if (< b 32) (raise (jerr q 9))
+            (if (= b 92)
+              (let ((e (byte-at src n (+ q 1))))
+                (if (or (= e 34) (= e 92) (= e 47) (= e 98) (= e 102) (= e 110) (= e 114) (= e 116)) (recur (+ q 2))
+                (if (= e 117)
+                  (let ((h (hex4 src n (+ q 2))))
+                    (if (> h 65535) (raise (jerr q 11))
+                    (if (and (>= h 55296) (< h 56320))
+                      ; a high surrogate: a low one must follow
+                      (if (and (= (byte-at src n (+ q 6)) 92) (= (byte-at src n (+ q 7)) 117))
+                        (let ((l (hex4 src n (+ q 8))))
+                          (if (and (>= l 56320) (< l 57344)) (recur (+ q 12)) (raise (jerr q 12))))
+                        (raise (jerr q 12)))
+                      (recur (+ q 6)))))
+                  (raise (jerr q 10)))))
+              (recur (+ q 1))))))))))
+
+(publish (defn scan-digits :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (q u64) :eff (div)
+  :body (loop ((q p)) (if (bytes-is-digit (byte-at src n q)) (recur (+ q 1)) q))))
+
+(publish (defn scan-num
+  :doc "The offset after the number that starts at p: -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?"
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (q u64) :eff (div (err jerr))
+  :body
+  (let ((a (if (= (byte-at src n p) 45) (+ p 1) p)))
+    (let ((b (if (= (byte-at src n a) 48) (+ a 1)
+               (if (bytes-is-digit (byte-at src n a)) (scan-digits src n a) (raise (jerr a 8))))))
+      (let ((c (if (= (byte-at src n b) 46)
+                 (let ((c1 (scan-digits src n (+ b 1)))) (if (= c1 (+ b 1)) (raise (jerr c1 8)) c1))
+                 b)))
+        (let ((e (byte-at src n c)))
+          (if (or (= e 101) (= e 69))
+            (let ((d (if (or (= (byte-at src n (+ c 1)) 43) (= (byte-at src n (+ c 1)) 45)) (+ c 2) (+ c 1))))
+              (let ((d1 (scan-digits src n d))) (if (= d1 d) (raise (jerr d1 8)) d1)))
+            c)))))))
+
+(publish (defn scan-word
+  :doc "The offset after the word w (true, false or null) at p."
+  :rgn (s a) :in ((src (& s (arr u8))) (n u64) (p u64) (w (& a str))) :out (q u64) :eff (div (err jerr))
+  :body (loop ((i (the u64 0)))
+          (if (>= i (len w)) (+ p i)
+            (if (= (byte-at src n (+ p i)) (cast u64 (get w i))) (recur (+ i 1)) (raise (jerr (+ p i) 7)))))))
+
+(publish (defn scan-scalar
+  :doc "The offset after the scalar that starts at p with byte b."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64) (b u64)) :out (q u64) :eff (div (err jerr))
+  :body (if (= b 34) (scan-str src n p)
+        (if (= b 116) (scan-word src n p "true")
+        (if (= b 102) (scan-word src n p "false")
+        (if (= b 110) (scan-word src n p "null")
+        (if (or (= b 45) (bytes-is-digit b)) (scan-num src n p)
+          (raise (jerr p 2)))))))))
+
+(publish (defn scalar-kind :in ((b u64)) :out (k u64) :eff ()
+  :body (if (= b 34) 5 (if (= b 116) 3 (if (= b 102) 2 (if (= b 110) 1 4))))))
+
+(publish (defn parse
+  :doc "Read one JSON value that starts at p0 (not white space) into the tape; the offset after it. States: 0 a value, 1 a value or ], 2 a key, 3 a key or }, 4 the colon, 5 after a member. st holds the tape indices of the open arrays and objects."
+  :rgn (s t k) :in ((src (& s (arr u8))) (n u64) (p0 u64) (tp (&! t (arr u64))) (st (&! k (arr u64)))) :out (r u64) :eff (div (err jerr))
+  :body
+  (loop ((p p0) (c (the u64 0)) (d (the u64 0)) (s (the u64 0)))
+    (let ((b (byte-at src n p)))
+      (if (= b 256) (raise (jerr p 1))
+      (if (bytes-is-space b) (recur (+ p 1) c d s)
+      (if (= s 5)
+        (if (= d 0) (raise (jerr p 2))
+          (let ((top (get st (- d 1))))
+            (let ((kd (t-kind (get tp top))))
+              (if (= b 44) (recur (+ p 1) c d (if (= kd 6) 0 2))
+                (if (or (and (= b 93) (= kd 6)) (and (= b 125) (= kd 7)))
+                  (do
+                    (set-at tp top (bit-or (bit-and (get tp top) 8589934591) (shl c 33)))
+                    (if (= d 1) (+ p 1) (recur (+ p 1) c (- d 1) 5)))
+                  (raise (jerr p (if (= kd 6) 3 4))))))))
+      (if (= s 4) (if (= b 58) (recur (+ p 1) c d 0) (raise (jerr p 6)))
+      (if (and (= s 1) (= b 93)) (recur p c d 5)
+      (if (and (= s 3) (= b 125)) (recur p c d 5)
+      (if (>= c (len tp)) (raise (jerr p 14))
+      (if (and (>= s 2) (!= b 34)) (raise (jerr p 5))
+      (if (or (= b 91) (= b 123))
+        (if (>= d (len st)) (raise (jerr p 13))
+          (do
+            (set-at tp c (bit-or (if (= b 91) 6 7) (shl p 3)))
+            (set-at st d c)
+            (recur (+ p 1) (+ c 1) (+ d 1) (if (= b 91) 1 3))))
+        (let ((q (scan-scalar src n p b)))
+          (do
+            (set-at tp c (bit-or (bit-or (scalar-kind b) (shl p 3)) (shl q 33)))
+            (if (= d 0) q (recur q (+ c 1) d (if (= s 0) 5 (if (= s 1) 5 4)))))))))))))))))))
+
+(publish (defn parse-msg
+  :doc "What is wrong, by the code of a jerr."
+  :in ((w u64)) :out (s (& static str)) :eff ()
+  :body (if (= w 1) "unfinished JSON term" (if (= w 2) "expected a value" (if (= w 3) "expected , or ] in an array"
+        (if (= w 4) "expected , or } in an object" (if (= w 5) "object keys must be strings" (if (= w 6) "expected : after an object key"
+        (if (= w 7) "invalid literal" (if (= w 8) "invalid number" (if (= w 9) "control characters from U+0000 through U+001F must be escaped"
+        (if (= w 10) "invalid escape" (if (= w 11) "invalid \\u escape" (if (= w 12) "invalid surrogate pair escape"
+        (if (= w 13) "exceeds depth limit for parsing" "the value is too large")))))))))))))))
+
+; ---- writing: an output buffer ob, filled up to op, written out when full
+
+(publish (defn indent
+  :doc "A new line, then two spaces for each level."
+  :rgn (o) :in ((out (&! o buf)) (d u64)) :out (u unit) :eff (fs div)
+  :body (do (buf-put out 10) (buf-repeat out 32 (* 2 d)))))
+
+(publish (defn esc
+  :doc "A backslash and the byte c."
+  :rgn (o) :in ((out (&! o buf)) (c u64)) :out (u unit) :eff (fs div)
+  :body (do (buf-put out 92) (buf-put out c))))
+
+(publish (defn emit-cp
+  :doc "The code point cp inside a string, escaped as jq does."
+  :rgn (o) :in ((out (&! o buf)) (cp u64)) :out (u unit) :eff (fs div)
+  :body (if (= cp 34) (esc out 34)
+        (if (= cp 92) (esc out 92)
+        (if (= cp 8) (esc out 98)
+        (if (= cp 12) (esc out 102)
+        (if (= cp 10) (esc out 110)
+        (if (= cp 13) (esc out 114)
+        (if (= cp 9) (esc out 116)
+        (if (or (< cp 32) (= cp 127))
+          (do (esc out 117) (buf-str out "00") (buf-put out (fmt-hex-digit (shr cp 4))) (buf-put out (fmt-hex-digit (bit-and cp 15))))
+        (if (< cp 128) (buf-put out cp)
+        (if (< cp 2048) (do (buf-put out (bit-or 192 (shr cp 6))) (buf-put out (bit-or 128 (bit-and cp 63))))
+        (if (< cp 65536)
+          (do (buf-put out (bit-or 224 (shr cp 12))) (buf-put out (bit-or 128 (bit-and (shr cp 6) 63))) (buf-put out (bit-or 128 (bit-and cp 63))))
+          (do (buf-put out (bit-or 240 (shr cp 18))) (buf-put out (bit-or 128 (bit-and (shr cp 12) 63))) (buf-put out (bit-or 128 (bit-and (shr cp 6) 63))) (buf-put out (bit-or 128 (bit-and cp 63)))))))))))))))))
+
+(publish (defn is-cont :in ((b u64)) :out (r bool) :eff () :body (and (>= b 128) (< b 192))))
+
+(publish (defn str-next
+  :doc "The next code point of a string at p (an escape, or UTF-8; what is not valid is U+FFFD, one byte), packed: cp | the offset after it << 22."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (r u64) :eff (div)
+  :body
+  (let ((b (byte-at src n p)))
+    (if (= b 92)
+      (let ((e (byte-at src n (+ p 1))))
+        (if (= e 117)
+          (let ((h (hex4 src n (+ p 2))))
+            (if (and (>= h 55296) (< h 56320) (= (byte-at src n (+ p 6)) 92) (= (byte-at src n (+ p 7)) 117))
+              (let ((l (hex4 src n (+ p 8))))
+                (if (and (>= l 56320) (< l 57344))
+                  (bit-or (+ 65536 (+ (shl (- h 55296) 10) (- l 56320))) (shl (+ p 12) 22))
+                  (bit-or 65533 (shl (+ p 6) 22))))
+              (if (and (>= h 55296) (< h 57344)) (bit-or 65533 (shl (+ p 6) 22)) (bit-or (bit-and h 65535) (shl (+ p 6) 22)))))
+          (bit-or (if (= e 98) 8 (if (= e 102) 12 (if (= e 110) 10 (if (= e 114) 13 (if (= e 116) 9 e))))) (shl (+ p 2) 22))))
+    (if (< b 128) (bit-or b (shl (+ p 1) 22))
+    (let ((c1 (byte-at src n (+ p 1))) (c2 (byte-at src n (+ p 2))) (c3 (byte-at src n (+ p 3))))
+      (if (and (>= b 194) (<= b 223) (is-cont c1))
+        (bit-or (bit-or (shl (bit-and b 31) 6) (bit-and c1 63)) (shl (+ p 2) 22))
+      (if (and (>= b 224) (<= b 239) (is-cont c1) (is-cont c2) (or (!= b 224) (>= c1 160)) (or (!= b 237) (< c1 160)))
+        (bit-or (bit-or (shl (bit-and b 15) 12) (bit-or (shl (bit-and c1 63) 6) (bit-and c2 63))) (shl (+ p 3) 22))
+      (if (and (>= b 240) (<= b 244) (is-cont c1) (is-cont c2) (is-cont c3) (or (!= b 240) (>= c1 144)) (or (!= b 244) (< c1 144)))
+        (bit-or (bit-or (shl (bit-and b 7) 18) (bit-or (shl (bit-and c1 63) 12) (bit-or (shl (bit-and c2 63) 6) (bit-and c3 63)))) (shl (+ p 4) 22))
+        (bit-or 65533 (shl (+ p 1) 22)))))))))))
+
+(publish (defn print-str
+  :doc "The string whose text (with its quotes) is src[a..e)."
+  :rgn (s o) :in ((src (& s (arr u8))) (n u64) (out (&! o buf)) (a u64) (e u64)) :out (u unit) :eff (fs div)
+  :body (do
+          (buf-put out 34)
+          (loop ((p (+ a 1)))
+            (if (>= (+ p 1) e) ()
+              (let ((x (str-next src n p)))
+                (do (emit-cp out (bit-and x 4194303)) (recur (shr x 22))))))
+          (buf-put out 34))))
+
+(publish (defn emit-digs
+  :doc "The digits of src[a..e) (a point there is left out), with a point before the k-th (from 0) if k > 0."
+  :rgn (s o) :in ((src (& s (arr u8))) (n u64) (out (&! o buf)) (a u64) (e u64) (k u64)) :out (u unit) :eff (fs div)
+  :body (loop ((q a) (j (the u64 0)))
+          (if (>= q e) ()
+            (let ((b (byte-at src n q)))
+              (if (= b 46) (recur (+ q 1) j)
+                (do (if (and (= j k) (> j 0)) (buf-put out 46) ()) (buf-put out b) (recur (+ q 1) (+ j 1)))))))))
+
+(publish (defn print-num
+  :doc "The number src[a..e) as jq writes it (as decNumber does): the digits as given, in plain notation when the exponent is not above 0 and the adjusted exponent not below -6, else as d.dddE+x. Exponents are kept with a bias of 2^40."
+  :rgn (s o) :in ((src (& s (arr u8))) (n u64) (out (&! o buf)) (a u64) (e u64)) :out (u unit) :eff (fs div)
+  :body
+  (let ((neg (= (byte-at src n a) 45)))
+    (let ((i0 (if neg (+ a 1) a)))
+      (let ((ie (scan-digits src n i0)))
+        (let ((fe (if (= (byte-at src n ie) 46) (scan-digits src n (+ ie 1)) ie)))
+          (let ((nfrac (if (= fe ie) 0 (- (- fe ie) 1)))
+                (xs (loop ((q (+ fe 1)) (v (the u64 0)))
+                      (if (>= q e) v
+                        (let ((b (byte-at src n q)))
+                          (if (bytes-is-digit b) (recur (+ q 1) (if (> v 1000000000000) v (+ (* v 10) (- b 48)))) (recur (+ q 1) v))))))
+                (xneg (and (< (+ fe 1) e) (= (byte-at src n (+ fe 1)) 45)))
+                (st (loop ((q i0)) (if (>= q fe) (- fe 1) (let ((b (byte-at src n q))) (if (or (= b 46) (= b 48)) (recur (+ q 1)) q))))))
+            (let ((nd (loop ((q st) (c (the u64 0))) (if (>= q fe) c (recur (+ q 1) (if (= (byte-at src n q) 46) c (+ c 1))))))
+                  (B (the u64 1099511627776)))
+              (let ((ex (- (if xneg (- B xs) (+ B xs)) nfrac)))
+                (let ((adj (- (+ ex nd) 1)))
+                  (do
+                    (if neg (buf-put out 45) ())
+                    (if (and (<= ex B) (>= (+ adj 6) B))
+                      (if (= ex B) (emit-digs src n out st fe 0)
+                        (let ((k (+ nd ex)))
+                          (if (> k B) (emit-digs src n out st fe (- k B))
+                            (do (buf-str out "0.") (buf-repeat out 48 (- B k)) (emit-digs src n out st fe 0)))))
+                      (do
+                        (emit-digs src n out st fe 1)
+                        (buf-put out 69)
+                        (if (>= adj B) (do (buf-put out 43) (fmt-u64 out (- adj B))) (do (buf-put out 45) (fmt-u64 out (- B adj)))))))))))))))))
+
+(publish (defn print-scalar
+  :rgn (s o) :in ((src (& s (arr u8))) (n u64) (out (&! o buf)) (v u64)) :out (u unit) :eff (fs div)
+  :body (let ((k (t-kind v)))
+          (if (= k 1) (buf-str out "null") (if (= k 2) (buf-str out "false") (if (= k 3) (buf-str out "true")
+          (if (= k 4) (print-num src n out (t-start v) (t-end v)) (print-str src n out (t-start v) (t-end v)))))))))
+
+(publish (defn str-end
+  :doc "The offset after the string (already read) that starts with its quote at p."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (p u64)) :out (q u64) :eff (div)
+  :body (loop ((q (+ p 1))) (let ((b (byte-at src n q))) (if (or (= b 34) (= b 256)) (+ q 1) (recur (if (= b 92) (+ q 2) (+ q 1))))))))
+
+(publish (defn key-end
+  :doc "The offset after the key at tape entry v (kind 0: a repeated key, whose end field says what to print, see mark-dups)."
+  :rgn (s) :in ((src (& s (arr u8))) (n u64) (v u64)) :out (q u64) :eff (div)
+  :body (if (= (t-kind v) 0) (str-end src n (t-start v)) (t-end v))))
+
+(publish (defn key-eq
+  :doc "Do the strings at tape indices a and b say the same?"
+  :rgn (s t) :in ((src (& s (arr u8))) (n u64) (tp (& t (arr u64))) (a u64) (b u64)) :out (r bool) :eff (div)
+  :body (let ((ea (- (key-end src n (get tp a)) 1)) (eb (- (key-end src n (get tp b)) 1)))
+          (loop ((pa (+ (t-start (get tp a)) 1)) (pb (+ (t-start (get tp b)) 1)))
+            (if (or (>= pa ea) (>= pb eb)) (and (>= pa ea) (>= pb eb))
+              (let ((xa (str-next src n pa)) (xb (str-next src n pb)))
+                (if (= (bit-and xa 4194303) (bit-and xb 4194303)) (recur (shr xa 22) (shr xb 22)) false)))))))
+
+(publish (defn key-hash
+  :doc "FNV-1a over the code points of the key at tape index k."
+  :rgn (s t) :in ((src (& s (arr u8))) (n u64) (tp (& t (arr u64))) (k u64)) :out (h u64) :eff (div)
+  :body (let ((e (- (key-end src n (get tp k)) 1)))
+          (loop ((p (+ (t-start (get tp k)) 1)) (h (the u64 14695981039346656037)))
+            (if (>= p e) h
+              (let ((x (str-next src n p))) (recur (shr x 22) (*% (bit-xor h (bit-and x 4194303)) 1099511628211))))))))
+
+(publish (defn mark-dups
+  :doc "jq keeps one member for each key of an object: where the key first stands, with the value it last has. Each key that is repeated gets kind 0 on the tape: its end field is 0 where the member is left out, else the tape index of the value to print at the first place. Keys are found again through ht, a table of tape indices + 1 (open addressing), cleared after each object."
+  :rgn (s t h) :in ((src (& s (arr u8))) (n u64) (tp (&! t (arr u64))) (ht (&! h (arr u32)))) :out (r u64) :eff (div)
+  :body
+  (let ((cnt (borrow tp q (skip q 0))))
+    (loop ((i (the u64 0)))
+      (if (>= i cnt) 0
+        (let ((v (get tp i)))
+          (if (or (!= (t-kind v) 7) (= (t-end v) (+ i 1))) (recur (+ i 1))
+            (let ((nk (loop ((j (+ i 1)) (c (the u64 0))) (if (>= j (t-end v)) c (recur (borrow tp q (skip q (+ j 1))) (+ c 1))))))
+              (let ((size (loop ((z (the u64 1))) (if (>= z (* 2 nk)) z (recur (* z 2))))))
+                (if (> size (len ht)) (recur (+ i 1))
+                  (do
+                    (loop ((j (+ i 1)))
+                      (if (>= j (t-end v)) ()
+                        (let ((next (borrow tp q (skip q (+ j 1)))) (hh (borrow tp q (key-hash src n q j))))
+                          (do
+                            (loop ((x (bit-and hh (- size 1))))
+                              (let ((y (cast u64 (get ht x))))
+                                (if (= y 0) (set-at ht x (cast% u32 (+ j 1)))
+                                  (if (borrow tp q (key-eq src n q (- y 1) j))
+                                    (let ((f (- y 1)))
+                                      (do
+                                        (set-at tp f (bit-or (shl (t-start (get tp f)) 3) (shl (+ j 1) 33)))
+                                        (set-at tp j (shl (t-start (get tp j)) 3))))
+                                    (recur (bit-and (+ x 1) (- size 1)))))))
+                            (recur next)))))
+                    (loop ((x (the u64 0))) (if (>= x size) () (do (set-at ht x (the u32 0)) (recur (+ x 1)))))
+                    (recur (+ i 1)))))))))))))
+
+(publish (defn print-val
+  :doc "The value at tape index r. st holds two words for each open level: end | kind << 32 | (a member printed) << 35, and the tape index of the object; kind 0: the value of a repeated key printed out of place, and where to go on."
+  :rgn (s t o k) :in ((src (& s (arr u8))) (n u64) (tp (& t (arr u64))) (r u64) (out (&! o buf)) (pretty bool) (st (&! k (arr u64)))) :out (u unit) :eff (fs div)
+  :body
+  (loop ((i r) (d (the u64 0)) (ph (the u64 1)))
+    (if (= ph 1)
+      ; the value at i
+      (let ((v (get tp i)))
+        (if (< (t-kind v) 6)
+          (do (print-scalar src n out v) (recur (+ i 1) d 0))
+          (if (= (t-end v) (+ i 1))
+            (do (buf-str out (if (= (t-kind v) 6) "[]" "{}")) (recur (+ i 1) d 0))
+            (do
+              (set-at st (* 2 d) (bit-or (t-end v) (shl (t-kind v) 32)))
+              (set-at st (+ (* 2 d) 1) i)
+              (buf-put out (if (= (t-kind v) 6) 91 123))
+              (recur (+ i 1) (+ d 1) 0)))))
+      (if (= d 0)
+        (if (= i r) (recur i d 1) ())
+        (let ((f (get st (* 2 (- d 1)))) (aux (get st (+ (* 2 (- d 1)) 1))))
+          (let ((fk (bit-and (shr f 32) 7)) (more (= (bit-and (shr f 35) 1) 1)))
+            (if (= i (bit-and f 4294967295))
+              (if (= fk 0)
+                (recur aux (- d 1) 0)
+                (do (if pretty (indent out (- d 1)) ()) (buf-put out (if (= fk 6) 93 125)) (recur i (- d 1) 0)))
+              (if (and (= fk 7) (= (get tp i) (shl (t-start (get tp i)) 3)))
+                (recur (skip tp (+ i 1)) d 0)
+                (do
+                  (if more (buf-put out 44) ())
+                  (if pretty (indent out d) ())
+                  (if (= fk 6)
+                    (do (set-at st (* 2 (- d 1)) (bit-or f 34359738368)) (recur i d 1))
+                    (let ((lv (if (= (t-kind (get tp i)) 0) (t-end (get tp i)) (+ i 1))))
+                      (do
+                        (print-str src n out (t-start (get tp i)) (key-end src n (get tp i)))
+                        (buf-put out 58)
+                        (if pretty (buf-put out 32) ())
+                        (set-at st (* 2 (- d 1)) (bit-or f 34359738368))
+                        (if (= lv (+ i 1))
+                          (recur lv d 1)
+                          (do
+                            (set-at st (* 2 d) (skip tp lv))
+                            (set-at st (+ (* 2 d) 1) (skip tp (+ i 1)))
+                            (recur lv (+ d 1) 1))))))))))))))))
+
+; ---- paths: . then steps .key and [n] (n may be negative: from the end)
+
+(publish (defn name-byte :in ((b u64)) :out (r bool) :eff ()
+  :body (or (bytes-is-digit b) (= b 95) (and (>= b 128) (< b 256)) (and (>= b 97) (<= b 122)) (and (>= b 65) (<= b 90)))))
+
+(publish (defn path-ok
+  :doc "Is the path well formed?"
+  :rgn (a) :in ((pa (& a (arr u8))) (pl u64)) :out (r bool) :eff (div)
+  :body (if (or (= pl 0) (!= (byte-at pa pl 0) 46)) false
+          (loop ((q (the u64 0)))
+            (if (>= q pl) true
+              (let ((b (byte-at pa pl q)))
+                (if (= b 46)
+                  (recur (loop ((e (+ q 1))) (if (name-byte (byte-at pa pl e)) (recur (+ e 1)) e)))
+                  (if (= b 91)
+                    (let ((s (if (= (byte-at pa pl (+ q 1)) 45) (+ q 2) (+ q 1))))
+                      (let ((e (scan-digits pa pl s)))
+                        (if (and (> e s) (= (byte-at pa pl e) 93)) (recur (+ e 1)) false)))
+                    false))))))))
+
+(publish (defn name-eq
+  :doc "Does the key at tape index k say the name pa[a..e)?"
+  :rgn (s t a) :in ((src (& s (arr u8))) (n u64) (tp (& t (arr u64))) (k u64) (pa (& a (arr u8))) (pl u64) (a u64) (e u64)) :out (r bool) :eff (div)
+  :body (let ((ek (- (key-end src n (get tp k)) 1)))
+          (loop ((p (+ (t-start (get tp k)) 1)) (q a))
+            (if (or (>= p ek) (>= q e)) (and (>= p ek) (>= q e))
+              (let ((x (str-next src n p)) (y (str-next pa pl q)))
+                (if (= (bit-and x 4194303) (bit-and y 4194303)) (recur (shr x 22) (shr y 22)) false)))))))
+
+(publish (defn walk
+  :doc "The tape index of what the path picks out of the value at r; 2^62 if nothing (jq gives null)."
+  :rgn (s t a) :in ((src (& s (arr u8))) (n u64) (tp (& t (arr u64))) (r u64) (pa (& a (arr u8))) (pl u64)) :out (res u64) :eff (div (err perr))
+  :body
+  (loop ((q (the u64 0)) (cur r))
+    (if (>= q pl) cur
+      (let ((b (byte-at pa pl q)))
+        (if (= b 46)
+          (let ((e (loop ((e (+ q 1))) (if (name-byte (byte-at pa pl e)) (recur (+ e 1)) e))))
+            (if (= e (+ q 1)) (recur e cur)
+              (if (= cur 4611686018427387904) (recur e cur)
+                (let ((v (get tp cur)))
+                  (if (= (t-kind v) 1) (recur e 4611686018427387904)
+                    (if (!= (t-kind v) 7) (raise (perr (t-kind v) 0 (+ q 1)))
+                      (recur e (loop ((j (+ cur 1)) (found (the u64 4611686018427387904)))
+                                 (if (>= j (t-end v)) found
+                                   (recur (skip tp (+ j 1)) (if (name-eq src n tp j pa pl (+ q 1) e) (+ j 1) found)))))))))))
+          (let ((neg (= (byte-at pa pl (+ q 1)) 45)))
+            (let ((s (if neg (+ q 2) (+ q 1))))
+              (let ((e (scan-digits pa pl s)))
+                (let ((ix (loop ((i s) (x (the u64 0))) (if (>= i e) x (recur (+ i 1) (if (> x 1000000000000) x (+ (* x 10) (- (byte-at pa pl i) 48))))))))
+                  (if (= cur 4611686018427387904) (recur (+ e 1) cur)
+                    (let ((v (get tp cur)))
+                      (if (= (t-kind v) 1) (recur (+ e 1) 4611686018427387904)
+                        (if (!= (t-kind v) 6) (raise (perr (t-kind v) 1 (+ q 1)))
+                          (let ((m (loop ((j (+ cur 1)) (c (the u64 0))) (if (>= j (t-end v)) c (recur (skip tp j) (+ c 1))))))
+                            (let ((want (if neg (if (> ix m) 4611686018427387904 (- m ix)) ix)))
+                              (recur (+ e 1)
+                                (if (>= want m) 4611686018427387904
+                                  (loop ((j (+ cur 1)) (c (the u64 0))) (if (= c want) j (recur (skip tp j) (+ c 1))))))))))))))))))))))
+
+; ---- the command line and the whole run
+
+(publish (defn arg-len :in ((i u64)) :out (n u64) :eff (io div)
+  :body (loop ((j (the u64 0))) (if (= (os-arg i j) 0) j (recur (+ j 1))))))
+
+(publish (defn arg-copy
+  :doc "Argument i into b (with a zero after it); its length."
+  :rgn (a) :in ((b (&! a (arr u8))) (i u64)) :out (n u64) :eff (io div)
+  :body (loop ((j (the u64 0)))
+          (let ((c (os-arg i j)))
+            (if (or (= c 0) (>= (+ j 1) (len b))) (do (set-at b j 0) j) (do (set-at b j c) (recur (+ j 1))))))))
+
+(publish (defn say-parse
+  :doc "Report JSON that cannot be read, with its line and column."
+  :rgn (s e) :in ((eb (&! e buf)) (src (& s (arr u8))) (n u64) (at u64) (what u64)) :out (u unit) :eff (fs div)
+  :body (let ((lc (loop ((p (the u64 0)) (l (the u64 1)) (c (the u64 1)))
+                    (if (>= p at) (bit-or (shl l 32) c) (if (= (byte-at src n p) 10) (recur (+ p 1) (+ l 1) 1) (recur (+ p 1) l (+ c 1)))))))
+          (do (buf-str eb "kj: parse error: ")
+              (buf-str eb (if (= what 1) "unfinished JSON term" (if (= what 2) "expected a value" (if (= what 3) "expected , or ] in an array"
+                   (if (= what 4) "expected , or } in an object" (if (= what 5) "object keys must be strings" (if (= what 6) "expected : after an object key"
+                   (if (= what 7) "invalid literal" (if (= what 8) "invalid number" (if (= what 9) "control characters from U+0000 through U+001F must be escaped"
+                   (if (= what 10) "invalid escape" (if (= what 11) "invalid \\u escape" (if (= what 12) "invalid surrogate pair escape"
+                   (if (= what 13) "exceeds depth limit for parsing" "the value is too large"))))))))))))))
+              (buf-str eb " at line ") (fmt-u64 eb (shr lc 32)) (buf-str eb ", column ") (fmt-u64 eb (bit-and lc 4294967295)) (buf-put eb 10)))))
+
+(publish (defn say-step
+  :doc "Write the key or the number of the path step that starts at a."
+  :rgn (p e) :in ((eb (&! e buf)) (pa (& p (arr u8))) (pl u64) (a u64)) :out (u unit) :eff (fs div)
+  :body (let ((e (loop ((e a)) (let ((b (byte-at pa pl e))) (if (or (= b 256) (= b 46) (= b 91) (= b 93)) e (recur (+ e 1)))))))
+          (buf-bytes eb pa a e))))
+
+(publish (defn say-kind :rgn (e) :in ((eb (&! e buf)) (k u64)) :out (u unit) :eff (fs div)
+  :body (buf-str eb (if (= k 1) "null" (if (<= k 3) "boolean" (if (= k 4) "number" (if (= k 5) "string" (if (= k 6) "array" "object"))))))))
+
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+  :body
+  (region g
+    (let ((pa (new-arr g 4096 (the u8 0))) (fname (new-arr g 4096 (the u8 0))) (od (new-arr g 65536 (the u8 0))) (ed (new-arr g 4096 (the u8 0))))
+    (let ((out (new g (buf od 0 1))) (eb (new g (buf ed 0 2))))
+    (let ((code (the u64
+      ; the arguments: -c, a path (starts with .), a file name
+      (let ((opts (loop ((i (the u64 1)) (o (the u64 0)) (pl (the u64 0)) (hasf (the u64 0)))
+                    (if (>= i (os-argc)) (bit-or o (bit-or (shl pl 8) (shl hasf 40)))
+                      (let ((c0 (os-arg i 0)) (c1 (os-arg i 1)))
+                        (if (and (= c0 45) (= c1 99) (= (os-arg i 2) 0)) (recur (+ i 1) (bit-or o 1) pl hasf)
+                        (if (and (= c0 46) (= pl 0)) (recur (+ i 1) o (arg-copy pa i) hasf)
+                        (if (and (!= c0 45) (= hasf 0) (> (arg-len i) 0)) (do (let ((k (arg-copy fname i))) ()) (recur (+ i 1) o pl 1))
+                          (bit-or o 2)))))))))
+        (let ((pretty (= (bit-and opts 1) 0)) (pl (bit-and (shr opts 8) 4294967295)) (hasf (= (shr opts 40) 1)))
+          (if (or (= (bit-and opts 2) 2) (and (> pl 0) (not (borrow pa q (path-ok q pl)))))
+            (do (buf-str eb "usage: kj [-c] [PATH] [FILE]   PATH: . .key .key[2] .[-1] ...") (buf-put eb 10) 2)
+            (let ((fd (if hasf (borrow fname q (os-open q 0 0)) 0)))
+              (if (> fd 1000000000)
+                (do (buf-str eb "kj: cannot open the file") (buf-put eb 10) 2)
+                ; the whole input, however long, in an array that grows (lib/vec)
+                (let ((inp (new g (bvec (new-arr g 65536 (the u8 0)) 0))))
+                  (let ((rok (bvec-read inp fd)) (n (borrow inp q (bvec-len q))))
+                  (let ((src (. inp data)))
+                    (do
+                      (if hasf (os-close fd) ())
+                      ; the tape keeps where a value starts and ends in 30 bits
+                      (if (or (not rok) (>= n 1073741824))
+                        (do (buf-str eb (if rok "kj: the input is larger than 1 GiB" "kj: cannot read the input")) (buf-put eb 10) 2)
+                        (let ((tp (new-arr g (+ (/ n 2) 2) (the u64 0))) (ps (new-arr g 10001 (the u64 0))) (pst (new-arr g 40008 (the u64 0))) (ht (new-arr g (loop ((z (the u64 1))) (if (>= z (+ (/ n 2) 2)) z (recur (* z 2)))) (the u32 0))))
+                          (loop ((p (the u64 0)) (code (the u64 0)))
+                            (let ((p1 (loop ((p p)) (if (and (< p n) (borrow src q (bytes-is-space (byte-at q n p)))) (recur (+ p 1)) p))))
+                              (if (>= p1 n)
+                                code
+                                (let ((q (try (borrow src s (parse s n p1 tp ps))
+                                           (catch (e jerr) (match e ((jerr at what) (bit-or 9223372036854775808 (bit-or at (shl what 48)))))))))
+                                  (if (>= q 9223372036854775808)
+                                    (do (buf-flush out)
+                                        (borrow src s (say-parse eb s n (bit-and q 281474976710655) (bit-and (shr q 48) 255)))
+                                        (buf-flush eb)
+                                        5)
+                                    (let ((md (borrow src s (mark-dups s n tp ht))))
+                                    (let ((w (try (borrow src s (borrow tp t (borrow pa a (walk s n t 0 a pl))))
+                                               (catch (e perr) (match e ((perr kind step at) (bit-or 9223372036854775808 (bit-or kind (bit-or (shl step 8) (shl at 16))))))))))
+                                      (if (>= w 9223372036854775808)
+                                        (do (buf-flush out)
+                                            (buf-str eb "kj: error: Cannot index ") (say-kind eb (bit-and w 255)) (buf-str eb (if (= (bit-and (shr w 8) 1) 0) " with string (\"" " with number ("))
+                                            (borrow pa a (say-step eb a pl (bit-and (shr w 16) 4294967295))) (buf-str eb (if (= (bit-and (shr w 8) 1) 0) "\")" ")")) (buf-put eb 10)
+                                            (buf-flush eb)
+                                            (recur q 5))
+                                        (do
+                                          (if (= w 4611686018427387904)
+                                            (buf-str out "null")
+                                            (borrow src s (borrow tp t (print-val s n t w out pretty pst))))
+                                          (buf-put out 10)
+                                          (recur q code))))))))))))))))))))))))
+      (do (buf-flush out) (buf-flush eb) code)))))))

@@ -1,0 +1,3 @@
+; modules from lib/: tmod-a imports tmod-b, which is imported here too and is taken once
+(import tmod-a tmod-b)
+(publish (defn main :in () :out (r u64) :eff () :body (+ (tmod-a-f 4) (tmod-b-g 1))))

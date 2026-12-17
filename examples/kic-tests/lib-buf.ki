@@ -1,0 +1,12 @@
+; lib/buf: a buffer of 4 bytes, so that it is written out on the way
+(import buf)
+(publish (defn main :in () :out (code u64) :eff (heap fs div (err oom))
+  :body (region g
+    (let ((d (new-arr g 4 (the u8 0))) (s (new-arr g 3 (the u8 65))))
+      (let ((out (new g (buf d 0 1))))
+        (do
+          (buf-str out "hello, ")
+          (borrow s sq (buf-bytes out sq 0 2))
+          (buf-repeat out 33 3)
+          (buf-put out 10)
+          (let ((left (deref (. out n)))) (do (buf-flush out) (+ left (deref (. out n)))))))))))

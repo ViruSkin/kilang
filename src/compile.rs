@@ -1198,7 +1198,11 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
             }
             "set!" => {
                 let pv = self.place(e.at(1), &c(1))?;
-                let ptr = self.scalar(pv, PTR);
+                // a field that is an array is the place of its pair (pointer, length): a new array goes there
+                let ptr = match pv {
+                    V::M(a) => a,
+                    pv => self.scalar(pv, PTR),
+                };
                 let v = self.expr(e.at(2), &c(2))?;
                 let t = self.ty_at(&c(2))?;
                 self.store_v(v, &t, ptr, 0)?;

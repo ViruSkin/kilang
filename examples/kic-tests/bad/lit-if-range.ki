@@ -1,0 +1,2 @@
+(publish (defn f :in ((c bool) (x u8)) :out (r u8) :eff () :body (let ((y (if c 300 x))) y)))
+(publish (defn main :in () :out (r u64) :eff () :body (cast u64 (f true 5))))

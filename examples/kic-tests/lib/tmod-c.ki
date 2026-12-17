@@ -1,0 +1,3 @@
+; a module for the tests of import: tmod-c and tmod-d import each other
+(import tmod-d)
+(publish (defn tmod-c-f :in () :out (r u64) :eff () :body 1))

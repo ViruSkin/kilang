@@ -1,0 +1,3 @@
+(publish (defn put :rgn (o) :in ((b (&! o (arr u8))) (i u64) (v u64)) :out (r u64) :eff () :body (do (set-at b i (cast% u8 v)) (+ i 1))))
+(publish (defn two :rgn (o) :in ((b (&! o (arr u8)))) :out (r u64) :eff () :body (let ((i (put b 0 7))) (put b i 9))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u8 0)))) (borrow! a q (two q))))))

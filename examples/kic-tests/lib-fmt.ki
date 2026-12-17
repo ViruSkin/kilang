@@ -1,0 +1,27 @@
+; lib/fmt: numbers to text and back; the text goes to the standard output
+(import buf fmt)
+(publish (defn try-u64 :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div) :body (try (fmt-parse-u64 a p e) (catch (x fmt-bad) (match x ((fmt-bad at) (+ 1000000 at)))))))
+(publish (defn try-i64 :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r i64) :eff (div) :body (try (fmt-parse-i64 a p e) (catch (x fmt-bad) 77))))
+(publish (defn main :in () :out (code u64) :eff (heap fs div (err oom))
+  :body (region g
+    (let ((d (new-arr g 64 (the u8 0))) (t (new-arr g 128 (the u8 0))))
+      (let ((out (new g (buf d 0 1))))
+        (do
+          (fmt-u64 out 0) (buf-put out 32) (fmt-u64 out 7) (buf-put out 32) (fmt-u64 out 10) (buf-put out 32) (fmt-u64 out 18446744073709551615) (buf-put out 10)
+          (fmt-i64 out 0) (buf-put out 32) (fmt-i64 out -1) (buf-put out 32) (fmt-i64 out -5) (buf-put out 32) (fmt-i64 out -9223372036854775808) (buf-put out 32) (fmt-i64 out 9223372036854775807) (buf-put out 10)
+          (fmt-pad out 42 5 48) (buf-put out 32) (fmt-pad out 42 1 32) (buf-put out 32) (fmt-pad out 0 3 32) (buf-put out 10)
+          (fmt-hex out 0) (buf-put out 32) (fmt-hex out 255) (buf-put out 32) (fmt-hex out 18446744073709551615) (buf-put out 10)
+          ; "123 12a 18446744073709551616 -9223372036854775808 9223372036854775808"
+          (let ((s "123 12a 18446744073709551616 -9223372036854775808 9223372036854775808"))
+            (let ((n (loop ((i (the u64 0))) (if (>= i (len s)) i (do (set-at t i (get s i)) (recur (+ i 1)))))))
+              (borrow t q
+                (do
+                  (fmt-u64 out (try-u64 q 0 3)) (buf-put out 32)
+                  (fmt-u64 out (try-u64 q 4 7)) (buf-put out 32)
+                  (fmt-u64 out (try-u64 q 3 3)) (buf-put out 32)
+                  (fmt-u64 out (try-u64 q 8 28)) (buf-put out 32)
+                  (fmt-i64 out (try-i64 q 29 49)) (buf-put out 32)
+                  (fmt-i64 out (try-i64 q 50 69)) (buf-put out 32)
+                  (fmt-u64 out (fmt-digits-end q 4 n)) (buf-put out 10)
+                  (buf-flush out)
+                  (try-u64 q 0 2)))))))))))

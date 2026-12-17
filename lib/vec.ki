@@ -1,0 +1,109 @@
+; vec: arrays that grow. vec holds numbers (u64), bvec bytes (u8).
+;
+; Make one in a region, with an array to start from (it may be empty) and 0 elements:
+;
+;   (let ((d (new-arr g 16 (the u64 0))))
+;     (let ((v (new g (vec d 0))))
+;       (do (vec-push v 7) (vec-push v 8) (vec-get v 1))))      ; 8
+;
+; When the array is full, push takes one twice as large in the same region and copies the elements into it; the
+; old one stays in the region, unused, until the region ends, so a vec of n elements has taken at most about 2 n
+; places. A function that pushes declares (alloc r) for the region r of the vec; a vec reached through borrow!
+; cannot grow (its region is a borrow, not a region): pass the vec itself, it is lent to the call.
+
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+
+(publish (deftype vec :doc "the numbers data[0..n); data may be longer" :body (struct (data (arr u64)) (n u64))))
+(publish (deftype bvec :doc "the bytes data[0..n); data may be longer" :body (struct (data (arr u8)) (n u64))))
+
+(publish (defn vec-len :doc "How many numbers v holds." :rgn (r) :in ((v (& r vec))) :out (n u64) :eff () :body (deref (. v n))))
+
+(publish (defn vec-reserve
+  :doc "Make room in v for at least cap numbers in all: a larger array (cap, or twice the old length if that is more), the numbers copied."
+  :rgn (r) :in ((v (&! r vec)) (cap u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((old (len (. v data))))
+    (if (<= cap old) ()
+      (let ((b (new-arr r (if (> (*% 2 old) cap) (*% 2 old) cap) (the u64 0))))
+        (do
+          (loop ((i (the u64 0))) (if (or (>= i (deref (. v n))) (>= i old) (>= i (len b))) () (do (set-at b i (get (. v data) i)) (recur (+ i 1)))))
+          (set! (. v data) b)))))))
+
+(publish (defn vec-push
+  :doc "Add x at the end of v."
+  :rgn (r) :in ((v (&! r vec)) (x u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((n (deref (. v n))))
+    (do
+      (if (>= n (len (. v data))) (vec-reserve v (+ n 8)) ())
+      (set-at (. v data) n x)
+      (set! (. v n) (+ n 1))))))
+
+(publish (defn vec-get
+  :doc "The number at i; i must be below the length (else the program stops, as for get past the end)."
+  :rgn (r) :in ((v (& r vec)) (i u64)) :out (x u64) :eff ()
+  :body (get (. v data) (if (< i (deref (. v n))) i (len (. v data))))))
+
+(publish (defn vec-set
+  :doc "Make the number at i x; i must be below the length."
+  :rgn (r) :in ((v (&! r vec)) (i u64) (x u64)) :out (u unit) :eff ()
+  :body (set-at (. v data) (if (< i (deref (. v n))) i (len (. v data))) x)))
+
+(publish (defn vec-pop
+  :doc "Take the last number off v; v must not be empty."
+  :rgn (r) :in ((v (&! r vec))) :out (x u64) :eff ()
+  :body
+  (let ((n (deref (. v n))))
+    (let ((x (get (. v data) (if (> n 0) (- n 1) (len (. v data))))))
+      (do (set! (. v n) (- n 1)) x)))))
+
+(publish (defn vec-clear :doc "Make v empty (its array stays)." :rgn (r) :in ((v (&! r vec))) :out (u unit) :eff () :body (set! (. v n) 0)))
+
+(publish (defn bvec-len :doc "How many bytes b holds." :rgn (r) :in ((b (& r bvec))) :out (n u64) :eff () :body (deref (. b n))))
+
+(publish (defn bvec-reserve
+  :doc "Make room in b for at least cap bytes in all: a larger array (cap, or twice the old length if that is more), the bytes copied."
+  :rgn (r) :in ((b (&! r bvec)) (cap u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((old (len (. b data))))
+    (if (<= cap old) ()
+      (let ((a (new-arr r (if (> (*% 2 old) cap) (*% 2 old) cap) (the u8 0))))
+        (do
+          (loop ((i (the u64 0))) (if (or (>= i (deref (. b n))) (>= i old) (>= i (len a))) () (do (set-at a i (get (. b data) i)) (recur (+ i 1)))))
+          (set! (. b data) a)))))))
+
+(publish (defn bvec-push
+  :doc "Add the byte c (its low 8 bits) at the end of b."
+  :rgn (r) :in ((b (&! r bvec)) (c u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((n (deref (. b n))))
+    (do
+      (if (>= n (len (. b data))) (bvec-reserve b (+ n 64)) ())
+      (set-at (. b data) n (cast% u8 c))
+      (set! (. b n) (+ n 1))))))
+
+(publish (defn bvec-str
+  :doc "Add the bytes of the string s."
+  :rgn (r a) :in ((b (&! r bvec)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (bvec-push b (cast u64 (get s i))) (recur (+ i 1)))))))
+
+(publish (defn bvec-get
+  :doc "The byte at i; i must be below the length."
+  :rgn (r) :in ((b (& r bvec)) (i u64)) :out (c u64) :eff ()
+  :body (cast u64 (get (. b data) (if (< i (deref (. b n))) i (len (. b data)))))))
+
+(publish (defn bvec-clear :doc "Make b empty (its array stays)." :rgn (r) :in ((b (&! r bvec))) :out (u unit) :eff () :body (set! (. b n) 0)))
+
+(publish (defn bvec-read
+  :doc "Read what is left of the file descriptor fd onto the end of b, growing it as needed. Result: false if a read failed (what was read stays)."
+  :rgn (r) :in ((b (&! r bvec)) (fd u64)) :out (ok bool) :eff (div fs (alloc r) (err oom))
+  :body
+  (loop ()
+    (let ((n (deref (. b n))))
+      (do
+        (if (< (- (len (. b data)) n) 4096) (bvec-reserve b (+ n 65536)) ())
+        (let ((room (- (len (. b data)) n)))
+          (let ((k (os-read fd (. b data) n room)))
+            (if (= k 0) true
+              (if (> k room) false
+                (do (set! (. b n) (+ n k)) (recur)))))))))))

@@ -9,7 +9,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 
 ## What it does
 
-- Reads one source file of `(publish …)` forms and writes an ELF executable for Linux on **AArch64**,
+- Reads one source file of `(publish …)` forms, with the modules it imports (`(import NAME …)`, SPEC.md
+  "Modules"; they are put before the program, and a report about one has the field `:module`), and writes an ELF executable for Linux on **AArch64**,
   **RISC-V (RV64)** or **x86-64**: `kic1 arm64 prog.ki out`, `kic1 riscv64 prog.ki out`, `kic1 x86_64 prog.ki out`.
   Programs for another machine run under qemu-user. kic writes AArch64 code; for x86-64 it translates each
   instruction as it is written (the functions `x…` before `emit4`), floats with SSE2.
@@ -20,11 +21,15 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is eight external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
   put a byte.
+- The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
+  exit code. `examples/kj.ki` (a small jq, `sh examples/kj-test.sh`) is a program built both ways; it imports
+  `buf`, `fmt` and `bytes` from `lib/`.
 
 ## Tests
 
 - `examples/kic-tests/*.ki` — programs that must build and run; the exit code is in `expected.txt`.
 - `examples/kic-tests/diag/*.ki` — programs that must be refused; the report is in `*.expected`.
+- `examples/kic-tests/lib/` — modules for the tests of `import`.
 - `node examples/kic-fuzz.mjs` — random programs and mutants of `kic.ki`: every mutant must be noticed by a
   test, and on every random program `kic` and the Rust implementation must agree.
 - `node examples/kic-spoil.mjs` — spoiled test programs: the two implementations must refuse them alike.
@@ -42,6 +47,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | emitted code | 2 MiB |
 | loops per pass | 800 |
 | parameters of a function | 8 |
+| memory of a compiled program for arrays and `new` (then `oom`) | about 1 GiB |
+| memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 
 Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Compiling one definition at a
 time against a store, so that a program can grow without these limits, is planned (SPEC.md, section 12).

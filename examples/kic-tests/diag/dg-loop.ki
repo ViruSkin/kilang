@@ -7,5 +7,5 @@
 (publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
 (publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
 
-(publish (defn eat :rgn (q) :in ((a (&! q (arr u8)))) :out (r u64) :eff () :body 1))
-(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom) div) :body (region g (let ((z (new-arr g 1 (the u8 0)))) (loop ((i (the u64 0))) (if (>= i 2) i (recur (+ i (eat z)))))))))
+(publish (defn eat :rgn (q) :in ((a (&! q (arr u8)))) :out (r (&! q (arr u8))) :eff () :body a))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom) div) :body (region g (let ((z (new-arr g 1 (the u8 0)))) (loop ((i (the u64 0))) (if (>= i 2) i (recur (+ i (len (eat z))))))))))

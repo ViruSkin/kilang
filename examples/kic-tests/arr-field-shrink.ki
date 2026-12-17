@@ -1,0 +1,4 @@
+; after a call that may replace the array of a field, what was known of its length is not kept
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn shr1 :rgn (r) :in ((c (&! r st))) :out (u unit) :eff ((alloc r) (err oom)) :body (let ((b (new-arr r 1 (the u64 7)))) (set! (. c a) b))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((d (new-arr g 100000 (the u64 1)))) (let ((c (new g (st d 0)))) (let ((k (get (. c a) 90000))) (do (shr1 c) (+ k (get (. c a) 0)))))))))

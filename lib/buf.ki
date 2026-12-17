@@ -1,0 +1,52 @@
+; buf: bytes written to a file descriptor through a buffer.
+;
+; Make one in a region, with an array for the bytes (its length is how many are kept before they are written)
+; and the descriptor (1 the standard output, 2 the standard error):
+;
+;   (let ((d (new-arr g 65536 (the u8 0))))
+;     (let ((out (new g (buf d 0 1))))
+;       (do (buf-str out "hello") (buf-put out 10) (buf-flush out) 0)))
+;
+; Nothing is written until the array is full or buf-flush is called: call it before the program ends.
+
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+
+(publish (deftype buf :doc "the bytes not written yet: data[0..n); fd: where they go" :body (struct (data (arr u8)) (n u64) (fd u64))))
+
+(publish (defn buf-flush
+  :doc "Write the bytes kept in b to its descriptor, and empty b. A write that fails drops what is left."
+  :rgn (r) :in ((b (&! r buf))) :out (u unit) :eff (fs div)
+  :body
+  (let ((n (deref (. b n))) (fd (deref (. b fd))))
+    (do
+      (loop ((at (the u64 0)))
+        (if (>= at n) ()
+          (let ((w (borrow b q (os-write fd (. q data) at (- n at)))))
+            (if (or (= w 0) (> w (- n at))) () (recur (+ at w))))))
+      (set! (. b n) 0)))))
+
+(publish (defn buf-put
+  :doc "Add the byte c (its low 8 bits)."
+  :rgn (r) :in ((b (&! r buf)) (c u64)) :out (u unit) :eff (fs div)
+  :body
+  (do
+    (if (>= (deref (. b n)) (len (. b data))) (buf-flush b) ())
+    (let ((n (deref (. b n))))
+      (if (< n (len (. b data)))
+        (do (set-at (. b data) n (cast% u8 c)) (set! (. b n) (+ n 1)))
+        ())))))
+
+(publish (defn buf-str
+  :doc "Add the bytes of the string s."
+  :rgn (r a) :in ((b (&! r buf)) (s (& a str))) :out (u unit) :eff (fs div)
+  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (buf-put b (cast u64 (get s i))) (recur (+ i 1)))))))
+
+(publish (defn buf-bytes
+  :doc "Add the bytes src[p..e) (as far as src goes)."
+  :rgn (r a) :in ((b (&! r buf)) (src (& a (arr u8))) (p u64) (e u64)) :out (u unit) :eff (fs div)
+  :body (loop ((i p)) (if (or (>= i e) (>= i (len src))) () (do (buf-put b (cast u64 (get src i))) (recur (+ i 1)))))))
+
+(publish (defn buf-repeat
+  :doc "Add the byte c k times."
+  :rgn (r) :in ((b (&! r buf)) (c u64) (k u64)) :out (u unit) :eff (fs div)
+  :body (loop ((i (the u64 0))) (if (>= i k) () (do (buf-put b c) (recur (+ i 1)))))))

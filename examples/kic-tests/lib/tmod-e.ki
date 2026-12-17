@@ -1,0 +1,2 @@
+; a module for the tests of import, with an error in it
+(publish (defn tmod-e-f :in () :out (r u64) :eff () :body (nope 1)))

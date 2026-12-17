@@ -1,0 +1,2 @@
+kj: error: Cannot index number with string ("b")
+exit 5

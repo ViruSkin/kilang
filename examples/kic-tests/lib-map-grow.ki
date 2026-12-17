@@ -1,0 +1,16 @@
+; lib/map: map-set grows the table from empty arrays to 100000 keys
+(import map bytes)
+(publish (defn key :doc "k and the decimal digits of i, at the start of b; their length"
+  :rgn (k) :in ((b (&! k (arr u8))) (i u64)) :out (n u64) :eff (div)
+  :body (do (set-at b 0 (the u8 107))
+          (loop ((x i) (w (the u64 1))) (if (< x 10) (loop ((x i) (j w)) (if (= j 0) (+ w 1) (do (set-at b j (cast% u8 (+ 48 (mod x 10)))) (recur (/ x 10) (- j 1))))) (recur (/ x 10) (+ w 1)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((kb (new-arr g 0 (the u8 0))) (sl (new-arr g 0 (the u64 0))) (b (new-arr g 16 (the u8 0))))
+      (let ((m (new g (map kb 0 sl 0))))
+        (do
+          (loop ((i (the u64 0))) (if (>= i 100000) () (let ((n (key b i))) (do (borrow b q (map-set m q 0 n (* i 3))) (recur (+ i 1))))))
+          (loop ((i (the u64 0))) (if (>= i 100000) () (let ((n (key b i))) (do (borrow b q (map-set m q 0 n i)) (recur (+ i 1000))))))
+          (let ((ok (loop ((i (the u64 0)) (ok (the u64 0))) (if (>= i 100000) ok (let ((n (key b i))) (recur (+ i 1) (+ ok (borrow b q (borrow m mq (if (= (map-get mq q 0 n 9) (if (= (mod i 1000) 0) i (* i 3))) 1 0))))))))))
+            (let ((miss (let ((n (key b 100000))) (borrow b q (borrow m mq (map-get mq q 0 n 77))))) (cnt (borrow m mq (map-count mq))) (pl (borrow m mq (map-places mq))))
+              (+ (if (= ok 100000) 1 0) (+ (if (= miss 77) 2 0) (+ (if (= cnt 100000) 4 0) (if (and (> (* 3 pl) (* 4 cnt)) (<= pl 262144)) 8 0))))))))))))

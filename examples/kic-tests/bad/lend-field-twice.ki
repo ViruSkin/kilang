@@ -1,0 +1,5 @@
+(publish (deftype st :body (struct (a (arr u8)) (n u64))))
+(publish (defn fput :rgn (o) :in ((b (&! o (arr u8))) (i u64) (v u64)) :out (r u64) :eff () :body (do (set-at b i (cast% u8 v)) (+ i 1))))
+(publish (defn two :rgn (o p) :in ((b (&! o (arr u8))) (c (&! p (arr u8)))) :out (r u64) :eff () :body 1))
+(publish (defn same :rgn (o) :in ((b (&! o (arr u8)))) :out (r (&! o (arr u8))) :eff () :body b))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((d (new-arr g 4 (the u8 0)))) (let ((s (new g (st d 0)))) (two (. s a) (. s a)))))))

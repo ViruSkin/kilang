@@ -1,0 +1,2 @@
+; a module for the tests of import: tmod-c and tmod-d import each other
+(import tmod-c)

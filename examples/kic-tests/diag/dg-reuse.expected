@@ -3,6 +3,6 @@
             :code E-LIN-REUSE
             :severity error
             :line 11
-            :column 138
+            :column 149
             :msg "z was already consumed"
             :expected (consumed-once z))))

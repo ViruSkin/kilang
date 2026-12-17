@@ -1,0 +1,4 @@
+; a function that allocates in r cannot be given a borrow for r
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn al :rgn (r) :in ((c (&! r st))) :out (u u64) :eff ((alloc r) (err oom)) :body (len (new-arr r 1 (the u64 7)))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((d (new-arr g 100000 (the u64 1)))) (let ((c (new g (st d 0)))) (borrow! c q (al q)))))))

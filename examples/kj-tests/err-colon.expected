@@ -1,0 +1,2 @@
+kj: parse error: expected : after an object key at line 1, column 6
+exit 5

@@ -1,0 +1,106 @@
+; map: a table from keys (bytes) to numbers. The keys are copied into the table. map-put keeps its size (and
+; raises map-full); map-set grows it in its region instead, as a vec grows (lib/vec.ki): pass the map itself to it, not a
+; borrow! of it, and declare (alloc r). A map that grows may start with empty arrays: (new g (map kb 0 sl 0)) with
+; kb and sl of length 0.
+;
+; Make one in a region: an array for the bytes of the keys, and one of 3 numbers for each place (the table
+; holds at most 3/4 of its places, as many keys as there are places * 3/4):
+;
+;   (let ((kb (new-arr g 65536 (the u8 0))) (sl (new-arr g 3072 (the u64 0))))   ; 1024 places
+;     (let ((m (new g (map kb 0 sl 0))))
+;       (do (map-put m key 0 (len key) 7) (map-get m key 0 (len key) 0))))
+
+(import bytes)
+
+(publish (deftype map :doc "keys: the bytes of the keys, kn of them used; slots: 3 numbers a place: where its key is in keys + 1 (0: empty), how long, the value; count: how many keys" :body (struct (keys (arr u8)) (kn u64) (slots (arr u64)) (count u64))))
+(publish (deftype map-full :doc "the table, or the array of its keys, has no room for one more key" :body (struct (count u64))))
+
+(publish (defn map-places :doc "How many places the table has." :rgn (r) :in ((m (& r map))) :out (n u64) :eff () :body (/ (len (. m slots)) 3)))
+
+(publish (defn map-slot
+  :doc "The place of the key a[p..e): the one that holds it, or the empty one where it would go; the number of places if there is neither."
+  :rgn (r s) :in ((m (& r map)) (a (& s (arr u8))) (p u64) (e u64)) :out (i u64) :eff (div)
+  :body
+  (let ((n (map-places m)))
+    (if (= n 0) 0
+      (let ((h (mod (bytes-hash a p e) n)))
+        (loop ((k (the u64 0)))
+          (if (>= k n) n
+            (let ((i (mod (+ h k) n)))
+              (let ((ko (get (. m slots) (* 3 i))))
+                (if (= ko 0) i
+                  (if (and (= (get (. m slots) (+ 1 (* 3 i))) (- e p)) (bytes-eq (. m keys) (- ko 1) a p (- e p))) i
+                    (recur (+ k 1)))))))))))))
+
+(publish (defn map-has
+  :doc "Is the key a[p..e) in the table?"
+  :rgn (r s) :in ((m (& r map)) (a (& s (arr u8))) (p u64) (e u64)) :out (b bool) :eff (div)
+  :body (let ((i (map-slot m a p e))) (and (< i (map-places m)) (!= (get (. m slots) (* 3 i)) 0)))))
+
+(publish (defn map-get
+  :doc "The value of the key a[p..e), or d if it is not in the table."
+  :rgn (r s) :in ((m (& r map)) (a (& s (arr u8))) (p u64) (e u64) (d u64)) :out (v u64) :eff (div)
+  :body (let ((i (map-slot m a p e))) (if (and (< i (map-places m)) (!= (get (. m slots) (* 3 i)) 0)) (get (. m slots) (+ 2 (* 3 i))) d))))
+
+(publish (defn map-put
+  :doc "Give the key a[p..e) the value v: a new key is added (its bytes copied), one that is there gets v."
+  :rgn (r s) :in ((m (&! r map)) (a (& s (arr u8))) (p u64) (e u64) (v u64)) :out (u unit) :eff (div (err map-full))
+  :body
+  (let ((i (borrow m mq (map-slot mq a p e))) (n (borrow m mq (map-places mq))))
+    (if (and (< i n) (!= (get (. m slots) (* 3 i)) 0))
+      (set-at (. m slots) (+ 2 (* 3 i)) v)
+      (let ((c (deref (. m count))) (kn (deref (. m kn))))
+        (if (or (>= i n) (>= (* 4 (+ c 1)) (* 3 n)) (> (+ kn (- e p)) (len (. m keys))))
+          (raise (map-full c))
+          (do
+            (set! (. m kn) (bytes-copy a p e (. m keys) kn))
+            (set-at (. m slots) (* 3 i) (+ kn 1))
+            (set-at (. m slots) (+ 1 (* 3 i)) (- e p))
+            (set-at (. m slots) (+ 2 (* 3 i)) v)
+            (set! (. m count) (+ c 1)))))))))
+
+(publish (defn map-grow
+  :doc "Give m a table of places places (places must be more than 4/3 of the keys it holds), every key put again in it."
+  :rgn (r) :in ((m (&! r map)) (places u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((pl (if (= places 0) 1 places)))
+    (let ((b (new-arr r (*% 3 pl) (the u64 0))) (old (borrow m mq (map-places mq))))
+      (do
+        (loop ((j (the u64 0)))
+          (if (>= j old) ()
+            (let ((ko (get (. m slots) (* 3 j))) (kl (get (. m slots) (+ 1 (* 3 j)))) (v (get (. m slots) (+ 2 (* 3 j)))))
+              (do
+                (if (= ko 0) ()
+                  (let ((h (borrow m mq (mod (bytes-hash (. mq keys) (- ko 1) (+ (- ko 1) kl)) pl))))
+                    (loop ((k (the u64 0)))
+                      (if (>= k pl) ()
+                        (let ((i (mod (+ h k) pl)))
+                          (if (!= (get b (* 3 i)) 0) (recur (+ k 1))
+                            (do (set-at b (* 3 i) ko) (set-at b (+ 1 (* 3 i)) kl) (set-at b (+ 2 (* 3 i)) v))))))))
+                (recur (+ j 1))))))
+        (set! (. m slots) b))))))
+
+(publish (defn map-set
+  :doc "Give the key a[p..e) the value v, as map-put does; when the table or the array of keys has no room, it is made twice as large in the region of m first."
+  :rgn (r s) :in ((m (&! r map)) (a (& s (arr u8))) (p u64) (e u64) (v u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let ((n (borrow m mq (map-places mq))) (c (deref (. m count))))
+    (do
+      (if (>= (* 4 (+ c 1)) (* 3 n)) (map-grow m (if (< n 8) 16 (*% 2 n))) ())
+      (let ((kn (deref (. m kn))) (old (len (. m keys))))
+        (if (<= (+ kn (- e p)) old) ()
+          (let ((nk (new-arr r (if (> (*% 2 old) (+ (+ kn (- e p)) 64)) (*% 2 old) (+ (+ kn (- e p)) 64)) (the u8 0))))
+            (let ((z (borrow m mq (bytes-copy (. mq keys) 0 kn nk 0))))
+              (set! (. m keys) nk)))))
+      (try (map-put m a p e v) (catch (x map-full) ()))))))
+
+(publish (defn map-count :doc "How many keys the table holds." :rgn (r) :in ((m (& r map))) :out (n u64) :eff () :body (deref (. m count))))
+
+(publish (defn map-clear
+  :doc "Take every key out of the table."
+  :rgn (r) :in ((m (&! r map))) :out (u unit) :eff (div)
+  :body
+  (do
+    (loop ((i (the u64 0))) (if (>= i (len (. m slots))) () (do (set-at (. m slots) i 0) (recur (+ i 1)))))
+    (set! (. m kn) 0)
+    (set! (. m count) 0))))

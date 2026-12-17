@@ -1,0 +1,31 @@
+; lib/vec: growing arrays: 100000 numbers from an empty array, bytes, a file read whole
+(import vec bytes)
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (defn fill :rgn (r) :in ((v (&! r vec)) (k u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (loop ((i (the u64 0))) (if (>= i k) () (do (vec-push v (* i 3)) (recur (+ i 1)))))))
+(publish (defn sum :rgn (r) :in ((v (& r vec))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (vec-len v)) s (recur (+ i 1) (+% s (vec-get v i)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div fs (err oom))
+  :body (region g
+    (let ((d (new-arr g 0 (the u64 0))) (bd (new-arr g 2 (the u8 0))) (fd0 (new-arr g 0 (the u8 0))) (path (new-arr g 64 (the u8 0))))
+      (let ((v (new g (vec d 0))) (b (new g (bvec bd 0))) (f (new g (bvec fd0 0))))
+        (do
+          (fill v 100000)
+          (vec-set v 5 1000)
+          (let ((last (vec-pop v)))
+            (let ((ok1 (and (= (borrow v q (vec-len q)) 99999) (= last 299997) (= (borrow v q (vec-get q 5)) 1000) (= (borrow v q (sum q)) (- (+ 1000 (* 3 (/ (* 99998 99999) 2))) 15)))))
+              (do
+                (bvec-str b "hello, ")
+                (bvec-str b "world")
+                (bvec-push b 33)
+                (let ((ok2 (borrow b q (bytes-eq-str (. q data) 0 (bvec-len q) "hello, world!"))))
+                  (do
+                    (let ((s "examples/kic-tests/lib-vec.ki")) (loop ((i (the u64 0))) (if (>= i (len s)) () (do (set-at path i (get s i)) (recur (+ i 1))))))
+                    (let ((fd (borrow path p (os-open p 0 0))))
+                      (if (> fd 1000000) 50
+                        (let ((ok3 (bvec-read f fd)))
+                          (do
+                            (os-close fd)
+                            (+ (if ok1 1 0) (+ (if ok2 2 0) (+ (if ok3 4 0)
+                              (if (borrow f q (bytes-eq-str (. q data) 0 9 "; lib/vec")) 8 0)))))))))))))))))))

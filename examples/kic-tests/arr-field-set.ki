@@ -1,0 +1,4 @@
+; (set! (. c a) b): a callee replaces an array field with one allocated in the region of the struct
+(publish (deftype st :body (struct (a (arr u64)) (n u64))))
+(publish (defn grow :rgn (r) :in ((c (&! r st))) :out (u unit) :eff ((alloc r) (err oom)) :body (let ((b (new-arr r 8 (the u64 7)))) (set! (. c a) b))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((d (new-arr g 2 (the u64 1)))) (let ((c (new g (st d 0)))) (do (grow c) (set-at (. c a) 0 3) (+ (len (. c a)) (+ (get (. c a) 7) (get (. c a) 0)))))))))

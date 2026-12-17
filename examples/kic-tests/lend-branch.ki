@@ -1,0 +1,2 @@
+(publish (defn wr :rgn (a) :in ((xs (&! a (arr u8))) (i u64)) :out (r u64) :eff () :body (do (set-at xs i (the u8 5)) (+ i 1))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u8 3))) (n (the u64 1))) (+ (if (= n 1) (wr a 0) 0) (+ (wr a 1) (+ (len a) (cast u64 (get a 0)))))))))

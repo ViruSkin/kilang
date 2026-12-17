@@ -1,0 +1,2 @@
+kj: parse error: control characters from U+0000 through U+001F must be escaped at line 1, column 3
+exit 5

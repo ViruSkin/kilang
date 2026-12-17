@@ -1,0 +1,4 @@
+(publish (defn same :rgn (o) :in ((b (&! o (arr u8)))) :out (r (&! o (arr u8))) :eff () :body b))
+(publish (defn f :rgn (o p) :in ((a (&! o (arr u8))) (c (&! p (arr u8)))) :out (r u64) :eff () :body (len c)))
+(publish (defn two :rgn (o) :in ((b (&! o (arr u8)))) :out (r u64) :eff () :body (f b (same b))))
+(publish (defn main :in () :out (r u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u8 0)))) (borrow! a q (two q))))))
