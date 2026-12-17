@@ -146,3 +146,13 @@ uint64_t ki_os_write(region *b, uint64_t fd, const fat *buf, uint64_t at, uint64
 void ki_os_close(uint64_t fd) { close((int)fd); }
 void ki_os_exit(uint64_t code) { exit((int)code); }
 void ki_os_put(uint64_t c) { uint8_t b = (uint8_t)c; if (write(2, &b, 1) < 0) return; }
+
+/* printing externs (as in mod rt of src/compile.rs):
+ *   (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)), print-i64 the same with i64,
+ *   (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)); each prints a newline after */
+static void ki_out(const void *p, size_t n) { /* unbuffered, so it keeps its order with os-write */
+    for (size_t off = 0; off < n;) { ssize_t w = write(1, (const char *)p + off, n - off); if (w <= 0) return; off += (size_t)w; }
+}
+void ki_print_u64(uint64_t x) { char b[32]; int n = snprintf(b, sizeof b, "%llu\n", (unsigned long long)x); ki_out(b, (size_t)n); }
+void ki_print_i64(int64_t x) { char b[32]; int n = snprintf(b, sizeof b, "%lld\n", (long long)x); ki_out(b, (size_t)n); }
+void ki_print_str(region *p, const fat *s) { (void)p; ki_out(s->ptr, s->len); ki_out("\n", 1); }

@@ -1,6 +1,6 @@
 [package]
 name = "ki"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Ki: a Lisp for programs written and checked by AI agents (store, checker, prover, compiler)"
 license = "Apache-2.0"

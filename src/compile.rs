@@ -1806,7 +1806,7 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
 
 // ---- run-time support (host side, for the JIT) -----------------------------------
 
-mod rt {
+pub mod rt {
     use std::alloc::{alloc, dealloc, Layout};
     use std::io::Read;
     use std::fs::File;
@@ -1879,7 +1879,14 @@ mod rt {
             7 => "the condition of a function called through a value does not hold",
             _ => "unknown",
         };
-        println!("(aborted :code {} :msg \"{}\")", code, why);
+        if ARGS.get().is_some() {
+            // a program run by `ki run`: as a built program does
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+            eprintln!("ki: aborted: {}", why);
+        } else {
+            println!("(aborted :code {} :msg \"{}\")", code, why);
+        }
         std::process::exit(3);
     }
 
@@ -1931,11 +1938,13 @@ mod rt {
     //   (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
     //   (extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
     //   (extern os-exit :in ((code u64)) :out (u unit) :eff (io))
+    /// The command line a program run by `ki run` sees (empty for the operation run).
+    pub static ARGS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
     pub extern "C" fn ki_os_argc() -> u64 {
-        0
+        ARGS.get().map_or(0, |a| a.len() as u64)
     }
-    pub extern "C" fn ki_os_arg(_i: u64, _j: u64) -> u8 {
-        0
+    pub extern "C" fn ki_os_arg(i: u64, j: u64) -> u8 {
+        ARGS.get().and_then(|a| a.get(i as usize)).and_then(|s| s.get(j as usize)).copied().unwrap_or(0)
     }
     pub extern "C" fn ki_os_open(_p: *mut Region, path: *const Fat, flags: u64, mode: u64) -> u64 {
         use std::os::unix::fs::OpenOptionsExt;
@@ -2005,7 +2014,8 @@ mod rt {
     pub extern "C" fn ki_print_i64(x: i64) {
         println!("{}", x);
     }
-    pub extern "C" fn ki_print_str(s: *const Fat) {
+    /// (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)): the string and a newline
+    pub extern "C" fn ki_print_str(_p: *mut Region, s: *const Fat) {
         let b = unsafe { std::slice::from_raw_parts((*s).ptr, (*s).len as usize) };
         println!("{}", String::from_utf8_lossy(b));
     }
@@ -2082,13 +2092,17 @@ fn target(s: &mut Session, x: &Tree) -> Result<String, OpError> {
 }
 
 /// fn(args: *const u64, ret: *mut u8, err: *mut u8) -> i32
-fn trampoline(g: &mut Gen<JITModule>, s: &Session, h: &str, fid: FuncId) -> Res<FuncId> {
+fn trampoline<M: Module>(g: &mut Gen<M>, s: &Session, h: &str, fid: FuncId, export: Option<&str>) -> Res<FuncId> {
     let sig = sig_of(&s.store, h);
     let tys = Tys(&s.store);
     let mut ts = g.m.make_signature();
     ts.params.extend([AbiParam::new(PTR), AbiParam::new(PTR), AbiParam::new(PTR)]);
     ts.returns.push(AbiParam::new(types::I32));
-    let tid = g.m.declare_anonymous_function(&ts).map_err(|e| e.to_string())?;
+    let tid = match export {
+        Some(n) => g.m.declare_function(n, Linkage::Export, &ts),
+        None => g.m.declare_anonymous_function(&ts),
+    }
+    .map_err(|e| e.to_string())?;
     let mut ctx = g.m.make_context();
     ctx.func.signature = ts;
     let mut fctx = FunctionBuilderContext::new();
@@ -2238,7 +2252,7 @@ fn op_run(s: &mut Session, op: &Tree) -> Result<Tree, OpError> {
         if let Some(t) = jit.trampolines.get(&h) {
             return Ok(*t);
         }
-        let t = trampoline(&mut jit.gen, s, &h, fid)?;
+        let t = trampoline(&mut jit.gen, s, &h, fid, None)?;
         jit.trampolines.insert(h.clone(), t);
         Ok(t)
     })();
@@ -2339,6 +2353,23 @@ fn op_build(s: &mut Session, op: &Tree) -> Result<Tree, OpError> {
     let bytes = g.m.finish().emit().map_err(|e| e.to_string()).or_else(cerr)?;
     std::fs::write(&out, &bytes).map_err(|e| e.to_string()).or_else(cerr)?;
     Ok(list(vec![sym("built"), st(&out), kw(":bytes"), int(bytes.len()), kw(":exports"), list(exported)]))
+}
+
+/// For `ki build`: an object file with the function h and everything it calls, entered through
+/// `int32_t ki_entry(const uint64_t *args, void *ret, void *err)` (the trampoline of `run`).
+pub fn build_program(s: &mut Session, h: &str, out: &str) -> Res<()> {
+    let ob = ObjectBuilder::new(isa(true)?, "ki", default_libcall_names()).map_err(|e| e.to_string())?;
+    let mut g = Gen::new(ObjectModule::new(ob));
+    let fid = g.instance(s, h, &[], None, !has_pre(s, h))?;
+    trampoline(&mut g, s, h, fid, Some("ki_entry"))?;
+    g.drain(s, false)?;
+    let bytes = g.m.finish().emit().map_err(|e| e.to_string())?;
+    std::fs::write(out, &bytes).map_err(|e| e.to_string())
+}
+
+/// Size in bytes of a value of type t (for the C side of `ki build`).
+pub fn size_of(s: &Session, t: &Tree) -> u64 {
+    Tys(&s.store).size_align(t).map(|x| x.0 as u64).unwrap_or(8)
 }
 
 pub fn op(s: &mut Session, op: &Tree) -> Result<Tree, OpError> {

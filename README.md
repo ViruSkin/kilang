@@ -12,7 +12,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.1.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.2.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -32,22 +32,52 @@ checking and a compiler to machine code on Cranelift (JIT and object files).
 | `compile.rs` | code generation: `run`, `build`, `ir` |
 | `runtime/ki_rt.c` | runtime for built object files (regions, `ki_abort`, file `extern`s from the examples) |
 
+## Install
+
+Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilang/releases) and put it on
+your `PATH`:
+
+~~~sh
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.2.0/ki-0.2.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.2.0-x86_64-linux/ki ~/.local/bin/ki
+ki --version
+~~~
+
+`ki build` also needs a C compiler (`cc`) to link. From source (any platform Cranelift supports, with Rust
+installed): `cargo install --git https://github.com/ViruSkin/kilang`.
+
 ## Running
 
 ~~~sh
-cargo build
-target/debug/ki -s .ki '(publish (defn inc :in ((x i64)) :out (r i64) :eff () :body (+ x 1)))' '(run inc 41)'
-target/debug/ki -s .ki '(replace (@ inc :body 2) 2)' '(run inc 40)' '(get inc)'
-target/debug/ki -s .ki < ops.ki        # operations from a file
-sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
-target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
-sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V), tests and self-compilation of its version in the small language
-sh examples/build-kic.sh               # kic: a compiler of a Ki subset in Ki itself; tests and self-compilation (stages 2, 3, 4 match)
+ki run examples/echo.ki hello world    # check the file, run its main; the exit code is main's result
+ki build examples/echo.ki -o echo      # an executable
+ki check examples/echo.ki              # only check
+~~~
+
+A program is a file of `(publish …)` definitions with a `main` that takes no parameters and returns the exit
+code; input and output go through a few external functions (SPEC.md, section 0, "Running").
+
+Under these commands `ki` is a store of definitions that takes operations:
+
+~~~sh
+ki -s .ki '(publish (defn inc :in ((x i64)) :out (r i64) :eff () :body (+ x 1)))' '(run inc 41)'
+ki -s .ki '(replace (@ inc :body 2) 2)' '(run inc 40)' '(get inc)'
+ki -s .ki < ops.ki                     # operations from a file
 ~~~
 
 The store is a directory (`-s`, default `.ki`): `objects/<hash>` with trees and the file `names`.
 Each operation is an S-expression, each answer is an S-expression. The exit code is 1 if at least one
 operation is rejected; 3 if compiled code aborted.
+
+From the source tree:
+
+~~~sh
+cargo build
+sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
+target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
+sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V), tests and self-compilation of its version in the small language
+sh examples/build-kic.sh               # kic: the compiler for Ki in Ki; tests and self-compilation (stages 2, 3, 4 match)
+~~~
 
 ## Operations
 
@@ -127,6 +157,7 @@ runs in the variant with all checks.
 python3 conformance/run.py target/debug/ki                # scenarios: store, edits, checking
 python3 conformance/run.py --native target/debug/ki       # scenarios with compilation and running
 python3 conformance/fuzz_prove.py 1 600 target/debug/ki   # random functions: proved ⇒ not violated at run time
+sh conformance/cli.sh target/debug/ki                    # ki run / build / check
 ~~~
 
 ## What is missing

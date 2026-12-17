@@ -1,0 +1,18 @@
+; echo: print the arguments, one per line
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (defn arg-len :in ((i u64)) :out (n u64) :eff (io div)
+  :body (loop ((j (the u64 0))) (if (= (os-arg i j) 0) j (recur (+ j 1))))))
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+  :body (region g
+    (let ((buf (new-arr g 4096 (the u8 0))))
+      (loop ((i (the u64 1)))
+        (if (>= i (os-argc)) 0
+          (let ((n (arg-len i)))
+            (if (> n 4000) 1
+              (do
+                (loop ((j (the u64 0))) (if (>= j n) () (do (set-at buf j (os-arg i j)) (recur (+ j 1)))))
+                (set-at buf n (the u8 10))
+                (let ((w (borrow buf q (os-write 1 q 0 (+ n 1)))))
+                  (if (> w n) (recur (+ i 1)) 2)))))))))))

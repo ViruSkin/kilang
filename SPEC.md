@@ -44,11 +44,49 @@ rationale are in sections 1–9. Everything shown here has been checked on `targ
 
 ### Running
 
-A program is a sequence of operations on the store; each definition is published, and functions
-are run with `run`:
+A program is a file of definitions, each wrapped in `publish`. The program starts at `main`, which takes no
+parameters and returns the exit code (an integer, `bool` or `unit`):
+
+~~~lisp
+; hello.ki
+(publish (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)))
+(publish (defn main :in () :out (code u64) :eff (io) :body (do (print-str "hello") 0)))
+~~~
 
 ~~~sh
-target/debug/ki -s store < prog.ki      # store — the store directory (created automatically)
+ki run hello.ki [ARG...]      # check every definition, then run main (JIT); the exit code is main's result
+ki build hello.ki -o hello    # the same, compiled to an executable (links with cc)
+ki check hello.ki             # only check; errors and warnings go to stderr
+~~~
+
+A refused definition stops `ki run`/`ki build` with its report (exit code 1); warnings are shown and do
+not stop. An abort exits with code 3, an error that `main` raises with code 1.
+
+**Input and output** go through these external functions; declare the ones the program uses (with
+`publish`, as above). Failure is a result above `i64::MAX`.
+
+~~~lisp
+(extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
+(extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io))             ; byte j of argument i, 0 at its end
+(extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs))
+                                                                        ; path ends with a 0 byte; flags 0 = read, else create
+(extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
+(extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
+(extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
+(extern os-exit :in ((code u64)) :out (u unit) :eff (io))
+(extern os-put :in ((c u64)) :out (u unit) :eff (io))                   ; one byte to stderr
+(extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
+(extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
+(extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
+~~~
+
+stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program.
+
+**The store.** Under the commands above, `ki` is a store of definitions that takes operations — `publish`,
+`run`, `prove`, the tree edits of section 8. `ki run` uses a store in memory; with `-s` it is a directory:
+
+~~~sh
+ki -s store < prog.ki      # store — the store directory (created automatically)
 ~~~
 
 ~~~lisp
@@ -64,7 +102,7 @@ target/debug/ki -s store < prog.ki      # store — the store directory (created
 - A function must be published before it is called (there is no mutual recursion).
 - `run` accepts only numbers (including negative numbers and numbers with a decimal point), `true`/`false` and strings.
   To test a function over a struct or an array, write a wrapper with numeric parameters.
-- Replies of `run`: `(returned v)`; `(raised type value)` — an unhandled error; `(aborted :code N :msg …)` —
+- Replies of the operation `run`: `(returned v)`; `(raised type value)` — an unhandled error; `(aborted :code N :msg …)` —
   an abort (overflow, division by zero, out-of-bounds array access). An abort ends the
   whole `ki` process: operations after it in the same input are not executed.
 

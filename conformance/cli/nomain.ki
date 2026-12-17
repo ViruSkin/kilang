@@ -1,0 +1,2 @@
+(publish (defn g :in () :out (code u64) :eff () :body 1))
+(run g)

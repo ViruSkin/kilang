@@ -1,0 +1,2 @@
+(publish (defn f :in ((x u8)) :out (r u8) :eff () :body (+ x 250)))
+(publish (defn main :in () :out (code u8) :eff () :body (f 10)))

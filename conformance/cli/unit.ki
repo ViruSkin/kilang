@@ -1,0 +1,2 @@
+(publish (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)))
+(publish (defn main :in () :out (u unit) :eff (io) :body (print-u64 42)))
