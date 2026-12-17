@@ -7,7 +7,7 @@
 //
 // Run sh examples/build-kic.sh first: this needs target/debug/ki and target/kic/kic1.
 // Each program is run by the Rust implementation (which checks everything as it runs) and, compiled by
-// kic for arm64 and riscv64, on four pairs of arguments. The exit code must agree: a check that kic left
+// kic for arm64, riscv64 and x86_64, on four pairs of arguments. The exit code must agree: a check that kic left
 // out wrongly shows as a program that goes on where the Rust implementation stops.
 // --mutants: each entry of MUTANTS replaces one piece of one function of kic.ki by a wrong one. The spoiled
 // kic must then either give other numbers for a program in examples/kic-tests/proof, or disagree with the
@@ -322,7 +322,7 @@ const proofDiffs = async (kic, od = dir) => { const bad = [];
 // count the checks right and still call the wrong entry.
 const ctDiffs = async (kic, od = dir) => { const bad = [];
   const rows = fs.readFileSync("examples/kic-tests/expected.txt", "utf8").split("\n").filter(l => l.trim()).map(l => l.trim().split(/\s+/)).filter(r => r[1].startsWith("ct-") || r[1].startsWith("mac-") || r[1].startsWith("recur-") || r[1].startsWith("name-") || r[1] === "fns-many");
-  for (const tg of ["arm64", "riscv64"]) await Promise.all(rows.map(async ([code, name]) => { const out = od + "/ct-" + tg + "-" + name + ".bin"; fs.rmSync(out, { force: true });
+  for (const tg of ["arm64", "riscv64", "x86_64"]) await Promise.all(rows.map(async ([code, name]) => { const out = od + "/ct-" + tg + "-" + name + ".bin"; fs.rmSync(out, { force: true });
     await sh(q(kic) + " " + tg + " examples/kic-tests/" + name + ".ki " + q(out) + " 2>&1");
     if (!fs.existsSync(out) || (await sh(q(out) + " > /dev/null 2>&1")).code !== Number(code)) bad.push(name + " (" + tg + ")"); }));
   const wrong = fs.readdirSync("examples/kic-tests/bad").filter(f => (f.startsWith("ct-bad-") || f.startsWith("recur-")) && f.endsWith(".ki"));
@@ -4386,7 +4386,7 @@ for (const f of ["target/debug/ki", "target/kic/kic1"]) if (!fs.existsSync(f)) {
 fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
 let failed = 0;
 if (!mutants) {
-  for (const [name, G] of Object.entries(GENS)) { const st = await fuzz("target/kic/kic1", N, ["arm64", "riscv64"], G, name);
+  for (const [name, G] of Object.entries(GENS)) { const st = await fuzz("target/kic/kic1", N, ["arm64", "riscv64", "x86_64"], G, name);
     console.log(name + ": " + line(st)); if (st.diff || st.kicerr || st.rej) { failed++; for (const e of st.ex) console.log("  " + JSON.stringify(e)); } }
   console.log(failed ? "kic-fuzz: FAILED" : "kic-fuzz: no program differs");
 } else {

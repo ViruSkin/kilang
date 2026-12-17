@@ -15,7 +15,7 @@ Its main intended use is an **agent operating system**, built as a separate proj
 In it an AI agent (with a local or a cloud model) lives in the machine and builds its own world in Ki:
 it writes functions and types, keeps journals, and changes the world. What the language gives to that end:
 
-- **No OS needed underneath.** Ki compiles to machine code for AArch64 and RISC-V without foreign libraries;
+- **No OS needed underneath.** Ki compiles to machine code for AArch64, RISC-V and x86-64 without foreign libraries;
   with `mmio-load`/`mmio-store` drivers are written in Ki itself (example 10.3).
 - **Code is checked before it runs.** Every definition is checked (types, effects, linearity, regions; proofs
   where wanted) before it enters the program. Memory safety comes from the checker, not from hardware
@@ -1050,7 +1050,7 @@ cheap.
   it runs on.
 - **`kic`** (`examples/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
   recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
-  AArch64 and RISC-V (RV64) and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
+  AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
   byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eight system calls `os-*`.
 - The language already has device access (`mmio-load`, `mmio-store`, the effect `(mmio r)`; example 10.3
   sends a byte to a UART without an OS), function values, macros, errors and regions.

@@ -9,9 +9,10 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 
 ## What it does
 
-- Reads one source file of `(publish …)` forms and writes an ELF executable for Linux on **AArch64** or
-  **RISC-V (RV64)**: `kic1 arm64 prog.ki out`, `kic1 riscv64 prog.ki out`. Programs for the other machine run
-  under qemu-user.
+- Reads one source file of `(publish …)` forms and writes an ELF executable for Linux on **AArch64**,
+  **RISC-V (RV64)** or **x86-64**: `kic1 arm64 prog.ki out`, `kic1 riscv64 prog.ki out`, `kic1 x86_64 prog.ki out`.
+  Programs for another machine run under qemu-user. kic writes AArch64 code; for x86-64 it translates each
+  instruction as it is written (the functions `x…` before `emit4`), floats with SSE2.
 - Checks the same language as the Rust implementation: types, effects, linearity, regions, generics,
   structs and enums, `match`, errors (`raise`, `try`/`catch`), function values, macros, and the conditions
   `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error it prints one report in the same form as

@@ -6,7 +6,7 @@ reports are trees with ready-made edits, so an agent can fix its own code. Defin
 content-addressed store and are changed by operations on the tree.
 
 - **[SPEC.md](SPEC.md)** — the language. To start writing programs, section 0 "Quick reference" is enough.
-- **[docs/kic.md](docs/kic.md)** — `kic`, the compiler for Ki written in Ki (AArch64 and RISC-V, self-hosting).
+- **[docs/kic.md](docs/kic.md)** — `kic`, the compiler for Ki written in Ki (AArch64, RISC-V and x86-64, self-hosting).
 
 Ki is meant both for ordinary programs (a server, a command-line utility on Linux) and for programs on
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
@@ -38,10 +38,13 @@ Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilan
 your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.2.0/ki-0.2.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.2.0-x86_64-linux/ki ~/.local/bin/ki
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.3.0/ki-0.3.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.3.0-x86_64-linux/ki ~/.local/bin/ki
 ki --version
 ~~~
+
+The archive also holds `kic`, the compiler for Ki written in Ki, as it built itself for x86-64 (see
+[docs/kic.md](docs/kic.md)): `kic x86_64 prog.ki out` writes a Linux executable with no other tools.
 
 `ki build` also needs a C compiler (`cc`) to link. From source (any platform Cranelift supports, with Rust
 installed): `cargo install --git https://github.com/ViruSkin/kilang`.
@@ -75,7 +78,7 @@ From the source tree:
 cargo build
 sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
 target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
-sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V), tests and self-compilation of its version in the small language
+sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V, x86-64), tests and self-compilation of its version in the small language
 sh examples/build-kic.sh               # kic: the compiler for Ki in Ki; tests and self-compilation (stages 2, 3, 4 match)
 ~~~
 
