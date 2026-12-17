@@ -1,0 +1,40 @@
+; A fact about the elements of an array that can be written to must not outlive a write to it:
+; after set-at, borrow!, a call that takes it uniquely, or a branch or loop that may write to it,
+; the array is another array of the same length.
+(publish (defspec first :in ((a (arr u8))) :out (r int) :pre (> (len a) 0) :body (get a 0)))
+
+(publish (defn keep :rgn (q) :in ((m (&! q (arr u8)))) :out (r unit) :eff ()
+  :pre (and (> (len m) 0) (= (first m) 0)) :post (= (first m) 0)
+  :body (set-at m 0 5)))
+
+(publish (defn wr :rgn (q) :in ((m (&! q (arr u8))) (c u64)) :out (r unit) :eff () :pre (> (len m) 1)
+  :body (do (if (= c 0) (set-at m 0 1) ()) (set-at m 1 2))))
+
+(publish (defn via-call :rgn (q) :in ((m (&! q (arr u8)))) :out (r unit) :eff ()
+  :pre (and (> (len m) 1) (= (first m) 0)) :post (= (first m) 0)
+  :body (wr m 0)))
+
+(publish (defn via-if :rgn (q) :in ((m (&! q (arr u8))) (c u64)) :out (r unit) :eff ()
+  :pre (and (> (len m) 1) (= (first m) 0)) :post (= (first m) 0)
+  :body (if (= c 0) (set-at m 0 1) ())))
+
+(publish (defn via-loop :rgn (q) :in ((m (&! q (arr u8)))) :out (r u64) :eff (div)
+  :pre (and (> (len m) 1) (= (first m) 0))
+  :body (loop ((i (the u64 0))) (if (>= i 2) i (do (assert (= (first m) 0)) (set-at m 0 5) (recur (+ i 1)))))))
+
+(publish (defn no-write :rgn (q) :in ((m (&! q (arr u8))) (c u64)) :out (r u8) :eff ()
+  :pre (and (> (len m) 1) (= (first m) 0)) :post (= (first m) 0)
+  :body (if (= c 0) (get m 0) (get m 1))))
+
+(publish (defn after
+  :doc "What is not about elements stays known: the length is the same after every write."
+  :rgn (q) :in ((m (&! q (arr u8)))) :out (r unit) :eff ()
+  :pre (> (len m) 1) :post (> (len m) 1)
+  :body (do (set-at m 0 7) (borrow! m mq (wr mq 1)) (set-at m 1 3))))
+
+(prove keep)
+(prove via-call)
+(prove via-if)
+(prove via-loop)
+(prove no-write)
+(prove after)

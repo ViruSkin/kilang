@@ -1,0 +1,2 @@
+(publish (defn idg :gen ((a val)) :in ((x a)) :out (r a) :eff () :body x))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((g (if true idg idg))) 3)))

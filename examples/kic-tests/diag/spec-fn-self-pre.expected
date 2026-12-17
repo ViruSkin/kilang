@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-FN-PRE
+            :severity error
+            :line 1
+            :column 76
+            :msg "a function used as a value must have a :pre that can be computed when the program runs: comparisons of numbers, unsigned parameters, (len a) and (deref (. p f))")))

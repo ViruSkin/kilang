@@ -1,0 +1,2 @@
+(publish (defn f :rgn (q) :in ((x u64) (a (& q (arr f64)))) :out (r u64) :eff () :pre (and (> 0.5 (get a 0)) (> (+ 0.5 (get a 0)) 1.0) (= 0.25 (get a 0))) :body 6))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 4))

@@ -1,0 +1,2 @@
+(publish (deftype st :body (struct (n u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (region g (let ((c (new oom (st zz)))) 0))))

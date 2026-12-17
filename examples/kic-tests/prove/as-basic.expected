@@ -1,0 +1,8 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 2 :proved 1 :checks 2 :left-out 2)

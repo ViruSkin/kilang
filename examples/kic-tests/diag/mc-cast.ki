@@ -1,0 +1,7 @@
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (defn low :in ((n u64)) :out (r u64) :eff () :body (cast u64 (cast u8 n))))
+(publish (defmacro lowc :in ((n (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (low (num n)))))))
+(publish (defn kic-main :in () :out (code u64) :eff ()
+  :body
+  (+ (the u64 1)
+     (lowc 300))))

@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-ARITY
+            :severity error
+            :line 15
+            :column 95
+            :msg "wrong number of children for let"
+            :expected "(let ((name expr)...) expr)"
+            :found 1)))

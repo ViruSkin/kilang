@@ -1,0 +1,2 @@
+(publish (defn f :in ((x u64)) :out (r u64) :eff ((err bool)) :body (if (> x 3) (raise true) x)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (try (f 5) (catch (e bool) (if e 1 2)))))

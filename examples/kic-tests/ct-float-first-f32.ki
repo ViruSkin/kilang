@@ -1,0 +1,2 @@
+(publish (defn h :in ((x f32)) :out (r f32) :eff () :body (* 1.5 x)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (if (> (h (the f32 2.0)) (the f32 2.5)) 3 4)))

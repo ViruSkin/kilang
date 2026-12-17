@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 3
+            :column 92
+            :msg "pattern does not match the type of the scrutinee"
+            :expected pr
+            :found op)))

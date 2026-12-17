@@ -1,0 +1,2 @@
+(publish (defn f :in ((x str)) :out (r u8) :eff () :body (let ((v x)) (borrow v q (get q 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

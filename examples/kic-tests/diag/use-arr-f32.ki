@@ -1,0 +1,3 @@
+(publish (defspec cntf :in ((a (arr f64)) (n int)) :out (c int) :pre (and (<= 0 n) (<= n (len a))) :dec (n) :body (if (= n 0) 0 (+ (cntf a (- n 1)) (if (> (get a (- n 1)) 0.5) 1 0)))))
+(publish (deflemma lb :in ((a (arr f32)) (n int)) :pre (and (<= 0 n) (<= n (len a))) :post (<= 0 (cntf a n)) :body ()))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

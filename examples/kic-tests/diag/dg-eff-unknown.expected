@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-EFF-UNKNOWN
+            :severity error
+            :line 10
+            :column 44
+            :msg "unknown effect label magic"
+            :expected (admit clock div dyn expand fs heap io net rand)
+            :found magic)))

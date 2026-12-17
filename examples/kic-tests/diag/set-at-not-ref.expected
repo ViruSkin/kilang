@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 1
+            :column 134
+            :msg "set-at needs a borrow"
+            :expected "a borrow: (& region T) or (&! region T)"
+            :found u64)))

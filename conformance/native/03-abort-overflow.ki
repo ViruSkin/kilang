@@ -1,0 +1,4 @@
+(publish (defn f :in ((a u8) (b u8)) :out (r u8) :eff () :body (+ a b)))
+(run f 100 100)
+(run f 200 100)
+(run f 1 1)

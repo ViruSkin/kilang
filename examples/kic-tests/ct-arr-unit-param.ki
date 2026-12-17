@@ -1,0 +1,2 @@
+(publish (defn sum :rgn (a) :in ((xs (& a (arr unit)))) :out (r u64) :eff () :body (len xs)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 3))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-CALLABLE
+            :severity error
+            :line 3
+            :column 70
+            :msg "an enum needs a constructor: type.ctor")))

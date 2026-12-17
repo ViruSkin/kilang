@@ -1,0 +1,12 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defspec cnt :in ((n int)) :out (c int) :pre (<= 0 n) :dec (n) :body (if (= n 0) 0 (+ 1 (cnt (- n 1))))))
+(publish (deflemma cb :in ((n int)) :pre (<= 0 n) :post (= (cnt n) n) :dec (n) :body (do (unfold (cnt n)) (if (= n 0) () (use cb (- n 1))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (do (use cb 3 4) 0)))

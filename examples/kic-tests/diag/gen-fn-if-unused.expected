@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-COMPILE
+            :severity error
+            :line 2
+            :column 80
+            :msg "a type could not be inferred here; add an annotation")))

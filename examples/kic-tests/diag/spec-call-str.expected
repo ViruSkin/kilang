@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-CALLABLE
+            :severity error
+            :line 1
+            :column 59
+            :msg "not a function"
+            :found str)))

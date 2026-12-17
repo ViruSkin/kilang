@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-TYPE
+            :severity error
+            :line 2
+            :column 43
+            :msg "this definition is not a type"
+            :found bump)))

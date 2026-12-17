@@ -1,0 +1,3 @@
+(publish (deftype vr :body (enum (found u64 u64) (missing))))
+(publish (deftype pr2 :body (struct (pos vr.missing) (val u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

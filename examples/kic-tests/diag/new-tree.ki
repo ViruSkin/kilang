@@ -1,0 +1,2 @@
+(publish (defn f :in ((x tree)) :out (r u64) :eff (heap (err oom)) :body (region a (let ((b (new a x))) (deref b)))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

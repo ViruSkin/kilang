@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :line 1
+            :column 48
+            :msg "unknown type zork"
+            :found zork)))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-EVAL
+            :severity error
+            :line 12
+            :column 9
+            :msg "the macro takes apart an argument that has not that shape")))

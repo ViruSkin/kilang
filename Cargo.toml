@@ -1,0 +1,18 @@
+[package]
+name = "ki"
+version = "0.1.0"
+edition = "2021"
+description = "Ki: a Lisp for programs written and checked by AI agents (store, checker, prover, compiler)"
+license = "Apache-2.0"
+repository = "https://github.com/ViruSkin/kilang"
+
+[dependencies]
+cranelift-codegen = "0.138"
+cranelift-frontend = "0.138"
+cranelift-module = "0.138"
+cranelift-jit = "0.138"
+cranelift-object = "0.138"
+cranelift-native = "0.138"
+
+[profile.dev]
+opt-level = 1

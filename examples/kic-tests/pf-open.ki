@@ -1,0 +1,12 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn inner :rgn (s) :in ((a (& s (arr u64))) (g (-> (q) ((& q (arr u64)) u64) u64 (div))) (i u64)) :out (r u64) :eff (div) :body (g a (+% i 1))))
+(publish (defn walk :rgn (s) :in ((a (& s (arr u64))) (i u64)) :out (r u64) :eff (div) :body (if (>= i (len a)) 0 (+% (get a i) (inner a walk i)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom) div) :body (region g (let ((z (new-arr g 1 (the u8 0)))) (let ((a (new-arr g 3 (the u64 7)))) (borrow a q (walk q 0)))))))

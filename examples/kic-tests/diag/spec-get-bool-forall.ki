@@ -1,0 +1,6 @@
+(publish (defspec f
+  :in ((a (arr bool)) (x u8))
+  :out (c int)
+  :pre (forall ((b (arr bool))) (= (get b 0) x))
+  :body 0))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

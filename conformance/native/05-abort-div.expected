@@ -1,0 +1,4 @@
+(result :hash #3ksb7yfie3 :status checked :bound (f) :diags ())
+(returned 3)
+(returned -3)
+(aborted :code 3 :msg "division by zero")

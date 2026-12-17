@@ -1,0 +1,2 @@
+(publish (defn un :in ((b (own unit))) :out (r u64) :eff (heap) :body (do (unbox 4) 3)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

@@ -1,0 +1,3 @@
+(publish (defspec cnt :in ((a (arr bool))) :out (c int) :body 0))
+(publish (defspec c2 :in ((a (arr i64))) :out (c int) :body (cnt a)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

@@ -1,0 +1,11 @@
+; A value deeper than 64 (here a list of 100000 through own) is shown cut, with ..., as an array is after 64
+; elements: what run gives back is read, shown and dropped without the stack growing with the value.
+(publish (deftype ilist :body (enum (nil) (cons u64 (own ilist)))))
+(publish (defn build :in ((n u64)) :out (r ilist) :eff (heap div) :body
+  (loop ((i (the u64 0)) (acc ilist.nil)) (if (>= i n) acc (recur (+ i 1) (ilist.cons (mod i 7) (box acc)))))))
+(publish (defn suml :in ((l ilist)) :out (r u64) :eff (heap div) :body
+  (loop ((c l) (s (the u64 0))) (match c (ilist.nil s) ((ilist.cons x t) (recur (unbox t) (+% s x)))))))
+(run build 3)
+(run build 100000)
+(publish (defn total :in ((n u64)) :out (r u64) :eff (heap div) :body (suml (build n))))
+(run total 100000)

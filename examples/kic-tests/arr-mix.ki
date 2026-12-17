@@ -1,0 +1,15 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype rec :body (struct (id u16) (p pt) (ok bool))))
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn ps :in ((p pt)) :out (r u64) :eff () :body (match p ((pt x y) (+% x (*% 3 y))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region r (let ((a (new-arr r 5 (the i8 -3)))) (let ((b (new-arr r 5 (the u16 60000)))) (let ((c (new-arr r 4 true))) (let ((d (new-arr r 3 (the f64 1.5)))) (do (set-at a 2 (the i8 -100)) (set-at b 4 513) (set-at c 1 false) (set-at d 2 2.25) (+ (cast u64 (+ (+ (cast i64 (get a 2)) (cast i64 (get a 3))) 110)) (+ (mod (cast u64 (get b 4)) 100) (+ (mod (cast u64 (get b 3)) 7) (+ (the u64 (if (get c 1) 50 0)) (+ (the u64 (if (get c 2) 20 0)) (+ (cast u64 (* (get d 2) 4.0)) (+ (len a) (+ (len b) (+ (len c) (len d))))))))))))))))))
+

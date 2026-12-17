@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FIELD
+            :severity error
+            :line 9
+            :column 10
+            :msg "missing field :eff"
+            :expected (:doc :rgn :gen :in :out :eff :pre :post :dec :body))))

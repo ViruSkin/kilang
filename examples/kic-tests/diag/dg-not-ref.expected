@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 10
+            :column 65
+            :msg "deref needs a borrow"
+            :expected "a borrow: (& region T) or (&! region T)"
+            :found u64)))

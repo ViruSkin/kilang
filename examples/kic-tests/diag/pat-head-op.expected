@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :line 3
+            :column 80
+            :msg "unknown constructor +"
+            :found +)))

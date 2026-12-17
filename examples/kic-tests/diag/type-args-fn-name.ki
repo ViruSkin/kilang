@@ -1,0 +1,5 @@
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn opt :in ((p pt)) :out (r u64) :eff () :body 4))
+(publish (defn nothing :gen ((a val)) :in ((d a)) :out (r (opt a)) :eff () :body opt.none))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

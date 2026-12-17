@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 3
+            :column 66
+            :msg "type mismatch"
+            :expected u64
+            :found _)))

@@ -1,0 +1,1 @@
+(publish (defn kic-main :in () :out (code u64) :eff () :body (region g (let ((n (the u64 2))) (let ((t (new-arr n g (the u8 9)))) (len t))))))

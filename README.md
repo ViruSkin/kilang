@@ -1,0 +1,144 @@
+# Ki
+
+Ki is a Lisp-style language for programs written by AI agents and read by people. Every definition is
+checked before it is accepted — types, effects, linearity, regions, and optional proofs — and the checker's
+reports are trees with ready-made edits, so an agent can fix its own code. Definitions live in a
+content-addressed store and are changed by operations on the tree.
+
+- **[SPEC.md](SPEC.md)** — the language. To start writing programs, section 0 "Quick reference" is enough.
+- **[docs/kic.md](docs/kic.md)** — `kic`, the compiler for Ki written in Ki (AArch64 and RISC-V, self-hosting).
+
+Ki is meant both for ordinary programs (a server, a command-line utility on Linux) and for programs on
+bare metal; its main intended use is an agent operating system, a separate project built on top of it
+(SPEC.md, "Purpose").
+
+Version 0.1.0 — an early draft: the language and both implementations work and are tested, but much is
+still missing (SPEC.md, section 12).
+
+## Implementation
+
+The reference implementation is in **`src/`, in Rust**: the store, tree editing, type checking, proof
+checking and a compiler to machine code on Cranelift (JIT and object files).
+
+| Module (`src/*.rs`) | What it does |
+|---|---|
+| `tree` | S-expressions: reading, printing, paths to nodes |
+| `schema` | form schemas; a tree that violates a schema does not enter the store |
+| `scope` | the structure of name binding (needed for hashes and `rename`) |
+| `store` | the content-hash store and the namespace |
+| `check` | checking of types, effects, linearity and regions; diagnostics with ready edits |
+| `ops` | tree editing operations and queries |
+| `verify.rs` | proof obligations, solver, certificate checking: `prove` |
+| `compile.rs` | code generation: `run`, `build`, `ir` |
+| `runtime/ki_rt.c` | runtime for built object files (regions, `ki_abort`, file `extern`s from the examples) |
+
+## Running
+
+~~~sh
+cargo build
+target/debug/ki -s .ki '(publish (defn inc :in ((x i64)) :out (r i64) :eff () :body (+ x 1)))' '(run inc 41)'
+target/debug/ki -s .ki '(replace (@ inc :body 2) 2)' '(run inc 40)' '(get inc)'
+target/debug/ki -s .ki < ops.ki        # operations from a file
+sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
+target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
+sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V), tests and self-compilation of its version in the small language
+sh examples/build-kic.sh               # kic: a compiler of a Ki subset in Ki itself; tests and self-compilation (stages 2, 3, 4 match)
+~~~
+
+The store is a directory (`-s`, default `.ki`): `objects/<hash>` with trees and the file `names`.
+Each operation is an S-expression, each answer is an S-expression. The exit code is 1 if at least one
+operation is rejected; 3 if compiled code aborted.
+
+## Operations
+
+Node address: `(@ root step…)`; the root is a name, `#hash` (a unique prefix of 4 or more
+characters is enough) or `$` — the definition from the previous answer; a step is a field key (`:body`) or a child
+index (0 is the head of the form).
+
+| Edit | |
+|---|---|
+| `(define tree)` | store a definition; the answer is the hash, status, diagnostics |
+| `(publish tree)` | `define` and, if the check passed, binding to its own name |
+| `(replace addr tree)`, `(insert addr i tree)`, `(delete addr)` | nodes |
+| `(wrap addr template-with-one-_)`, `(unwrap addr i)` | wrap / unwrap |
+| `(swap addr addr)`, `(move from to-parent i)` | rearrangements |
+| `(set-field root :field tree)` | a field of a definition, inserted in schema order |
+| `(rename addr name)` | rename a binder; the hash does not change |
+| `(tx :base #h edit…)` | atomic group; `:base` is the expected version of the name |
+| `(bind name #h)`, `(unbind name)`, `(retarget old new)` | namespace |
+
+| Query | |
+|---|---|
+| `(get addr :depth n)`, `(sig root)` | subtree; signature without the body |
+| `(check root)` | status and diagnostics |
+| `(type-of addr)`, `(ctx addr)` | type of a node; variables in scope with type, universe and ownership state |
+| `(deps root)`, `(dependents root)`, `(names)` | dependency graph, names |
+| `(find pattern)` | tree search: `_` is any node, `___` is the rest of a list |
+
+| Proofs and compilation (Rust only) | |
+|---|---|
+| `(prove root)` | generate and discharge proof obligations; the answer is `verified` or `unverified`, counters and one diagnostic per unproved obligation: kind, goal, known facts |
+| `(run root arg…)` | compile and call; the answer is `(returned value)` or `(raised type value)`. Arguments are numbers, `true`/`false`, strings |
+| `(build root… "file.o")` | object file; functions are exported under their names (`-` → `_`) |
+| `(ir root)` | Cranelift intermediate code |
+
+An edit by name retargets the name if the result passed the check; otherwise the name stays on the previous
+version, and the draft is available by hash. An edit by hash does not touch names. Only
+definitions with status `checked` are compiled.
+
+## What is checked
+
+- types without implicit conversions, literals with a range, exhaustive `match`, parametric polymorphism;
+- effects: an undeclared effect is an error with an `:eff` edit, an extra one is a warning; `region` removes `alloc`, `try` removes `err`, recursion and a loop without `:dec` give `div`;
+- linearity: exactly one use on each path, no use during a borrow, escape through `raise` (`E-LIN-ESCAPE`);
+- regions: the result of `region`/`borrow` cannot refer to its own region;
+- specifications (`:pre`, `:post`, `:inv`, `:dec`, `defspec`, `deflemma`, proof forms) are typed at `check` and proved at `prove`.
+
+## Proofs
+
+`(prove root)` proves: absence of overflows, index bounds, division, `cast`, `:pre`
+of calls, `:post`, invariants and decrease of the measure of loops and recursion, `assert`. The decidable fragment is
+linear integer arithmetic, equality with functions, boolean structure, `if`; for everything else
+the author gives hints with the forms `use`, `unfold`, `assert`, `intro`, `inst`, `witness`, `obtain`
+(SPEC.md, section 6). Example 10.1 (`count-byte`) is proved fully: 10 proof obligations.
+
+~~~sh
+target/debug/ki -s .ki '(publish (defn inc :in ((x u8)) :out (r u8) :eff () :pre (< x 255) :post (= r (+ x 1)) :body (+ x 1)))' '(prove inc)'
+~~~
+
+Only `prove` gives the status `verified`; `check`, `names` and edit results still
+show `checked`.
+
+## Compiler
+
+Data layout and the calling convention are in SPEC.md, section 9. In short: scalars in registers,
+structs and enums on the stack and by address, errors are a tag in the return value, without stack
+unwinding; generic functions are monomorphized; specifications and proofs are erased.
+
+Safety conditions — overflow, array bounds, division by zero, `cast` out of range — the
+compiler first tries to prove. A proved check does not enter the code; an unproved one stays
+and on violation stops the program (`(aborted :code n :msg "…")`, exit code 3).
+`:pre`/`:post` are not checked at run time: a function with `:pre` called through `run` or from C
+runs in the variant with all checks.
+
+## Tests
+
+~~~sh
+python3 conformance/run.py target/debug/ki                # scenarios: store, edits, checking
+python3 conformance/run.py --native target/debug/ki       # scenarios with compilation and running
+python3 conformance/fuzz_prove.py 1 600 target/debug/ki   # random functions: proved ⇒ not violated at run time
+~~~
+
+## What is missing
+
+- Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products, struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
+- `slot`, mutual recursion (groups), effect row variables.
+- Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.
+- The "outlives" relation between regions beyond the check on leaving the scope; aliases when taking a field through `&!` are not tracked.
+- The hash is BLAKE2b-256 instead of BLAKE3.
+
+See SPEC.md, section 12, for the plan.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

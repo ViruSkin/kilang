@@ -1,0 +1,3 @@
+(publish (deftype pr :body (struct (a u64) (b u64))))
+(publish (deftype op :body (enum (s u64) (n))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (region g (let ((a (new-arr g 3 (the u64 7)))) (match a (op.n 2))))))

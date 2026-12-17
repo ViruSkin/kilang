@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 19
+            :column 67
+            :msg "field access needs a borrow"
+            :expected "a borrow: (& region T) or (&! region T)"
+            :found e1)))

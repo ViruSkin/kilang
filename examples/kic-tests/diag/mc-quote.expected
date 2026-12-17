@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :line 10
+            :column 62
+            :msg "unknown name it"
+            :found it)))

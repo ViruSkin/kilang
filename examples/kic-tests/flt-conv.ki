@@ -1,0 +1,13 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn f :in ((a i8) (b u8) (c i64) (d u64) (e i32) (g u16)) :out (r f64) :eff () :body (+ (+ (cast f64 a) (cast f64 b)) (+ (+ (cast f64 c) (cast f64 d)) (+ (cast f64 e) (cast f64 g))))))
+(publish (defn h :in ((a i8) (d u64)) :out (r f32) :eff () :body (+ (cast f32 a) (cast f32 d))))
+(publish (defn w :in ((x f64)) :out (r f64) :eff () :body (cast f64 (cast f32 x))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (mod (+% (+% (cast u64 (f -7 200 -100000 18446744073709551615 -5 65535)) (cast u64 (h -3 16777217))) (+% (cast u64 (w 16777217.0)) (cast u64 (* (w 0.1) 1.0e9)))) 251)))

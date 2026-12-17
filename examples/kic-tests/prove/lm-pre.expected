@@ -1,0 +1,8 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 13
+            :msg "cannot prove: the precondition of the lemma"
+            :kind lemma-pre)
+(proof :obligations 3 :proved 2 :checks 1 :left-out 1)

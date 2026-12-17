@@ -1,0 +1,78 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 14
+            :column 19
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 16
+            :column 31
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 17
+            :column 43
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 19
+            :column 81
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 19
+            :column 106
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 19
+            :column 132
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 23
+            :column 59
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 23
+            :column 82
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 27
+            :column 19
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 29
+            :column 19
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 31
+            :column 19
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 21 :proved 10 :checks 7 :left-out 6)

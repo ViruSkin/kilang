@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-FAIL
+            :severity error
+            :line 12
+            :column 3
+            :msg "the macro does not take these arguments")))

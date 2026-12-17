@@ -1,0 +1,2 @@
+(publish (defspec sp :in ((n int)) :out (r bool) :body (<= 0 n)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (if (sp 1) 1 2)))

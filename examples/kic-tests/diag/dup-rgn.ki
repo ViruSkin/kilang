@@ -1,0 +1,2 @@
+(publish (defn f :rgn (q q) :in ((x (& q (arr u8)))) :out (r u64) :eff () :body (len x)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

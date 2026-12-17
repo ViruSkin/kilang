@@ -1,0 +1,85 @@
+(publish (deftype io-error :body (struct (code i32))))
+(publish (extern fs-write :rgn (p b) :in ((path (& p str)) (data (& b (arr u8))) (n u64)) :out (u unit)
+  :eff (fs (err io-error)) :pre (<= n (len data))))
+
+(publish (defn put-le
+  :doc "Store the n low bytes of v at offset at, least significant first."
+  :rgn (b)
+  :in  ((buf (&! b (arr u8))) (at u64) (n u64) (v u64))
+  :out (u unit)
+  :eff ()
+  :pre (and (<= n 8) (<= (+ at n) (len buf)))
+  :body
+  (loop ((i (the u64 0)) (x v))
+    :inv (<= i n)
+    :dec ((- n i))
+    (if (= i n)
+        ()
+        (do (set-at buf (+ at i) (cast% u8 x))
+            (recur (+ i 1) (shr x 8)))))))
+
+(publish (defn write-exit
+  :doc "Write an x86-64 Linux executable that exits with the given code."
+  :rgn (p)
+  :in  ((path (& p str)) (code u8))
+  :out (u unit)
+  :eff (fs heap (err io-error) (err oom))
+  :body
+  (region r
+    (let ((buf (new-arr r 132 (the u8 0))))
+      (do
+        ; ELF header
+        (borrow! buf q (put-le q 0 8 282584257676671))   ; 7f 'E' 'L' 'F', 64-bit, little endian, version 1
+        (borrow! buf q (put-le q 16 2 2))                ; e_type: executable
+        (borrow! buf q (put-le q 18 2 62))               ; e_machine: x86-64
+        (borrow! buf q (put-le q 20 4 1))                ; e_version
+        (borrow! buf q (put-le q 24 8 4194424))          ; e_entry: 0x400078
+        (borrow! buf q (put-le q 32 8 64))               ; e_phoff
+        (borrow! buf q (put-le q 52 2 64))               ; e_ehsize
+        (borrow! buf q (put-le q 54 2 56))               ; e_phentsize
+        (borrow! buf q (put-le q 56 2 1))                ; e_phnum
+        ; program header: load the whole file, readable and executable
+        (borrow! buf q (put-le q 64 4 1))                ; p_type: load
+        (borrow! buf q (put-le q 68 4 5))                ; p_flags: read + execute
+        (borrow! buf q (put-le q 80 8 4194304))          ; p_vaddr: 0x400000
+        (borrow! buf q (put-le q 88 8 4194304))          ; p_paddr
+        (borrow! buf q (put-le q 96 8 132))              ; p_filesz
+        (borrow! buf q (put-le q 104 8 132))             ; p_memsz
+        (borrow! buf q (put-le q 112 8 4096))            ; p_align
+        ; code: mov edi, code; mov eax, 60; syscall
+        (set-at buf 120 191)
+        (set-at buf 121 code)
+        (set-at buf 125 184)
+        (set-at buf 126 60)
+        (set-at buf 130 15)
+        (set-at buf 131 5)
+        (borrow buf q (fs-write path q 132)))))))
+
+(prove put-le)
+(prove write-exit)
+(run write-exit "target/exit42" 42)
+
+(define (defn bad1 :rgn (b) :in ((buf (&! b (arr u8))) (i u64)) :out (u unit) :eff () :body (set-at buf i 1)))
+(prove $)
+(define (defn bad2 :rgn (b) :in ((buf (& b (arr u8))) (i u64)) :out (u unit) :eff () :pre (< i (len buf)) :body (set-at buf i 1)))
+(define (defn bad3 :rgn (b) :in ((buf (& b (arr u8)))) :out (u unit) :eff () :body (borrow! buf q ())))
+(define (defn stale :rgn (b) :in ((buf (&! b (arr u8)))) :out (r bool) :eff () :pre (> (len buf) 0) :post r
+  :body (let ((x (get buf 0))) (do (set-at buf 0 (+% x 1)) (= x (get buf 0))))))
+(prove $)
+(define (defn stale2 :rgn (b) :in ((buf (&! b (arr u8)))) :out (r bool) :eff () :pre (> (len buf) 0) :post r
+  :body (let ((x (borrow buf v (get v 0)))) (do (set-at buf 0 (+% x 1)) (borrow buf v (= x (get v 0)))))))
+(prove $)
+(publish (defn fill-sum :in ((n u64)) :out (r u64) :eff (heap (err oom)) :pre (<= n 1000) :post (<= r (* 255 n))
+  :body (region a (let ((buf (new-arr a n (the u8 7))))
+    (do (if (> n 2) (set-at buf 2 100) ())
+        (loop ((i (the u64 0)) (acc (the u64 0))) :inv (and (<= i n) (<= acc (* 255 i))) :dec ((- n i))
+          (if (= i n) acc (recur (+ i 1) (+ acc (cast u64 (get buf i)))))))))))
+(prove fill-sum)
+(publish (defn fs2 :in ((n u64)) :out (r u64) :eff (heap (err oom)) :body (if (<= n 1000) (fill-sum n) 0)))
+(run fs2 0)
+(run fs2 2)
+(run fs2 10)
+(publish (defn oob :in ((i u64)) :out (r u8) :eff (heap (err oom)) :body (region a (let ((buf (new-arr a 4 (the u8 9)))) (do (set-at buf i 1) (get buf 0))))))
+(run oob 0)
+(run oob 3)
+(run oob 4)

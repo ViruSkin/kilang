@@ -1,0 +1,4 @@
+(publish (deftype oth :body (struct (c i64))))
+(publish (defn oth :in ((n u64)) :out (r u64) :eff () :body n))
+(publish (defn h :in ((n u64)) :out (r u64) :eff () :body (try n (catch (e oth) 20))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

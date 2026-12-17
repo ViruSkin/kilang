@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FIELD
+            :severity error
+            :line 9
+            :column 53
+            :msg "unknown field"
+            :expected (:doc :rgn :gen :in :out :eff :pre :post :dec :body)
+            :found :inv)))

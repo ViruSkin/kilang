@@ -1,0 +1,3 @@
+(publish (deftype st :body (struct (n u64))))
+(publish (defspec sp :in ((c oom)) :out (r bool) :body (<= (. c n) 5)))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

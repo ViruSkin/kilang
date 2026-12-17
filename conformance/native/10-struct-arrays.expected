@@ -1,0 +1,75 @@
+(result :hash #ddqhxw2tcp :status checked :bound (st) :diags ())
+(result :hash #xd7lxa6kgm :status checked :bound (pt) :diags ())
+(result :hash #kwpaxy5t4o :status checked :bound (bump) :diags ())
+(result :hash #rr6jey6czl :status checked :bound (total) :diags ())
+(result :hash #6lv36pklln :status checked :bound (g) :diags ())
+(returned 348)
+(result :hash #s6zxt3vy7v :status checked :bound (oob) :diags ())
+(result
+  :hash #n23xockemh
+  :status draft
+  :not-rebound-draft (bad1)
+  :diags ((diag
+            :code E-TYPE-UNSIZED
+            :severity error
+            :at (@ #n23xockemh :body 1 0 1 0)
+            :msg "a struct with an array in it is made in a region: (new r (T ...))")
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #n23xockemh :body 1 0 0)
+             :msg "linear value c is never consumed"
+             :expected (consumed-once c)
+             :found (uses 0))))
+(result
+  :hash #ntnaouelvn
+  :status draft
+  :not-rebound-draft (bad2)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #ntnaouelvn :body 2 2 2 2 1 0 1 2 1)
+            :msg "type mismatch"
+            :expected (&! z (arr u64))
+            :found (&! a (arr u64)))))
+(result
+  :hash #wdk7n6l3sj
+  :status draft
+  :not-rebound-draft (bad3)
+  :diags ((diag
+            :code E-LIN-DEREF
+            :severity error
+            :at (@ #wdk7n6l3sj :body 1 0 1)
+            :msg "cannot copy a non-copyable value out of a borrow"
+            :found st)
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #wdk7n6l3sj :body 1 0 0)
+             :msg "linear value v is never consumed"
+             :expected (consumed-once v)
+             :found (uses 0))))
+(result :hash #dizrdxzlxp :status checked :bound (two) :diags ())
+(result
+  :hash #5unzdxz5w2
+  :status draft
+  :not-rebound-draft (bad4)
+  :diags ((diag
+            :code E-LIN-REUSE
+            :severity error
+            :at (@ #5unzdxz5w2 :body 3 2 1)
+            :msg "cq was already consumed"
+            :expected (consumed-once cq)
+            :related ((@ #5unzdxz5w2 :body 3 1 1)))))
+(result
+  :hash #ndiqgsyg6n
+  :status draft
+  :not-rebound-draft (bad5)
+  :diags ((diag
+            :code E-LIN-REUSE
+            :severity error
+            :at (@ #ndiqgsyg6n :body 2 1 0 1 1)
+            :msg "p was already consumed"
+            :expected (consumed-once p)
+            :related ((@ #ndiqgsyg6n :body 1 0 1 1)))))
+(aborted :code 2 :msg "array index out of bounds")

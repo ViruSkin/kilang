@@ -1,0 +1,2 @@
+(publish (defspec cnt :in ((a (arr str)) (n int) (x u8)) :out (c int) :pre (and (<= 0 n) (<= n (len a))) :dec (n) :body (if (= n 0) 0 (if (= (len a) n) 1 0))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

@@ -1,0 +1,3 @@
+(publish (defn mk :in () :out (r (own unit)) :eff (heap) :body (box ())))
+(publish (defn un :in ((b (own unit))) :out (r u64) :eff (heap) :body (do (unbox b) 4)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap) :body (let ((b (box ())) (c (mk))) (do (unbox b) (+ 3 (un c))))))

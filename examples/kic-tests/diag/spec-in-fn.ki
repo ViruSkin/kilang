@@ -1,0 +1,3 @@
+(publish (defn bump :in ((x u64)) :out (r u64) :eff () :body x))
+(publish (defspec s :in ((m bump)) :out (r bool) :body true))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

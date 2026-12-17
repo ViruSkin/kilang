@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-NAME
+            :severity error
+            :line 10
+            :column 20
+            :msg "the name is already defined")))

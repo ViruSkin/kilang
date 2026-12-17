@@ -1,0 +1,4 @@
+(publish (defspec okm :in ((m (arr oom)) (t tree)) :out (r bool) :body (>= (len m) 0)))
+(publish (defspec tz :in ((t tree)) :out (r tree) :body t))
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :pre (forall ((m (arr oom)) (t tree)) (okm m t)) :body x))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (f 9)))

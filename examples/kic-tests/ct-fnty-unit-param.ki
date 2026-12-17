@@ -1,0 +1,3 @@
+(publish (defn g :in ((x unit) (y u64)) :out (o u64) :eff () :body (+ y 1)))
+(publish (defn ap :in ((h (-> (unit u64) u64 ()))) :out (o u64) :eff () :body (+ (h () 7) (h () 10))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (ap g)))

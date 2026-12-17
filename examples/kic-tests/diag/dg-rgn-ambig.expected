@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-RGN-AMBIGUOUS
+            :severity error
+            :line 24
+            :column 109
+            :msg "a region parameter cannot be inferred from the arguments"
+            :expected "(rgn f region...) in the head position")))

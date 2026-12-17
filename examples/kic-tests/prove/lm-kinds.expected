@@ -1,0 +1,15 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 10
+            :column 20
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 13
+            :column 13
+            :msg "the lemma is not shown here: nothing is taken from it"
+            :kind use)
+(proof :obligations 4 :proved 2 :checks 1 :left-out 1)

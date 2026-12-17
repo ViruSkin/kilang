@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :line 13
+            :column 100
+            :msg "a wildcard would discard a linear value"
+            :found (own ilist))))

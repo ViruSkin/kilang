@@ -1,0 +1,2 @@
+(publish (defn f :in ((x u64)) :out (r u64) :eff (div) :body (loop ((i (the u64 0))) :inv (<= i a.b) (if (> i 3) i (recur (+ i 1))))))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

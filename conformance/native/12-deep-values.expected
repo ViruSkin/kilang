@@ -1,0 +1,39 @@
+(result :hash #dnrf62idj2 :status checked :bound (ilist) :diags ())
+(result :hash #qnk7h5tczy :status checked :bound (build) :diags ())
+(result :hash #dyiq6ymc6t :status checked :bound (suml) :diags ())
+(returned (ilist.cons 2 (ilist.cons 1 (ilist.cons 0 ilist.nil))))
+(returned
+  (ilist.cons 4
+    (ilist.cons 3
+      (ilist.cons 2
+        (ilist.cons 1
+          (ilist.cons 0
+            (ilist.cons 6
+              (ilist.cons 5
+                (ilist.cons 4
+                  (ilist.cons 3
+                    (ilist.cons 2
+                      (ilist.cons 1
+                        (ilist.cons 0
+                          (ilist.cons 6
+                            (ilist.cons 5
+                              (ilist.cons 4
+                                (ilist.cons 3
+                                  (ilist.cons 2
+                                    (ilist.cons 1
+                                      (ilist.cons 0
+                                        (ilist.cons 6
+                                          (ilist.cons 5
+                                            (ilist.cons 4
+                                              (ilist.cons 3
+                                                (ilist.cons 2
+                                                  (ilist.cons 1
+                                                    (ilist.cons 0
+                                                      (ilist.cons 6
+                                                        (ilist.cons 5
+                                                          (ilist.cons 4
+                                                            (ilist.cons 3
+                                                              (ilist.cons 2
+                                                                (ilist.cons 1 (ilist.cons ... ...))))))))))))))))))))))))))))))))))
+(result :hash #gdbtrf7bow :status checked :bound (total) :diags ())
+(returned 299995)

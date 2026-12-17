@@ -1,0 +1,35 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defn fib
+  :doc "The n-th Fibonacci number, by a loop."
+  :in ((n u64)) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 0)) (a (the u64 0)) (b (the u64 1))) (if (>= i n) a (recur (+ i 1) b (+ a b))))))
+(publish (defn gcd :in ((a u64) (b u64)) :out (r u64) :eff (div) :body (if (= b 0) a (gcd b (mod a b)))))
+(publish (defn is-prime
+  :in ((n u64)) :out (r bool) :eff (div)
+  :body (and (>= n 2) (loop ((d (the u64 2))) (if (> (* d d) n) true (if (= (mod n d) 0) false (recur (+ d 1))))))))
+(publish (defn nth-prime
+  :doc "The k-th prime, from the first, 2."
+  :in ((k u64)) :out (r u64) :eff (div)
+  :body (loop ((n (the u64 2)) (c (the u64 0)))
+          (let ((c2 (if (is-prime n) (+ c 1) c)))
+            (if (= c2 k) n (recur (+ n 1) c2))))))
+(publish (defmacro fibc :in ((n (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (fib (num n)))))))
+(publish (defmacro gcdc :in ((a (syn expr)) (b (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (gcd (num a) (num b)))))))
+(publish (defmacro prime :in ((k (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (nth-prime (num k)))))))
+(publish (defmacro sq :in ((x (syn expr))) :out (syn expr) :body (let ((n (num x))) (quasi (the u64 (unq (* n n)))))))
+(publish (defn tri-num :in ((n u64)) :out (r u64) :eff () :body (let ((a n) (b (+ a 1))) (/ (* a b) 2))))
+(publish (defmacro tric :in ((n (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (tri-num (num n)))))))
+(publish (defmacro pick
+  :doc "1 if n is a prime, else 0: the truth a function gives decides the tree."
+  :in ((n (syn expr)))
+  :out (syn expr)
+  :body (if (and (is-prime (num n)) (!= (num n) 4) (<= (num n) 100)) (quasi (the u64 1)) (quasi (the u64 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff (div)
+  :body (+ (fibc 10) (+ (fib 10) (+ (gcdc 84 36) (+ (prime 10) (+ (sq 7) (+ (tric 5) (+ (pick 7) (pick 8))))))))))

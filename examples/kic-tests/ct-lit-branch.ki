@@ -1,0 +1,7 @@
+(publish (defn kic-main :in () :out (code u64) :eff (div)
+  :body (let ((a (the u64 250)) (x (the u64 1)) (c (the u64 3)))
+    (let ((fi (if (< a 100) a (if (< a 200) 0 (- a (if (>= a 300) 300 200))))))
+      (let ((y (match x (1 x) (_ 0))))
+        (let ((z (match x (2 x) (_ (if (< c 2) 0 4)))))
+          (let ((w (loop ((i (the u64 0)) (k (the u64 0))) (if (>= k 3) i (recur (if (< k 1) 10 (+ i 1)) (+ k 1))))))
+            (+ fi (+ y (+ z w))))))))))

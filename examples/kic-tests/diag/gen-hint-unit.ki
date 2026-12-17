@@ -1,0 +1,4 @@
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn get-or :gen ((a val)) :in ((o (option a)) (d a)) :out (r a) :eff () :body (match o (option.none d) ((option.some v) v))))
+(publish (defn g1 :in () :out (r unit) :eff () :body (get-or (option.some 3) 4)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

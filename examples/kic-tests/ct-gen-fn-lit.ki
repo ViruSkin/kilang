@@ -1,0 +1,4 @@
+(publish (defn idg :gen ((a val)) :in ((x a)) :out (r a) :eff () :body x))
+(publish (defn fst :gen ((a val)) :in ((x a) (y a)) :out (r u64) :eff () :body 1))
+(publish (defn kic-main :in () :out (code u64) :eff ()
+  :body (+ (let ((g idg)) (g 5)) (+ (let ((g fst)) (g (the u64 4) 3)) (+ (the u64 1) (let ((h idg)) (h 2)))))))

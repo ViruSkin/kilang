@@ -1,0 +1,43 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 21
+            :column 37
+            :msg "cannot prove: the loop invariant holds for the next iteration"
+            :kind inv-step)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 17
+            :column 84
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 23
+            :column 55
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 25
+            :column 42
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 29
+            :column 54
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 31
+            :column 54
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 21 :proved 15 :checks 9 :left-out 7)

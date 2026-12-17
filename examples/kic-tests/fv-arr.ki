@@ -1,0 +1,12 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn inc :in ((x u64)) :out (r u64) :eff () :body (+% x 1)))
+(publish (defn dbl :in ((x u64)) :out (r u64) :eff () :body (*% x 2)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((z (new-arr g 1 (the u8 0)))) (let ((t (new-arr g 2 inc))) (do (set-at t 1 dbl) (+ ((get t 0) 5) ((get t 1) 5))))))))

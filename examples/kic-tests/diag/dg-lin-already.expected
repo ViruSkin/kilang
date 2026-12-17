@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-BORROWED
+            :severity error
+            :line 19
+            :column 183
+            :msg "a is already borrowed")))

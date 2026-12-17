@@ -1,0 +1,3 @@
+(publish (defspec ok-o :in ((m (own unit))) :out (r bool) :body true))
+(publish (defn f :rgn (q) :in ((x u64) (a (& q (arr f64)))) :out (r u64) :eff () :pre (forall ((x u64)) (ok-o x)) :body 6))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

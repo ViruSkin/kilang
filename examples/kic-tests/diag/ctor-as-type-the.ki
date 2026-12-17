@@ -1,0 +1,2 @@
+(publish (deftype vr :body (enum (found u64 u64) (missing))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (match (the vr.missing vr.missing) (vr.missing 1) ((vr.found a b) a))))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-SHADOW
+            :severity error
+            :line 1
+            :column 80
+            :msg "region name g shadows another name")))

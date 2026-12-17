@@ -1,0 +1,22 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype uart :tag "ns16550" :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8))))
+(publish (defn uart-putc
+  :rgn  (d)
+  :in   ((u (&! d uart)) (c u8))
+  :out  (u2 (&! d uart))
+  :eff  ((mmio d) div)
+  :body
+  (loop ((u u))
+    (if (= (bit-and (mmio-load (. u lsr)) 32) 0)
+        (recur u)
+        (do (mmio-store (. u thr) c) u)))))
+(publish (defn two :rgn (e) :in ((u (&! e uart)) (v (& e uart))) :out (r u8) :eff ((mmio e) div) :body (let ((w (uart-putc u 65))) (+ (mmio-load (. w lsr)) (mmio-load (. v ier))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 7))

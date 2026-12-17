@@ -1,0 +1,70 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype io-error :body (struct (code i32))))
+(publish (deftype file :tag "fd" :univ lin :body (struct (fd i32))))
+(publish (extern fs-open :rgn (p) :in ((path (& p str))) :out (f file) :eff (fs (err io-error))))
+(publish (extern fs-read-all :rgn (r b) :in ((f (&! b file))) :out (d (& r (arr u8)))
+  :eff (fs (alloc r) (err io-error) (err oom))))
+(publish (extern fs-close :in ((f file)) :out (u unit) :eff (fs)))
+(publish (extern fs-write :rgn (p b) :in ((path (& p str)) (data (& b (arr u8))) (n u64)) :out (u unit)
+  :eff (fs (err io-error)) :pre (<= n (len data))))
+(publish (defn put-le
+  :doc "Store the n low bytes of v at offset at, least significant first."
+  :rgn (b)
+  :in  ((buf (&! b (arr u8))) (at u64) (n u64) (v u64))
+  :out (u unit)
+  :eff ()
+  :pre (and (<= n 8) (<= (+ at n) (len buf)))
+  :body
+  (loop ((i (the u64 0)) (x v))
+    :inv (<= i n)
+    :dec ((- n i))
+    (if (= i n)
+        ()
+        (do (set-at buf (+ at i) (cast% u8 x))
+            (recur (+ i 1) (shr x 8)))))))
+(publish (defn write-exit
+  :doc "Write an x86-64 Linux executable that exits with the given code."
+  :rgn (p)
+  :in  ((path (& p str)) (code u8))
+  :out (u unit)
+  :eff (fs heap (err io-error) (err oom))
+  :body
+  (region r
+    (let ((buf (new-arr r 132 (the u8 0))))
+      (do
+        ; ELF header
+        (borrow! buf q (put-le q 0 8 282584257676671))   ; 7f 'E' 'L' 'F', 64-bit, little endian, version 1
+        (borrow! buf q (put-le q 16 2 2))                ; e_type: executable
+        (borrow! buf q (put-le q 18 2 62))               ; e_machine: x86-64
+        (borrow! buf q (put-le q 20 4 1))                ; e_version
+        (borrow! buf q (put-le q 24 8 4194424))          ; e_entry: 0x400078
+        (borrow! buf q (put-le q 32 8 64))               ; e_phoff
+        (borrow! buf q (put-le q 52 2 64))               ; e_ehsize
+        (borrow! buf q (put-le q 54 2 56))               ; e_phentsize
+        (borrow! buf q (put-le q 56 2 1))                ; e_phnum
+        ; program header: load the whole file, readable and executable
+        (borrow! buf q (put-le q 64 4 1))                ; p_type: load
+        (borrow! buf q (put-le q 68 4 5))                ; p_flags: read + execute
+        (borrow! buf q (put-le q 80 8 4194304))          ; p_vaddr: 0x400000
+        (borrow! buf q (put-le q 88 8 4194304))          ; p_paddr
+        (borrow! buf q (put-le q 96 8 132))              ; p_filesz
+        (borrow! buf q (put-le q 104 8 132))             ; p_memsz
+        (borrow! buf q (put-le q 112 8 4096))            ; p_align
+        ; code: mov edi, code; mov eax, 60; syscall
+        (set-at buf 120 191)
+        (set-at buf 121 code)
+        (set-at buf 125 184)
+        (set-at buf 126 60)
+        (set-at buf 130 15)
+        (set-at buf 131 5)
+        (borrow buf q (fs-write path q 132)))))))
+(publish (defn back :rgn (p) :in ((path (& p str))) :out (n u64) :eff (fs heap (err io-error) (err oom)) :body (region r (let ((f (fs-open path))) (let ((data (try (borrow! f fb ((rgn fs-read-all r _) fb)) (catch (e io-error) (do (fs-close f) (raise e))) (catch (e oom) (do (fs-close f) (raise e)))))) (do (fs-close f) (+ (len data) (+ (cast u64 (get data 121)) (cast u64 (get data 1))))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (fs heap) :body (try (do (write-exit "target/kic-fs-test.bin" 42) (mod (back "target/kic-fs-test.bin") 251)) (catch (e io-error) 200) (catch (e oom) 201))))

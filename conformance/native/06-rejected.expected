@@ -1,0 +1,37 @@
+(result
+  :hash #onnhpygzhy
+  :status draft
+  :diags ((diag
+            :code I-HOLE
+            :severity info
+            :at (@ #onnhpygzhy :body 2)
+            :msg "hole"
+            :expected i64
+            :ctx ((x i64 val live)))))
+(rejected
+  :diags ((diag
+            :code E-COMPILE-DRAFT
+            :severity error
+            :msg "a draft cannot be compiled; fix its errors and fill its holes first")))
+(result :hash #ehcpga7jns :status checked :bound (g) :diags ())
+(rejected
+  :diags ((diag
+            :code E-RUN-ARGS
+            :severity error
+            :msg "argument 256 does not fit the parameter type u8")))
+(rejected
+  :diags ((diag :code E-RUN-ARGS :severity error :msg "the function takes 1 arguments, 2 given")))
+(rejected
+  :diags ((diag
+            :code E-RUN-ARGS
+            :severity error
+            :msg "argument true does not fit the parameter type u8")))
+(result :hash #acjfafwkd6 :status checked :bound (option) :diags ())
+(result :hash #tjbt765t4p :status checked :bound (get-or) :diags ())
+(rejected
+  :diags ((diag
+            :code E-COMPILE
+            :severity error
+            :msg "a generic function is compiled through its callers; run a non-generic wrapper")))
+(rejected
+  :diags ((diag :code E-COMPILE :severity error :msg "only defn definitions can be compiled")))

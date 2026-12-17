@@ -1,0 +1,3 @@
+(publish (deftype pt :body (struct (a u64))))
+(publish (defn f :rgn (q) :in ((p (& q pt))) :out (r u64) :eff () :pre (= (deref (. p a)) p.a) :body 0))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

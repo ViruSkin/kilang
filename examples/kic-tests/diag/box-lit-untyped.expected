@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-LITERAL
+            :severity error
+            :line 1
+            :column 78
+            :msg "integer literal needs a type annotation")))

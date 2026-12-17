@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :line 2
+            :column 59
+            :msg "only types have members"
+            :found os-put.a)))

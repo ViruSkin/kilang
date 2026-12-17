@@ -1,0 +1,78 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 25
+            :column 17
+            :msg "cannot prove: the precondition of the lemma"
+            :kind lemma-pre)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 26
+            :column 17
+            :msg "cannot prove: the precondition of the definition unfolded"
+            :kind unfold-pre)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 27
+            :column 18
+            :msg "cannot prove: the loop invariant holds for the next iteration"
+            :kind inv-step)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 27
+            :column 18
+            :msg "cannot prove: the loop measure decreases"
+            :kind dec)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 17
+            :column 9
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 38
+            :column 17
+            :msg "cannot prove: the precondition of the lemma"
+            :kind lemma-pre)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 40
+            :column 18
+            :msg "cannot prove: the loop invariant holds for the next iteration"
+            :kind inv-step)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 40
+            :column 18
+            :msg "cannot prove: the loop measure decreases"
+            :kind dec)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 30
+            :column 9
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 43
+            :column 9
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 56
+            :column 39
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 27 :proved 16 :checks 11 :left-out 3)

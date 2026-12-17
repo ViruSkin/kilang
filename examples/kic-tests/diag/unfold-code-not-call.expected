@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-PROOF-UNFOLD
+            :severity error
+            :line 2
+            :column 71
+            :msg "unfold needs a call of a defspec function"
+            :expected "(unfold (spec-function args...))")))

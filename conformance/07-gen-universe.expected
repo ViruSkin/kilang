@@ -1,0 +1,14 @@
+(result :hash #acjfafwkd6 :status checked :bound (option) :diags ())
+(result :hash #tjbt765t4p :status checked :bound (get-or) :diags ())
+(result :hash #icvvdqvnqi :status checked :bound (wrap) :diags ())
+(result
+  :hash #vl7iva6jrw
+  :status draft
+  :not-rebound-draft (leak)
+  :diags ((diag
+            :code E-LIN-UNIVERSE
+            :severity error
+            :at (@ #vl7iva6jrw :body 1)
+            :msg "a type parameter declared val cannot stand for a lin type"
+            :expected val
+            :found (own u64))))

@@ -1,0 +1,4 @@
+(publish (defn f :in () :out (r u64) :eff ((err never)) :body 4))
+(publish (defn g :in () :out (r u64) :eff () :body (f)))
+(publish (defn h :in () :out (r u64) :eff () :body (+ true 1)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

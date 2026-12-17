@@ -1,0 +1,6 @@
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn mk :gen ((a val)) :in ((n u64)) :out (r (option a)) :eff () :body option.none))
+(publish (defn k2 :gen ((b val)) :in ((o (option b))) :out (r u64) :eff () :body 2))
+(publish (defn zero :gen ((a val)) :in () :out (r u64) :eff () :body 0))
+(publish (defn bot :gen ((a val)) :in ((n u64)) :out (r a) :eff (div) :body (loop ((i n)) (recur i))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (k2 (mk 1))))

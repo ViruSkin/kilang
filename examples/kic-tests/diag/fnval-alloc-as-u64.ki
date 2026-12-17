@@ -1,0 +1,4 @@
+(publish (defn mk :rgn (r) :in ((n u64)) :out (x (&! r (arr u8))) :eff ((alloc r) (err oom)) :body (new-arr r n (the u8 5))))
+(publish (defn id :in ((n u64)) :out (x u64) :eff () :body n))
+(publish (defn grow :in ((n u64)) :out (r u64) :eff () :body (id mk)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

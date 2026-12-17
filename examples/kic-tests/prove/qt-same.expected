@@ -1,0 +1,64 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 15
+            :column 30
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 17
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 18
+            :column 30
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 25
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 26
+            :column 13
+            :msg "cannot prove: the existential fact is known"
+            :kind obtain)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 26
+            :column 58
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 28
+            :column 13
+            :msg "cannot prove: the existential fact is known"
+            :kind obtain)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 28
+            :column 58
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 13 :proved 4 :checks 2 :left-out 1)

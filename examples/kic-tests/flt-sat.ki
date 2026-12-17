@@ -1,0 +1,13 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn s :in ((x f64)) :out (r u64) :eff () :body (+% (+% (+% (cast% u64 (cast i8 x)) (cast u64 (cast u8 x))) (+% (cast% u64 (cast i16 x)) (cast u64 (cast u16 x)))) (+% (+% (cast% u64 (cast i32 x)) (cast u64 (cast u32 x))) (+% (cast% u64 (cast i64 x)) (cast u64 x))))))
+(publish (defn s3 :in ((x f32)) :out (r u64) :eff () :body (+% (+% (+% (cast% u64 (cast i8 x)) (cast u64 (cast u8 x))) (+% (cast% u64 (cast i16 x)) (cast u64 (cast u16 x)))) (+% (+% (cast% u64 (cast i32 x)) (cast u64 (cast u32 x))) (+% (cast% u64 (cast i64 x)) (cast% u64 (cast u64 x)))))))
+(publish (defn nan :in ((z f64)) :out (r f64) :eff () :body (/ z z)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (mod (+% (+% (+% (s 3.99) (s -3.99)) (+% (s 1.0e30) (s -1.0e30))) (+% (+% (s 70000.5) (s -200.5)) (+% (+% (s (nan 0.0)) (s 3.0e9)) (+% (+% (s3 300.75) (s3 -1.0e20)) (+% (s3 1.0e20) (s3 (cast f32 (nan 0.0)))))))) 251)))

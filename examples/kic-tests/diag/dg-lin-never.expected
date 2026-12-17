@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :line 16
+            :column 99
+            :msg "linear value f is never consumed"
+            :expected (consumed-once f)
+            :found (uses 0))))

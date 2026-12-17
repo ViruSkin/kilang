@@ -1,0 +1,3 @@
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn gg :gen ((t val)) :in ((x (opt t))) :out (r u64) :eff () :body 1))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((h gg)) 3)))

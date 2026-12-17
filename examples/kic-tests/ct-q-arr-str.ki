@@ -1,0 +1,2 @@
+(publish (defn f :in ((n u64)) :out (r u64) :eff () :pre (forall ((s (arr str))) (>= (len s) 0)) :body n))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (f 3)))

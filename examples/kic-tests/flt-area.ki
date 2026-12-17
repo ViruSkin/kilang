@@ -1,0 +1,13 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype shape :body (enum (circle f64) (rect f64 f64) (dot))))
+(publish (defn area :in ((s shape)) :out (r f64) :eff () :body (match s ((shape.circle rad) (* 3.0 (* rad rad))) ((shape.rect w h) (* w h)) (shape.dot 0.0))))
+(publish (defn areas :in ((k i64) (x f64)) :out (r f64) :eff () :body (area (if (= k 0) (shape.circle x) (if (= k 1) (shape.rect x 2.0) shape.dot)))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (cast u64 (+ (areas 0 2.0) (+ (areas 1 3.5) (areas 2 1.0))))))

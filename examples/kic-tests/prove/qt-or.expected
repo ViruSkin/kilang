@@ -1,0 +1,57 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 9
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 10
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 11
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 13
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 14
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 15
+            :column 64
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 16
+            :column 91
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 9 :proved 1 :checks 0 :left-out 0)

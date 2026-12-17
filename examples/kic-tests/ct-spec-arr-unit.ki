@@ -1,0 +1,2 @@
+(publish (defspec cu :in ((m (arr unit))) :out (r int) :body (len m)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

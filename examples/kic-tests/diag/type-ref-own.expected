@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-TYPE
+            :severity error
+            :line 1
+            :column 35
+            :msg "a borrow of an own is not a type: borrow the value it holds, (& r T)")))

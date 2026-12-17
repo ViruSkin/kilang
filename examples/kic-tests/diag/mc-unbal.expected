@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SYNTAX
+            :severity error
+            :line 3
+            :column 68
+            :msg "unbalanced )")))

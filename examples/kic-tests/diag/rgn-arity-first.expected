@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-RGN-ARITY
+            :severity error
+            :line 17
+            :column 381
+            :msg "wrong number of region arguments"
+            :expected 2
+            :found 3)))

@@ -1,0 +1,11 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype big :body (struct (a (arr u64)) (b (arr u64)) (c (arr u8)) (d (arr u64)) (e (arr u64)) (f (arr u64)) (g (arr u64)) (h (arr u64)) (i (arr u64)) (j (arr u8)) (n u64))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region r (let ((a (new-arr r 1 (the u64 1)))) (let ((b (new-arr r 2 (the u64 2)))) (let ((c (new-arr r 3 (the u8 3)))) (let ((d (new-arr r 4 (the u64 4)))) (let ((e (new-arr r 5 (the u64 5)))) (let ((f (new-arr r 6 (the u64 6)))) (let ((g (new-arr r 7 (the u64 7)))) (let ((h (new-arr r 8 (the u64 8)))) (let ((i (new-arr r 9 (the u64 9)))) (let ((j (new-arr r 10 (the u8 10)))) (let ((x (new r (big a b c d e f g h i j 11)))) (do (set-at (. x i) 8 30) (set-at (. x j) 9 7) (+ (+ (get (. x i) 8) (len (. x j))) (+ (+ (cast u64 (get (. x j) 9)) (get (. x a) 0)) (+ (deref (. x n)) (+ (len (. x h)) (get (. x i) 0))))))))))))))))))))

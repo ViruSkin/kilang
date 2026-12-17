@@ -1,0 +1,2 @@
+(publish (defn f :in ((x f)) :out (r u64) :eff () :body 0))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

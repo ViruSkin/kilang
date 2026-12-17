@@ -1,0 +1,2 @@
+(publish (deflemma lz :in ((x int)) :pre (> x 0) :post (> lz 0) :body ()))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

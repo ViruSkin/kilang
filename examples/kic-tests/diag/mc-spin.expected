@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-EVAL
+            :severity error
+            :line 14
+            :column 6
+            :msg "the macro computes too long: calls nested deeper than 200, or more than 1000000 calls and turns of loops")))

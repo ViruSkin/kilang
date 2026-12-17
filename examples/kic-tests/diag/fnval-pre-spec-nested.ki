@@ -1,0 +1,4 @@
+(publish (defspec s2 :in ((n u64)) :out (b bool) :body (< n 5)))
+(publish (defspec s1 :in ((n u64)) :out (b bool) :body (s2 n)))
+(publish (defn h :in ((n u64)) :out (r u64) :eff () :pre (s1 n) :body n))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((g h)) (g 2))))

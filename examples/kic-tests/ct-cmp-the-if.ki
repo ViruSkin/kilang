@@ -1,0 +1,1 @@
+(publish (defn kic-main :in () :out (code u64) :eff () :body (+ (if (> (the u64 3) (if true 2 2)) 4 0) (if (= (the u8 2) (if false 1 2)) 8 0))))

@@ -1,0 +1,12 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn c :in ((a f64) (b f64)) :out (r u64) :eff () :body (+ (+ (+ (the u64 (if (< a b) 1 0)) (* 2 (the u64 (if (<= a b) 1 0)))) (+ (* 4 (the u64 (if (> a b) 1 0))) (* 8 (the u64 (if (>= a b) 1 0))))) (+ (* 16 (the u64 (if (= a b) 1 0))) (* 32 (the u64 (if (!= a b) 1 0)))))))
+(publish (defn nan :in ((z f64)) :out (r f64) :eff () :body (/ z z)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (+ (+ (c 1.5 2.5) (c 2.5 1.5)) (+ (c 3.0 3.0) (+ (c (nan 0.0) 1.0) (c 1.0 (nan 0.0)))))))

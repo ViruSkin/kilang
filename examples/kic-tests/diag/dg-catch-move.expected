@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-BRANCH
+            :severity error
+            :line 16
+            :column 217
+            :msg "f is consumed on some paths but not on others"
+            :expected (consumed-on-every-path f))))

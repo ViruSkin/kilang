@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-TYPE
+            :severity error
+            :line 1
+            :column 35
+            :msg "(own T) is not a type when T is an own, a borrow or never: own the value itself")))

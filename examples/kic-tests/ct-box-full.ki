@@ -1,0 +1,2 @@
+(publish (defn kic-main :in () :out (r u64) :eff (div heap)
+  :body (loop ((i (the u64 0))) (if (>= i 2100000) 7 (let ((b (box (the u64 1)))) (recur (+ i (unbox b))))))))

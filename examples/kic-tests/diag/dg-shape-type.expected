@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-ARITY
+            :severity error
+            :line 10
+            :column 40
+            :msg "type"
+            :expected "name | (arr t) | (own t) | (& r t) | (&! r t) | (-> (t...) t (eff...)) | (-> (r...) (t...) t (eff...)) | (refine (v t) p) | (name t...)")))

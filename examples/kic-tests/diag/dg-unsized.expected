@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-UNSIZED
+            :severity error
+            :line 13
+            :column 114
+            :msg "a struct with an array in it is made in a region: (new r (T ...))")))

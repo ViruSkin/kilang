@@ -1,0 +1,46 @@
+(result :hash #dudz5ngb2v :status checked :bound (mut-loop) :diags ())
+(proof
+  :hash #dudz5ngb2v
+  :status unverified
+  :obligations 4
+  :proved 2
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #dudz5ngb2v :body 2 2 2 3 1 0 1 2)
+            :msg "cannot prove: the index is within the array"
+            :kind bounds
+            :goal (and (<= 0 x'3) (<= (+ x'3 1) (len s)))
+            :known ((<= 0 (len s))
+                     (<= 0 (len s))
+                     (<= (len s) 18446744073709551615)
+                     (<= 0 (len s))
+                     (<= 8 (len s))
+                     (<= 0 x'3)
+                     (<= x'3 18446744073709551615)
+                     (<= 0 (len s)))
+            :checked-at-run-time true)
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #dudz5ngb2v :body 2 2 2 3 2 2 2)
+             :msg "cannot prove: + does not overflow u64"
+             :kind overflow
+             :goal (and (<= 0 (+ acc (get s x'3))) (<= (+ acc (get s x'3)) 18446744073709551615))
+             :known ((<= 0 (len s))
+                      (<= 0 (len s))
+                      (<= (len s) 18446744073709551615)
+                      (<= 0 (len s))
+                      (<= 8 (len s))
+                      (<= 0 x'3)
+                      (<= x'3 18446744073709551615)
+                      (<= 0 acc)
+                      (<= acc 18446744073709551615)
+                      (<= 0 (len s))
+                      (and (<= 0 x'3) (<= (+ x'3 1) (len s)))
+                      (<= 0 (get s x'3))
+                      (<= (get s x'3) 255)
+                      (and (<= 0 (get s x'3)) (<= (get s x'3) 18446744073709551615)))
+             :checked-at-run-time true)))
+(result :hash #4476gvvred :status checked :bound (mut-loop-main) :diags ())
+(aborted :code 2 :msg "array index out of bounds")

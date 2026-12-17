@@ -1,0 +1,13 @@
+(publish (defspec cnt
+  :in ((a (arr u8)) (n int))
+  :out (c int)
+  :pre (and (<= 0 n) (<= n (len a)))
+  :dec (n)
+  :body (if (= n 0) 0 (+ (cnt a (- n 1)) 1))))
+(publish (deflemma cnt-bound
+  :in ((a (arr u8)) (n int))
+  :pre (and (<= 0 n) (<= n (len a)))
+  :post (<= 0 (cnt a n))
+  :dec (n)
+  :body (do (unfold (cnt a n)) (if (= n 0) () (use a cnt-bound (- n 1))))))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

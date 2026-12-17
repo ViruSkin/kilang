@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-TYPE
+            :severity error
+            :line 1
+            :column 26
+            :msg "str is not a type here: a string is behind a borrow, (& r str)")))

@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FIELD
+            :severity error
+            :line 9
+            :column 18
+            :msg "expected a field keyword"
+            :expected (:doc :rgn :gen :in :out :eff :pre :post :dec :body)
+            :found (x u64))))

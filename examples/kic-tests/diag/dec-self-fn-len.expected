@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 1
+            :column 117
+            :msg "len needs an array"
+            :expected "(arr T) or str"
+            :found (-> ((& _ (arr u8))) u64 ()))))

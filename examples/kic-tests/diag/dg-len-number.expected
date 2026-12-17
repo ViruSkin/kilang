@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 15
+            :column 84
+            :msg "len needs a borrow"
+            :expected "a borrow: (& region T) or (&! region T)"
+            :found u64)))

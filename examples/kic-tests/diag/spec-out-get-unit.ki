@@ -1,0 +1,2 @@
+(publish (defspec ok-u :in ((m u64)) :out (r (get unit)) :body true))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

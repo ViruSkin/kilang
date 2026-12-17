@@ -1,0 +1,2 @@
+(publish (defn g :in () :out (r u64) :eff ((err int)) :body (raise (the int 5))))
+(publish (defn kic-main :in () :out (r u64) :eff ((err int)) :body (g)))

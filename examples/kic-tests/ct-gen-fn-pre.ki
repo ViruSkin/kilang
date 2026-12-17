@@ -1,0 +1,6 @@
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (defn pg :gen ((a val)) :in ((x a) (n u64)) :out (r u64) :eff () :pre (< n 10) :body n))
+(publish (defn apb :in ((f (-> (bool u64) u64 ())) (n u64)) :out (r u64) :eff () :body (f true n)))
+(publish (defn app :in ((f (-> (pt u64) u64 ())) (n u64)) :out (r u64) :eff () :body (f (pt 1 2) n)))
+(publish (defn kic-main :in () :out (code u64) :eff ()
+  :body (+ (let ((g pg)) (g (the u64 1) 2)) (+ (apb pg 4) (+ (let ((g pg)) (g true 5)) (app pg 6))))))

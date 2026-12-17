@@ -1,0 +1,57 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 17
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 22
+            :column 13
+            :msg "cannot prove: the existential fact is known"
+            :kind obtain)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 22
+            :column 66
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 24
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 30
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 31
+            :column 13
+            :msg "cannot prove: usage: (inst (forall ((x T)...) p) value...)"
+            :kind inst)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 32
+            :column 30
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 33
+            :column 13
+            :msg "cannot prove: the body of intro must end with (assert p); it proves (forall (...) p)"
+            :kind intro)
+(proof :obligations 17 :proved 9 :checks 4 :left-out 2)

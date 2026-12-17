@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-LITERAL-RANGE
+            :severity error
+            :line 3
+            :column 98
+            :msg "literal does not fit the type"
+            :expected u8
+            :found 300)))

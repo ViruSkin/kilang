@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-LIMIT
+            :severity error
+            :line 1034
+            :column 10
+            :msg "the program is too large for a limit of kic")))

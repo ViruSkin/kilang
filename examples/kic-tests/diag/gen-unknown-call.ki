@@ -1,0 +1,4 @@
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn k1 :gen ((a val)) :in ((v a) (n u64)) :out (r u64) :eff (div) :body (if (= n 0) 0 (+ 1 (k1 v (- n 1))))))
+(publish (defn idg :gen ((a val)) :in ((x a)) :out (r a) :eff () :body x))
+(publish (defn kic-main :in () :out (code u64) :eff (div) :body (k1 option.none 3)))

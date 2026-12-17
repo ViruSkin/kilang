@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :line 1
+            :column 126
+            :msg "recur must pass every loop variable"
+            :expected 3
+            :found 4)))

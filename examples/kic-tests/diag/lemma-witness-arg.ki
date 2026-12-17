@@ -1,0 +1,2 @@
+(publish (deflemma lm :in ((n int)) :pre (<= 0 n) :post (exists ((k int)) (<= 0 k)) :body (witness (exists ((k int)) (<= 0 k)) zz)))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

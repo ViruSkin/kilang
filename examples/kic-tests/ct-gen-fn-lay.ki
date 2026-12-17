@@ -1,0 +1,4 @@
+(publish (deftype pair :gen ((a val) (b val)) :body (struct (x a) (y b))))
+(publish (defn dup :gen ((a val)) :in ((v a)) :out (r (pair a a)) :eff () :body (pair v v)))
+(publish (defn ap :in ((f (-> (u8) (pair u8 u8) ())) (v u8)) :out (r u64) :eff () :body (match (f v) ((pair x y) (+ (cast u64 x) (* 2 (cast u64 y)))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (ap dup (the u8 7))))

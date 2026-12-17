@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SYNTAX
+            :severity error
+            :msg "unexpected character or unterminated string"
+            :line 2
+            :column 23)))

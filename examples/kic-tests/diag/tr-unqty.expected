@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 9
+            :column 82
+            :msg "unq takes a tree, a number or a truth value"
+            :expected "tree, u64 or bool"
+            :found (& _ str))))

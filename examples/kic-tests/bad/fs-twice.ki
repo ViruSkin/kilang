@@ -1,0 +1,18 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype io-error :body (struct (code i32))))
+(publish (deftype file :tag "fd" :univ lin :body (struct (fd i32))))
+(publish (extern fs-open :rgn (p) :in ((path (& p str))) :out (f file) :eff (fs (err io-error))))
+(publish (extern fs-read-all :rgn (r b) :in ((f (&! b file))) :out (d (& r (arr u8)))
+  :eff (fs (alloc r) (err io-error) (err oom))))
+(publish (extern fs-close :in ((f file)) :out (u unit) :eff (fs)))
+(publish (defn m :rgn (p) :in ((path (& p str))) :out (n u64) :eff (fs (err io-error)) :body (let ((f (fs-open path))) (do (fs-close f) (fs-close f) 1))))
+
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

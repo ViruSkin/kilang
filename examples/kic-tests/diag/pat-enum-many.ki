@@ -1,0 +1,3 @@
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype op :body (enum (none) (some u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (match (op.some 1) ((op.some a b) a) (op.none 0))))

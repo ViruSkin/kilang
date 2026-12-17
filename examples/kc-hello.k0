@@ -1,0 +1,7 @@
+; Prints a greeting and the first squares, using only memory and the write system call.
+(def put (c) (let p (alloc 1) (do (setbyte p 0 c) (syscall 64 1 p 1 0))))
+(def digits (n) (if (< n 10) (put (+ 48 n)) (do (digits (/ n 10)) (put (+ 48 (% n 10))))))
+(def line (n) (do (digits n) (put 32) (digits (* n n)) (put 10)))
+(do (put 75) (put 105) (put 33) (put 10)
+    (let i 1 (while (< i 6) (do (line i) (set i (+ i 1)))))
+    0)

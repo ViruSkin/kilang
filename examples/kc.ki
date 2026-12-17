@@ -1,0 +1,709 @@
+; kc: a compiler written in Ki. It reads a program in a small Lisp and writes a Linux executable
+; for AArch64 or RISC-V (RV64IM) that exits with the value of the program (its low 8 bits).
+;
+;   program := def* expr
+;   def     := (def name (x*) expr)          at most 8 parameters; functions may be used before they are defined
+;   expr    := number | 'c' | x | (OP e e) with OP one of + - * / % < =     (signed 64-bit, wrapping)
+;            | (if e e e) | (let x e e) | (set x e) | (do e*) | (while e e)
+;            | (shl e e) | (shr e e) | (band e e) | (bor e e)     shifts (shr fills with zeros) and bitwise and, or
+;            | (alloc e)                     address of that many fresh zero bytes; never freed
+;            | (byte p i) | (setbyte p i e)  the byte at address p + i
+;            | (word p i) | (setword p i e)  the 64-bit number at address p + 8i
+;            | (syscall n a b c d)           Linux system call n (64 = write, 63 = read, 56 = openat, 57 = close)
+;            | (args)                        address of the argument count; the argument strings follow it
+;            | (name e*)
+;   x and name are letters and digits, starting with a letter; 'c' is the code of the character c;
+;   a comment runs from ; to the end of the line
+;
+;   sh examples/build-kc.sh
+;   target/kc/kc arm64 examples/kc-demo.k0 target/kc/demo && target/kc/demo; echo $?
+;
+; The same compiler written in this small language is examples/kc.k0; build-kc.sh checks that it
+; compiles itself to the same bytes as this one does.
+;
+; Target t: 0 = AArch64, 1 = RISC-V. Both have fixed 4-byte instructions, written here as numbers;
+; the comments give the assembly. The value of an expression is left in x0 (AArch64) or a0 (RISC-V);
+; temporaries go on the stack. Every function has a frame of 64 variables; variable k lives at
+; offset 8k from the frame register (x29 / s0). Parameters are variables 0, 1, ...; each let takes
+; the next one for the duration of its body.
+; Calls: arguments in x0..x7 / a0..a7, result in x0 / a0.
+; Memory: the program is one read-write-execute segment of 64 MiB at 0x400000; (alloc n) hands out
+; addresses from 0x500000 upwards, the next free one is kept in x28 / s11. x27 / s10 keeps the
+; stack pointer the program started with, which is where Linux puts the arguments.
+; Function table: 4 numbers per function: position and length of the name in the source, offset
+; of the code, number of parameters. Variable table: position and length of each name in scope.
+; The source is compiled twice: the first pass finds where every function starts, the second uses it.
+; Function table: 4 numbers per function: position and length of the name in the source, offset
+; of the code, number of parameters.
+(publish (deftype io-error :body (struct (code i32))))
+(publish (deftype file :tag "fd" :univ lin :body (struct (fd i32))))
+(publish (extern fs-open :rgn (p) :in ((path (& p str))) :out (f file) :eff (fs (err io-error))))
+(publish (extern fs-read-all :rgn (r b) :in ((f (&! b file))) :out (d (& r (arr u8)))
+  :eff (fs (alloc r) (err io-error) (err oom))))
+(publish (extern fs-close :in ((f file)) :out (u unit) :eff (fs)))
+(publish (extern fs-write :rgn (p b) :in ((path (& p str)) (data (& b (arr u8))) (n u64)) :out (u unit)
+  :eff (fs (err io-error)) :pre (<= n (len data))))
+
+(publish (deftype cerr :doc "syntax error at a source offset; the output buffer is full; unknown target"
+  :body (enum (syntax u64) (full) (target))))
+(publish (deftype pr :doc "a pair: source position and a value" :body (struct (pos u64) (val u64))))
+(publish (deftype tri :doc "three numbers" :body (struct (a u64) (b u64) (c u64))))
+
+; ---- bytes ----
+
+(publish (defn put-le
+  :doc "Store the n low bytes of v at offset at, least significant first."
+  :rgn (b) :in ((buf (&! b (arr u8))) (at u64) (n u64) (v u64)) :out (u unit) :eff ()
+  :pre (and (<= n 8) (<= (+ at n) (len buf)))
+  :body (loop ((i (the u64 0)) (x v)) :inv (<= i n) :dec ((- n i))
+          (if (= i n) () (do (set-at buf (+ at i) (cast% u8 x)) (recur (+ i 1) (shr x 8)))))))
+
+(publish (defn emit-le
+  :doc "Append n bytes of v at offset o; the new offset."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (n u64) (v u64)) :out (o2 u64) :eff ((err cerr))
+  :pre (<= n 8) :post (and (= o2 (+ o n)) (<= o2 (len buf)))
+  :body (if (and (<= o (len buf)) (<= n (- (len buf) o)))
+            (do (borrow! buf q (put-le q o n v)) (+ o n))
+            (raise cerr.full))))
+
+(publish (defn patch-le
+  :doc "Overwrite n bytes at offset at."
+  :rgn (b) :in ((buf (&! b (arr u8))) (at u64) (n u64) (v u64)) :out (u unit) :eff ((err cerr))
+  :pre (<= n 8)
+  :body (if (and (<= at (len buf)) (<= n (- (len buf) at)))
+            (borrow! buf q (put-le q at n v))
+            (raise cerr.full))))
+
+; ---- machine code ----
+
+(publish (defn prologue :doc "Start of the program: remember the initial stack pointer, make a frame of 64 variables, set the first free address."
+    :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+    :body (if (= t 0)
+      ; mov x27, sp; sub sp, sp, #512; mov x29, sp; movz x28, #0x50, lsl 16
+      (let ((o1 (borrow! buf q (emit-le q o 4 2432697339))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 3506963455))))
+          (let ((o3 (borrow! buf q (emit-le q o2 4 2432697341))))
+            (borrow! buf q (emit-le q o3 4 3533703708)))))
+      ; addi s10, sp, 0; addi sp, sp, -512; addi s0, sp, 0; lui s11, 0x500
+      (let ((o1 (borrow! buf q (emit-le q o 4 68883))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 3758162195))))
+          (let ((o3 (borrow! buf q (emit-le q o2 4 66579))))
+            (borrow! buf q (emit-le q o3 4 5246391))))))))
+
+(publish (defn exit-code :doc "exit(value)"
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+  :post (<= o2 (len buf))
+  :body (if (= t 0)
+      ; mov x8, #93; svc #0
+      (let ((o1 (borrow! buf q (emit-le q o 4 3531606952))))
+      (borrow! buf q (emit-le q o1 4 3556769793)))
+      ; addi a7, zero, 93; ecall
+      (let ((o1 (borrow! buf q (emit-le q o 4 97519763))))
+      (borrow! buf q (emit-le q o1 4 115))))))
+
+(publish (defn num :doc "Load the constant n."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (n u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      ; movz x0, n[15:0]; movk x0, n[31:16], lsl 16; movk x0, n[47:32], lsl 32; movk x0, n[63:48], lsl 48
+      (let ((o1 (borrow! buf q (emit-le q o 4 (bit-or 3531603968 (shl (bit-and n 65535) 5))))))
+      (let ((o2 (borrow! buf q (emit-le q o1 4 (bit-or 4070572032 (shl (bit-and (shr n 16) 65535) 5))))))
+      (let ((o3 (borrow! buf q (emit-le q o2 4 (bit-or 4072669184 (shl (bit-and (shr n 32) 65535) 5))))))
+      (borrow! buf q (emit-le q o3 4 (bit-or 4074766336 (shl (shr n 48) 5)))))))
+      ; auipc t0, 0; ld a0, 12(t0); jal zero, +12; then the 8 bytes of n
+      (let ((o4 (let ((o1 (borrow! buf q (emit-le q o 4 663))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 12760323))))
+        (borrow! buf q (emit-le q o2 4 12583023))))))
+        (borrow! buf q (emit-le q o4 8 n))))))
+
+(publish (defn load :doc "Load variable k."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (k u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 (bit-or 4181722016 (shl k 10))))      ; ldr x0, [x29, #8k]
+      (borrow! buf q (emit-le q o 4 (bit-or 275715 (shl k 23)))))))      ; ld a0, 8k(s0)
+
+(publish (defn store :doc "Store into variable k."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (k u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 (bit-or 4177527712 (shl k 10))))      ; str x0, [x29, #8k]
+      ; sd a0, 8k(s0): the offset is split into bits 11:5 and 4:0
+      (borrow! buf q (emit-le q o 4 (bit-or 10760227 (bit-or (shl (shr k 2) 25) (shl (bit-and k 3) 10))))))))
+
+(publish (defn push :doc "Save the value on the stack."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 4162785248))                                  ; str x0, [sp, #-16]!
+      ; addi sp, sp, -16; sd a0, 0(sp)
+      (let ((o1 (borrow! buf q (emit-le q o 4 4278255891))))
+      (borrow! buf q (emit-le q o1 4 10563619))))))
+
+(publish (defn binop :doc "Pop the left operand (into x1 / a1) and combine it with the value."
+    :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (op u8)) :out (o2 u64) :eff ((err cerr))
+    :body (if (= t 0)
+      (let ((p (borrow! buf q (emit-le q o 4 4165011425))))      ; ldr x1, [sp], #16
+        (if (= op 43)
+          ; add x0, x1, x0
+          (borrow! buf q (emit-le q p 4 2332033056))
+          (if (= op 45)
+            ; sub x0, x1, x0
+            (borrow! buf q (emit-le q p 4 3405774880))
+            (if (= op 42)
+              ; mul x0, x1, x0
+              (borrow! buf q (emit-le q p 4 2600500256))
+              (if (= op 47)
+                ; sdiv x0, x1, x0
+                (borrow! buf q (emit-le q p 4 2596277280))
+                (if (= op 37)
+                  ; sdiv x2, x1, x0; msub x0, x2, x0, x1
+                  (let ((o1 (borrow! buf q (emit-le q p 4 2596277282))))
+                    (borrow! buf q (emit-le q o1 4 2600502336)))
+                  (if (= op 60)
+                    ; cmp x1, x0; cset x0, lt
+                    (let ((o1 (borrow! buf q (emit-le q p 4 3942645823))))
+                      (borrow! buf q (emit-le q o1 4 2594154464)))
+                    ; cmp x1, x0; cset x0, eq
+                    (let ((o1 (borrow! buf q (emit-le q p 4 3942645823))))
+                      (borrow! buf q (emit-le q o1 4 2594117600))))))))))
+      ; ld a1, 0(sp); addi sp, sp, 16
+      (let ((p (let ((o1 (borrow! buf q (emit-le q o 4 79235))))
+              (borrow! buf q (emit-le q o1 4 16843027)))))
+        (if (= op 43)
+          ; add a0, a1, a0
+          (borrow! buf q (emit-le q p 4 10847539))
+          (if (= op 45)
+            ; sub a0, a1, a0
+            (borrow! buf q (emit-le q p 4 1084589363))
+            (if (= op 42)
+              ; mul a0, a1, a0
+              (borrow! buf q (emit-le q p 4 44401971))
+              (if (= op 47)
+                ; div a0, a1, a0
+                (borrow! buf q (emit-le q p 4 44418355))
+                (if (= op 37)
+                  ; rem a0, a1, a0
+                  (borrow! buf q (emit-le q p 4 44426547))
+                  (if (= op 60)
+                    ; slt a0, a1, a0
+                    (borrow! buf q (emit-le q p 4 10855731))
+                    ; sub a0, a1, a0; sltiu a0, a0, 1
+                    (let ((o1 (borrow! buf q (emit-le q p 4 1084589363))))
+                      (borrow! buf q (emit-le q o1 4 1389843)))))))))))))
+
+(publish (defn rv-jal :doc "RISC-V: jal rd, d (d even, within 1 MiB either way, as a wrapping difference)."
+  :in ((rd u64) (d u64)) :out (v u64) :eff ()
+  :body (bit-or (bit-or (shl (bit-and (shr d 20) 1) 31) (shl (bit-and (shr d 1) 1023) 21))
+                (bit-or (bit-or (shl (bit-and (shr d 11) 1) 20) (shl (bit-and (shr d 12) 255) 12))
+                        (bit-or (shl rd 7) 111)))))
+
+(publish (defn fn-prologue :doc "Function entry: save the return address and the frame of the caller, make a new frame."
+    :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+    :body (if (= t 0)
+      ; stp x29, x30, [sp, #-16]!; sub sp, sp, #512; mov x29, sp
+      (let ((o1 (borrow! buf q (emit-le q o 4 2847898621))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 3506963455))))
+          (borrow! buf q (emit-le q o2 4 2432697341))))
+      ; addi sp, sp, -16; sd ra, 8(sp); sd s0, 0(sp); addi sp, sp, -512; addi s0, sp, 0
+      (let ((o1 (borrow! buf q (emit-le q o 4 4278255891))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 1127459))))
+          (let ((o3 (borrow! buf q (emit-le q o2 4 8466467))))
+            (let ((o4 (borrow! buf q (emit-le q o3 4 3758162195))))
+              (borrow! buf q (emit-le q o4 4 66579)))))))))
+
+(publish (defn fn-end :doc "Function exit: drop the frame, restore, return."
+    :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+    :body (if (= t 0)
+      ; add sp, sp, #512; ldp x29, x30, [sp], #16; ret
+      (let ((o1 (borrow! buf q (emit-le q o 4 2433221631))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 2831252477))))
+          (borrow! buf q (emit-le q o2 4 3596551104))))
+      ; addi sp, sp, 512; ld s0, 0(sp); ld ra, 8(sp); addi sp, sp, 16; ret
+      (let ((o1 (borrow! buf q (emit-le q o 4 536936723))))
+        (let ((o2 (borrow! buf q (emit-le q o1 4 78851))))
+          (let ((o3 (borrow! buf q (emit-le q o2 4 8466563))))
+            (let ((o4 (borrow! buf q (emit-le q o3 4 16843027))))
+              (borrow! buf q (emit-le q o4 4 32871)))))))))
+
+(publish (defn store-param :doc "Store argument register i into variable k."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (i u64) (k u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 (bit-or (bit-or 4177527712 (shl k 10)) i)))      ; str x<i>, [x29, #8k]
+      ; sd a<i>, 8k(s0)
+      (borrow! buf q (emit-le q o 4 (bit-or (bit-or 274467 (shl (+% i 10) 20)) (bit-or (shl (shr k 2) 25) (shl (bit-and k 3) 10))))))))
+
+(publish (defn pop-arg :doc "Pop a saved value into argument register i."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (i u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 (bit-or 4165011424 i)))      ; ldr x<i>, [sp], #16
+      ; ld a<i>, 0(sp); addi sp, sp, 16
+      (let ((o1 (borrow! buf q (emit-le q o 4 (bit-or 77827 (shl (+% i 10) 7))))))
+      (borrow! buf q (emit-le q o1 4 16843027))))))
+
+(publish (defn call :doc "Move n saved arguments into registers and call the code at offset target."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (n u64) (target u64)) :out (o2 u64) :eff ((err cerr))
+  :body (let ((oc (loop ((i n) (oo o)) :dec (i)
+                    (if (= i 0) oo (recur (- i 1) (borrow! buf q (pop-arg q oo t (- i 1))))))))
+          (if (= t 0)
+              (borrow! buf q (emit-le q oc 4 (bit-or 2483027968 (bit-and (shr (-% target oc) 2) 67108863))))      ; bl target
+              (borrow! buf q (emit-le q oc 4 (rv-jal 1 (-% target oc))))))))      ; jal ra, target
+
+(publish (defn prim :doc "A built-in operation named by the packed word w; its operands have been saved on the stack."
+    :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64) (w u64)) :out (o2 u64) :eff ((err cerr))
+    :body (if (= w 1936159329)      ; args
+      (if (= t 0)
+        ; mov x0, x27
+        (borrow! buf q (emit-le q o 4 2853897184))
+        ; addi a0, s10, 0
+        (borrow! buf q (emit-le q o 4 853267)))
+        (if (= w 7104627)      ; shl
+          (if (= t 0)
+            ; pop x0, x1; lsl x0, x1, x0
+            (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+              (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                (borrow! buf q (emit-le q o2 4 2596282400))))
+            ; pop a0, a1; sll a0, a1, a0
+            (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+              (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                (borrow! buf q (emit-le q o2 4 10851635)))))
+          (if (= w 7497843)      ; shr
+            (if (= t 0)
+              ; pop x0, x1; lsr x0, x1, x0
+              (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                  (borrow! buf q (emit-le q o2 4 2596283424))))
+              ; pop a0, a1; srl a0, a1, a0
+              (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                  (borrow! buf q (emit-le q o2 4 10868019)))))
+            (if (= w 1684955490)      ; band
+              (if (= t 0)
+                ; pop x0, x1; and x0, x1, x0
+                (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                  (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                    (borrow! buf q (emit-le q o2 4 2315255840))))
+                ; pop a0, a1; and a0, a1, a0
+                (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                  (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                    (borrow! buf q (emit-le q o2 4 10876211)))))
+              (if (= w 7499618)      ; bor
+                (if (= t 0)
+                  ; pop x0, x1; orr x0, x1, x0
+                  (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                    (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                      (borrow! buf q (emit-le q o2 4 2852126752))))
+                  ; pop a0, a1; or a0, a1, a0
+                  (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                    (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                      (borrow! buf q (emit-le q o2 4 10872115)))))
+                (if (= w 427071138913)      ; alloc
+                  (if (= t 0)
+                    ; pop x0; add x1, x0, #15; and x1, x1, #-16; mov x0, x28; add x28, x28, x1
+                    (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                      (let ((o2 (borrow! buf q (emit-le q o1 4 2432711681))))
+                        (let ((o3 (borrow! buf q (emit-le q o2 4 2457660449))))
+                          (let ((o4 (borrow! buf q (emit-le q o3 4 2853962720))))
+                            (borrow! buf q (emit-le q o4 4 2332099484))))))
+                    ; pop a0; addi a1, a0, 15; andi a1, a1, -16; addi a0, s11, 0; add s11, s11, a1
+                    (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                      (let ((o2 (borrow! buf q (emit-le q o1 4 16057747))))
+                        (let ((o3 (borrow! buf q (emit-le q o2 4 4278580627))))
+                          (let ((o4 (borrow! buf q (emit-le q o3 4 886035))))
+                            (borrow! buf q (emit-le q o4 4 12422579)))))))
+                  (if (= w 1702132066)      ; byte
+                    (if (= t 0)
+                      ; pop x0, x1; ldrb w0, [x1, x0]
+                      (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                        (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                          (borrow! buf q (emit-le q o2 4 945842208))))
+                      ; pop a0, a1; add a0, a1, a0; lbu a0, 0(a0)
+                      (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                        (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                          (let ((o3 (borrow! buf q (emit-le q o2 4 10847539))))
+                            (borrow! buf q (emit-le q o3 4 345347))))))
+                    (if (= w 1685221239)      ; word
+                      (if (= t 0)
+                        ; pop x0, x1; ldr x0, [x1, x0, lsl #3]
+                        (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                          (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                            (borrow! buf q (emit-le q o2 4 4167071776))))
+                        ; pop a0, a1; slli a0, a0, 3; add a0, a1, a0; ld a0, 0(a0)
+                        (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                          (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                            (let ((o3 (borrow! buf q (emit-le q o2 4 3478803))))
+                              (let ((o4 (borrow! buf q (emit-le q o3 4 10847539))))
+                                (borrow! buf q (emit-le q o4 4 341251)))))))
+                      (if (= w 28557037339436403)      ; setbyte
+                        (if (= t 0)
+                          ; pop x0, x1, x2; strb w0, [x2, x1]
+                          (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                            (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                              (let ((o3 (borrow! buf q (pop-arg q o2 t 2))))
+                                (borrow! buf q (emit-le q o3 4 941713472)))))
+                          ; pop a0, a1, a2; add a1, a2, a1; sb a0, 0(a1)
+                          (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                            (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                              (let ((o3 (borrow! buf q (pop-arg q o2 t 2))))
+                                (let ((o4 (borrow! buf q (emit-le q o3 4 11929011))))
+                                  (borrow! buf q (emit-le q o4 4 10846243)))))))
+                        (if (= w 28273320742118771)      ; setword
+                          (if (= t 0)
+                            ; pop x0, x1, x2; str x0, [x2, x1, lsl #3]
+                            (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                              (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                                (let ((o3 (borrow! buf q (pop-arg q o2 t 2))))
+                                  (borrow! buf q (emit-le q o3 4 4162943040)))))
+                            ; pop a0, a1, a2; slli a1, a1, 3; add a1, a2, a1; sd a0, 0(a1)
+                            (let ((o1 (borrow! buf q (pop-arg q o t 0))))
+                              (let ((o2 (borrow! buf q (pop-arg q o1 t 1))))
+                                (let ((o3 (borrow! buf q (pop-arg q o2 t 2))))
+                                  (let ((o4 (borrow! buf q (emit-le q o3 4 3511699))))
+                                    (let ((o5 (borrow! buf q (emit-le q o4 4 11929011))))
+                                      (borrow! buf q (emit-le q o5 4 10858531))))))))
+                          ; syscall: pop the four arguments, then the number into x8 / a7
+                          (if (= t 0)
+                            ; svc #0
+                            (let ((o1 (borrow! buf q (pop-arg q o t 3))))
+                              (let ((o2 (borrow! buf q (pop-arg q o1 t 2))))
+                                (let ((o3 (borrow! buf q (pop-arg q o2 t 1))))
+                                  (let ((o4 (borrow! buf q (pop-arg q o3 t 0))))
+                                    (let ((o5 (borrow! buf q (pop-arg q o4 t 8))))
+                                      (borrow! buf q (emit-le q o5 4 3556769793)))))))
+                            ; ecall
+                            (let ((o1 (borrow! buf q (pop-arg q o t 3))))
+                              (let ((o2 (borrow! buf q (pop-arg q o1 t 2))))
+                                (let ((o3 (borrow! buf q (pop-arg q o2 t 1))))
+                                  (let ((o4 (borrow! buf q (pop-arg q o3 t 0))))
+                                    (let ((o5 (borrow! buf q (pop-arg q o4 t 7))))
+                                      (borrow! buf q (emit-le q o5 4 115))))))))))))))))))))
+
+(publish (defn prim-arity :doc "One more than the number of operands of the built-in operation w, or 0 if w is not one."
+  :in ((w u64)) :out (n u64) :eff ()
+  :body (if (= w 1936159329) 1
+        (if (= w 427071138913) 2
+        (if (or (= w 1702132066) (= w 1685221239) (= w 7104627) (= w 7497843) (= w 1684955490) (= w 7499618)) 3
+        (if (or (= w 28557037339436403) (= w 28273320742118771)) 4
+        (if (= w 30518463020890483) 6 0)))))))
+
+(publish (defn jz-hole :doc "Jump if the value is zero; the target is filled in later by patch-jz."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (emit-le q o 4 0))                                         ; cbz x0, ?
+      ; bne a0, zero, +8; jal zero, ?
+      (let ((o1 (borrow! buf q (emit-le q o 4 332899))))
+      (borrow! buf q (emit-le q o1 4 0))))))
+
+(publish (defn patch-jz :doc "Point the jump emitted by jz-hole at offset at to target."
+  :rgn (b) :in ((buf (&! b (arr u8))) (at u64) (t u64) (target u64)) :out (u unit) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (patch-le q at 4 (bit-or 3019898880 (shl (bit-and (shr (-% target at) 2) 524287) 5))))
+      (borrow! buf q (patch-le q (+% at 4) 4 (rv-jal 0 (-% target (+% at 4))))))))
+
+(publish (defn jmp-hole :doc "Unconditional jump; the target is filled in later by patch-jmp."
+  :rgn (b) :in ((buf (&! b (arr u8))) (o u64) (t u64)) :out (o2 u64) :eff ((err cerr))
+  :body (borrow! buf q (emit-le q o 4 0))))
+
+(publish (defn patch-jmp :doc "Point the jump emitted by jmp-hole at offset at to target."
+  :rgn (b) :in ((buf (&! b (arr u8))) (at u64) (t u64) (target u64)) :out (u unit) :eff ((err cerr))
+  :body (if (= t 0)
+      (borrow! buf q (patch-le q at 4 (bit-or 335544320 (bit-and (shr (-% target at) 2) 67108863))))   ; b target
+      (borrow! buf q (patch-le q at 4 (rv-jal 0 (-% target at)))))))
+
+; ---- reading the source ----
+
+(publish (defn peek
+  :doc "The byte at pos, or 0 past the end."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (c u8) :eff ()
+  :body (if (< pos (len src)) (get src pos) 0)))
+
+(publish (defn skip-line :doc "The position of the end of the line."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (p u64) :eff (div)
+  :body (loop ((i pos)) (if (or (>= i (len src)) (= (peek src i) 10)) i (recur (+% i 1))))))
+
+(publish (defn skip-ws :doc "Skip blanks and comments (from ; to the end of the line)."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (p u64) :eff (div)
+  :body (loop ((i pos))
+          (let ((c (peek src i)))
+            (if (or (= c 32) (= c 10) (= c 9))
+                (recur (+% i 1))
+                (if (= c 59) (recur (skip-line src i)) i))))))
+
+(publish (defn number
+  :doc "Decimal digits from pos: the position after them and the value (wrapping)."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (r pr) :eff (div)
+  :body (loop ((i pos) (acc (the u64 0)))
+          (let ((d (peek src i)))
+            (if (and (>= d 48) (<= d 57))
+                (recur (+% i 1) (+% (*% acc 10) (- (cast u64 d) 48)))
+                (pr i acc))))))
+
+(publish (defn expect
+  :doc "Skip blanks and a closing parenthesis."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (p u64) :eff (div (err cerr))
+  :body (let ((p (skip-ws src pos))) (if (= (peek src p) 41) (+% p 1) (raise (cerr.syntax p))))))
+
+(publish (defn ident-end
+  :doc "The position after the name starting at pos: letters and digits, the first a letter; pos itself if there is no name."
+  :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (p u64) :eff (div)
+  :body (if (not (and (>= (peek src pos) 97) (<= (peek src pos) 122)))
+            pos
+            (loop ((i pos)) (let ((c (peek src i)))
+              (if (or (and (>= c 97) (<= c 122)) (and (>= c 48) (<= c 57))) (recur (+% i 1)) i))))))
+
+(publish (defn word-code
+  :doc "The word from p to e packed into a number, first letter lowest; 0 if it is longer than 8 letters."
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (w u64) :eff ()
+  :body (let ((n (-% e p)))
+          (if (> n 8) 0
+              (loop ((i n) (acc (the u64 0))) :dec (i)
+                (if (= i 0) acc
+                    (recur (- i 1) (bit-or (shl acc 8) (cast u64 (peek src (+% p (- i 1))))))))))))
+
+(publish (defn same
+  :doc "Are the n bytes at a and at b equal?"
+  :rgn (s) :in ((src (& s (arr u8))) (a u64) (b u64) (n u64)) :out (r bool) :eff ()
+  :body (loop ((i (the u64 0))) :inv (<= i n) :dec ((- n i))
+          (if (= i n) true
+              (if (= (peek src (+% a i)) (peek src (+% b i))) (recur (+ i 1)) false)))))
+
+(publish (defn lookup
+  :doc "Find the function whose name is the n bytes at p, latest first: its code offset and number of parameters. In the first pass (strict = 0) an unknown name gives offset 0 and 255 parameters."
+  :rgn (s tb) :in ((src (& s (arr u8))) (tab (& tb (arr u64))) (nf u64) (p u64) (n u64) (strict u64)) :out (r pr)
+  :eff ((err cerr))
+  :pre (<= (* 4 nf) (len tab))
+  :body (loop ((i nf)) :inv (<= i nf) :dec (i)
+          (if (= i 0)
+              (if (= strict 0) (pr 0 255) (raise (cerr.syntax p)))
+              (let ((j (- i 1)))
+                (if (= (get tab (+ (* 4 j) 1)) n)
+                    (if (same src (get tab (* 4 j)) p n)
+                        (pr (get tab (+ (* 4 j) 2)) (get tab (+ (* 4 j) 3)))
+                        (recur j))
+                    (recur j)))))))
+
+(publish (defn find-local
+  :doc "The number of the variable whose name is the n bytes at p, innermost first."
+  :rgn (s lc) :in ((src (& s (arr u8))) (loc (& lc (arr u64))) (nl u64) (p u64) (n u64)) :out (k u64)
+  :eff ((err cerr))
+  :pre (<= (* 2 nl) (len loc))
+  :body (loop ((i nl)) :inv (<= i nl) :dec (i)
+          (if (= i 0)
+              (raise (cerr.syntax p))
+              (let ((j (- i 1)))
+                (if (= (get loc (+ (* 2 j) 1)) n)
+                    (if (same src (get loc (* 2 j)) p n) j (recur j))
+                    (recur j)))))))
+
+(publish (defn fn-head
+    :doc "Parameter list at pos: emit the function entry, store the parameters, enter their names as variables 0, 1, ... Result: position after the list, offset after the code, number of parameters."
+    :rgn (s b lc)
+    :in ((src (& s (arr u8))) (pos u64) (buf (&! b (arr u8))) (o u64) (t u64) (loc (&! lc (arr u64))))
+    :out (r tri)
+    :eff (div (err cerr))
+    :pre (>= (len loc) 16)
+    :body
+    (let ((p (skip-ws src pos)))
+      (if (!= (peek src p) 40)
+        (raise (cerr.syntax p))
+        (let ((o1 (borrow! buf q (fn-prologue q o t))))
+          (loop ((ap (+% p 1)) (ao o1) (i (the u64 0))) :inv (<= i 8)
+            (let ((x (skip-ws src ap)))
+              (let ((e (ident-end src x)))
+                (if (= (peek src x) 41)
+                  (tri (+% x 1) ao i)
+                  (if (or (= e x) (>= i 8))
+                    (raise (cerr.syntax x))
+                    (do (set-at loc (* 2 i) x)
+                      (set-at loc (+ (* 2 i) 1) (-% e x))
+                      (recur e (borrow! buf q (store-param q ao t i i)) (+ i 1)))))))))))))
+
+; ---- the compiler ----
+
+(publish (defn gen
+    :doc "Compile the expression at pos, appending code at o; nl variables are in scope. Result: position after the expression, offset after the code."
+    :rgn (s b tb lc)
+    :in ((src (& s (arr u8))) (pos u64) (buf (&! b (arr u8))) (o u64) (t u64) (tab (& tb (arr u64))) (nf u64) (strict u64) (loc (&! lc (arr u64))) (nl u64))
+    :out (r pr)
+    :eff (div (err cerr))
+    :pre (and (<= (* 4 nf) (len tab)) (<= (* 2 nl) (len loc)))
+    :body
+    (let ((p (skip-ws src pos)))
+      (let ((c (peek src p)))
+        (if (and (>= c 48) (<= c 57))
+          (match (number src p) ((pr p2 n) (pr p2 (borrow! buf q (num q o t n)))))
+          (if (and (>= c 97) (<= c 122))
+            (let ((e (ident-end src p)))
+              (pr e (borrow! buf q (load q o t (borrow loc lv (find-local src lv nl p (-% e p)))))))
+            (if (= c 39)
+              ; 'c'
+              (if (= (peek src (+% p 2)) 39)
+                (pr (+% p 3) (borrow! buf q (num q o t (cast u64 (peek src (+% p 1))))))
+                (raise (cerr.syntax p)))
+              (if (!= c 40)
+                (raise (cerr.syntax p))
+                (let ((p1 (skip-ws src (+% p 1))))
+                  (let ((op (peek src p1)))
+                    (if (or (= op 43) (= op 45) (= op 42) (= op 47) (= op 37) (= op 60) (= op 61))
+                      ; (OP a b): a; save; b; pop and combine
+                      (match (borrow! buf q (borrow! loc lq (gen src (+% p1 1) q o t tab nf strict lq nl))) ((pr pa oa)
+                          (let ((o2 (borrow! buf q (push q oa t))))
+                            (match (borrow! buf q (borrow! loc lq (gen src pa q o2 t tab nf strict lq nl))) ((pr pb ob)
+                                (pr (expect src pb) (borrow! buf q (binop q ob t op))))))))
+                      (let ((e (ident-end src p1)))
+                        (let ((w (word-code src p1 e)))
+                          (if (= e p1)
+                            (raise (cerr.syntax p1))
+                            (if (= w 26217)
+                              ; (if c a b): c; jump-if-zero L1; a; jump L2; L1: b; L2:
+                              (match (borrow! buf q (borrow! loc lq (gen src e q o t tab nf strict lq nl))) ((pr pc oc)
+                                  (let ((o2 (borrow! buf q (jz-hole q oc t))))
+                                    (match (borrow! buf q (borrow! loc lq (gen src pc q o2 t tab nf strict lq nl))) ((pr pt ot)
+                                        (let ((o4 (borrow! buf q (jmp-hole q ot t))))
+                                          (do (borrow! buf q (patch-jz q oc t o4))
+                                            (match (borrow! buf q (borrow! loc lq (gen src pt q o4 t tab nf strict lq nl))) ((pr pf ox)
+                                                (do (borrow! buf q (patch-jmp q ot t ox))
+                                                  (pr (expect src pf) ox)))))))))))
+                              (if (= w 435610544247)
+                                ; (while c e): L1: c; jump-if-zero L2; e; jump L1; L2:    the value is 0
+                                (match (borrow! buf q (borrow! loc lq (gen src e q o t tab nf strict lq nl))) ((pr pc oc)
+                                    (let ((o2 (borrow! buf q (jz-hole q oc t))))
+                                      (match (borrow! buf q (borrow! loc lq (gen src pc q o2 t tab nf strict lq nl))) ((pr pb ob)
+                                          (let ((o4 (borrow! buf q (jmp-hole q ob t))))
+                                            (do (borrow! buf q (patch-jmp q ob t o))
+                                              (borrow! buf q (patch-jz q oc t o4))
+                                              (pr (expect src pb) o4))))))))
+                                (if (or (= w 7628140) (= w 7628147))
+                                  (let ((p2 (skip-ws src e)))
+                                    (let ((e2 (ident-end src p2)))
+                                      (if (= e2 p2)
+                                        (raise (cerr.syntax p2))
+                                        (if (= w 7628147)
+                                          ; (set x e): e; store x
+                                          (match (borrow! buf q (borrow! loc lq (gen src e2 q o t tab nf strict lq nl))) ((pr pe oe)
+                                              (pr (expect src pe) (borrow! buf q (store q oe t (borrow loc lv (find-local src lv nl p2 (-% e2 p2))))))))
+                                          ; (let x e body): e; x becomes the next variable; store x; body
+                                          (match (borrow! buf q (borrow! loc lq (gen src e2 q o t tab nf strict lq nl))) ((pr pe oe)
+                                              (if (or (>= nl 64) (< (- (len loc) (* 2 nl)) 2))
+                                                (raise cerr.full)
+                                                (do (set-at loc (* 2 nl) p2)
+                                                  (set-at loc (+ (* 2 nl) 1) (-% e2 p2))
+                                                  (let ((o3 (borrow! buf q (store q oe t nl))))
+                                                    (match (borrow! buf q (borrow! loc lq (gen src pe q o3 t tab nf strict lq (+ nl 1)))) ((pr pb ob)
+                                                        (pr (expect src pb) ob))))))))))))
+                                  (if (= w 28516)
+                                    ; (do e*): one after another; the value is the last one
+                                    (loop ((ap e) (ao o))
+                                      (let ((x (skip-ws src ap)))
+                                        (if (= (peek src x) 41)
+                                          (pr (+% x 1) ao)
+                                          (match (borrow! buf q (borrow! loc lq (gen src x q ao t tab nf strict lq nl))) ((pr pa oa) (recur pa oa))))))
+                                    ; (name e*): each operand is computed and saved; then the built-in operation or the call
+                                    (match
+                                      (loop ((ap e) (ao o) (n (the u64 0)))
+                                        (let ((x (skip-ws src ap)))
+                                          (if (= (peek src x) 41)
+                                            (tri (+% x 1) ao n)
+                                            (if (>= n 8)
+                                              (raise (cerr.syntax x))
+                                              (match (borrow! buf q (borrow! loc lq (gen src x q ao t tab nf strict lq nl))) ((pr pa oa)
+                                                  (recur pa (borrow! buf q (push q oa t)) (+ n 1))))))))
+                                      ((tri pz oz n)
+                                        (if (!= (prim-arity w) 0)
+                                          (if (= (+% n 1) (prim-arity w))
+                                            (pr pz (borrow! buf q (prim q oz t w)))
+                                            (raise (cerr.syntax p1)))
+                                          (match (lookup src tab nf p1 (-% e p1) strict) ((pr target arity)
+                                              (if (or (= arity 255) (= n arity))
+                                                (pr pz (borrow! buf q (call q oz t n target)))
+                                                (raise (cerr.syntax p1))))))))))))))))))))))))))
+
+(publish (defn elf-header
+  :doc "ELF and program headers for one loadable segment at 0x400000; the file size is patched later. Result: offset of the code."
+  :rgn (b) :in ((buf (&! b (arr u8))) (machine u64)) :out (o u64) :eff ()
+  :pre (>= (len buf) 120) :post (= o 120)
+  :body (do
+    (borrow! buf q (put-le q 0 8 282584257676671))   ; 7f 'E' 'L' 'F', 64-bit, little endian, version 1
+    (borrow! buf q (put-le q 16 2 2))            ; e_type: executable
+    (borrow! buf q (put-le q 18 2 machine))      ; e_machine
+    (borrow! buf q (put-le q 20 4 1))            ; e_version
+    (borrow! buf q (put-le q 24 8 4194424))      ; e_entry: 0x400078
+    (borrow! buf q (put-le q 32 8 64))           ; e_phoff
+    (borrow! buf q (put-le q 52 2 64))           ; e_ehsize
+    (borrow! buf q (put-le q 54 2 56))           ; e_phentsize
+    (borrow! buf q (put-le q 56 2 1))            ; e_phnum
+    (borrow! buf q (put-le q 64 4 1))            ; p_type: load
+    (borrow! buf q (put-le q 68 4 7))            ; p_flags: read + write + execute
+    (borrow! buf q (put-le q 80 8 4194304))      ; p_vaddr: 0x400000
+    (borrow! buf q (put-le q 88 8 4194304))      ; p_paddr
+    (borrow! buf q (put-le q 112 8 4096))        ; p_align
+    120)))
+
+(publish (defn is-def :doc "Does a definition start at p?"
+  :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r bool) :eff (div)
+  :body (if (= (peek src p) 40)
+            (let ((p1 (skip-ws src (+% p 1)))) (= (word-code src p1 (ident-end src p1)) 6710628))
+            false)))
+
+(publish (defn program
+    :doc "One pass over the source, code from offset start. total is the number of functions found by the first pass (strict = 0), all of them visible in the second (strict = 1). Result: offset of the main code, offset of the end, number of functions."
+    :rgn (s b tb lc)
+    :in ((src (& s (arr u8))) (buf (&! b (arr u8))) (tab (&! tb (arr u64))) (loc (&! lc (arr u64))) (start u64) (t u64) (total u64) (strict u64))
+    :out (r tri)
+    :eff (div (err cerr))
+    :pre (and (>= (len tab) 1024) (>= (len loc) 128) (<= total 256))
+    :body
+    (loop ((pos (the u64 0)) (o start) (nf (the u64 0))) :inv (<= nf 256)
+      (let ((p (skip-ws src pos)))
+        (if (is-def src p)
+          ; (def name (x*) body)
+          (if (>= nf 256)
+            (raise cerr.full)
+            (let ((np (skip-ws src (ident-end src (skip-ws src (+% p 1))))))
+              (let ((ne (ident-end src np)))
+                (if (= ne np)
+                  (raise (cerr.syntax np))
+                  (do (set-at tab (* 4 nf) np)
+                    (set-at tab (+ (* 4 nf) 1) (-% ne np))
+                    (set-at tab (+ (* 4 nf) 2) o)
+                    (match (borrow! buf q (borrow! loc lq (fn-head src ne q o t lq))) ((tri pb ob arity)
+                        (if (> arity 8)
+                          (raise cerr.full)
+                          (do (set-at tab (+ (* 4 nf) 3) arity)
+                            (let ((vis (if (= strict 0) (+ nf 1) total)))
+                              (match (borrow tab tv (borrow! buf q (borrow! loc lq (gen src pb q ob t tv vis strict lq arity)))) ((pr pe oe)
+                                  (recur (expect src pe) (borrow! buf q (fn-end q oe t)) (+ nf 1))))))))))))))
+          ; the main expression: the program starts here
+          (let ((o1 (borrow! buf q (prologue q o t))))
+            (let ((vis (if (= strict 0) nf total)))
+              (match (borrow tab tv (borrow! buf q (borrow! loc lq (gen src p q o1 t tv vis strict lq 0)))) ((pr pe oe)
+                  (let ((end (borrow! buf q (exit-code q oe t))))
+                    (let ((rest (skip-ws src pe)))
+                      (if (< rest (len src))
+                        (raise (cerr.syntax rest))
+                        (tri o end nf)))))))))))))
+
+(publish (defn compile
+    :doc "Compile the program in the file src-path into the executable out-path for target t (0 = AArch64, 1 = RISC-V). Result: size of the executable."
+    :rgn (p1 p2) :in ((src-path (& p1 str)) (out-path (& p2 str)) (t u64)) :out (n u64)
+    :eff (fs heap div (err io-error) (err oom) (err cerr))
+    :body
+    (if (> t 1)
+      (raise cerr.target)
+      (region r
+        (let ((f (fs-open src-path)))
+          (let ((src (try (borrow! f fb ((rgn fs-read-all r _) fb))
+                  (catch (e io-error) (do (fs-close f) (raise e)))
+                  (catch (e oom) (do (fs-close f) (raise e))))))
+            (do (fs-close f)
+              (let ((buf (new-arr r 1048576 (the u8 0))))
+                (let ((tab (new-arr r 1024 (the u64 0))))
+                  (let ((loc (new-arr r 128 (the u64 0))))
+                    (let ((o0 (borrow! buf q (elf-header q (if (= t 0) 183 243)))))
+                      ; first pass: where does every function start?
+                      (match (borrow! buf q (borrow! tab w (borrow! loc lq (program src q w lq o0 t 0 0)))) ((tri e1 n1 total)
+                          (if (> total 256)
+                            (raise cerr.full)
+                            ; second pass: the same code again, now with every call target known
+                            (match (borrow! buf q (borrow! tab w (borrow! loc lq (program src q w lq o0 t total 1)))) ((tri entry end nf)
+                                (do (borrow! buf q (patch-le q 24 8 (+% 4194304 entry)))   ; e_entry
+                                  (borrow! buf q (patch-le q 96 8 end))                    ; p_filesz
+                                  (borrow! buf q (patch-le q 104 8 67108864))              ; p_memsz: 64 MiB, the rest is free memory
+                                  (borrow buf v (if (<= end (len v)) (fs-write out-path v end) (raise cerr.full)))
+                                  end)))))))))))))))))

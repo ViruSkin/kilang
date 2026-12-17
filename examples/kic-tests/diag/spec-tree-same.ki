@@ -1,0 +1,2 @@
+(publish (defspec sp :in ((a (arr u8)) (x tree)) :out (c int) :body (if (= x x) 1 0)))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

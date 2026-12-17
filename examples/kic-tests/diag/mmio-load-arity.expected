@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :line 21
+            :column 135
+            :msg "wrong number of operands for mmio-load"
+            :expected 1
+            :found 0)))

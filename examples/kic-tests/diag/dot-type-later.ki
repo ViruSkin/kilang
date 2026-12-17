@@ -1,0 +1,3 @@
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :pre (= x opt.none) :body x))
+(publish (deftype opt :body (enum (none) (some u64))))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

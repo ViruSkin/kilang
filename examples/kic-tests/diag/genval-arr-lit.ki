@@ -1,0 +1,2 @@
+(publish (defn idr :rgn (q) :gen ((a val)) :in ((v (& q (arr a)))) :out (r (& q (arr a))) :eff () :body v))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((h idr)) (len (h 5)))))

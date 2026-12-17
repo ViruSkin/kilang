@@ -1,0 +1,29 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 11
+            :column 21
+            :msg "cannot prove: the measure decreases"
+            :kind dec)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 10
+            :column 20
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 15
+            :column 13
+            :msg "the lemma is not shown here: nothing is taken from it"
+            :kind use)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 15
+            :column 25
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 10 :proved 6 :checks 1 :left-out 1)

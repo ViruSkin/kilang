@@ -1,0 +1,3 @@
+(define (defn f :in ((x i64)) :out (r i64) :eff ()
+   :body (+ x 1))
+(names)

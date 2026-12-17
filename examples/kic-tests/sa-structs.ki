@@ -1,0 +1,16 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype st :body (struct (mem (arr u64)) (bytes (arr u8)) (n u64))))
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype tb :body (struct (ps (arr pt)) (k u32) (ok bool))))
+(publish (defn fill :rgn (r) :in ((t (&! r tb)) (n u64)) :out (o unit) :eff (div) :body (loop ((i (the u64 0))) (if (>= i (len (. t ps))) () (do (set-at (. t ps) i (pt (+ i n) (* i 2))) (recur (+ i 1)))))))
+(publish (defn sum :rgn (r) :in ((t (& r tb))) :out (o u64) :eff (div) :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len (. t ps))) s (recur (+ i 1) (+% s (match (get (. t ps) i) ((pt x y) (+% x y)))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body (region a (let ((p (new-arr a 10 (pt 0 0)))) (let ((t (new a (tb p 7 true)))) (do (borrow! t q (fill q 3)) (set! (. t k) 9) (+ (borrow t q (sum q)) (+ (cast u64 (deref (. t k))) (the u64 (if (deref (. t ok)) 1 0))))))))))
+

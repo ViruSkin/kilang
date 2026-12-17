@@ -1,0 +1,2 @@
+(publish (defn at :rgn (q) :in ((a (& q (arr u64))) (i u64)) :out (r u64) :eff () :pre (< i (len a)) :body (get a i)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (region k (let ((m (new-arr g 6 (the u64 7))) (n (new-arr k 3 (the u64 2)))) (borrow m mq (borrow n nq (let ((hh at)) (+ (hh mq (hh nq 1)) 0)))))))))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-DEPTH
+            :severity error
+            :line 12
+            :column 3
+            :msg "the expansion of macros does not end (64 passes)")))

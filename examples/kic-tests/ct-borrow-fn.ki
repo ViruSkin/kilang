@@ -1,0 +1,3 @@
+(publish (defn inc :in ((x u64)) :out (r u64) :eff () :body (+ x 1)))
+(publish (defn ap :in ((g (-> (u64) u64 ())) (x u64)) :out (r u64) :eff () :body (let ((a (borrow g h ((deref h) x)))) (+ a (g 10)))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (ap inc 5)))

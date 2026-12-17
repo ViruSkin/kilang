@@ -1,0 +1,11 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn sum :rgn (q p) :in ((t (& q (arr u64))) (b (& p (arr u64)))) :out (r u64) :eff (div) :pre (and (>= (len t) 1) (>= (len b) 6) (<= (get t 0) 6)) :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (get t 0)) s (recur (+ i 1) (+ s (get b i)))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body (region g (let ((t (new-arr g 2 (the u64 5)))) (let ((b (new-arr g 6 (the u64 7)))) (borrow t tq (borrow b bq (sum tq bq))))))))

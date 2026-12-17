@@ -1,0 +1,3 @@
+(publish (defspec p :in ((s (arr (arr f64)))) :out (r bool) :body (> (len s) 0)))
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :pre (forall ((t (arr (arr u64)))) (p t)) :body 6))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

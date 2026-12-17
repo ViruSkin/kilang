@@ -1,0 +1,1 @@
+(publish (defn kic-main :in () :out (r u64) :eff (heap) :body (region r (region r 3))))

@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 2
+            :column 90
+            :msg "get needs a borrow"
+            :expected "a borrow: (& region T) or (&! region T)"
+            :found (option))))

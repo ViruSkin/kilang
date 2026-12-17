@@ -1,0 +1,2 @@
+(publish (defn pick :rgn (q p) :in ((t (& q (arr (& q str)))) (i u64)) :out (r (& p str)) :eff () :body (get t i)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

@@ -1,0 +1,2 @@
+(publish (defspec s :in ((x u64)) :out (r bool) :body (= x foo.bar)))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

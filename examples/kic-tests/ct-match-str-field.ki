@@ -1,0 +1,3 @@
+(publish (deftype named :body (struct (s (& static str)) (n u64))))
+(publish (defn g :in ((v named)) :out (r (& static str)) :eff () :body (match v ((named s n) s))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (+ (len (g (named "abc" 1))) (match (named "seven" 7) ((named s n) (+ (len s) n))))))

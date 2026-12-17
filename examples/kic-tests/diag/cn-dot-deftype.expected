@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-VALUE
+            :severity error
+            :line 12
+            :column 83
+            :msg "a deftype cannot be used as a value here"
+            :found st)))

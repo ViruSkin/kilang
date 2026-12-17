@@ -1,0 +1,5 @@
+; A variable changed through borrow! inside a loop: what was known of it before the loop does not hold in a later iteration.
+(publish (defn mut-loop :rgn (q) :in ((s (& q (arr u8))) (a u64)) :out (r u64) :eff (div) :pre (>= (len s) 8) :body (let ((x a)) (if (< x 4) (loop ((i (the u64 0)) (acc (the u64 0))) (if (>= i 2) acc (let ((v (cast u64 (get s x)))) (do (borrow! x b (set! b 100)) (recur (+ i 1) (+ acc v)))))) 0))))
+(prove mut-loop)
+(publish (defn mut-loop-main :in () :out (code u64) :eff (heap div (err oom)) :body (region g (let ((t (new-arr g 8 (the u8 1)))) (borrow t s (mut-loop s 2))))))
+(run mut-loop-main)

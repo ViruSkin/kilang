@@ -1,0 +1,3 @@
+(publish (deftype st :body (struct (mem (arr unit)) (n u64))))
+(publish (defn f :in ((x u64)) :out (r unit) :eff () :body (if true () x)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

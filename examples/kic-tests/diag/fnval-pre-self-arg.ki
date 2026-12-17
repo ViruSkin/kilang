@@ -1,0 +1,14 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+
+(publish (defspec ok-t :in ((m (arr u64))) :out (r bool) :body (and (<= (get m 0) 5) (<= (get m 1) 7))))
+(publish (defn bump :rgn (q) :in ((t (&! q (arr u64)))) :out (r unit) :eff () :pre (and (>= (len t) 8) (ok-t t)) :post (ok-t t) :body (let ((n (get t 0))) (if (< n 5) (set-at t 0 (+ n 1)) ()))))
+(publish (defn rd :rgn (q) :in ((t (& q (arr u64)))) :out (r u64) :eff () :pre (and (>= (len t) 8) (<= (get t 0) 5)) :body (get t (+ 2 (get t 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((t (new-arr g 8 (the u64 9)))) (do (set-at t 0 3) (set-at t 1 7) (set-at t 7 40) (borrow! t tq (bump bump)) (borrow! t tq (bump tq)) (borrow t s (rd s)))))))

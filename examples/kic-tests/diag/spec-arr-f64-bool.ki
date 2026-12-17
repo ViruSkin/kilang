@@ -1,0 +1,24 @@
+(publish (defspec cnt
+  :in ((a (arr bool)) (n int))
+  :out (c int)
+  :pre (and (<= 0 n) (<= n (len a)))
+  :dec (n)
+  :body (if (= n 0) 0 (+ (cnt a (- n 1)) (if (get a (- n 1)) 1 0)))))
+(publish (deflemma cnt-bound
+  :in ((a (arr f64)) (n int))
+  :pre (and (<= 0 n) (<= n (len a)))
+  :post (and (<= 0 (cnt a n)) (<= (cnt a n) n))
+  :dec (n)
+  :body (do (unfold (cnt a n)) (if (= n 0) () (use cnt-bound a (- n 1))))))
+(publish (defn count-true
+  :rgn (r) :in ((a (& r (arr bool)))) :out (c u64) :eff ()
+  :post (= c (cnt a (len a)))
+  :body
+  (do (unfold (cnt a 0))
+    (loop ((i (the u64 0)) (acc (the u64 0)))
+      :inv (and (<= i (len a)) (= acc (cnt a i)) (<= acc i))
+      :dec ((- (len a) i))
+      (if (>= i (len a)) acc
+        (do (unfold (cnt a (+ i 1))) (recur (+ i 1) (if (get a i) (+ acc 1) acc))))))))
+(publish (defn kic-main :in () :out (r u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g (the u64 5) false))) (do (set-at a 1 true) (set-at a 3 true) (borrow a aq (+ 40 (count-true aq))))))))

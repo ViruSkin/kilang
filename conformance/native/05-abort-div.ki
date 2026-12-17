@@ -1,0 +1,4 @@
+(publish (defn f :in ((a i32) (b i32)) :out (r i32) :eff () :body (/ a b)))
+(run f 7 2)
+(run f -7 2)
+(run f 1 0)

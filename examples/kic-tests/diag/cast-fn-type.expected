@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 2
+            :column 69
+            :msg "cast works on numbers only"
+            :expected "numeric type"
+            :found (-> (u64) u64 ()))))

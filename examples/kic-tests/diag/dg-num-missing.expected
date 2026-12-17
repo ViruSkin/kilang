@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MATCH-MISSING
+            :severity error
+            :line 19
+            :column 65
+            :msg "match is not exhaustive"
+            :found (_))))

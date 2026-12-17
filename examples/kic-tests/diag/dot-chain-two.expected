@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-REUSE
+            :severity error
+            :line 17
+            :column 188
+            :msg "q was already consumed"
+            :expected (consumed-once q))))

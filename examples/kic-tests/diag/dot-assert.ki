@@ -1,0 +1,2 @@
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :body (do (assert (= x a.b)) x)))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

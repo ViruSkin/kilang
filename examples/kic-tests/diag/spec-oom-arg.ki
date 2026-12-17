@@ -1,0 +1,3 @@
+(publish (defspec okm :in ((m oom)) :out (r bool) :body true))
+(publish (defn f :in ((a u64)) :out (r u64) :eff () :pre (okm a) :body 6))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

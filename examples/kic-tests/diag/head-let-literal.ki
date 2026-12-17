@@ -1,0 +1,1 @@
+(publish (defn kic-main :in () :out (code u64) :eff () :body ((let ((s (the u64 0))) 1))))

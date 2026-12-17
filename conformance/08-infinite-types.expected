@@ -1,0 +1,57 @@
+(result
+  :hash #hohwsoyntj
+  :status draft
+  :not-rebound-draft (st)
+  :diags ((diag
+            :code E-TYPE-INFINITE
+            :severity error
+            :at (@ #hohwsoyntj :body 1 1)
+            :msg "the type holds itself with no reference between: its size would be infinite"
+            :found st
+            :fixes ((fix
+                      :effect "put it behind own"
+                      :ops ((wrap (@ #hohwsoyntj :body 1 1) (own _))))))))
+(result
+  :hash #jtljn4peea
+  :status draft
+  :not-rebound-draft (ls)
+  :diags ((diag
+            :code E-TYPE-INFINITE
+            :severity error
+            :at (@ #jtljn4peea :body 2 2)
+            :msg "the type holds itself with no reference between: its size would be infinite"
+            :found ls
+            :fixes ((fix
+                      :effect "put it behind own"
+                      :ops ((wrap (@ #jtljn4peea :body 2 2) (own _))))))))
+(result :hash #acjfafwkd6 :status checked :bound (opt) :diags ())
+(result
+  :hash #5stikiar4f
+  :status draft
+  :not-rebound-draft (st2)
+  :diags ((diag
+            :code E-TYPE-INFINITE
+            :severity error
+            :at (@ #5stikiar4f :body 1 1)
+            :msg "the type holds itself with no reference between: its size would be infinite"
+            :found (opt st2)
+            :fixes ((fix
+                      :effect "put it behind own"
+                      :ops ((wrap (@ #5stikiar4f :body 1 1) (own _))))))))
+(result
+  :hash #lj7nnh4k3r
+  :status draft
+  :not-rebound-draft (lst)
+  :diags ((diag
+            :code E-TYPE-INFINITE
+            :severity error
+            :at (@ #lj7nnh4k3r :body 2 2)
+            :msg "the type holds itself with no reference between: its size would be infinite"
+            :found (lst a)
+            :fixes ((fix
+                      :effect "put it behind own"
+                      :ops ((wrap (@ #lj7nnh4k3r :body 2 2) (own _))))))))
+(result :hash #dnrf62idj2 :status checked :bound (ls2) :diags ())
+(result :hash #pfucmzsqht :status checked :bound (lst2) :diags ())
+(result :hash #ro7madb6nc :status checked :bound (tr) :diags ())
+(result :hash #gw7bhnf6dj :status checked :bound (st3) :diags ())

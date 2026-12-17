@@ -1,0 +1,2 @@
+(publish (defmacro twice :in ((x (syn expr u64)) (x (syn expr u64))) :out (syn expr u64) :body (tmpl (+ ,x ,x))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

@@ -1,0 +1,2 @@
+(publish (defspec ok-aa :in ((m (arr (arr u64)))) :out (r bool) :body (= (get m 0) 1)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

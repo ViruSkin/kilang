@@ -1,0 +1,99 @@
+(result :hash #tktsirqtts :status checked :bound (first) :diags ())
+(result :hash #xtx3iddue4 :status checked :bound (keep) :diags ())
+(result :hash #vkdnbb3x2w :status checked :bound (wr) :diags ())
+(result :hash #eyecnpabfz :status checked :bound (via-call) :diags ())
+(result :hash #y2yhbh6rzw :status checked :bound (via-if) :diags ())
+(result :hash #rdxizounqr :status checked :bound (via-loop) :diags ())
+(result :hash #e5j3m4hqum :status checked :bound (no-write) :diags ())
+(result :hash #scorwtof62 :status checked :bound (after) :diags ())
+(proof
+  :hash #xtx3iddue4
+  :status unverified
+  :obligations 2
+  :proved 1
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #xtx3iddue4 :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (first m'3) 0)
+            :known ((<= 0 (len m))
+                     (<= 0 (len m))
+                     (<= (len m) 18446744073709551615)
+                     (and (<= 1 (len m)) (= (first m) 0))
+                     (<= 0 (len m))
+                     (<= 1 (len m))
+                     (<= 0 (len m))
+                     (<= 0 (len m'3))
+                     (= (len m) (len m'3))
+                     (<= 0 (len m'3))
+                     (<= (len m'3) 18446744073709551615)))))
+(proof
+  :hash #eyecnpabfz
+  :status unverified
+  :obligations 2
+  :proved 1
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #eyecnpabfz :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (first m'4) 0)
+            :known ((<= 0 (len m))
+                     (<= 0 (len m))
+                     (<= (len m) 18446744073709551615)
+                     (and (<= 2 (len m)) (= (first m) 0))
+                     (<= 0 (len m))
+                     (<= 0 (len m))
+                     (<= 0 (len m'4))
+                     (= (len m) (len m'4))
+                     (<= 0 (len m'4))
+                     (<= (len m'4) 18446744073709551615)))))
+(proof
+  :hash #y2yhbh6rzw
+  :status unverified
+  :obligations 2
+  :proved 1
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #y2yhbh6rzw :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (first m'6) 0)
+            :known ((<= 0 (len m))
+                     (<= 0 (len m))
+                     (<= (len m) 18446744073709551615)
+                     (<= 0 c)
+                     (<= c 18446744073709551615)
+                     (and (<= 2 (len m)) (= (first m) 0))
+                     (<= 0 (len m))
+                     (<= 0 (len m'6))
+                     (= (len m) (len m'6))
+                     (<= 0 (len m'6))
+                     (<= (len m'6) 18446744073709551615)))))
+(proof
+  :hash #rdxizounqr
+  :status unverified
+  :obligations 3
+  :proved 2
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #rdxizounqr :body 2 3 1)
+            :msg "cannot prove: the assertion"
+            :kind assert
+            :goal (= (first m'3) 0)
+            :known ((<= 0 (len m))
+                     (<= 0 (len m))
+                     (<= (len m) 18446744073709551615)
+                     (and (<= 2 (len m)) (= (first m) 0))
+                     (<= 0 (len m))
+                     (<= 0 (len m'3))
+                     (= (len m) (len m'3))
+                     (<= 0 (len m'3))
+                     (<= (len m'3) 18446744073709551615)))))
+(proof :hash #e5j3m4hqum :status verified :obligations 3 :proved 3 :diags ())
+(proof :hash #scorwtof62 :status verified :obligations 4 :proved 4 :diags ())

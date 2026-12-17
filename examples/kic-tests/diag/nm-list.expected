@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-NAME
+            :severity error
+            :line 9
+            :column 16
+            :msg "expected a fresh name (not reserved, no dot)"
+            :found (f))))

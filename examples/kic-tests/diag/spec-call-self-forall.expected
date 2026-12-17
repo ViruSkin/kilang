@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-CODE-IN-SPEC
+            :severity error
+            :line 1
+            :column 80
+            :msg "executable functions cannot be called in specifications; use a defspec")))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-RGN-UNUSED
+            :severity error
+            :line 1
+            :column 26
+            :msg "a region parameter of a function type must be the region of one of its parameters")))

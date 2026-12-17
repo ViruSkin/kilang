@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SYNTAX
+            :severity error
+            :msg "missing ) for the ( opened here"
+            :line 1
+            :column 1)))

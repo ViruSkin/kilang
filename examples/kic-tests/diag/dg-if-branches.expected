@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 15
+            :column 105
+            :msg "branches of if have different types"
+            :expected u64
+            :found bool)))

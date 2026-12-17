@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-RGN-UNKNOWN
+            :severity error
+            :line 1
+            :column 163
+            :msg "unknown region g"
+            :expected (g h )
+            :found g)))

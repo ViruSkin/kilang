@@ -1,0 +1,10 @@
+# build output
+target/
+# a local store made by trying things out: ki -s .ki
+/.ki/
+__pycache__/
+*.pyc
+# core dumps of test programs
+*.core
+# PIDs of background processes
+.pids/

@@ -1,0 +1,36 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 9
+            :column 20
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 40
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 11
+            :column 20
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 16
+            :column 13
+            :msg "the lemma is not shown here: nothing is taken from it"
+            :kind use)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 16
+            :column 26
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 6 :proved 1 :checks 1 :left-out 1)

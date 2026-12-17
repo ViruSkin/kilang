@@ -1,0 +1,125 @@
+; Function values: a definition used as a value is a reference to it, of type (-> (T ...) T eff); there is no environment.
+(publish (defn inc :in ((x u64)) :out (r u64) :eff () :body (+% x 1)))
+(publish (defn dbl :in ((x u64)) :out (r u64) :eff () :body (*% x 2)))
+(publish (defn app :in ((h (-> (u64) u64 ())) (x u64)) :out (r u64) :eff () :body (h x)))
+(publish (defn g1 :in () :out (o u64) :eff () :body (+ (app inc 4) (let ((h dbl)) (h 10)))))
+(run g1)
+; :pre of a function called through a value is computed at the call; a generic function is a value at the type asked for
+(publish (defn dec :in ((x u64)) :out (r u64) :eff () :pre (> x 0) :body (- x 1)))
+(publish (defn id :gen ((a val)) :in ((x a)) :out (r a) :eff () :body x))
+(publish (defn g2 :in () :out (o u64) :eff () :body (+ (app dec 4) (app id 40))))
+(run g2)
+; regions of the function are found from the type the value is used at
+(publish (defn ln :rgn (q) :in ((s (& q str))) :out (r u64) :eff () :body (len s)))
+(publish (defn app2 :rgn (q) :in ((h (-> ((& q str)) u64 ())) (s (& q str))) :out (r u64) :eff () :body (h s)))
+(publish (defn g3 :in () :out (o u64) :eff () :body (app2 ln "abc")))
+(run g3)
+; in a field, in an array, as a result
+(publish (deftype ops :body (struct (f (-> (u64) u64 ())) (k u64))))
+(publish (defn pick :in ((c bool)) :out (r (-> (u64) u64 ())) :eff () :body (if c inc dbl)))
+(publish (defn g4 :in () :out (o u64) :eff (heap (err oom)) :body (region g (let ((t (new-arr g 2 inc))) (do (set-at t 1 dbl) (let ((o (ops inc 3))) (+ (+ ((get t 0) 5) ((get t 1) 5)) (+ (match o ((ops f k) (f k))) ((pick false) 50)))))))))
+(run g4)
+; errors: the value says which, in any order
+(publish (deftype ea :body (struct (a u64))))
+(publish (deftype eb :body (struct (b u64))))
+(publish (defn fa :in ((x u64)) :out (r u64) :eff ((err eb) (err ea)) :body (if (= x 1) (raise (ea 7)) (if (= x 2) (raise (eb 9)) x))))
+(publish (defn try-it :in ((h (-> (u64) u64 ((err ea) (err eb)))) (x u64)) :out (r u64) :eff () :body (try (h x) (catch (e ea) (match e ((ea a) (+ 10 a)))) (catch (e eb) (match e ((eb b) (+ 20 b)))))))
+(publish (defn g5 :in () :out (o u64) :eff () :body (+ (try-it fa 1) (+ (try-it fa 2) (try-it fa 3)))))
+(run g5)
+; structs and numbers with a point go through
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (defn mk :in ((a u64)) :out (r pt) :eff () :body (pt a (+% a 1))))
+(publish (defn sw :in ((p pt)) :out (r pt) :eff () :body (match p ((pt x y) (pt y x)))))
+(publish (defn half :in ((x f64)) :out (r f64) :eff () :body (/ x 2.0)))
+(publish (defn g6 :in () :out (o u64) :eff () :body (let ((f mk) (g sw) (h half)) (+ (match (g (f 5)) ((pt x y) (+ (* x 10) y))) (cast u64 (h 9.0))))))
+(run g6)
+; refused: the effects are part of the type
+(publish (defn lp :in ((x u64)) :out (r u64) :eff (div) :body (loop ((i x)) (if (= i 0) 0 (recur (- i 1))))))
+(publish (defn bad1 :in () :out (o u64) :eff () :body (app lp 4)))
+; refused: not a function
+(publish (defn bad2 :in ((x u64)) :out (o u64) :eff () :body (x 1)))
+; a function used as a value in its own body may be called again: div, with or without :dec
+(publish (defn down :in ((n u64)) :out (r u64) :eff (div) :body (if (= n 0) 7 (let ((h down)) (h (- n 1))))))
+(run down 5)
+(publish (defn bad3 :in ((n u64)) :out (r u64) :eff () :dec (n) :body (if (= n 0) 7 (let ((h bad3)) (h (- n 1))))))
+; a type that names itself inside a function type: only if that function type says div (else a function could call itself through its argument)
+(publish (deftype kn :body (struct (f (-> (kn u64) u64 (div))))))
+(publish (defn kg :in ((s kn) (n u64)) :out (r u64) :eff (div) :body (if (= n 0) 9 (match s ((kn f) (f (kn f) (- n 1)))))))
+(publish (defn g8 :in () :out (o u64) :eff (div) :body (kg (kn kg) 5)))
+(run g8)
+(publish (deftype bad4 :body (struct (f (-> (bad4) u64 ())))))
+; a function type with region parameters of its own: every call takes them anew, so a borrow can be given
+(publish (defn poke :rgn (r) :in ((a (&! r (arr u64)))) :out (u unit) :eff () :body (if (> (len a) 0) (set-at a 0 100) ())))
+(publish (defn through :rgn (r) :in ((h (-> (q) ((&! q (arr u64))) unit ())) (a (&! r (arr u64)))) :out (o u64) :eff () :body (do (borrow! a b (h b)) (if (> (len a) 0) (get a 0) 0))))
+(publish (defn g9 :in () :out (o u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 3 (the u64 7)))) (through poke a)))))
+(run g9)
+; the names of the region parameters do not matter; the result may be of one of them
+(publish (defn same :rgn (q) :in ((s (& q str))) :out (r (& q str)) :eff () :body s))
+(publish (defn ap :in ((h (-> (zz) ((& zz str)) (& zz str) ()))) :out (o u64) :eff () :body (len (h "four"))))
+(publish (defn g10 :in () :out (o u64) :eff () :body (let ((h (the (-> (q) ((& q str)) (& q str) ()) same))) (ap h))))
+(run g10)
+; a definition gives itself, as such a value, to a definition that comes before it
+(publish (defn inner :rgn (s) :in ((a (& s (arr u64))) (g (-> (q) ((& q (arr u64)) u64) u64 (div))) (i u64)) :out (r u64) :eff (div) :body (g a (+% i 1))))
+(publish (defn walk :rgn (s) :in ((a (& s (arr u64))) (i u64)) :out (r u64) :eff (div) :body (if (>= i (len a)) 0 (+% (get a i) (inner a walk i)))))
+(publish (defn g11 :in () :out (o u64) :eff (heap div (err oom)) :body (region g (let ((a (new-arr g 3 (the u64 7)))) (borrow a q (walk q 0))))))
+(run g11)
+; refused: two region parameters of the type cannot be one region of the function
+(publish (defn two :rgn (q) :in ((a (& q str)) (b (& q str))) :out (r u64) :eff () :body (+% (len a) (len b))))
+(publish (defn ap2 :in ((h (-> (p q) ((& p str) (& q str)) u64 ()))) :out (o u64) :eff () :body (h "a" "b")))
+(publish (defn bad5 :in () :out (o u64) :eff () :body (ap2 two)))
+; refused: a value whose type names one region is not a function for every region
+(publish (defn bad6 :in () :out (o u64) :eff () :body (let ((h (the (-> ((& static str)) (& static str) ()) same))) (ap h))))
+; refused: a region parameter that is the region of no parameter
+(publish (defn bad7 :in ((h (-> (q) (u64) u64 ()))) :out (o u64) :eff () :body 1))
+; :pre is computed from lengths and fields too, and through a defspec
+(publish (deftype st :body (struct (mem (arr u64)) (n u32))))
+(publish (defspec ok-st :in ((m (arr u64)) (c st)) :out (r bool) :body (and (>= (len m) 6) (<= (deref (. c n)) 5))))
+(publish (defn at-n :rgn (q) :in ((c (&! q st))) :out (r u64) :eff () :pre (ok-st (. c mem) c) :body (get (. c mem) (cast u64 (deref (. c n))))))
+(publish (defn ap-st :rgn (q) :in ((h (-> (p) ((&! p st)) u64 ())) (c (&! q st))) :out (r u64) :eff () :body (h c)))
+(publish (defn g13 :in ((k u32)) :out (o u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 6 (the u64 7)))) (let ((c (new g (st m k)))) (ap-st at-n c))))))
+(run g13 5)
+; refused: a function whose :pre cannot be computed is not a value
+(publish (defn sgn :in ((x i64)) :out (r u64) :eff () :pre (> x 5) :body 1))
+(publish (defn bad8 :in () :out (o u64) :eff () :body (let ((h sgn)) (h 9))))
+(publish (defn sum1 :in ((x u64)) :out (r u64) :eff () :pre (> (+ x 1) 5) :body 1))
+(publish (defn bad9 :in () :out (o u64) :eff () :body (let ((h sum1)) (h 9))))
+; not compiled yet: a function that allocates in a region of its caller, as a value
+(publish (defn mka :rgn (r) :in ((n u64)) :out (a (&! r (arr u64))) :eff ((alloc r) (err oom)) :body (new-arr r n (the u64 0))))
+(publish (defn g7 :in () :out (o u64) :eff (heap (err oom)) :body (region g (let ((h (rgn mka g))) (len (h 3))))))
+(run g7)
+; a function type that says :pre and :post: (-> (r...) ((x T)...) (res T) eff :pre P :post Q). A function is such a
+; value if its own :pre and :post are those, up to the names of the parameters
+(publish (defn at-i :rgn (q) :in ((a (& q (arr u64))) (i u64)) :out (r u64) :eff () :pre (< i (len a)) :body (get a i)))
+(publish (defn ap-c :rgn (q) :in ((h (-> (p) ((b (& p (arr u64))) (k u64)) (o u64) () :pre (< k (len b)))) (a (& q (arr u64))) (i u64)) :out (r u64) :eff () :body (h a i)))
+(publish (defn g14 :in ((i u64)) :out (o u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 6 (the u64 7)))) (borrow m mq (ap-c at-i mq i))))))
+(run g14 5)
+; such a value goes on to a parameter of the same type, written with other names
+(publish (defn ap-d :rgn (q) :in ((f (-> (z) ((x (& z (arr u64))) (y u64)) (w u64) () :pre (< y (len x)))) (a (& q (arr u64)))) :out (r u64) :eff () :body (+ (ap-c f a 1) (f a 2))))
+(publish (defn g15 :in () :out (o u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 6 (the u64 7)))) (borrow m mq (ap-d at-i mq))))))
+(run g15)
+; no region parameters, and :post
+(publish (defn half :in ((n u64)) :out (r u64) :eff () :pre (< n 100) :post (< r 50) :body (/ n 2)))
+(publish (defn g16 :in () :out (o u64) :eff () :body (let ((h (the (-> () ((v u64)) (w u64) () :pre (< v 100) :post (< w 50)) half))) (h 9))))
+(run g16)
+; refused: another :pre, the parameters the other way round, no :pre at all, a :post the function does not have
+(publish (defn bad10 :in () :out (o u64) :eff () :body (let ((h (the (-> () ((v u64)) (w u64) () :pre (<= v 100)) half))) (h 9))))
+(publish (defn sub2 :in ((a u64) (b u64)) :out (r u64) :eff () :pre (< b a) :body (- a b)))
+(publish (defn bad11 :in () :out (o u64) :eff () :body (let ((h (the (-> () ((b u64) (a u64)) (w u64) () :pre (< b a)) sub2))) (h 9 1))))
+(publish (defn inc1 :in ((n u64)) :out (r u64) :eff () :body 1))
+(publish (defn bad12 :in () :out (o u64) :eff () :body (let ((h (the (-> () ((v u64)) (w u64) () :pre (< v 100)) inc1))) (h 9))))
+(publish (defn bad13 :in () :out (o u64) :eff () :body (let ((h (the (-> () ((v u64)) (w u64) () :post (< w 5)) half))) (h 9))))
+; refused: a value of a type that says no :pre is not one of a type that says it
+(publish (defn bad14 :in ((h (-> () (u64) u64 ()))) :out (o u64) :eff () :body (let ((k (the (-> () ((v u64)) (w u64) () :pre (< v 100)) h))) (k 9))))
+; a name for a function type: (deftype n :body (-> ...)); the name is that type, so a value of one is a value of the other
+(publish (deftype lim :body (-> () ((v u64)) (w u64) () :pre (< v 100) :post (< w 50))))
+(publish (defn ap-l :in ((g lim) (h (-> () ((a u64)) (b u64) () :pre (< a 100) :post (< b 50))) (x u64)) :out (r u64) :eff () :body (+ (g 4) (h x))))
+(publish (defn g17 :in () :out (o u64) :eff () :body (let ((k (the lim half))) (ap-l k k 8))))
+(run g17)
+; refused: the name inside the type it names; such a name where a type that says less is asked for
+(publish (deftype selfy :body (-> (selfy) u64 (div))))
+(publish (defn ap-p :in ((g (-> (u64) u64 ())) (x u64)) :out (r u64) :eff () :body (g x)))
+(publish (defn bad15 :in ((g lim)) :out (o u64) :eff () :body (ap-p g 1)))
+; :pre of the type does not hold at the call: the program stops, as without it
+; :pre does not hold at a call through a value: the program stops (the last case: nothing runs after it)
+(publish (defn g12 :in () :out (o u64) :eff () :body (app dec 0)))
+(run g12)

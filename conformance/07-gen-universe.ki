@@ -1,0 +1,7 @@
+; A type parameter of a function stands only for types of the universe it is declared in.
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn get-or :gen ((a val)) :in ((o (option a)) (d a)) :out (r a) :eff () :body (match o (option.none d) ((option.some v) v))))
+; a type may hold a linear value: it is then linear itself
+(publish (defn wrap :in ((b (own u64))) :out (r (option (own u64))) :eff () :body (option.some b)))
+; but get-or would drop d on one path
+(publish (defn leak :in ((x u64)) :out (r u64) :eff (heap) :body (unbox (get-or (option.some (box x)) (box x)))))

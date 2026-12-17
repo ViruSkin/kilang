@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :line 3
+            :column 93
+            :msg "wrong number of sub-patterns"
+            :expected 1
+            :found 2)))

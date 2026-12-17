@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-OP-ARGS
+            :severity error
+            :line 11
+            :column 1
+            :msg "usage: (publish tree)")))

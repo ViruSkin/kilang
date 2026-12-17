@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-PROOF-USE
+            :severity error
+            :line 2
+            :column 59
+            :msg "a lemma is applied with (use lemma args...)"
+            :expected "(use lemma args...)")))

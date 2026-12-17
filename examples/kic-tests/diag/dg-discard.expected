@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-DISCARD
+            :severity error
+            :line 15
+            :column 84
+            :msg "the value of a non-final expression in do would be discarded"
+            :expected unit
+            :found u64)))

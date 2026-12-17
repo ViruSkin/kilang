@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-LITERAL
+            :severity error
+            :line 2
+            :column 95
+            :msg "the operands are all literals: annotate one of them")))

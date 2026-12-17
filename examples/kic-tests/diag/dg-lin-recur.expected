@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :line 13
+            :column 177
+            :msg "linear value c is still live at recur"
+            :expected (consumed-once c))))

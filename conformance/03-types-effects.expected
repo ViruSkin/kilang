@@ -1,0 +1,239 @@
+(result :hash #w2dcvndwxr :status checked :bound (io-error) :diags ())
+(result :hash #64b62sbj45 :status checked :bound (file) :diags ())
+(result :hash #npseane2xg :status checked :bound (fs-open) :diags ())
+(result :hash #zzj7r2tt2v :status checked :bound (fs-read-all) :diags ())
+(result :hash #z2nnboxgfz :status checked :bound (fs-close) :diags ())
+(result :hash #baxxul47cy :status checked :bound (count) :diags ())
+(result :hash #jmk6ttl5ut :status checked :bound (clamp) :diags ())
+(result
+  :hash #b462z6dgmk
+  :status draft
+  :diags ((diag
+            :code E-EFF-UNDECLARED
+            :severity error
+            :at (@ #b462z6dgmk :body 1)
+            :msg "effect is not declared in :eff"
+            :expected ()
+            :found fs
+            :related ((@ #b462z6dgmk :eff))
+            :fixes ((fix
+                      :effect "declare the effect"
+                      :ops ((set-field (@ #b462z6dgmk) :eff ((err io-error) fs))))))
+           (diag
+             :code E-EFF-UNDECLARED
+             :severity error
+             :at (@ #b462z6dgmk :body 1)
+             :msg "effect is not declared in :eff"
+             :expected ()
+             :found (err io-error)
+             :related ((@ #b462z6dgmk :eff))
+             :fixes ((fix
+                       :effect "declare the effect"
+                       :ops ((set-field (@ #b462z6dgmk) :eff ((err io-error) fs))))))))
+(result :hash #u53zj3hnse :status checked :was #b462z6dgmk :diags ())
+(result
+  :hash #fmzvkrskda
+  :status checked
+  :diags ((diag
+            :code W-EFF-UNUSED
+            :severity warning
+            :at (@ #fmzvkrskda :eff)
+            :msg "declared effects never happen"
+            :found (fs net)
+            :fixes ((fix :effect "remove them" :ops ((set-field (@ #fmzvkrskda) :eff ())))))))
+(result :hash #dqjqifpdot :status checked :diags ())
+(result
+  :hash #jsml7tkrkh
+  :status draft
+  :diags ((diag
+            :code E-RGN-ESCAPE
+            :severity error
+            :at (@ #jsml7tkrkh :body 2)
+            :msg "the result refers to region a, which ends here"
+            :found (&! a u8))))
+(result :hash #tcunhpxpj2 :status checked :diags ())
+(result
+  :hash #a5mhyxpys7
+  :status draft
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #a5mhyxpys7 :body)
+            :msg "type mismatch"
+            :expected bool
+            :found i64)))
+(result
+  :hash #kznn5ji2p3
+  :status draft
+  :diags ((diag
+            :code E-TYPE-LITERAL
+            :severity error
+            :at (@ #kznn5ji2p3 :body 1)
+            :msg "the operands are all literals: annotate one of them"
+            :fixes ((fix :effect "annotate" :ops ((wrap (@ #kznn5ji2p3 :body 1) (the (hole) _))))))))
+(result
+  :hash #xv5ilksxk6
+  :status draft
+  :diags ((diag
+            :code E-TYPE-LITERAL-RANGE
+            :severity error
+            :at (@ #xv5ilksxk6 :body)
+            :msg "literal does not fit the type"
+            :expected u8
+            :found 300)))
+(result
+  :hash #f3wk47nccv
+  :status draft
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #f3wk47nccv :body 2)
+            :msg "type mismatch"
+            :expected i64
+            :found i32)))
+(result :hash #5dk7nwxxkj :status checked :diags ())
+(result
+  :hash #uqekltct25
+  :status draft
+  :diags ((diag
+            :code E-EFF-UNDECLARED
+            :severity error
+            :at (@ #uqekltct25 :body 3 0)
+            :msg "effect is not declared in :eff"
+            :expected ()
+            :found div
+            :related ((@ #uqekltct25 :eff))
+            :fixes ((fix :effect "declare the effect" :ops ((set-field (@ #uqekltct25) :eff (div))))))))
+(result :hash #uflbnhyoxw :status checked :diags ())
+(result
+  :hash #254bn7drxm
+  :status draft
+  :diags ((diag
+            :code E-TYPE-SPEC-IN-CODE
+            :severity error
+            :at (@ #254bn7drxm :body 0)
+            :msg "a defspec function exists only in specifications and proofs")))
+(result
+  :hash #onnhpygzhy
+  :status draft
+  :diags ((diag
+            :code I-HOLE
+            :severity info
+            :at (@ #onnhpygzhy :body 2)
+            :msg "hole"
+            :expected i64
+            :ctx ((x i64 val live)))))
+(rejected
+  :diags ((diag
+            :code E-STORE-DRAFT
+            :severity error
+            :msg "a draft cannot be published under a name"
+            :found #onnhpygzhy)))
+(result
+  :hash #vyf25qahmh
+  :status draft
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :at (@ #vyf25qahmh :body 0)
+            :msg "unknown name clmp"
+            :found clmp
+            :fixes ((fix :effect "use clamp" :ops ((replace (@ #vyf25qahmh :body 0) clamp)))))))
+(result
+  :hash #673uylcghc
+  :status draft
+  :diags ((diag
+            :code E-TYPE-DISCARD
+            :severity error
+            :at (@ #673uylcghc :body 1)
+            :msg "the value of a non-final expression in do would be discarded"
+            :expected unit
+            :found i64)))
+(result
+  :hash #lcppvjmiwt
+  :status draft
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :at (@ #lcppvjmiwt :body)
+            :msg "wrong number of arguments"
+            :expected 3
+            :found 2)))
+(result :hash #tnlgipplnb :status checked :diags ())
+(result :hash #l3wbve4lcl :status checked :diags ())
+(result :hash #b76fc25fi2 :status checked :diags ())
+(result
+  :hash #sbzb35u7gq
+  :status draft
+  :diags ((diag
+            :code E-TYPE-CODE-IN-SPEC
+            :severity error
+            :at (@ #sbzb35u7gq :body)
+            :msg "loop is not allowed in specifications and proofs")))
+(result
+  :hash #jfj7mokzmw
+  :status draft
+  :diags ((diag
+            :code E-TERM-NO-DEC
+            :severity error
+            :at (@ #jfj7mokzmw :body)
+            :msg "a lemma that uses itself needs a :dec measure"
+            :fixes ((fix :effect "add a measure" :ops ((set-field (@ #jfj7mokzmw) :dec ((hole)))))))))
+(result :hash #acjfafwkd6 :status checked :bound (option) :diags ())
+(result :hash #tjbt765t4p :status checked :bound (get-or) :diags ())
+(result :hash #zqkir6p3mt :status checked :diags ())
+(result :hash #t2ifvuphi7 :status checked :diags ())
+(result
+  :hash #svjmu7ypmi
+  :status draft
+  :diags ((diag
+            :code E-TYPE-MATCH-MISSING
+            :severity error
+            :at (@ #svjmu7ypmi :body)
+            :msg "match is not exhaustive"
+            :found (none)
+            :fixes ((fix
+                      :effect "add the missing arms"
+                      :ops ((insert (@ #svjmu7ypmi :body) 3 (option.none (hole)))))))))
+(result
+  :hash #rmh5gvvcii
+  :status draft
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :at (@ #rmh5gvvcii :body 2 0 0)
+            :msg "type has no constructor sone"
+            :expected (none some)
+            :found sone
+            :fixes ((fix
+                      :effect "use none"
+                      :ops ((replace (@ #rmh5gvvcii :body 2 0 0) option.none)))
+                     (fix
+                       :effect "use some"
+                       :ops ((replace (@ #rmh5gvvcii :body 2 0 0) option.some)))))))
+(result
+  :hash #k7iybakdzc
+  :status draft
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :at (@ #k7iybakdzc :in 0 1)
+            :msg "wrong number of type arguments"
+            :expected 1
+            :found 2)))
+(result :hash #lk6zutdryi :status checked :bound (point) :diags ())
+(result
+  :hash #f5rqmu76lr
+  :status draft
+  :diags ((diag
+            :code E-NAME-FIELD
+            :severity error
+            :at (@ #f5rqmu76lr :body 2 1 2)
+            :msg "no field z"
+            :expected (x y)
+            :found z
+            :fixes ((fix :effect "use x" :ops ((replace (@ #f5rqmu76lr :body 2 1 2) x)))
+                     (fix :effect "use y" :ops ((replace (@ #f5rqmu76lr :body 2 1 2) y)))))))
+(result :hash #dpbhbrwi6f :status checked :diags ())
+(result :hash #c2n7ufqarf :status checked :diags ())
+(result :hash #5udyqoi6ht :status checked :diags ())

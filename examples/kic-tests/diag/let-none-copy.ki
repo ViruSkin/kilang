@@ -1,0 +1,4 @@
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn h1 :in ((o (option u8))) :out (r u64) :eff () :body 1))
+(publish (defn h2 :in ((o (option bool))) :out (r u64) :eff () :body 2))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((x option.none)) (let ((y x)) (+ (h1 y) (h2 x))))))

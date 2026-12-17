@@ -1,0 +1,194 @@
+(result :hash #w2dcvndwxr :status checked :bound (io-error) :diags ())
+(result :hash #64b62sbj45 :status checked :bound (file) :diags ())
+(result :hash #npseane2xg :status checked :bound (fs-open) :diags ())
+(result :hash #zzj7r2tt2v :status checked :bound (fs-read-all) :diags ())
+(result :hash #z2nnboxgfz :status checked :bound (fs-close) :diags ())
+(result
+  :hash #jyopnm4q4x
+  :status draft
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :at (@ #jyopnm4q4x :body 1 0 0)
+            :msg "linear value f is never consumed"
+            :expected (consumed-once f)
+            :found (uses 0))))
+(result
+  :hash #zocntuyjfq
+  :status draft
+  :diags ((diag
+            :code E-LIN-REUSE
+            :severity error
+            :at (@ #zocntuyjfq :body 2 2 1)
+            :msg "f was already consumed"
+            :expected (consumed-once f)
+            :related ((@ #zocntuyjfq :body 2 1 1)))))
+(result
+  :hash #jayy4ucflf
+  :status draft
+  :diags ((diag
+            :code E-LIN-BRANCH
+            :severity error
+            :at (@ #jayy4ucflf :body 2)
+            :msg "f is consumed on some paths but not on others"
+            :expected (consumed-on-every-path f)
+            :related ((@ #jayy4ucflf :body 1 0 0)))))
+(result
+  :hash #o22dt7xsyh
+  :status draft
+  :diags ((diag
+            :code E-LIN-ESCAPE
+            :severity error
+            :at (@ #o22dt7xsyh :body 1 1 1)
+            :msg "an error raised here would leak the live linear value f"
+            :expected (consumed-before f)
+            :found (err io-error)
+            :related ((@ #o22dt7xsyh :body 1 0 0))
+            :fixes ((fix
+                      :effect "catch, clean up, re-raise"
+                      :ops ((wrap
+                              (@ #o22dt7xsyh :body 1 1 1)
+                              (try _ (catch (e io-error) (do (hole) (raise e)))))))))))
+(result
+  :hash #c3xyw2hqm6
+  :status draft
+  :was #o22dt7xsyh
+  :diags ((diag
+            :code I-HOLE
+            :severity info
+            :at (@ #c3xyw2hqm6 :body 1 1 1 2 2 1)
+            :msg "hole"
+            :expected ?
+            :ctx ((p region) (path (& p str) val live) (f file lin live) (e io-error val live)))
+           (diag
+             :code E-LIN-ESCAPE
+             :severity error
+             :at (@ #c3xyw2hqm6 :body 1 1 1 2 2 2)
+             :msg "an error raised here would leak the live linear value f"
+             :expected (consumed-before f)
+             :found (err io-error)
+             :related ((@ #c3xyw2hqm6 :body 1 0 0))
+             :fixes ((fix
+                       :effect "catch, clean up, re-raise"
+                       :ops ((wrap
+                               (@ #c3xyw2hqm6 :body 1 1 1 2 2 2)
+                               (try _ (catch (e io-error) (do (hole) (raise e)))))))))))
+(result :hash #mzwopm3c43 :status checked :was #c3xyw2hqm6 :diags ())
+(result
+  :hash #gnix5hrlun
+  :status draft
+  :diags ((diag
+            :code E-LIN-BORROWED
+            :severity error
+            :at (@ #gnix5hrlun :body 2 3 1)
+            :msg "f is borrowed here and cannot be used")
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #gnix5hrlun :body 1 0 0)
+             :msg "linear value f is never consumed"
+             :expected (consumed-once f)
+             :found (uses 0))))
+(result
+  :hash #cjxqx3tvi6
+  :status draft
+  :diags ((diag
+            :code E-LIN-BORROWED
+            :severity error
+            :at (@ #cjxqx3tvi6 :body 2 3 3 1)
+            :msg "f is already borrowed")
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #cjxqx3tvi6 :body 1 0 0)
+             :msg "linear value f is never consumed"
+             :expected (consumed-once f)
+             :found (uses 0))))
+(result :hash #wcq5edtfj3 :status checked :diags ())
+(result
+  :hash #27k6jozkqa
+  :status draft
+  :diags ((diag
+            :code E-LIN-LOOP
+            :severity error
+            :at (@ #27k6jozkqa :body 2 2 3 1 1)
+            :msg "f is declared outside the loop and cannot be consumed inside it"
+            :related ((@ #27k6jozkqa :body 1 0 0)))
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #27k6jozkqa :body 1 0 0)
+             :msg "linear value f is never consumed"
+             :expected (consumed-once f)
+             :found (uses 0))))
+(result
+  :hash #ezba3hi5ot
+  :status draft
+  :diags ((diag
+            :code E-LIN-TRY-MOVE
+            :severity error
+            :at (@ #ezba3hi5ot :body 2 1 1)
+            :msg "f is declared outside the try and may only be borrowed inside it"
+            :related ((@ #ezba3hi5ot :body 1 0 0)))
+           (diag
+             :code W-TRY-UNUSED
+             :severity warning
+             :at (@ #ezba3hi5ot :body 2 2)
+             :msg "the body never raises this error"
+             :found io-error
+             :fixes ((fix :effect "remove the handler" :ops ((delete (@ #ezba3hi5ot :body 2 2))))))
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #ezba3hi5ot :body 1 0 0)
+             :msg "linear value f is never consumed"
+             :expected (consumed-once f)
+             :found (uses 0))))
+(result
+  :hash #qq2wc2xvwt
+  :status draft
+  :diags ((diag
+            :code E-RGN-ESCAPE
+            :severity error
+            :at (@ #qq2wc2xvwt :body 2 3)
+            :msg "the result refers to the borrow of f, which ends here"
+            :found (& ρ1 file))
+           (diag
+             :code E-LIN-UNUSED
+             :severity error
+             :at (@ #qq2wc2xvwt :body 1 0 0)
+             :msg "linear value f is never consumed"
+             :expected (consumed-once f)
+             :found (uses 0))))
+(result
+  :hash #2qga6sjhnj
+  :status draft
+  :diags ((diag
+            :code E-LIN-UNIVERSE
+            :severity error
+            :at (@ #2qga6sjhnj :univ)
+            :msg "the type contains lin fields"
+            :expected lin
+            :found val
+            :fixes ((fix :effect "declare it lin" :ops ((replace (@ #2qga6sjhnj :univ) lin)))))))
+(result :hash #qwuaeuetou :status checked :bound (ilist) :diags ())
+(result :hash #pngiolhr4v :status checked :bound (sum) :diags ())
+(result
+  :hash #k6wcmpjm2a
+  :status draft
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :at (@ #k6wcmpjm2a :in 0 0)
+            :msg "linear value l is never consumed"
+            :expected (consumed-once l)
+            :found (uses 0))))
+(result
+  :hash #txf32l3wn3
+  :status draft
+  :diags ((diag
+            :code E-LIN-UNUSED
+            :severity error
+            :at (@ #txf32l3wn3 :body 3 0 2)
+            :msg "a wildcard would discard a linear value"
+            :found (own ilist))))

@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-ARITY
+            :severity error
+            :line 14
+            :column 26
+            :msg "wrong number of type arguments"
+            :expected 1
+            :found 2)))

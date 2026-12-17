@@ -1,0 +1,2 @@
+(publish (defn fst :gen ((a val)) :in ((v a) (i u64)) :out (r a) :eff () :body v))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 4 (the u8 7)))) (borrow m mq (let ((h fst)) (let ((x (h (the u8 2) 2))) (let ((y (h (the u8 3) 1))) (+ (cast u64 x) (cast u64 (if true (h y 0) (h x 0))))))))))))

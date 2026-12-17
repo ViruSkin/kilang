@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-KIND
+            :severity error
+            :line 11
+            :column 45
+            :msg "duplicate name n")))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-UNSUPPORTED
+            :severity error
+            :line 9
+            :column 67
+            :msg "a template is (quasi T): in it (unq e) and (unq* e) take one expression, unq* not as the whole template, no quasi or quote; unq and unq* only in a template")))

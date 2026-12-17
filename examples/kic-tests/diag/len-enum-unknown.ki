@@ -1,0 +1,2 @@
+(publish (deftype option :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((x option.none)) (len x))))

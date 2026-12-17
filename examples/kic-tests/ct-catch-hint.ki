@@ -1,0 +1,3 @@
+(publish (deftype oth :body (struct (v u64))))
+(publish (defn f :in ((n u64)) :out (r u8) :eff ((err oth)) :body (if (> n 3) (raise (oth 7)) (the u8 1))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (cast u64 (try (f 9) (catch (e oth) 30)))))

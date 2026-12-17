@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-INFINITE
+            :severity error
+            :line 12
+            :column 39
+            :msg "the type holds itself with no reference between: its size would be infinite"
+            :found (opt st))))

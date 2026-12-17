@@ -1,0 +1,2 @@
+(publish (deftype e1 :body (enum (a) (b u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (match (e1 3) (e1.a 1) ((e1.b v) v))))

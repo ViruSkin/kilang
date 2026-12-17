@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-LIN-TRY-MOVE
+            :severity error
+            :line 16
+            :column 154
+            :msg "f is declared outside the try and may only be borrowed inside it")))

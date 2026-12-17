@@ -1,0 +1,22 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 14
+            :column 20
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 21
+            :column 13
+            :msg "cannot prove: the precondition of the definition unfolded"
+            :kind unfold-pre)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 22
+            :column 13
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(proof :obligations 9 :proved 6 :checks 0 :left-out 0)

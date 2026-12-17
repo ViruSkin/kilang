@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-OP-UNKNOWN
+            :severity error
+            :line 11
+            :column 1
+            :msg "unknown operation not"
+            :expected (bind check ctx define delete dependents deps find get insert move names publish rename replace retarget set-field sig swap tx type-of unbind unwrap wrap))))

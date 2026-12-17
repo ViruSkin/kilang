@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-SPEC-IN-CODE
+            :severity error
+            :line 2
+            :column 67
+            :msg "a defspec function exists only in specifications and proofs")))

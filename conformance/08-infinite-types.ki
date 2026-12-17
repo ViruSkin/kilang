@@ -1,0 +1,11 @@
+; E-TYPE-INFINITE: a type that holds itself with no reference between has no finite size.
+; Through own, a borrow or an array it may name itself.
+(publish (deftype st :body (struct (n st) (k u8))))
+(publish (deftype ls :body (enum (nil) (cons u64 ls))))
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (deftype st2 :body (struct (n (opt st2)) (k u8))))
+(publish (deftype lst :gen ((a val)) :body (enum (nil) (cons a (lst a)))))
+(publish (deftype ls2 :body (enum (nil) (cons u64 (own ls2)))))
+(publish (deftype lst2 :gen ((a val)) :body (enum (nil) (cons a (own (lst2 a))))))
+(publish (deftype tr :body (struct (kids (arr tr)) (v u64))))
+(publish (deftype st3 :body (struct (n (opt (own st3))) (k u8))))

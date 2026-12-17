@@ -1,0 +1,3 @@
+(publish (defn f :rgn (r) :in ((a (& r (arr u8)))) :out (c u64) :eff ()
+  :body (loop ((i (the u64 0))) :inv (<= i (len a)) :dec (- (len a) i) (if (>= i (len a)) i (recur (+ i 1))))))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

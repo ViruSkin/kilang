@@ -1,0 +1,27 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defmacro unless
+  :doc "The body, where c is false."
+  :in ((c (syn expr bool)) (body (syn expr u64)))
+  :out (syn expr u64)
+  :body (quasi (if (unq c) 0 (unq body)))))
+(publish (defmacro twice
+  :in ((x (syn expr u64)))
+  :out (syn expr u64)
+  :body (quasi (let ((t (unq x))) (+ t t)))))
+(publish (defmacro sum-of
+  :in ((xs (syn list expr)))
+  :out (syn expr u64)
+  :body (quasi (+ 0 (+ (unq* xs))))))
+(publish (defmacro for
+  :in ((i (syn ident)) (a (syn expr u64)) (b (syn expr u64)) (acc (syn ident)) (step (syn expr u64)))
+  :out (syn expr u64)
+  :body (quasi (loop (((unq i) (unq a)) ((unq acc) (the u64 0))) (if (>= (unq i) (unq b)) (unq acc) (recur (+ (unq i) 1) (unq step)))))))
+(publish (defn kic-main :in () :out (code u64) :eff (div)
+  :body (let ((t (the u64 5))) (+ (+ (unless (> t 10) (twice t)) (sum-of 1 2)) (for k (the u64 0) 4 s (+ s k))))))

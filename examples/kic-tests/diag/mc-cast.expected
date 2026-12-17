@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-EVAL
+            :severity error
+            :line 7
+            :column 6
+            :msg "a number in the macro is out of range: 2 to the 40 or more, below 0, divided by 0, or not of the type a cast asks for")))

@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-ARITY
+            :severity error
+            :line 11
+            :column 66
+            :msg "at least one binder expected"
+            :expected "((name type)...)")))

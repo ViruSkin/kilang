@@ -1,0 +1,24 @@
+(publish (defspec cntf
+  :in ((a (arr f64)) (n int))
+  :out (c int)
+  :pre (and (<= 0 n) (<= n (len a)))
+  :dec (n)
+  :body (if (= n 0) 0 (+ (cntf a (- n 1)) (if (> (get a (- n 1)) 0.5) 1 0)))))
+(publish (deflemma cntf-bound
+  :in ((a (arr f64)) (n int))
+  :pre (and (<= 0 n) (<= n (len a)))
+  :post (and (<= 0 (cntf a n)) (<= (cntf a n) n))
+  :dec (n)
+  :body (do (unfold (cntf a n)) (if (= n 0) () (use cntf-bound a (- n 1))))))
+(publish (defn count-big
+  :rgn (r) :in ((a (& r (arr f64)))) :out (c u64) :eff ()
+  :post (= c (cntf a (len a)))
+  :body
+  (do (unfold (cntf a 0))
+    (loop ((i (the u64 0)) (acc (the u64 0)))
+      :inv (and (<= i (len a)) (= acc (cntf a i)) (<= acc i))
+      :dec ((- (len a) i))
+      (if (>= i (len a)) acc
+        (do (unfold (cntf a (+ i 1))) (recur (+ i 1) (if (> (get a i) (the f64 0.5)) (+ acc 1) acc))))))))
+(publish (defn kic-main :in () :out (r u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g (the u64 5) (the f64 0.25)))) (do (set-at a 1 (the f64 0.75)) (set-at a 3 (the f64 2.5)) (borrow a aq (+ 40 (count-big aq))))))))

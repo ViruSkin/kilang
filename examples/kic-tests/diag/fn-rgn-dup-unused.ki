@@ -1,0 +1,2 @@
+(publish (defn g :in ((h (-> (p q q) ((& p str)) u64 ()))) :out (o u64) :eff () :body 1))
+(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

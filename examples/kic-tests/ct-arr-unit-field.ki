@@ -1,0 +1,2 @@
+(publish (deftype bag :body (struct (xs (arr unit)) (n u64))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 3 ()))) (let ((b (new g (bag a 4)))) (+ (len (. b xs)) (deref (. b n))))))))

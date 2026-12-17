@@ -1,0 +1,2 @@
+(publish (defn g :in ((x u64)) :out (r u64) :eff () :body (+ x 2)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap) :body (let ((b (box g))) (let ((v (borrow b q ((deref q) 5)))) (+ v (let ((h (unbox b))) (h 1)))))))

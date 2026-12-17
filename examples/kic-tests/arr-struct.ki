@@ -1,0 +1,15 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype rec :body (struct (id u16) (p pt) (ok bool))))
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn ps :in ((p pt)) :out (r u64) :eff () :body (match p ((pt x y) (+% x (*% 3 y))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body (region r (let ((a (new-arr r 6 (rec 7 (pt 1 2) true)))) (do (loop ((i (the u64 0))) (if (>= i 6) () (do (set-at a i (rec (cast u16 (+ i 100)) (pt i (* i 2)) (= (mod i 2) 0))) (recur (+ i 1))))) (let ((keep (get a 3))) (do (set-at a 3 (rec 1 (pt 0 0) false)) (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i 6) (mod (+ s (match keep ((rec id p ok) (+ (cast u64 id) (ps p))))) 251) (recur (+ i 1) (+ s (match (get a i) ((rec id p ok) (+ (cast u64 id) (+ (ps p) (the u64 (if ok 1 0)))))))))))))))))
+

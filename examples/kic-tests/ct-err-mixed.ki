@@ -1,0 +1,3 @@
+(publish (deftype bad :body (enum (a) (b))))
+(publish (defn f :in ((x u64)) :out (r u64) :eff ((err u64) (err bad)) :body (if (> x 3) (raise (the u64 7)) (if (> x 1) (raise bad.a) x))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (+ (try (f 5) (catch (e u64) e) (catch (e bad) 20)) (try (f 2) (catch (e u64) e) (catch (e bad) 20)))))

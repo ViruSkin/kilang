@@ -1,0 +1,3 @@
+(publish (defn idg :gen ((a val)) :in ((x a)) :out (r a) :eff () :body x))
+(publish (defn ap :in ((f (-> (u64) bool ())) (x u64)) :out (r bool) :eff () :body (f x)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((g idg)) (if (ap g 1) 7 3))))

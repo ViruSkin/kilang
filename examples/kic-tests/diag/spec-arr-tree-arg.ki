@@ -1,0 +1,3 @@
+(publish (defspec okm :in ((m (arr tree))) :out (r bool) :body (>= (len m) 6)))
+(publish (defn f :rgn (q) :in ((m (& q (arr u64)))) :out (r u64) :eff () :pre (okm m) :body 1))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

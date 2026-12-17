@@ -1,0 +1,251 @@
+(result :hash #cyqjvsbzyd :status checked :bound (inc) :diags ())
+(result :hash #xnyid4qzwl :status checked :bound (dbl) :diags ())
+(result :hash #bd5nom2oz3 :status checked :bound (app) :diags ())
+(result :hash #fmdp5cyxlk :status checked :bound (g1) :diags ())
+(returned 25)
+(result :hash #qcqhj4rjnj :status checked :bound (dec) :diags ())
+(result :hash #vufx6gyoch :status checked :bound (id) :diags ())
+(result :hash #gzbovq5grj :status checked :bound (g2) :diags ())
+(returned 43)
+(result :hash #doydtupqbz :status checked :bound (ln) :diags ())
+(result :hash #e6gvbnkh4t :status checked :bound (app2) :diags ())
+(result :hash #g7s3mjo4np :status checked :bound (g3) :diags ())
+(returned 3)
+(result :hash #vjzfgue7bq :status checked :bound (ops) :diags ())
+(result :hash #eglo7fagli :status checked :bound (pick) :diags ())
+(result :hash #rewdeldm3q :status checked :bound (g4) :diags ())
+(returned 120)
+(result :hash #le67ppnppy :status checked :bound (ea) :diags ())
+(result :hash #andigfpddf :status checked :bound (eb) :diags ())
+(result :hash #75mmfajrzh :status checked :bound (fa) :diags ())
+(result :hash #2643dcmdt3 :status checked :bound (try-it) :diags ())
+(result :hash #cx72qolaw6 :status checked :bound (g5) :diags ())
+(returned 49)
+(result :hash #xd7lxa6kgm :status checked :bound (pt) :diags ())
+(result :hash #qzmoqvtphg :status checked :bound (mk) :diags ())
+(result :hash #dsshvfg4ry :status checked :bound (sw) :diags ())
+(result :hash #ojunj3kyk6 :status checked :bound (half) :diags ())
+(result :hash #kt6gwjckqt :status checked :bound (g6) :diags ())
+(returned 69)
+(result :hash #e6tlwbtidy :status checked :bound (lp) :diags ())
+(result
+  :hash #k36ydldtdg
+  :status draft
+  :not-rebound-draft (bad1)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #k36ydldtdg :body 1)
+            :msg "type mismatch"
+            :expected (-> (u64) u64 ())
+            :found (-> (u64) u64 (div)))))
+(result
+  :hash #d5symkqpow
+  :status draft
+  :not-rebound-draft (bad2)
+  :diags ((diag
+            :code E-TYPE-NOT-CALLABLE
+            :severity error
+            :at (@ #d5symkqpow :body 0)
+            :msg "not a function"
+            :found u64)))
+(result :hash #eh6o4y3g52 :status checked :bound (down) :diags ())
+(returned 7)
+(result
+  :hash #27snsudbuj
+  :status draft
+  :not-rebound-draft (bad3)
+  :diags ((diag
+            :code E-EFF-UNDECLARED
+            :severity error
+            :at (@ #27snsudbuj :body 3 1 0 1)
+            :msg "effect is not declared in :eff"
+            :expected ()
+            :found div
+            :related ((@ #27snsudbuj :eff))
+            :fixes ((fix :effect "declare the effect" :ops ((set-field (@ #27snsudbuj) :eff (div))))))))
+(result :hash #73ey4ldmu2 :status checked :bound (kn) :diags ())
+(result :hash #oroj3gia23 :status checked :bound (kg) :diags ())
+(result :hash #evlozoyllf :status checked :bound (g8) :diags ())
+(returned 9)
+(result
+  :hash #6qwk3c6u3c
+  :status draft
+  :not-rebound-draft (bad4)
+  :diags ((diag
+            :code E-TERM-FN-TYPE
+            :severity error
+            :at (@ #6qwk3c6u3c :body 1 1)
+            :msg "a type that names itself inside a function type must give that function type the effect div")))
+(result :hash #fvjgyzyfrp :status checked :bound (poke) :diags ())
+(result :hash #pkw3uhygzj :status checked :bound (through) :diags ())
+(result :hash #fosehjjz6q :status checked :bound (g9) :diags ())
+(returned 100)
+(result :hash #phqbt5g6hb :status checked :bound (same) :diags ())
+(result :hash #k7presqrad :status checked :bound (ap) :diags ())
+(result :hash #hxieftflqd :status checked :bound (g10) :diags ())
+(returned 4)
+(result :hash #vnpyh52nyl :status checked :bound (inner) :diags ())
+(result :hash #bcvlzom5ib :status checked :bound (walk) :diags ())
+(result :hash #eu5kiwsiyo :status checked :bound (g11) :diags ())
+(returned 21)
+(result :hash #5xl62dgoq2 :status checked :bound (two) :diags ())
+(result :hash #k6pmgbldsb :status checked :bound (ap2) :diags ())
+(result
+  :hash #iuilevo6o6
+  :status draft
+  :not-rebound-draft (bad5)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #iuilevo6o6 :body 1)
+            :msg "type mismatch"
+            :expected (-> (%0_0 %0_1) ((& %0_0 str) (& %0_1 str)) u64 ())
+            :found (-> ((& %0_0 str) (& %0_0 str)) u64 ()))))
+(result
+  :hash #nceluht34b
+  :status draft
+  :not-rebound-draft (bad6)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #nceluht34b :body 2 1)
+            :msg "type mismatch"
+            :expected (-> (%0_0) ((& %0_0 str)) (& %0_0 str) ())
+            :found (-> ((& static str)) (& static str) ()))))
+(result
+  :hash #ghjko5wxmz
+  :status draft
+  :not-rebound-draft (bad7)
+  :diags ((diag
+            :code E-RGN-UNUSED
+            :severity error
+            :at (@ #ghjko5wxmz :in 0 1 1)
+            :msg "a region parameter of a function type must be the region of one of its parameters")))
+(result :hash #eszxkkwo7a :status checked :bound (st) :diags ())
+(result :hash #kr64z7wpdg :status checked :bound (ok-st) :diags ())
+(result :hash #4rogfvapnw :status checked :bound (at-n) :diags ())
+(result :hash #mjugee7rvw :status checked :bound (ap-st) :diags ())
+(result :hash #qr52xnih7v :status checked :bound (g13) :diags ())
+(returned 7)
+(result :hash #bzewyx76cv :status checked :bound (sgn) :diags ())
+(result
+  :hash #bbcrioxjeb
+  :status draft
+  :not-rebound-draft (bad8)
+  :diags ((diag
+            :code E-FN-PRE
+            :severity error
+            :at (@ #bbcrioxjeb :body 1 0 1)
+            :msg "a function used as a value must have a :pre that can be computed when the program runs: comparisons of numbers, unsigned parameters, (len a) and (deref (. p f))")))
+(result :hash #p5fsqkrkce :status checked :bound (sum1) :diags ())
+(result
+  :hash #fbrqcx2hh3
+  :status draft
+  :not-rebound-draft (bad9)
+  :diags ((diag
+            :code E-FN-PRE
+            :severity error
+            :at (@ #fbrqcx2hh3 :body 1 0 1)
+            :msg "a function used as a value must have a :pre that can be computed when the program runs: comparisons of numbers, unsigned parameters, (len a) and (deref (. p f))")))
+(result :hash #jmmpd32vjb :status checked :bound (mka) :diags ())
+(result :hash #ei7nxcfq3l :status checked :bound (g7) :diags ())
+(rejected
+  :diags ((diag
+            :code E-COMPILE
+            :severity error
+            :msg "a function with its regions named, (rgn f r...), cannot be used as a value yet (in g7)")))
+(result :hash #fuwrayloec :status checked :bound (at-i) :diags ())
+(result :hash #lmwm3cbyyj :status checked :bound (ap-c) :diags ())
+(result :hash #o6kxj4y5xy :status checked :bound (g14) :diags ())
+(returned 7)
+(result :hash #ylcq7rkjqv :status checked :bound (ap-d) :diags ())
+(result :hash #vr4bl5vdib :status checked :bound (g15) :diags ())
+(returned 14)
+(result :hash #qw4c4qo4yb :status checked :bound (half) :diags ())
+(result :hash #gwxrg3bw54 :status checked :bound (g16) :diags ())
+(returned 4)
+(result
+  :hash #yffoov2fjb
+  :status draft
+  :not-rebound-draft (bad10)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #yffoov2fjb :body 1 0 1 2)
+            :msg "type mismatch"
+            :expected (-> () ((%p0 u64)) (%res u64) () :pre (<= %p0 100))
+            :found (-> (u64) u64 ()))))
+(result :hash #filjd4sz7d :status checked :bound (sub2) :diags ())
+(result
+  :hash #5dezav3x4r
+  :status draft
+  :not-rebound-draft (bad11)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #5dezav3x4r :body 1 0 1 2)
+            :msg "type mismatch"
+            :expected (-> () ((%p0 u64) (%p1 u64)) (%res u64) () :pre (< %p0 %p1))
+            :found (-> (u64 u64) u64 ()))))
+(result :hash #kqaidqopj4 :status checked :bound (inc1) :diags ())
+(result
+  :hash #3qk2ekiy5m
+  :status draft
+  :not-rebound-draft (bad12)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #3qk2ekiy5m :body 1 0 1 2)
+            :msg "type mismatch"
+            :expected (-> () ((%p0 u64)) (%res u64) () :pre (< %p0 100))
+            :found (-> (u64) u64 ()))))
+(result
+  :hash #vyvakfsa33
+  :status draft
+  :not-rebound-draft (bad13)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #vyvakfsa33 :body 1 0 1 2)
+            :msg "type mismatch"
+            :expected (-> () ((%p0 u64)) (%res u64) () :post (< %res 5))
+            :found (-> (u64) u64 ()))))
+(result
+  :hash #mugmfim7fo
+  :status draft
+  :not-rebound-draft (bad14)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #mugmfim7fo :body 1 0 1 2)
+            :msg "type mismatch"
+            :expected (-> () ((%p0 u64)) (%res u64) () :pre (< %p0 100))
+            :found (-> (u64) u64 ()))))
+(result :hash #s2oqrtaojt :status checked :bound (lim) :diags ())
+(result :hash #lerskaja2e :status checked :bound (ap-l) :diags ())
+(result :hash #wwrtifvmq7 :status checked :bound (g17) :diags ())
+(returned 6)
+(result
+  :hash #nvenn3xz6m
+  :status draft
+  :not-rebound-draft (selfy)
+  :diags ((diag
+            :code E-TYPE-CYCLE
+            :severity error
+            :at (@ #nvenn3xz6m :body)
+            :msg "a name for a function type cannot be used in that type")))
+(result :hash #bd5nom2oz3 :status checked :bound (ap-p) :diags ())
+(result
+  :hash #gtjit2745v
+  :status draft
+  :not-rebound-draft (bad15)
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #gtjit2745v :body 1)
+            :msg "type mismatch"
+            :expected (-> (u64) u64 ())
+            :found (-> () ((%p0 u64)) (%res u64) () :pre (< %p0 100) :post (< %res 50)))))
+(result :hash #xwe67vknt6 :status checked :bound (g12) :diags ())
+(aborted :code 7 :msg "the condition of a function called through a value does not hold")

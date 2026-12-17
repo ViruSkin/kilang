@@ -1,0 +1,30 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defmacro cond
+  :doc "The value of the first branch whose test holds: (cond t1 v1 t2 v2 ... otherwise)."
+  :in ((xs (syn list expr)))
+  :out (syn expr)
+  :body (if (= (len xs) 1)
+          (at xs 0)
+          (if (< (len xs) 3)
+            (fail "cond: a test and a value each, and the value otherwise last")
+            (quasi (if (unq (at xs 0)) (unq (at xs 1)) (cond (unq* (drop xs 2)))))))))
+(publish (defmacro rep
+  :doc "(rep n e): e added n times, n a number written out."
+  :in ((n (syn expr)) (e (syn expr)))
+  :out (syn expr)
+  :body (let ((k (num n)))
+          (if (= k 0) (quasi (the u64 0)) (quasi (+ (unq e) (rep (unq (- k 1)) (unq e))))))))
+(publish (defmacro swap-if
+  :in ((f (syn expr)))
+  :out (syn expr)
+  :body (if (and (is-list f) (is-word (at f 0) -)) (quasi (- (unq (at f 2)) (unq (at f 1)))) f)))
+(publish (defn kic-main :in () :out (code u64) :eff ()
+  :body (let ((t (the u64 5)))
+    (+ (cond (> t 10) (the u64 1) (> t 4) (+ 20 (rep 3 t)) (the u64 3)) (swap-if (- (the u64 2) 9))))))

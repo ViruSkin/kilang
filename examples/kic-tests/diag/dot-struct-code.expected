@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-UNBOUND
+            :severity error
+            :line 2
+            :column 59
+            :msg "type has no constructor a"
+            :expected ()
+            :found a)))

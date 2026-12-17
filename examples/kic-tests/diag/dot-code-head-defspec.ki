@@ -1,0 +1,2 @@
+(publish (defspec sp :in ((n int)) :out (c int) :body n))
+(publish (defn kic-main :in () :out (r u64) :eff () :body (sp.a 3)))

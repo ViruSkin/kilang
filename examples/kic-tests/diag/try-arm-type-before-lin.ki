@@ -1,0 +1,4 @@
+(publish (deftype ee :body (enum (a) (b))))
+(publish (defn g :in ((n u64)) :out (r u64) :eff ((err ee)) :body (if (> n 2) (raise ee.a) n)))
+(publish (defn f :in () :out (r u64) :eff (heap) :body (let ((b (box (the u64 1)))) (let ((d (try (g 3) (catch (e ee) (let ((z (unbox b))) e))))) (+ d (unbox b))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

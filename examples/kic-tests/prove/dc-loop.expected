@@ -1,0 +1,15 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 12
+            :column 64
+            :msg "cannot prove: the loop measure decreases"
+            :kind dec)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 24
+            :column 24
+            :msg "cannot prove: the measure decreases on the recursive call"
+            :kind dec)
+(proof :obligations 9 :proved 7 :checks 12 :left-out 6)

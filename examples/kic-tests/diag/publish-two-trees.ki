@@ -1,0 +1,16 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+; (syn expr T): an argument put in as it is is checked as T, and so is the expansion as the :out says
+(publish (defmacro addcap :in ((a (syn expr u8)) (b (syn expr u8))) :out (syn expr u8)
+  :body (quasi (if (> (unq a) 200) (unq a) (+% (unq a) (unq b))))) (defmacro addcap :in ((a (syn expr u8)) (b (syn expr u8))) :out (syn expr u8)
+  :body (quasi (if (> (unq a) 200) (unq a) (+% (unq a) (unq b))))))
+(publish (defmacro pick :in ((c (syn expr bool)) (x (syn expr u64)) (y (syn expr u64))) :out (syn expr u64)
+  :body (if (is-word c true) x (quasi (if (unq c) (unq x) (unq y))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body
+  (+ (cast u64 (addcap 150 120)) (+ (cast u64 (addcap 20 30)) (+ (pick true 7 8) (pick (> (the u64 1) 2) 100 3))))))

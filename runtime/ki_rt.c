@@ -1,0 +1,148 @@
+/* Run-time support for Ki programs compiled to object files (hosted targets).
+ * The JIT uses the same functions, implemented in src/compile.rs (mod rt).
+ * On bare metal only ki_abort is needed, unless regions are used. */
+#include <fcntl.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+typedef struct chunk { struct chunk *next; } chunk;
+typedef struct { chunk *chunks; uint8_t *cur; size_t left; } region;
+typedef struct { const uint8_t *ptr; uint64_t len; } fat;
+
+void ki_abort(int32_t code) {
+    static const char *why[] = {"unknown", "integer overflow", "array index out of bounds", "division by zero",
+                                "cast out of range", "no match arm applies", "out of memory",
+                                "the condition of a function called through a value does not hold"};
+    fprintf(stderr, "ki: aborted: %s\n", why[code >= 1 && code <= 7 ? code : 0]);
+    exit(3);
+}
+
+region *ki_region_new(void) { return calloc(1, sizeof(region)); }
+
+void *ki_region_alloc(region *r, uint64_t size, uint64_t align) {
+    if (!r || size > ((uint64_t)1 << 47)) return NULL;
+    size_t pad = (align - (uintptr_t)r->cur % align) % align;
+    if (!r->cur || pad + size > r->left) {
+        size_t n = size + align > 65536 ? size + align : 65536;
+        chunk *c = malloc(sizeof(chunk) + 16 + n);
+        if (!c) return NULL;
+        c->next = r->chunks;
+        r->chunks = c;
+        r->cur = (uint8_t *)c + 16;
+        r->left = n;
+        pad = (align - (uintptr_t)r->cur % align) % align;
+    }
+    uint8_t *out = r->cur + pad;
+    r->cur = out + size;
+    r->left -= pad + size;
+    return out;
+}
+
+void ki_region_free(region *r) {
+    if (!r) return;
+    for (chunk *c = r->chunks; c;) { chunk *n = c->next; free(c); c = n; }
+    free(r);
+}
+
+void *ki_alloc(uint64_t size, uint64_t align) {
+    void *p = aligned_alloc(align < 8 ? 8 : align, (size + 7) / 8 * 8);
+    if (!p) ki_abort(6);
+    return p;
+}
+void ki_free(void *p, uint64_t size, uint64_t align) { (void)size; (void)align; free(p); }
+
+/* externs of the examples: (deftype io-error (struct (code i32))), (deftype file (struct (fd i32))) */
+int32_t ki_fs_open(region *p, const fat *path, int32_t *ret, int32_t *err) {
+    (void)p;
+    char *z = malloc(path->len + 1);
+    if (!z) { *err = ENOMEM; return 1; }
+    memcpy(z, path->ptr, path->len);
+    z[path->len] = 0;
+    int fd = open(z, O_RDONLY);
+    free(z);
+    if (fd < 0) { *err = errno; return 1; }
+    *ret = fd;
+    return 0;
+}
+
+int32_t ki_fs_read_all(region *r, region *b, const int32_t *f, fat *ret, int32_t *err) {
+    (void)b;
+    size_t cap = 4096, len = 0;
+    uint8_t *buf = malloc(cap);
+    if (!buf) return 2;
+    for (;;) {
+        ssize_t n = read(*f, buf + len, cap - len);
+        if (n < 0) { *err = errno; free(buf); return 1; }
+        if (n == 0) break;
+        len += (size_t)n;
+        if (len == cap) {
+            uint8_t *nb = realloc(buf, cap *= 2);
+            if (!nb) { free(buf); return 2; }
+            buf = nb;
+        }
+    }
+    uint8_t *out = ki_region_alloc(r, len ? len : 1, 1);
+    if (!out) { free(buf); return 2; }
+    memcpy(out, buf, len);
+    free(buf);
+    ret->ptr = out;
+    ret->len = len;
+    return 0;
+}
+
+void ki_fs_close(const int32_t *f) { close(*f); }
+
+/* writes the first n bytes; the file is created executable */
+int32_t ki_fs_write(region *p, region *b, const fat *path, const fat *data, uint64_t n, int32_t *err) {
+    (void)p; (void)b;
+    char *z = malloc(path->len + 1);
+    if (!z) { *err = ENOMEM; return 1; }
+    memcpy(z, path->ptr, path->len);
+    z[path->len] = 0;
+    int fd = open(z, O_WRONLY | O_CREAT | O_TRUNC, 0755);
+    free(z);
+    if (fd < 0) { *err = errno; return 1; }
+    if (n > data->len) n = data->len;
+    for (uint64_t off = 0; off < n;) {
+        ssize_t w = write(fd, data->ptr + off, n - off);
+        if (w < 0) { *err = errno; close(fd); return 1; }
+        off += (uint64_t)w;
+    }
+    close(fd);
+    return 0;
+}
+
+/* Thin operating-system externs (see mod rt in src/compile.rs). The program's main sets ki_argc, ki_argv. */
+int ki_argc;
+char **ki_argv;
+uint64_t ki_os_argc(void) { return (uint64_t)ki_argc; }
+uint8_t ki_os_arg(uint64_t i, uint64_t j) {
+    if (i >= (uint64_t)ki_argc || j > strlen(ki_argv[i])) return 0;
+    return (uint8_t)ki_argv[i][j];
+}
+uint64_t ki_os_open(region *p, const fat *path, uint64_t flags, uint64_t mode) {
+    (void)p;
+    if (!memchr(path->ptr, 0, path->len)) return UINT64_MAX;
+    int fd = flags == 0 ? open((const char *)path->ptr, O_RDONLY)
+                        : open((const char *)path->ptr, O_WRONLY | O_CREAT | O_TRUNC, (mode_t)mode);
+    return fd < 0 ? UINT64_MAX : (uint64_t)fd;
+}
+uint64_t ki_os_read(region *b, uint64_t fd, const fat *buf, uint64_t at, uint64_t n) {
+    (void)b;
+    if (at > buf->len || n > buf->len - at) return UINT64_MAX;
+    ssize_t k = read((int)fd, (uint8_t *)buf->ptr + at, n);
+    return k < 0 ? UINT64_MAX : (uint64_t)k;
+}
+uint64_t ki_os_write(region *b, uint64_t fd, const fat *buf, uint64_t at, uint64_t n) {
+    (void)b;
+    if (at > buf->len || n > buf->len - at) return UINT64_MAX;
+    ssize_t k = write((int)fd, buf->ptr + at, n);
+    return k < 0 ? UINT64_MAX : (uint64_t)k;
+}
+void ki_os_close(uint64_t fd) { close((int)fd); }
+void ki_os_exit(uint64_t code) { exit((int)code); }
+void ki_os_put(uint64_t c) { uint8_t b = (uint8_t)c; if (write(2, &b, 1) < 0) return; }

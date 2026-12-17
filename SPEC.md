@@ -1,0 +1,1038 @@
+# Ki — a Lisp for machine authors
+
+Ki is a programming language whose code is written by AI agents and read by people, who set the tasks.
+Status: draft v0.1. There is an implementation in Rust (`src/`, see README.md): a content-addressed store,
+operations on the tree, and checking of types, effects, linearity and regions; it also checks proofs and
+compiles to machine code. There is also `kic`, a compiler for Ki written in Ki, which compiles itself.
+
+## Purpose
+
+Ki is a language for programs that an AI agent writes, checks and changes by itself, and that people can
+trust because the checks are strict and local. It stands on its own: it is meant for ordinary programs (a
+server, a command-line utility on Linux or another OS) as well as for programs that run on bare metal.
+
+Its main intended use is an **agent operating system**, built as a separate project on top of the language.
+In it an AI agent (with a local or a cloud model) lives in the machine and builds its own world in Ki:
+it writes functions and types, keeps journals, and changes the world. What the language gives to that end:
+
+- **No OS needed underneath.** Ki compiles to machine code for AArch64 and RISC-V without foreign libraries;
+  with `mmio-load`/`mmio-store` drivers are written in Ki itself (example 10.3).
+- **Code is checked before it runs.** Every definition is checked (types, effects, linearity, regions; proofs
+  where wanted) before it enters the program. Memory safety comes from the checker, not from hardware
+  protection, so checked code can share one address space.
+- **Effects are permissions.** What a function may do (network, disk, devices, memory, errors) is written in
+  its `:eff` and checked; a caller grants exactly the effects it has.
+- **Everything is described.** Definitions carry `:doc`; the program can be understood from its catalog and
+  descriptions, by a person or a model.
+- **The program can change itself.** Definitions are addressed by content: replacing a function is a new
+  definition and a new binding of the name, and the old one lives as long as something refers to it. The
+  compiler is written in Ki and rebuilds itself.
+
+Cross-cutting principles from which all decisions follow:
+
+- **Locality.** To understand or change a function, the function itself and the signatures of what it calls are enough.
+- **Determinism.** The same program is always checked the same way: no heuristic search inside the checker.
+- **Explicitness.** Everything that happens at run time is written in the tree. The compiler inserts nothing by itself (destructors, conversions, allocations).
+- **Smallness.** The normative description (sections 1–8) should fit in about 8 thousand tokens.
+
+---
+
+## 0. Quick reference: writing a program
+
+This section is a digest of the rules you need to write and run a program. Details and
+rationale are in sections 1–9. Everything shown here has been checked on `target/debug/ki`.
+
+### Running
+
+A program is a sequence of operations on the store; each definition is published, and functions
+are run with `run`:
+
+~~~sh
+target/debug/ki -s store < prog.ki      # store — the store directory (created automatically)
+~~~
+
+~~~lisp
+(publish (defn add1 :in ((x u64)) :out (r u64) :eff () :body (+ x 1)))
+(run add1 41)          ; → (returned 42)
+(prove add1)           ; → :status verified or unverified with W-PROOF-UNPROVED
+~~~
+
+- The reply to `publish` is `(result :hash … :status checked :bound (name) :diags ())`. If `:diags` contains an error
+  (`:severity error`), the name is **not** bound, and later calls to this function will give "unknown name".
+  An error has a code (`E-…`), a node address `(@ #hash :body 2 1)` (child numbers from the root of the field), and often `:fixes`.
+- Every definition is wrapped in `publish`: a bare `(defn …)` is an error "unknown operation defn".
+- A function must be published before it is called (there is no mutual recursion).
+- `run` accepts only numbers (including negative numbers and numbers with a decimal point), `true`/`false` and strings.
+  To test a function over a struct or an array, write a wrapper with numeric parameters.
+- Replies of `run`: `(returned v)`; `(raised type value)` — an unhandled error; `(aborted :code N :msg …)` —
+  an abort (overflow, division by zero, out-of-bounds array access). An abort ends the
+  whole `ki` process: operations after it in the same input are not executed.
+
+### Defining a function
+
+~~~lisp
+(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :pre p? :post q? :dec (m)? :body e)
+~~~
+
+The order of the fields is fixed. `:out` names the result (`r`); it can be mentioned in `:post`.
+
+### Types
+
+| Type | What it is |
+|---|---|
+| `u8 u16 u32 u64 i8 i16 i32 i64` | integers; overflow in `+ - *` is an abort |
+| `f32 f64` | floating-point numbers |
+| `bool`, `unit` | `true`/`false`; `()` is the only value of `unit` |
+| `(& r T)`, `(&! r T)` | shared borrow (read only) and unique borrow (read and write) into region `r` |
+| `(& r (arr T))` | array; an array is always behind a borrow, `(arr T)` by itself is not a value type |
+| `(& r str)` | string (bytes); the literal `"abc"` is `(& static str)`. A bare `str` is not a type |
+| `(own T)` | a value on the heap (`box`/`unbox`) |
+| `(-> (T…) R (effects…))` | a function as a value |
+| your own name | a type from `deftype`; with parameters — `(opt u64)` |
+
+### Number literals
+
+A number without an annotation takes its type from the place where it stands: `(+ x 1)`, an `if` branch
+when `:out` is known, a function argument. Where nothing tells the type — in `let`, in the initial value of `loop` — an
+annotation is needed: `(let ((n (the u64 5))) …)`, `(loop ((i (the u64 0))) …)`. Otherwise `E-TYPE-LITERAL`.
+Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(- a)`.
+
+### Built-in operations
+
+| Operations | Operands | Note |
+|---|---|---|
+| `+ - * /` | two numbers of the same type | overflow and division by zero are an abort |
+| `mod`, `+% -% *%` | two integers | `+%` and the others are modular (wrapping), with no abort |
+| `bit-and bit-or bit-xor shl shr` | two integers | |
+| `< <= > >=` | two numbers | `bool`, `unit`, strings, structs cannot be compared this way |
+| `= !=` | numbers, `bool`, `unit` | not strings or structs |
+| `and or` (any number of operands), `not` | `bool` | |
+| `(cast T e)` | number → another numeric type | does not fit — abort; `cast%` wraps |
+
+Operations work only on concrete numeric types. On a type parameter (`:gen ((a val))`)
+`<`, `+` and the others do not apply (`E-TYPE-MISMATCH` "operator < needs numbers"): there are no type
+classes; the needed operation is passed as a function (example below). There are no other built-in functions (`abs`, `min`, `max`…);
+you write them yourself.
+
+### Control flow
+
+~~~lisp
+(let ((x e1) (y e2)) body)        ; binding
+(do e1 e2 … en)                    ; the values e1…e(n-1) must be of type unit
+(if c a b)                         ; the else branch is required
+(loop ((i (the u64 0)) (acc (the u64 0))) :dec ((- n i))
+  (if (>= i n) acc (recur (+ i 1) (+ acc i))))
+~~~
+
+A loop is `loop` with `recur` in tail position. Without `:dec` (a measure that decreases and is not below zero)
+the function must declare the effect `div` (may not terminate); with `:dec` it is not needed (an extra one gives the warning
+`W-EFF-UNUSED`). A measure is a
+list of expressions: `:dec (i)`, `:dec ((- n i))`, `:dec ((- (len s) i))`. It is checked by `prove`: at each `recur` the new
+value is less than the previous one and not below zero (on loop exit the measure is not needed). At run time the measure is not
+computed: a wrong `:dec` without `prove` goes unnoticed.
+
+Names can be shadowed: a loop variable or a pattern variable may have the same name as a parameter or the result.
+
+### Structs and enums
+
+~~~lisp
+(deftype point :body (struct (x i64) (y i64)))
+(deftype shape :body (enum (circle u64) (rect u64 u64) (empty)))
+(deftype opt :gen ((a val)) :body (enum (none) (some a)))
+~~~
+
+- Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
+- Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
+  If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
+- Take apart with `match`; it must list all variants (or have `_`):
+  `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
+- A **struct field** is read like this: by value — `(match p ((point x y) x))`; through a borrow —
+  `(borrow p b (deref (. b x)))`. A field is written through a unique borrow of the variable:
+  `(borrow! p b (set! (. b x) 40))`. The form `(. b x)` works only on a borrow; `(. p x)` on a value is
+  the error "field access needs a borrow".
+
+### Arrays and regions
+
+Memory is taken in a region: `(region g …)` opens a region; on exit it is freed as a whole.
+
+~~~lisp
+(defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0)))
+          (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i))))))
+
+(defn fill :rgn (q) :in ((a (&! q (arr u64)))) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)))
+          (if (>= i (len a)) () (do (set-at a i (* i i)) (recur (+ i 1))))))
+
+(defn squares :in ((n u64)) :out (s u64) :eff (heap (err oom) div)
+  :body (region g
+          (let ((a (new-arr g n (the u64 0))))   ; a : (&! g (arr u64))
+            (do (borrow! a aw (fill aw))         ; pass for writing
+                (borrow a ar (sum ar))))))       ; pass for reading
+~~~
+
+- `get`, `set-at`, `len` work directly on `a` and do not consume it.
+- An array is passed to a function through `borrow` (an `&` parameter) or `borrow!` (an `&!` parameter). If you pass
+  `a` itself to an `&!` parameter, it is consumed (a unique borrow is used at most once),
+  and it cannot be used after that (`E-LIN-REUSE`); passing `&!` where `&` is expected is `E-TYPE-MISMATCH`.
+- An index out of the array's bounds is an abort (unless `prove` has proved that it cannot happen).
+- An array of structs: `(get a i)` gives a copy of the element (a struct of numbers is copied); it is taken apart with `match`;
+  `(set-at a i (point 1 2))` writes.
+- Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :rgn (q) :in ((s (& q str))) …)`; `run` passes
+  a literal to it: `(run n "abc")`.
+- `region` takes memory from the system, so a function with `new`/`new-arr` declares `heap`, and out-of-memory as `(err oom)`.
+
+### Errors
+
+~~~lisp
+(deftype bad-input :body (struct (code u64)))
+(defn check :in ((a u64)) :out (r u64) :eff ((err bad-input))
+  :body (if (= a 0) (raise (bad-input 7)) a))
+(defn safe :in ((a u64)) :out (r u64) :eff ()
+  :body (try (check a) (catch (e bad-input) (match e ((bad-input c) c)))))
+~~~
+
+An error is a value of a declared type; a function that can raise it (itself or through a call)
+declares `(err T)` in `:eff`. `try` with `catch` removes the effect. Out-of-memory is the error `oom`.
+The error type is any declared type, including an empty struct `(struct)`. `raise` fits in place of a
+value of any type (for example, an `if` branch of type `u64`).
+
+### Effects
+
+`:eff` lists everything that can happen: `div` (may not terminate), `heap` (takes memory),
+`(err T)` (raises error `T`), `(alloc r)` (takes memory in the caller's region), `io`, `fs` and others
+(section 4). An undeclared effect is `E-EFF-UNDECLARED`; an edit is attached to it.
+
+### Generic functions and functions as values
+
+~~~lisp
+(defn max2 :gen ((a val)) :in ((gt (-> (a a) bool ())) (x a) (y a)) :out (r a) :eff ()
+  :body (if (gt x y) x y))
+(defn gt-u64 :in ((x u64) (y u64)) :out (r bool) :eff () :body (> x y))
+(defn max-u :in ((x u64) (y u64)) :out (r u64) :eff () :body (max2 gt-u64 x y))
+~~~
+
+The type parameter is inferred from the arguments. A function value is the name of a top-level function; there are no closures.
+
+### Proofs (optional)
+
+`(prove f)` checks `:pre`/`:post`, the absence of overflows and out-of-bounds array access, and loop termination.
+What is not proved gives the warning `W-PROOF-UNPROVED` with the goal (`:goal`) and the known facts (`:known`);
+such checks stay in the code and run at run time — this is normal. The solver does not prove
+nonlinear facts (`(* i i)`) or what is not in the facts: that a loop counter does not exceed its bound is told to it by an
+invariant `:inv`. How to prove — section 6 and example 10.1.
+
+---
+
+## 1. Syntax and representation
+
+The whole grammar:
+
+~~~
+tree  ::= atom | "(" tree* ")"
+atom  ::= int | float | string | symbol | keyword | hashref
+keyword ::= ":" symbol          ; field name
+hashref ::= "#" base32          ; reference to a definition by hash
+~~~
+
+No reader macros, no shorthand for quote, no infix. `;` to the end of the line is a comment
+of the text projection; it does not reach the store (permanent explanations go in the `:doc` field).
+
+Text is only a projection. The tree is what is stored and edited. Each form has a fixed **schema**
+(the number and roles of its children); a tree that breaks the schema cannot be written to the store.
+Definition forms use named fields in a fixed order:
+
+~~~lisp
+(defn clamp
+  :in   ((x i64) (lo i64) (hi i64))
+  :out  (r i64)
+  :eff  ()
+  :pre  (<= lo hi)
+  :post (and (<= lo r) (<= r hi))
+  :body (if (< x lo) lo (if (> x hi) hi x)))
+~~~
+
+**Holes.** `(hole)` or `(hole T)` is a legal node. A tree with holes is stored as a draft and is
+type-checked (for each hole, the expected type and context are reported), but it is not compiled or published.
+
+### Top-level forms
+
+| Form | Purpose |
+|---|---|
+| `defn` | executable function |
+| `defspec` | logic function: pure, total, erased at compilation |
+| `deflemma` | lemma: the body is the proof, `:post` is the statement |
+| `deftype` | `struct` or `enum` (algebraic type); or a function type, in which case it is another name for that type |
+| `defmacro` | typed tree transformation |
+| `extern` | external function/primitive with a declared (trusted) contract |
+| `slot` | late-binding point for hot swapping (section 9) |
+
+Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :pre? :post? :dec? :body`.
+`:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
+Fields of `deftype`: `:doc? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
+`(enum (constructor T…)…)`, and `:univ` forces the universe (this is how resources are declared).
+
+### Core expressions
+
+| Group | Forms |
+|---|---|
+| Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
+| Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
+| Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
+| Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
+
+About 35 forms. There are no others; everything else is library and macros.
+A struct is built by calling the type name, `(point 1 2)`; an enum variant is `type.constructor`:
+`(option.some x)`, `option.none`. A function's region parameters are inferred from the arguments; if a region
+appears only in the result, it is given explicitly: `((rgn fs-read-all r _) fb)`, where `_` means "infer".
+The value of a non-last expression in `do` must have type `unit`: a result cannot be silently discarded.
+There are no closures: a function value is a reference to a top-level definition; the environment is passed explicitly.
+
+---
+
+## 2. Content addressing
+
+- **Definition hash** = BLAKE3-256 of the canonical serialization of the *core* tree (after macro expansion), where local names are replaced by de Bruijn indices, references to other definitions by their hashes, and `:doc` and names are excluded. Renaming changes nothing; the pattern `_`, which binds nothing, is distinct from an erased binding name. The exception is `extern`: its name is part of the hash, because it is the symbol it links against; two `extern`s with the same signature are different definitions.
+- Mutually recursive definitions are hashed as a group: `#g….0`, `#g….1`.
+- Each definition has two hashes: **sig** (types, effects, contract) and **impl** (sig + body). Code refers to impl; the proofs of callers depend only on sig (except where `unfold` is used).
+- **Names** live separately: a namespace is a map `name → hash`, the only mutable structure. Each agent has its own branch; merging branches is the union of the maps. Only one conflict is possible: one name → different hashes, and it is reported as structured data.
+- Definitions are immutable and append-only. "Change a function" = write a new one and redirect the name. The old version stays alongside as long as something refers to it.
+- **Cache forever.** Type-checking results, proof certificates and machine code are cached by hash. What was checked once is never rechecked; there is no project rebuild.
+- **Edit propagation.** `retarget old new`: if sig is the same, dependents get the new versions automatically and their proofs are reused. If sig changed, a list of dependents with new unmet proof obligations is returned.
+- Types are structural by hash: two identical declarations are one type. To tell meters from seconds, `deftype` has a `:tag` field, which is part of the hash.
+
+---
+
+## 3. Type system
+
+~~~
+T ::= i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | f32 | f64 | bool | unit
+    | int                      ; mathematical integer, only in logic
+    | tree                     ; program tree, only in functions with the expand effect (§7)
+    | (arr T)                  ; sequence; in code exists only behind a reference
+    | (& r T) | (&! r T)       ; shared / unique borrow in region r
+    | (own T)                  ; owning pointer to the heap
+    | (-> (T…) T eff)          ; function reference (no environment)
+    | (-> (r…) (T…) T eff)     ; same with its own region parameters: each call takes them anew
+    | (-> (r…) ((x T)…) (y T) eff :pre P :post Q)   ; same with conditions (either of the two); the region list may be empty
+    | (refine (v T) p)         ; refinement type {v:T | p}
+    | (Name T…)                ; application of a deftype
+    | a                        ; type parameter
+~~~
+
+**Universes.** Each type lies in one of three:
+
+| Universe | Usage rule | What goes there |
+|---|---|---|
+| `val` | copied freely | numbers, `bool`, `&`, structs of `val` |
+| `aff` | at most once | `&!` |
+| `lin` | **exactly** once | `own`, resources, everything that contains `lin` |
+
+A type parameter is declared with a universe: `:gen ((a lin))`. Polymorphism is parametric and
+compiled by monomorphization. There are no type classes: dictionaries of operations are passed as explicit arguments.
+
+**Finite size.** A type cannot contain itself by value: a struct field or the data of an `enum` variant
+of type `T` does not hold `T`, neither directly nor through other types and their arguments (`(option T)` holds `T`). A type
+names itself only through a pointer: `(own T)`, `(& r T)`, `(&! r T)`, `(arr T)`, a function type. Otherwise `E-TYPE-INFINITE`
+with the edit "wrap in `own`". The rule is the same for all types, including those that appear only in
+specifications and proofs: there are no logical (inductive) types without a memory layout yet. A list:
+`(deftype ilist :body (enum (nil) (cons u64 (own ilist))))`.
+
+**Types without values.** In code (parameters, result, fields, `let`, `the`, function types), forms whose values cannot be built are not types: `(own (arr T))` (an array lives in a region: `(& r (arr T))`), a reference to a reference (`(& r (& r T))`, `(&! r (& r T))` …: borrow the value itself) `(arr never)`, `own` of `own`, of a reference and of `never` (`(own (own T))`, `(own (& r T))`, `(own never)`: own the value itself) a reference to `own` (`(& r (own T))`: `borrow` of a variable of type `(own T)` already gives `(& r T)`) and bare `str` (parameter, result, field, `let`, `the`, `(own str)`: a string in code is always behind a reference, `(& r str)`; `(arr str)`, a pair {pointer, length} of strings behind references, remains a type): `E-TYPE-NOT-A-TYPE`. In conditions (quantifiers, `defspec` parameters) a type is only considered, and these forms are allowed there.
+
+**Numbers.** Machine integers are refinements of `int`: `u8 = {v:int | 0 ≤ v < 256}`. So specifications
+have no conversions: everything there is `int`. In executable code the operands must be of the same type,
+and `(+ a b)` creates the proof obligation "the result fits in the type". Wrapping arithmetic is separate
+operations `+% -% *%`. `(cast T e)` requires a proof that the value fits; `(cast% T e)` truncates.
+
+**Inference.** Top-level signatures are always written in full. Inside a body, the types of local
+variables are inferred bidirectionally; a literal without context requires `(the T e)`. Context is the expected type: the result type from `:out` (including through `if`/`match` branches), the parameter type in a call, the type of the second operand.
+
+**What counts as specification.** `:pre`, `:post`, `:inv`, `:dec`, the arguments of `assert`, `admit`, `unfold`, `use` and the bodies of `defspec`/`deflemma` are specification even inside a `defn`: there all integers are the mathematical `int`, `(- a b)` over unsigned values can be negative, and there are no overflow proof obligations.
+
+**Arithmetic in code.** `(len a)` has type `u64`. `/` and `mod` are division truncating toward zero and the remainder with the sign of the dividend; the proof obligation is that the divisor is not zero and, for signed types, not the case `MIN / -1`. For division by a positive constant the solver knows `c·q ≤ a ≤ c·q + c − 1` when `a ≥ 0`; multiplication by a constant is linear.
+
+**Matching.** A pattern is written like a constructor: `(option.some v)`, `option.none`, for a struct `(point a b)`; there are also a name (binds the value), `_`, an integer literal, `true`/`false`. Example: `(match o ((option.some v) v) (option.none d))`. Matching is exhaustive; a non-exhaustive `match` is an error listing the missing constructors. A value whose type argument is not inferred from anything (`option.none` without a hint) cannot be taken apart by `match`: an annotation is needed (E-COMPILE "a type could not be inferred here; add an annotation"), as in a Rust build. The simplest way is to annotate right away: `(the (option u64) option.none)`.
+
+---
+
+## 4. Effects
+
+A function type contains a **set of effect labels**. An empty set means the function is pure and total.
+
+| Label | Meaning |
+|---|---|
+| `(alloc r)` | allocates memory in region `r` |
+| `heap` | uses the system allocator (`box`, a growing region) |
+| `(err E)` | may end with an error of type `E` |
+| `fs`, `net`, `io`, `clock`, `rand` | the outside world |
+| `(mmio d)` | access to the registers of device `d` |
+| `div` | may not terminate |
+| `dyn` | calls through a `slot` (late binding) |
+| `admit` | relies on something unproven (`admit` or an untrusted `extern`) |
+| `expand` | evaluated only during macro expansion: works with trees (`tree`, §7), has no code |
+
+Rules:
+
+1. The effect of an expression is the union of the effects of its subexpressions. The declared `:eff` must cover the actual one; extra labels are a warning with a ready edit.
+2. Effect polymorphism is a row variable: `(-> (a) b (e))` and `:eff (e fs)`.
+3. Exactly three forms remove a label: `region r` removes `(alloc r)`; `try … catch (x E)` removes `(err E)`; a termination proof (`:dec`) removes `div`. The measure is not checked through a function value, so: a definition taken as a value in its own body gives `div` (even with `:dec`); a type that mentions itself inside a function type must give that function type `div` (`E-TERM-FN-TYPE`); otherwise a function could call itself through its own argument.
+4. There are no user-defined effects with handlers. Dependencies are passed as arguments.
+5. `admit` is contagious, like any effect: a function without `admit` in its type is proven transitively down to the `extern` axioms.
+6. `(err E)` compiles to returning a tagged result; there is no stack unwinding and no exception tables.
+
+---
+
+## 5. Memory model
+
+There is no garbage collector. Data lives in three places:
+
+1. **Stack** — `val` values and structs by value.
+2. **Region (arena).** `(region r body)` creates an arena; `(new r e)` puts a value into it and returns `(&! r T)`; when `body` is left by any path (a value or `raise`), the whole arena is freed. The type of the result of `body` cannot mention `r`. A growing region takes memory from the system (effect `heap`); `(region r :buf b body)` works in a buffer `b` given in advance, without `heap` — the bare-metal mode. `new` has the effects `(alloc r)` and `(err oom)`.
+3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell.
+
+**Linearity.** A `lin` value must be used exactly once on every execution path:
+passed to a function, returned, or taken apart by `match`/`unbox`. There are no implicit destructors — a resource
+is closed by an explicit call (`fs-close`). This rule is checked syntactically on the tree, with no data-flow analysis more complex than branches.
+
+**Borrow.** `(borrow x b body)` introduces a fresh region ρ and `b : (& ρ T)`; inside `body`,
+`x` cannot be moved. `borrow!` gives `(&! ρ T)`, and `x` is not accessible at all. ρ cannot
+leave `body`. There are no lifetimes as a separate concept: a borrow is a reference into a region,
+and the scope of a region is lexical.
+
+**Mutable arrays.** `(new-arr r n e)` allocates in the arena an array of `n` copies of `e` and returns
+`(&! r (arr T))`; `(set-at a i e)` writes an element; `(get a i)` and `(len a)` also work through `&!`.
+A write out of bounds is a `bounds` proof obligation, like a read. For proofs, the length of such an array
+is constant, and the elements are treated as unknown at every read.
+
+**Struct with arrays.** A struct field can have the type `(arr T)`: this is an array that lives in the same region
+as the struct itself. Such a struct is never a value — it is created directly in a region,
+`(new r (state mem tys 0))`, where the array fields hold unique borrows of arrays of **the same**
+region `r` (these are consumed), and after that it lives only behind a reference: it cannot be copied (`deref`),
+replaced as a whole (`set!`) or taken apart by `match`. From `c : (&! q state)` the expression `(. c mem)` gives
+`(&! q (arr u64))`, and from a shared borrow — `(& q (arr u64))`; `(get (. c mem) i)`, `(set-at (. c mem) i e)`,
+`(len (. c mem))`, `(deref (. c n))`, `(set! (. c n) e)` work with the field in place and do not consume `c`. This way
+the state of a program — several tables and counters — is passed as one parameter.
+
+**Field as a value.** `(. c f)` of a unique borrow, taken as a value (in `let`, as a call argument),
+consumes `c`: otherwise one field could be uniquely borrowed twice. To pass a field to a function and
+keep `c`, it is reborrowed: `(borrow! c q (f (. q mem)))`. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
+
+**Reborrow.** `borrow`/`borrow!` of a variable that is itself a borrow gives
+a shorter borrow of the same place, not a pointer to a pointer: from `(&! r T)` one gets
+`(&! ρ T)` or `(& ρ T)`, from `(& r T)` — only `(& ρ T)`. This is how a unique borrow is passed to
+a function without losing it: `(borrow! buf q (put-le q 0 8 x))`.
+
+**Regions in signatures** are written explicitly (`:rgn (r)`); inside bodies they are inferred. The
+"outlives" relation is inferred from the nesting of `region`/`borrow`.
+
+**Errors and linearity.** `raise` (and a call of a function with `err`) cannot cross a live linear
+value: it would leak. This is the error `E-LIN-ESCAPE`; the fix is to consume the value before the call,
+or to catch, clean up and rethrow. Data in regions is not affected by this, so the path of least
+resistance is to keep data in arenas and make only real resources linear.
+
+---
+
+## 6. Specifications and proofs
+
+**Logic.** Propositions are expressions of type `bool` built from pure total functions (`defspec`), plus
+`(forall ((x T)…) p)` and `(exists ((x T)…) p)`, allowed only in specifications. In a specification,
+a borrow denotes the value it points to.
+
+**Contract** of a function: `:pre` (the caller must prove it), `:post` (the function must prove it,
+the caller receives it), refined types of the arguments and the result, `:dec` — a lexicographic tuple of
+non-negative `int`, strictly decreasing on every recursive call or `recur`.
+A loop carries `:inv` and `:dec`.
+
+**Proof obligations.** The check produces a finite list of goals of the form
+`(goal :at <node> :hyps (…) :prop p)`: preconditions of calls, the postcondition, invariants, index
+bounds, overflows, decrease of the measure.
+
+**How a goal is closed.** Every goal must follow from the hypotheses in a **decidable fragment**:
+linear integer arithmetic, equality with uninterpreted functions, boolean structure,
+`if`. An external solver searches for a derivation and produces a **certificate** (resolution + Farkas coefficients);
+the kernel checks the certificate and does not search itself. The certificate is put into the store under the hash of the goal.
+
+Everything outside the fragment the author does explicitly — and this is the "proof format":
+
+| Form | Action |
+|---|---|
+| `(use lemma a…)` | prove the `:pre` of the lemma, add its `:post` to the hypotheses |
+| `(unfold (f a…))` | add the equality `f(a…) = body` (one step). `defspec` definitions themselves are never expanded |
+| `(assert p)` | prove `p` and add it to the hypotheses (an intermediate step) |
+| `(intro ((x T)…) body)` | prove a `forall`: `body` proves the proposition for arbitrary `x` |
+| `(inst fact a…)` | apply a known `forall` to concrete values |
+| `(witness e…)` | prove an `exists` by giving a witness |
+| `(obtain ((x T)…) fact body)` | unpack a known `exists` |
+| `(admit p)` | accept without proof; effect `admit` |
+
+Case analysis is an ordinary `if`/`match`; induction is a recursive call of a lemma (with `:dec`).
+There is no separate tactic language: **a proof is a program without effects**, which is erased at compilation.
+
+Quantifiers are never instantiated automatically, definitions are never unfolded automatically.
+The cost is verbosity; the gain is that the check is deterministic and fast, and its failure is always local
+and explainable (section 8).
+
+**What is implemented (`src/verify.rs`, operation `(prove root)`).** The proof obligation generator walks
+the body once, accumulating path hypotheses; a loop is treated as one arbitrary iteration under
+`:inv`. Kinds of proof obligations: `overflow`, `bounds`, `div`, `cast` (the same checks that otherwise
+stay in the code), `pre`, `post`, `inv-init`, `inv-step`, `dec`, `assert`, `unfold-pre`, `lemma-pre`,
+`obtain`. Solver: case analysis on the boolean structure, Fourier–Motzkin elimination with
+Farkas coefficients, congruence (equal arguments give equal values) as separate steps of the
+certificate. Every certificate found is rechecked at once by an independent short function;
+certificates are not put into the store yet — the check is fast and is repeated on every `prove`.
+
+Refinements to the table above, adopted during implementation:
+
+- a fact is added to the hypotheses only if its proof obligation is proved (`assert`, `:post` after
+  `:pre`, an invariant); an unproved fact does not "leak" further;
+- the `:post` of a called function, the body of a `defspec` and the `:post` of a lemma are available only if that definition
+  is itself `verified`; `extern` ones are axioms;
+- recursive `defspec` definitions and lemmas must have `:dec`, and the decrease is proved — otherwise
+  `unfold`/`use` would give a contradiction;
+- `(intro ((x T)…) body)`: the body must end with `(assert p)`; `(forall ((x T)…) p)` is proved;
+- `(inst (forall …) a…)`, `(witness (exists …) e…)`, `(obtain ((x T)…) (exists …) body)` — the quantifier
+  is given explicitly as the first argument. Two quantifiers are one fact if they match up to
+  the names and values of free variables; the names of bound variables must match literally;
+- a value behind `&!` (including an array element) is treated as unknown at every read; for the duration of a `borrow` the array is seen as immutable, and facts about its elements live only until the end of that borrow; after `borrow!` the variable is unknown;
+- floating-point numbers are opaque: nothing is proved about them (`(= x x)` is not derived).
+
+Status `verified`: all proof obligations of the definition are proved and it contains no `admit`. This is partial
+correctness: if the function returned a result, `:post` holds.
+
+**Trusted base:** the kernel's checking of types/effects/linearity, the proof obligation generator, the certificate
+checker, `extern` axioms. Not trusted: the solver, macros, macro expansion, type
+inference, the agent. The code generator is trusted (see section 11).
+
+---
+
+## 7. Macros
+
+~~~lisp
+(defmacro unless
+  :in   ((c (syn expr bool)) (body (syn expr unit)))
+  :out  (syn expr unit)
+  :body (quasi (if (unq c) () (unq body))))
+~~~
+
+- A macro is an ordinary function of the language over the type `tree`, run by the interpreter at compile time. Its effect is `expand`: trees live only during expansion (memory for them is the interpreter's concern). Macros have no input/output, so expansion is deterministic and is cached.
+- `syn` schemas: `(syn expr T)`, `(syn type)`, `(syn ident)`, `(syn pat)`, `(syn list S)`, `(syn tuple S…)`. **On input** the arguments are checked against the schema before the macro runs; **on output** the result is checked against the schema and then by the ordinary type check.
+- Hygiene: free names in `quasi` are resolved to hashes at the moment the macro is defined; binders that the macro introduces are renamed automatically.
+- The hash of a definition is computed from the expanded tree. The source tree with the macro call is stored next to it as a projection; an error in the expanded code is addressed both to the call node and to the expansion node.
+- Macros can produce proofs (a proof is also a tree), but this gives them no extra trust: the kernel checks the result.
+- **What is done (both implementations, `kic` and Rust).** The body of a macro is an expression that is evaluated when
+  a call is expanded; its value is a tree that takes the place of the call. The body language: names (parameters and names bound by `let` and `loop`),
+  numbers, `true`, `false`, `(quasi T)` — a tree from a template (anywhere in the body), `(if c a b)`, `(let ((x e)…) b)`
+  (each name is visible to the next ones and to the body), `(the T e)`, `(loop ((x e)…) b)` and `(recur e…)` (the initial values
+  of the loop are in the enclosing names; `recur` is inside the loop, with as many values as the loop has names; `:inv` and `:dec`
+  are not written in a macro body),
+  `(len t)`, `(at t i)`, `(drop t i)` (the list elements from the `i`-th on), `(is-word t w)` (atom `t` is the word `w`),
+  `(is-name t)`, `(is-list t)`, `(num t)` (the number written in the argument), `(+ a b)`, `(- a b)`, `(* a b)`,
+  `(/ a b)`, `(mod a b)`, `(< a b)`, `(<= a b)`, `(> a b)`, `(>= a b)`, `(= a b)`, `(!= a b)`, `(and a…)`, `(or a…)`
+  (left to right, until one decides), `(not a)`, `(fail)` and `(fail "why")`, and also **a call of a macro as
+  a function**: `(m e…)`, where `m` is a macro defined earlier, or this macro itself (recursion). In such a call
+  the arguments are values, the parameters are bound to them (a list parameter — to the list of the remaining ones), the value of the call is
+  the value of the body; the kind of a parameter (`ident` etc.) is not checked here. And **a call of a Ki function**: `(f e…)`, where
+  `f` is a `defn` defined before the macro; its body is also evaluated at expansion, by the same evaluator. In the body
+  of such a function there may be names, numbers, `true`, `false`, `(if c a b)`, `(let ((x e)…) b)`, `(the T e)`, `(loop ((x e)…) b)`
+  and `(recur e…)` (the loop's `:inv` and `:dec` are skipped), the same operations on numbers and truth values, and function calls,
+  and in a function with the effect `expand` also the forms over trees (below). Anything else (`do`, arrays, a macro call, an extern
+  function) is an expansion error when evaluation reaches it. The same function works both at expansion and
+  in the program:
+  ~~~lisp
+  (defn fib :in ((n u64)) :out (r u64) :eff (div)
+    :body (loop ((i (the u64 0)) (a (the u64 0)) (b (the u64 1))) (if (>= i n) a (recur (+ i 1) b (+ a b)))))
+  (defmacro fibc :in ((n (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (fib (num n))))))
+  ; (fibc 10) expands to (the u64 55)
+  ~~~
+  **Functions over trees: the type `tree` and the effect `expand`.** A function that declares the effect `expand` can
+  work with program trees: the type `tree` — for parameters, the result, `let`, `the`. It has the forms of a macro
+  body: `(quasi T)` — a tree (in the template `(unq e)` takes a tree, a `u64` or a `bool`, `(unq* e)` — a tree),
+  `(len t)` — `u64`, `(at t i)` and `(drop t i)` — trees, `(num t)` — `u64`, `(is-word t w)`, `(is-name t)`,
+  `(is-list t)` — `bool`, `(fail)` and `(fail s)` give no value, `(quote T)` — the tree `T` as written: `unq` in it
+  is not read, and names are not made private to the expansion (in `quasi` every name `x` not bound globally becomes
+  `x%N`), so `quote` is the way to give a name to the caller's code: `(quasi (let (((unq (quote it)) (unq c))) (unq b)))`
+  binds `it`, visible in `b`; `quote` inside a template is still `E-SHAPE-UNSUPPORTED`. Such a function is checked like any other:
+  types (`E-TYPE-MISMATCH`, `E-TYPE-ARITY`; `=` and arithmetic do not take trees), effects (`quasi` and `len`
+  of a tree are `expand`, a call of such a function is too, so it cannot be called from ordinary code: `E-EFF-UNDECLARED`),
+  the shape of the template (`quasi` or `quote` inside, `unq`/`unq*` not with one expression or outside a template, `unq*` in place of
+  the whole template — `E-SHAPE-UNSUPPORTED`). It has no code: the Rust implementation refuses to compile it
+  (`E-COMPILE`), and `kic` compiles it, but the forms over trees give 0, and nothing can call it. The words `at`, `drop`,
+  `num`, `fail`, `is-word`, `is-name`, `is-list` are forms only in a function with `expand` (and if no
+  variable has that name); in other functions they are ordinary names (`kic.ki` has a function `num`). A template in a function is not
+  expanded where it is written: a macro call in it is data, which the next pass will expand.
+
+  **A macro is a function over trees.** The body of `(defmacro name :in ((x (syn kind))…) :out (syn kind) :body e)`
+  is checked as the body of `(defn name :in ((x tree)…) :out (out% tree) :eff (div expand) :body e)`: types, effects,
+  template shape — before any expansion (`if` on a tree, `len` of an array from a tree — `E-TYPE-MISMATCH` on the
+  macro definition). From a macro body and from a function with `expand`, a macro is called as this function: as many
+  arguments as parameters (a list parameter takes one tree — a list), `E-MACRO-ARGS` otherwise. A function with
+  `expand` is evaluated at expansion, like a macro body, so macro calls in it are not expanded. In `kic`
+  a macro in the text becomes such a function (its body as written, errors shown in their place), and an
+  expansion error is reported only if there are no errors before the form that holds the call: this way the type of the macro body is checked
+  before it is evaluated — as in the Rust implementation, where a macro is checked when it is defined.
+  ~~~lisp
+  (defn rev-list :in ((xs tree)) :out (r tree) :eff (div expand)
+    :body (loop ((acc (quasi ())) (i (len xs)))
+            (if (= i 0) acc (recur (quasi ((unq* acc) (unq (at xs (- i 1))))) (- i 1)))))
+  (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-list xs))
+  ; (rev 3 10 -) expands to (- 10 3)
+  ~~~
+ Values: a tree, a list, a number (less than
+  2^40), true/false. In a template `(unq e)` is the value of `e` (a list — in parentheses, a number — in digits), `(unq* e)` —
+  the elements of a list, spliced into the list. A macro named like a body form (`at`, `drop`, `num`…) cannot be called from a body.
+  ~~~lisp
+  (defmacro rev-acc :in ((xs (syn expr)) (acc (syn expr))) :out (syn expr)
+    :body (if (= (len xs) 0) acc (rev-acc (drop xs 1) (quasi ((unq (at xs 0)) (unq* acc))))))
+  (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-acc xs (quasi ())))
+  ; (rev 3 10 -) expands to (- 10 3)
+  ~~~
+  The result of an expansion can also contain macro calls — the next pass will expand them (this is how `cond` is written).
+  Schemas: `(syn expr)` and `(syn expr T)`: an argument with type `T`, inserted into the expansion as is (`(unq x)` or
+  `x` as the value of the body), becomes `(the T argument)`, and the whole expansion with `:out (syn expr T)` becomes `(the T expansion)`;
+  this way the ordinary check of the expanded code also checks the schema (`E-TYPE-MISMATCH`, `E-TYPE-LITERAL-RANGE`), and evaluation
+  does not change. "As is" means the argument's tree itself, including one that went through `let`, `if`, a function call or
+  a struct field; a part of it (`at`) or a tree built anew is not checked, nor is an argument that did not get into
+  the expansion: there is no check before the macro runs; `(syn ident)` — the argument must be a name, `(syn type)` and `(syn pat)` — any
+  tree, `(syn list K)` — the remaining arguments. Field order: `:doc` (optional), `:in`, `:out`, `:body`;
+  at most 12 parameters. Evaluation limits: calls of macros and functions are nested no
+  deeper than 200, at most 1000000 calls and loop iterations per expansion (`E-MACRO-EVAL`); numbers are less than
+  2^40, otherwise (and on division by 0, and on subtraction below 0) — `E-MACRO-EVAL`, although in a program a `u64` would overflow
+  only at 2^64; at most 64 expansion passes
+  (`E-MACRO-DEPTH`). Hygiene: every word of a template that is not a keyword, not a word of the language, not the name of a definition and
+  not a macro is a name that the template itself introduces, and it is distinct in each expansion (`x` becomes `x%n`, one `n` for
+  the whole expansion, including the calls inside); a field in `(. e f)` is not touched. A free name of a template can thus be
+  only global; names of the body get into a template only through `unq`. Definition errors: `E-MACRO-SHAPE` (shape),
+  `E-MACRO-NAME` (the name is already taken), `E-SHAPE-NAME` (the name is a word of the language); body errors are the same as for a function:
+  `E-NAME-UNBOUND`, `E-TYPE-ARITY`, `E-TYPE-MISMATCH`, `E-SHAPE-UNSUPPORTED` (a template of the wrong shape) and others.
+  There is no separate body language: the body is a Ki expression, checked by types; what cannot be
+  evaluated at expansion is `E-MACRO-EVAL` at expansion. Call errors: `E-MACRO-ARGS` (number of arguments,
+  `:expected`/`:found`), `E-MACRO-SYN` (not a name for `(syn ident)`), `E-MACRO-EVAL` (an argument not of the shape that
+  the macro takes apart — for example `at` past the end of a list; a value of the wrong kind (now the type check almost always
+  catches it earlier);
+  evaluation too long; a function that the macro calls uses something that cannot be evaluated at expansion;
+  a number out of range), `E-MACRO-FAIL` (`fail`; the message is its string). `kic` expands in the text before
+  compilation: the call is copied into a separate area, where the value trees are also built (1 MiB per expansion, more is
+  `E-LIMIT`; the Rust implementation has no such limit); a macro, like a function, must be defined before
+  the call, otherwise `E-NAME-UNBOUND`, as in the Rust implementation (a call in a template is data: it is expanded where
+  the expansion stands, so a template can call a macro defined after the one that holds the template); a function that a macro calls is evaluated by `kic` from
+  the text as written, while the Rust implementation keeps for this the session's functions before macros in them are expanded — so
+  both equally refuse a function that contains a macro call; an error inside an expansion is shown at the line and column of the call, after
+  expansion — in its own place in the source text. The Rust implementation expands the tree at `publish`/`define` and keeps
+  macros in the session (they are not in the store); a macro must be declared before the call. **Not yet:** all of Ki at
+  expansion — evaluated are numbers, truth values, `()`, trees, values of structs and enums (`(point a b)`,
+  `(option.some x)`, `option.none`; `match` with patterns takes them apart, as in the program), `do`, `match`,
+  `cast` and `cast%` between integers, `+% -% *%` (at expansion — like `+ - *`: numbers there are less than 2^40, and what
+  would wrap in the program is `E-MACRO-EVAL`), `bit-and bit-or bit-xor shl shr`, references to local
+  values (`borrow`, `borrow!`, `deref`, `set!`, field `(. r f)`; `borrow!` of a variable, when it ends,
+  writes into it what was written through the reference), `raise` and `try`/`catch` (the first `catch` whose type
+  accepts the value catches it: a struct or enum — by the type name, a number — by an integer type), proof steps
+  (`assert`, `use`… do nothing, as at run time). Not evaluated: numbers with a point and a call through a
+  function value (`E-MACRO-EVAL`); arrays, regions and `box` are unavailable anyway: they need the effect `heap`
+  or `alloc`, and a macro has only `div` and `expand`. `kic` keeps struct values and reference cells on
+  a separate heap, 262144 words per expansion (more is `E-LIMIT`); checks of the type of a `(syn expr T)` argument that did not
+  get into the expansion as is; "call — expansion" projections in the store; a name of a local variable (and of a parameter in `extern`/`defn`)
+  that matches the name of a macro is read by `kic` as a call.
+
+---
+
+## 8. Tree editing and diagnostics
+
+### Node addresses
+
+`(@ <root> <step>…)`, where the root is a name or a hash, and a step is a field key or a child index
+(0 is the head of the form). `(@ clamp :body 2)` is the "then" branch of the outer `if`.
+
+### Operations
+
+Modifying (each returns a new root hash and a list of diagnostics):
+
+| Operation | Action |
+|---|---|
+| `(replace addr tree)` | replace the node |
+| `(insert addr i tree)` | insert a child at position `i` |
+| `(delete addr)` | delete the node |
+| `(wrap addr template)` | wrap: in the template, `_` marks the place of the old node |
+| `(unwrap addr i)` | replace the node with its `i`-th child |
+| `(move from to i)`, `(swap a b)` | move / swap subtrees |
+| `(set-field root :key tree)` | set or replace a field of a definition |
+| `(rename addr new)` | rename a binder and all its occurrences (the hash does not change) |
+| `(define tree)` | store a new definition, return its hash |
+| `(bind name hash)`, `(unbind name)` | change the namespace |
+| `(retarget old new)` | redirect dependents (section 2) |
+| `(tx :base? h op…)` | an atomic group of edits; intermediate states are not checked |
+
+Reading: `(get addr :depth n)`, `(sig root)`, `(check root)`, `(names)`, `(type-of addr)`, `(ctx addr)` (variables in scope
+with their types and ownership state), `(goals root)`, `(deps h)`, `(dependents h)`,
+`(find pattern)` (search by a tree pattern or by a signature).
+
+Guarantees:
+
+- An operation whose result violates the schema of a form is rejected as a whole. The store never holds syntactically invalid trees.
+- A child index counts all list elements in a row, keys included: in `(loop ((i 0)) :inv p :dec (d) body)` the body is child 6. The easiest way to get the exact address of a node is the `:at` of a diagnostic.
+- The root of an address is a name or a hash. An edit **by name**, after a successful check, redirects the name to the new version; if the result is a draft (errors or holes), the name stays on the previous version, and the draft is available by its hash. An edit **by hash** does not touch names; to publish the result, use `(bind name #hash)`. A draft cannot be published.
+- `:base` is the hash of the version the agent worked from. If the name already points to another hash, the group is not applied and returns both hashes: optimistic locking without lost work.
+- States of a definition: `draft` (has errors or holes), `checked` (types, effects, linearity, regions), `verified` (plus all proof obligations closed). In the implementation, only the separate operation `(prove root)` gives `verified`; `define`, edits, `check` and `names` show at most `checked`.
+- An edit never breaks anything for others: it creates a new definition, and the old one stays alive.
+
+### Diagnostics
+
+The output of a check is a list of `diag`. The format is the same for all errors:
+
+~~~lisp
+(diag
+  :code     E-PROOF-POST            ; from a closed catalog
+  :severity error                   ; error | warning | info
+  :at       (@ #9c1fk2 :body 2)     ; the offending node
+  :related  ((@ #9c1fk2 :post 2))   ; nodes it conflicts with
+  :expected (<= r hi)               ; the violated expectation
+  :found    (= r lo)                ; what is actually known
+  :hyps     ((< x lo))              ; hypotheses at this point
+  :counterexample ((x 0) (lo 5) (hi 3))
+  :fixes
+  ((fix :effect "strengthen the precondition"
+        :ops ((set-field (@ #9c1fk2) :pre (<= lo hi))))
+   (fix :effect "weaken the postcondition"
+        :ops ((replace (@ #9c1fk2 :post) (or (> lo hi) (and (<= lo r) (<= r hi))))))))
+~~~
+
+- `:fixes` are ready edit operations; the agent can apply any of them as is. The fixes are ordered from those that keep the contract to those that change it.
+- **Intended, not implemented yet:** for an unproved proof obligation, the implementation answers with the warning `W-PROOF-UNPROVED` with the fields `:kind`, `:goal`, `:known` (section 6), without `:fixes`, `:missing` and `:counterexample`.
+- `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
+- The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-STORE-*` (store conflicts).
+- Errors do not cascade: a node with an error gets a hole type, and the rest is checked further.
+
+---
+
+## 9. Execution
+
+**Pipeline:** source tree → macro expansion → core → check (types, effects, linearity,
+regions, proof obligations) → monomorphization → erasure of logic (`defspec`, lemmas, refinements, proof
+forms) → SSA → machine code. Each stage is cached by the hash of the definition.
+
+**Native code and bare metal.** There is no runtime: no collector, no stack unwinding, no
+hidden allocations. A function without `heap` in its type needs no allocator; a program without `heap`
+works in static buffers. The call graph over hashes is acyclic, and recursion is possible only inside
+a group. So for non-recursive code the stack depth is computed statically. Targets: x86-64,
+AArch64, RV64/RV32.
+
+**Data layout and calling convention (v0, implemented).** 64-bit targets, on top of the C convention
+of the given platform, so that compiled code is called from C and back without shims.
+
+| Type | Representation |
+|---|---|
+| `bool`, `u8`…`i64`, `f32`, `f64` | a scalar of its own width |
+| `unit`, `oom` | no representation (size 0) |
+| `(& r T)`, `(&! r T)`, `(own T)` | a pointer |
+| `(& r str)`, `(& r (arr T))` | a pair `{ptr, len: u64}`, 16 bytes |
+| `struct` | fields in order, each aligned by its type, size a multiple of the alignment; a field `(arr T)` is a pair `{ptr, len}` |
+| `enum` | an `i32` tag at offset 0 (the constructor number in declaration order), then the constructor's fields; the size is that of the largest constructor |
+
+Function parameters, in order: one arena descriptor for each `:rgn` parameter (0 if the region
+is not an arena); the `:in` parameters (scalars by value, compound values by address; the callee does not change
+the memory at the address; `unit` is not passed); `ret_out`, the address for the result, if the result is compound
+or the function can end with an error; `err_out`, the address for the error value, if `:eff` has
+`(err T)`. A function without errors returns a scalar in the usual way. A function with errors returns
+`i32`: 0 is success, k is the k-th `(err T)` entry of `:eff` in written order. There is no stack unwinding: `raise`
+is freeing the active regions and returning the tag; `try` is a jump to a label.
+
+Generic functions are monomorphized on demand. Proof forms and specifications are erased.
+`extern f` links to the symbol `ki_f` (hyphens are replaced with `_`). The runtime is five
+functions: `ki_region_new/alloc/free`, `ki_alloc/free` (for `box`), `ki_abort`; a program without
+`heap` needs only the last one.
+
+**What is not proved is checked at run time.** Overflow of `+ - *`, an index out of bounds,
+division by zero, a `cast` out of range are proof obligations (section 6). A proved obligation leaves
+no check in the code; an unproved one compiles to a check that calls `ki_abort`. So
+`checked` code is memory safe but can abort, while a fully proved function
+(example 10.1) contains no checks at all.
+
+Proofs rely on `:pre`, so a function with `:pre` is compiled in two variants:
+the trusting one (checks proved from `:pre` are removed), which is called only from places where `:pre` is
+proved, and the defensive one (all checks in place), for the other calls, for `run` and for export
+to an object file. If the function has `admit` or its invariant or `:post` is not proved, no checks
+are removed at all.
+
+A function value is a code address: a definition taken as a value gives the address of a small thunk function without region parameters (it passes empty regions to the function itself, so a function with `(alloc r)` cannot be a value yet). The thunk evaluates the function's `:pre`, stops the program if it is false, calls the trusting copy of the function, and translates the error number into the order of the error types by their text. A call through a value is indirect.
+
+**`:pre` in a call through a value.** Where a value is called, nothing is known about the function, and there is no place to prove its
+`:pre`. So it is evaluated at each such call; if it is false, the program stops (code 7).
+Hence the rule: a function with `:pre` can be a value only if its `:pre` is computable (`E-FN-PRE`), that is,
+it consists of comparisons under `and`, `or`, `not`, which compare non-negative numbers, parameters of unsigned
+types, `(len a)` and `(deref (. p f))` for an unsigned field; `a` is a reference parameter to an array or `str`, or
+an array field `(. p f)`; `p` is a reference parameter to a struct. A `defspec` applied to such
+parameters and fields is also allowed, if its body is the same kind of condition over its own parameters and applies no other `defspec`.
+Arithmetic, signed numbers, `get`, quantifiers are not allowed: a value in a specification is a mathematical integer,
+and it cannot be computed exactly with a machine word. A direct call is not affected by this: an unproved `:pre` there
+still leads to the defensive copy and is not checked itself.
+
+**Conditions in a function type.** The type `(-> (r…) ((x T)…) (y T) eff :pre P :post Q)` names the parameters and the result and
+states `:pre` and `:post` (one of the two is allowed). A definition is a value of such a type only if each condition
+the type states is a condition of the definition itself up to the names of parameters and the result (the written forms are compared,
+not the meaning); a type without `:pre` still accepts a function with any computable `:pre`. Two such types are equal
+if their parts and conditions are equal up to the same; a type with conditions and a type without them are different. A call through a value of
+such a type proves `P` on the spot, with the arguments substituted, like a direct call; if proved, the call goes to the trusting
+copy and `:pre` is not evaluated; if not proved, it goes to the previous entry, which evaluates it. The meaning of the program does not
+depend on this, so `:pre` must be computable here too. After the call, what `Q` says about numeric
+fields of structs is known, if the `:post` of each function that became a value of this type is proved; about the result of the call, `Q`
+gives nothing yet. The Rust implementation checks the written form and the match, but always calls through the evaluating entry
+and does not use the type's conditions.
+
+Not compiled: `(rgn f r…)` and a constructor with fields as values, `(region r :buf …)`, `slot`. Macros are expanded before the check (section 7).
+
+**Compilation on the fly.** A running image keeps a table `hash → machine code`. To add
+a function is to compile it and insert it; nothing is invalidated, because definitions are immutable.
+Calls by hash are direct. Hot replacement is possible only at declared points:
+
+~~~lisp
+(slot handler (-> ((& r request)) response (net (err io-error))))
+~~~
+
+`slot` is a cell with the hash of a function of the given type. A call through it has the effect `dyn`;
+switching checks sig compatibility. The old code runs until it returns and is removed when no
+references to it remain.
+
+---
+
+## 10. Examples
+
+### 10.1. A specification, a lemma by induction, a loop with an invariant
+
+~~~lisp
+(defspec count                       ; how many times x occurs among the first n elements
+  :in   ((a (arr u8)) (n int) (x u8))
+  :out  (c int)
+  :pre  (and (<= 0 n) (<= n (len a)))
+  :dec  (n)
+  :body (if (= n 0)
+            0
+            (+ (count a (- n 1) x)
+               (if (= (get a (- n 1)) x) 1 0))))
+
+(deflemma count-bound
+  :in   ((a (arr u8)) (n int) (x u8))
+  :pre  (and (<= 0 n) (<= n (len a)))
+  :post (and (<= 0 (count a n x)) (<= (count a n x) n))
+  :dec  (n)
+  :body (do (unfold (count a n x))
+            (if (= n 0)
+                ()
+                (use count-bound a (- n 1) x))))    ; induction step
+
+(defn count-byte
+  :rgn  (r)
+  :in   ((a (& r (arr u8))) (x u8))
+  :out  (c u64)
+  :eff  ()
+  :post (= c (count a (len a) x))
+  :body
+  (do (unfold (count a 0 x))
+      (loop ((i (the u64 0)) (acc (the u64 0)))
+        :inv (and (<= i (len a)) (= acc (count a i x)))
+        :dec ((- (len a) i))
+        (if (= i (len a))
+            acc
+            (do (use count-bound a i x)             ; acc <= i < len, so acc+1 does not overflow
+                (unfold (count a (+ i 1) x))
+                (recur (+ i 1)
+                       (if (= (get a i) x) (+ acc 1) acc)))))))
+~~~
+
+Without `use count-bound`, `(prove count-byte)` returns `W-PROOF-UNPROVED` of kind `overflow` on the node
+`(+ acc 1)` with the goal `(<= acc 18446744073709551614)`. The lemma here is not decoration: without it, the absence of overflow cannot be proved.
+
+### 10.2. A resource, an arena and errors
+
+~~~lisp
+(defn count-lines
+  :rgn  (p)
+  :in   ((path (& p str)))
+  :out  (n u64)
+  :eff  (fs heap (err io-error) (err oom))
+  :body
+  (region r                                         ; removes (alloc r), adds heap
+    (let ((f (fs-open path)))                       ; f : file, linear
+      (let ((data (try (borrow! f fb ((rgn fs-read-all r _) fb))
+                    (catch (e io-error) (do (fs-close f) (raise e)))
+                    (catch (e oom)      (do (fs-close f) (raise e))))))
+        (do (fs-close f)                            ; f is used exactly once on each path
+            (count-byte data 10))))))               ; u64 leaves the region, data does not
+~~~
+
+The signatures of the functions used are all one needs to know to read this code:
+
+~~~lisp
+(deftype io-error :body (struct (code i32)))
+(deftype file :tag "fd" :univ lin :body (struct (fd i32)))
+(extern fs-open     :rgn (p)   :in ((path (& p str)))            :out (f file)            :eff (fs (err io-error)))
+(extern fs-read-all :rgn (r b) :in ((f (&! b file)))             :out (d (& r (arr u8)))  :eff (fs (alloc r) (err io-error) (err oom)))
+(extern fs-close               :in ((f file))                    :out (u unit)            :eff (fs))
+~~~
+
+Remove any `catch` and you get `E-LIN-ESCAPE` on `fs-read-all` with a ready `wrap` edit.
+
+### 10.3. Bare metal: sending a byte to a UART
+
+~~~lisp
+(deftype uart :tag "ns16550" :body (struct (thr u8) (ier u8) (fcr u8) (lcr u8) (mcr u8) (lsr u8)))
+
+(defn uart-putc
+  :rgn  (d)
+  :in   ((u (&! d uart)) (c u8))
+  :out  (u2 (&! d uart))
+  :eff  ((mmio d) div)                              ; wait for readiness with no upper bound
+  :body
+  (loop ((u u))
+    (if (= (bit-and (mmio-load (. u lsr)) 32) 0)
+        (recur u)
+        (do (mmio-store (. u thr) c) u))))
+~~~
+
+Neither `heap` nor `alloc` is in the type: the function needs no allocator. `div` states honestly that the loop
+may not end; `:dec` would require an attempt counter and `(err timeout)`.
+
+### 10.4. An editing session
+
+The agent wrote `clamp` without a precondition:
+
+~~~lisp
+(define (defn clamp :in ((x i64) (lo i64) (hi i64)) :out (r i64) :eff ()
+          :post (and (<= lo r) (<= r hi))
+          :body (if (< x lo) lo (if (> x hi) hi x))))
+; => (result :hash #9c1fk2 :status checked :diags ())
+(prove $)
+; => (proof :hash #9c1fk2 :status unverified :obligations 1 :proved 0
+;      :diags ((diag :code W-PROOF-UNPROVED … :kind post :goal (and (<= lo r) (<= r hi)) …)))
+~~~
+
+The postcondition does not follow: when `lo > hi` it is false. The agent adds a precondition, proves and publishes:
+
+~~~lisp
+(set-field (@ #9c1fk2) :pre (<= lo hi))
+; => (result :hash #4hd7pa :status checked :was #9c1fk2 :diags ())
+(prove $)
+; => (proof :hash #4hd7pa :status verified :obligations 1 :proved 1 :diags ())
+(bind clamp #4hd7pa)
+; => (bound clamp #4hd7pa)
+~~~
+
+After that, edits go by name and are protected from races by the base version:
+
+~~~lisp
+(tx :base #4hd7pa (replace (@ clamp :body 2) lo))
+; => (result :hash #… :status checked :was #4hd7pa :bound (clamp) :diags ())
+~~~
+
+The agent neither wrote nor counted a single parenthesis outside the small argument subtrees.
+
+---
+
+## 11. Contested decisions and alternatives
+
+**1. "A syntax error is impossible" holds only at the store level.** The model still emits the
+argument of an operation (`tree`) as serialized text and can fail to close a bracket. Operations
+keep fragments small and the error local. Only grammar-constrained decoding (the grammar is small
+enough for that) or passing trees as nested JSON arrays in tool calls removes the problem fully.
+The alternative is text as the primary representation, with a formatter. It is simpler for people
+and for existing tools, but it loses node addressability.
+
+**2. The proof format is the riskiest part.** The choice: certificates for a decidable fragment
+plus explicit steps. Alternatives:
+- *SMT with triggers, as in Dafny/F**: much less to write, but checking is unstable (timeouts, "broke after an unrelated edit"), and the trusted base is the whole solver. For an agent, instability is worse than verbosity.
+- *Dependent types and proof terms, as in Lean*: the kernel is smaller and more expressive (here the proof obligation generator goes into the kernel, which is thousands of lines, not hundreds), but proofs about programs with memory and effects become heavy, and the language stops being small.
+- Open question: is a fragment without nonlinear arithmetic and bit vectors enough? Library lemmas for multiplication and a separate certifiable procedure for bit operations will probably be needed.
+
+**3. "Proofs instead of tests" is not complete.** A proof guarantees conformance to the
+specification, but not that the specification says what was intended. I recommend adding a field
+`:examples`: concrete input/output pairs, evaluated during checking. This tests the contract, not
+the code. Besides, `extern` and the code generator stay unproven; a verified compiler in the
+spirit of CompCert is a separate project.
+
+**4. Linear types, not affine.** Linearity forbids forgetting to close a resource and needs no
+implicit destructors, but it makes code verbose and conflicts with errors (the rule
+`E-LIN-ESCAPE`, the manual `catch` in 10.2). The Rust alternative is affine types with `Drop`:
+shorter, but code appears that is not in the tree. A compromise is the form
+`(defer x cleanup body)`, which writes the cleanup explicitly once for all paths; it is worth
+adding if 10.2 turns out to be typical.
+
+**5. Overflow is a proof obligation by default.** Every `+` needs a proof. This is the main
+source of proof load in ordinary code. Alternatives: checked arithmetic with `(err overflow)` by
+default, or wrapping by default. The strict option was chosen, because for a machine author adding
+`use` is cheaper than for a human, and silent overflow is a classic hole.
+
+**6. Effects are labels without handlers.** Algebraic effects (Koka, Effekt) would give dependency
+injection, generators and async through one mechanism, but they need continuations and fit poorly
+with linearity and bare metal. The alternative from the other side is capability values, as in
+Austral: an effect is a linear argument. It is even simpler, but it clutters signatures and cannot
+express `div`/`admit`.
+Since there are no handlers, there is no built-in concurrency either; linearity leaves room for it (passing ownership between tasks), but it is not designed.
+
+**7. No closures and no type classes.** Both are hidden mechanics (environment capture, instance
+lookup). The cost is explicit environment structs and explicit dictionaries; higher-order
+functions become clumsy. If this gets in the way, closures should come back first, living in a
+region: `(-> r (T…) T eff)`.
+
+**8. Regions are explicit in signatures.** ML Kit infers them fully, but then the type of a
+function depends on its body, and locality is lost. The choice: inference inside the body,
+explicitness at the boundary. A known weakness of arenas is that long-lived regions accumulate
+garbage; the remedy is `own` for data with an individual lifetime.
+
+**9. Hash of the expanded core, names outside the hash, structural types.** Consequences: two
+agents that wrote the same function independently get one hash (good), but two types that
+*happen to match* also become one type (hence `:tag`). An edit of a macro does not change code
+already expanded; an explicit operation to re-expand dependents is needed. Printing error messages
+needs a reverse mapping from hashes to names, and one hash can have several names.
+
+**10. Hot swapping only through `slot`.** SBCL lets you redefine anything; here that contradicts
+immutability and locality, so mutability is gathered in declared points with the effect `dyn`.
+This is in essence global state, even if visible in types; it is the only departure from the
+point "no global state". Replacing the data structure of live objects is not solved at all.
+
+**11. "Fits in the context" applies to the language, not the library.** The core is small, but the
+standard library will not be. The bet is that the agent does not remember the library but queries
+it through `find` by signature; contracts make such a search precise. Without training examples
+the model will know the rules but not the idioms; a short set of canonical patterns (like
+section 10) is still needed in the context.
+
+**12. Totality by default.** Requiring `:dec` for every recursion and loop is costly for server
+loops and for waiting on devices (10.3). The alternative is `div` by default and totality only
+for logic. The strict option was chosen: `div` in a type is a useful signal, and adding it is
+cheap.
+
+---
+
+## 12. Status and plans
+
+### What there is
+
+- **The Rust implementation** (`src/`, see README.md) is the reference: the content-addressed store, tree
+  edits, checking of types, effects, linearity and regions, proofs, and compilation (Cranelift) for the machine
+  it runs on.
+- **`kic`** (`examples/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
+  recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
+  AArch64 and RISC-V (RV64) and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
+  byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eight system calls `os-*`.
+- The language already has device access (`mmio-load`, `mmio-store`, the effect `(mmio r)`; example 10.3
+  sends a byte to a UART without an OS), function values, macros, errors and regions.
+
+### What the language still lacks
+
+1. **A bare-metal target in `kic`.** Start-up code (stack, memory, load address), an image for qemu `virt`
+   (RISC-V, AArch64), then for boards; the I/O of the program through drivers written in Ki instead of `os-*`.
+2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
+   its fixed tables (hence its limits: 1024 functions, 20 function types, 2 MiB of text). A program that grows
+   for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
+   calls, taken from the store by hash (section 2: callers depend only on the signature). Together with this:
+   the store and the tree edits (`publish`, `replace`, `rename`, …), which exist only in Rust today, in Ki;
+   compiling into memory and calling the result; replacing a function at run time (`slot`, section 9).
+3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
+   code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.
+4. **Long-lived data.** A region is freed as a whole when it ends; long-running programs need growable arrays
+   and buffers, maps, string building, and a way to free what is no longer used.
+5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
+   sockets — enough to write a server or a utility on Linux and so to try the language on real work.
+
+The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),
+the network stack, snapshots of the world, journals and the agent loop belong there.

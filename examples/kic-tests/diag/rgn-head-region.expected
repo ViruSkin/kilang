@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-NOT-A-VALUE
+            :severity error
+            :line 2
+            :column 101
+            :msg "q is not a value")))

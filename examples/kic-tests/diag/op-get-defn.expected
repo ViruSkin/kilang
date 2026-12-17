@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-OP-ADDR
+            :severity error
+            :line 1
+            :column 1
+            :msg "an address looks like (@ root step...)")))

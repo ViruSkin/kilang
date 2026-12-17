@@ -1,0 +1,2 @@
+(publish (deftype p :body (struct (a u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((u (p 1)) (v (p 2))) (if (< u v) 1 2))))

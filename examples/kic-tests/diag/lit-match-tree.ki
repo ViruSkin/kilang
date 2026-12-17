@@ -1,0 +1,3 @@
+(publish (deftype op :body (enum (none) (some u64))))
+(publish (defn f :in () :out (r tree) :eff () :body (match (op.some 1) ((op.some a) 0) (op.none 1))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

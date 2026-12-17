@@ -1,0 +1,2 @@
+(publish (deftype st :body (struct (mem (arr never)) (n u64))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

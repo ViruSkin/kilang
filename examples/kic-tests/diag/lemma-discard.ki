@@ -1,0 +1,4 @@
+(publish (defspec cnt :in ((n int)) :out (c int) :pre (<= 0 n) :dec (n) :body (if (= n 0) 0 (+ 1 (cnt (- n 1))))))
+(publish (defn g :in ((n u64)) :out (r u64) :eff () :body (+ n 1)))
+(publish (deflemma lu :in ((n int)) :pre (<= 0 n) :post (>= (cnt n) 0) :dec (n) :body (do (unfold (cnt n)) (= n 0) (if (= n 0) () (use lu (- n 1))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 1))

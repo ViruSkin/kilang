@@ -1,0 +1,2 @@
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defn kic-main :in () :out (code u64) :eff (io heap (err oom) div) :body (let ((x (+ 1 2))) 0)))

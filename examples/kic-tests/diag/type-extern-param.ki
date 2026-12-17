@@ -1,0 +1,3 @@
+(publish (extern ex :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defn f :in ((x ex)) :out (r u64) :eff () :body 4))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

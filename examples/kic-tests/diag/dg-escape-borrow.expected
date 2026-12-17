@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-RGN-ESCAPE
+            :severity error
+            :line 19
+            :column 164
+            :msg "the result refers to the borrow of a, which ends here")))

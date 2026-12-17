@@ -1,0 +1,35 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defmacro rev-acc
+  :doc "The elements of xs in the other order, before those of acc."
+  :in ((xs (syn expr)) (acc (syn expr)))
+  :out (syn expr)
+  :body (if (= (len xs) 0) acc (rev-acc (drop xs 1) (quasi ((unq (at xs 0)) (unq* acc)))))))
+(publish (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-acc xs (quasi ()))))
+(publish (defn total
+  :doc "The sum of the numbers in the list xs: a function over trees, which a macro calls."
+  :in ((xs tree)) :out (n u64) :eff (div expand)
+  :body (if (= (len xs) 0) 0 (+ (num (at xs 0)) (total (drop xs 1))))))
+(publish (defmacro sum-const :in ((xs (syn list expr))) :out (syn expr) :body (quasi (the u64 (unq (total xs))))))
+(publish (defmacro seconds
+  :in ((ps (syn expr)))
+  :out (syn expr)
+  :body (if (= (len ps) 0) (quasi (the u64 0)) (quasi (+ (unq (at (at ps 0) 1)) (unq (seconds (drop ps 1))))))))
+(publish (defmacro pairs
+  :doc "(pairs (a 1) (b 2) ...) gives (+ 1 (+ 2 ... 0)), the second of each pair, made by recursion on a list built on the way."
+  :in ((ps (syn list expr)))
+  :out (syn expr)
+  :body (let ((n (len ps)))
+          (if (= n 0) (quasi (the u64 0)) (quasi (+ (unq (at (at ps 0) 1)) (unq (seconds (drop ps 1)))))))))
+(publish (defmacro sum3 :in ((xs (syn list expr))) :out (syn expr) :body (quasi (+ (unq (at xs 0)) (+ (unq (at xs 1)) (unq (at xs 2)))))))
+(publish (defmacro tri :in ((a (syn expr))) :out (syn expr) :body (sum3 (quasi ((unq a) 10 20)))))
+(publish (defn tri-fn :doc "A function calls the macro sum3 as a function over trees." :in ((a tree)) :out (r tree) :eff (div expand) :body (sum3 (quasi ((unq a) 1 2)))))
+(publish (defmacro tri2 :in ((a (syn expr))) :out (syn expr) :body (tri-fn a)))
+(publish (defn kic-main :in () :out (code u64) :eff ()
+  :body (+ (tri2 (the u64 3)) (+ (tri (the u64 4)) (+ (rev 3 10 -) (+ (sum-const 1 2 3 4) (pairs (a 5) (b 6) (c (the u64 7)))))))))

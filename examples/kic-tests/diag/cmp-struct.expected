@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 2
+            :column 94
+            :msg "operator < needs numbers"
+            :expected "numeric type"
+            :found p)))

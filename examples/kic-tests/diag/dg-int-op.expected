@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 10
+            :column 60
+            :msg "operator bit-and needs numbers"
+            :expected "integer type"
+            :found f64)))

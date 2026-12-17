@@ -1,0 +1,11 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (deftype w :body (struct (a u16) (b u8) (c f32) (d f64) (e u8))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (mod (let ((v (w 60000 7 (the f32 2.5) 1.25 9))) (do (borrow! v q (do (set! (. q a) 513) (set! (. q c) (the f32 4.5)) (set! (. q d) 8.5))) (match v ((w a b c d e) (+ (cast u64 a) (+ (cast u64 b) (+ (cast u64 c) (+ (cast u64 d) (cast u64 e))))))))) 251)))

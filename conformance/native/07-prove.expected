@@ -1,0 +1,708 @@
+(result :hash #w2dcvndwxr :status checked :bound (io-error) :diags ())
+(result :hash #64b62sbj45 :status checked :bound (file) :diags ())
+(result :hash #npseane2xg :status checked :bound (fs-open) :diags ())
+(result :hash #zzj7r2tt2v :status checked :bound (fs-read-all) :diags ())
+(result :hash #z2nnboxgfz :status checked :bound (fs-close) :diags ())
+(result :hash #baxxul47cy :status checked :bound (count) :diags ())
+(result :hash #ddp723sayy :status checked :bound (count-bound) :diags ())
+(result :hash #5caom3v3db :status checked :bound (count-byte) :diags ())
+(result :hash #7xwxd5ldng :status checked :bound (count-lines) :diags ())
+(result :hash #5lkyttm5yq :status checked :bound (uart) :diags ())
+(result :hash #2a4nio36bt :status checked :bound (uart-putc) :diags ())
+(result :hash #jmk6ttl5ut :status checked :bound (clamp) :diags ())
+(proof :hash #jmk6ttl5ut :status verified :obligations 1 :proved 1 :diags ())
+(proof :hash #baxxul47cy :status verified :obligations 1 :proved 1 :diags ())
+(proof :hash #ddp723sayy :status verified :obligations 4 :proved 4 :diags ())
+(proof :hash #5caom3v3db :status verified :obligations 10 :proved 10 :diags ())
+(proof :hash #7xwxd5ldng :status verified :obligations 0 :proved 0 :diags ())
+(proof :hash #2a4nio36bt :status verified :obligations 0 :proved 0 :diags ())
+(ir "function u0:0(i64, i64, i8) -> i64 system_v {\n    ss0 = explicit_slot 16, align = 8\n\nblock0(v0: i64, v1: i64, v2: i8):\n    v3 = stack_addr.i64 ss0\n    v4 = load.i64 v1\n    store v4, v3\n    v5 = load.i64 v1+8\n    store v5, v3+8\n    v6 = iconst.i64 0\n    v7 = iconst.i64 0\n    jump block1(v6, v7, v2)  ; v6 = 0, v7 = 0\n\nblock1(v8: i64, v34: i64, v35: i8):\n    v13 -> v8\n    v12 -> v34\n    v27 -> v34\n    v31 -> v34\n    v33 -> v34\n    v24 -> v35\n    v36 -> v35\n    v9 = load.i64 v3+8\n    v10 = icmp eq v8, v9\n    v11 = iconst.i64 0\n    brif v10, block2, block3\n\nblock2:\n    jump block4\n\nblock3:\n    v14 = iconst.i64 1\n    v15 = iadd.i64 v13, v14  ; v14 = 1\n    v16 = icmp ult v15, v13\n    v17 = load.i64 v3+8\n    v18 = icmp.i64 uge v13, v17\n    v19 = load.i64 v3\n    v20 = iconst.i64 1\n    v21 = imul.i64 v13, v20  ; v20 = 1\n    v22 = iadd v19, v21\n    v23 = load.i8 v22\n    v25 = icmp eq v23, v24\n    v26 = iconst.i64 0\n    brif v25, block5, block6\n\nblock5:\n    v28 = iconst.i64 1\n    v29 = iadd.i64 v27, v28  ; v28 = 1\n    v30 = icmp ult v29, v27\n    jump block7(v29)\n\nblock6:\n    jump block7(v31)\n\nblock7(v32: i64):\n    jump block1(v15, v32, v36)\n\nblock8:\n    trap user2\n\nblock4:\n    return v33\n}\n")
+(result :hash #cw2ku3kl7s :status checked :diags ())
+(proof
+  :hash #cw2ku3kl7s
+  :status unverified
+  :obligations 9
+  :proved 8
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #cw2ku3kl7s :body 2 6 3 2 2 2)
+            :msg "cannot prove: + does not overflow u64"
+            :kind overflow
+            :goal (and (<= 0 (+ acc 1)) (<= acc 18446744073709551614))
+            :known ((= (count a 0 x) v'7)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 acc)
+                     (<= acc 18446744073709551615)
+                     (and (<= i (len a)) (= acc (count a i x)))
+                     (<= 0 (len a))
+                     (<= 0 (len a))
+                     (or (<= (+ i 1) (len a)) (<= (+ (len a) 1) i))
+                     (= (count a (+ i 1) x) v'14)
+                     (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                     (<= 0 (len a))
+                     (and (<= 0 i) (<= (+ i 1) (len a)))
+                     (<= 0 (get a i))
+                     (<= (get a i) 255)
+                     (= (get a i) x))
+            :checked-at-run-time true)))
+(result :hash #pjeychd54g :status checked :diags ())
+(proof
+  :hash #pjeychd54g
+  :status unverified
+  :obligations 9
+  :proved 8
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #pjeychd54g :body 2 6 3 3)
+            :msg "cannot prove: the loop invariant holds for the next iteration"
+            :kind inv-step
+            :goal (and (<= (+ i 1) (len a)) (= v'12 (count a (+ i 1) x)))
+            :known ((= v'7 0)
+                     (= (count a 0 x) v'7)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 acc)
+                     (<= acc 18446744073709551615)
+                     (and (<= i (len a)) (= acc (count a i x)))
+                     (<= 0 (len a))
+                     (<= 0 (len a))
+                     (or (<= (+ i 1) (len a)) (<= (+ (len a) 1) i))
+                     (and (<= 0 (count a i x)) (<= (count a i x) i))
+                     (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                     (<= 0 (len a))
+                     (and (<= 0 i) (<= (+ i 1) (len a)))
+                     (<= 0 (get a i))
+                     (<= (get a i) 255)))))
+(result :hash #tk2pkwebi7 :status checked :diags ())
+(proof
+  :hash #tk2pkwebi7
+  :status unverified
+  :obligations 9
+  :proved 8
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #tk2pkwebi7 :body 2)
+            :msg "cannot prove: the loop invariant holds on entry"
+            :kind inv-init
+            :goal (and (<= 0 (len a)) (= 0 (count a 0 x)))
+            :known ((<= 0 (len a))
+                     (<= 0 (len a))
+                     (<= (len a) 18446744073709551615)
+                     (<= 0 x)
+                     (<= x 255)))))
+(result :hash #mpvsjl6d4y :status checked :diags ())
+(proof
+  :hash #mpvsjl6d4y
+  :status unverified
+  :obligations 10
+  :proved 8
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #mpvsjl6d4y :body 2)
+            :msg "cannot prove: the loop invariant holds on entry"
+            :kind inv-init
+            :goal (and (<= 1 (len a)) (= 0 (count a 0 x)))
+            :known ((<= 0 (len a))
+                     (<= 0 (len a))
+                     (<= (len a) 18446744073709551615)
+                     (<= 0 x)
+                     (<= x 255)
+                     (= v'7 0)
+                     (= (count a 0 x) v'7)))
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #mpvsjl6d4y :body 2 6 3 3)
+             :msg "cannot prove: the loop invariant holds for the next iteration"
+             :kind inv-step
+             :goal (and (<= (+ i 2) (len a)) (= v'15 (count a (+ i 1) x)))
+             :known ((= (count a 0 x) v'7)
+                      (<= 0 i)
+                      (<= i 18446744073709551615)
+                      (<= 0 acc)
+                      (<= acc 18446744073709551615)
+                      (and (<= (+ i 1) (len a)) (= acc (count a i x)))
+                      (<= 0 (len a))
+                      (<= 0 (len a))
+                      (or (<= (+ i 1) (len a)) (<= (+ (len a) 1) i))
+                      (and (<= 0 (count a i x)) (<= (count a i x) i))
+                      (= (count a (+ i 1) x) v'14)
+                      (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                      (<= 0 (len a))
+                      (and (<= 0 i) (<= (+ i 1) (len a)))
+                      (<= 0 (get a i))
+                      (<= (get a i) 255)))))
+(result :hash #ovsg4hwniq :status checked :diags ())
+(proof
+  :hash #ovsg4hwniq
+  :status unverified
+  :obligations 10
+  :proved 9
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #ovsg4hwniq :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= acc (+ (count a (len a) x) 1))
+            :known ((<= 0 (len a))
+                     (<= 0 (len a))
+                     (<= (len a) 18446744073709551615)
+                     (<= 0 x)
+                     (<= x 255)
+                     (= v'7 0)
+                     (= (count a 0 x) v'7)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 acc)
+                     (<= acc 18446744073709551615)
+                     (and (<= i (len a)) (= acc (count a i x)))
+                     (<= 0 (len a))
+                     (<= 0 (len a))
+                     (= i (len a))
+                     (<= 0 (len a))))))
+(result :hash #adsesspcge :status checked :diags ())
+(proof
+  :hash #adsesspcge
+  :status unverified
+  :obligations 10
+  :proved 9
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #adsesspcge :body 2 6 3 3)
+            :msg "cannot prove: the loop measure decreases"
+            :kind dec
+            :goal false
+            :known ())))
+(result :hash #a62ws5chsg :status checked :diags ())
+(proof
+  :hash #a62ws5chsg
+  :status unverified
+  :obligations 10
+  :proved 9
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #a62ws5chsg :body 2 6 3 3)
+            :msg "cannot prove: the loop invariant holds for the next iteration"
+            :kind inv-step
+            :goal (and (<= (+ i 1) (len a)) (= v'15 (count a (+ i 1) x)))
+            :known ((= (count a 0 x) v'7)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 acc)
+                     (<= acc 18446744073709551615)
+                     (and (<= i (len a)) (= acc (count a i x)))
+                     (<= 0 (len a))
+                     (<= 0 (len a))
+                     (or (<= (+ i 1) (len a)) (<= (+ (len a) 1) i))
+                     (and (<= 0 (count a i x)) (<= (count a i x) i))
+                     (= (count a (+ i 1) x) v'14)
+                     (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                     (<= 0 (len a))
+                     (and (<= 0 i) (<= (+ i 1) (len a)))
+                     (<= 0 (get a i))
+                     (<= (get a i) 255)))))
+(result :hash #ro4tuftjd2 :status checked :diags ())
+(proof
+  :hash #ro4tuftjd2
+  :status unverified
+  :obligations 10
+  :proved 6
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #ro4tuftjd2 :body 2 6 3 2)
+            :msg "cannot prove: the precondition of count"
+            :kind unfold-pre
+            :goal (and (<= 0 (+ i 1)) (<= (+ i 1) (len a)))
+            :known ((<= 0 (len a))
+                     (<= 0 (len a))
+                     (<= (len a) 18446744073709551615)
+                     (<= 0 x)
+                     (<= x 255)
+                     (= v'7 0)
+                     (= (count a 0 x) v'7)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 acc)
+                     (<= acc 18446744073709551615)
+                     (and (<= i (len a)) (= acc (count a i x)))
+                     (<= 0 (len a))
+                     (<= 0 (len a))
+                     (<= i (len a))
+                     (and (<= 0 (count a i x)) (<= (count a i x) i))))
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #ro4tuftjd2 :body 2 6 3 3 1)
+             :msg "cannot prove: + does not overflow u64"
+             :kind overflow
+             :goal (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+             :known ((<= 0 (len a))
+                      (<= 0 (len a))
+                      (<= (len a) 18446744073709551615)
+                      (<= 0 x)
+                      (<= x 255)
+                      (= v'7 0)
+                      (= (count a 0 x) v'7)
+                      (<= 0 i)
+                      (<= i 18446744073709551615)
+                      (<= 0 acc)
+                      (<= acc 18446744073709551615)
+                      (and (<= i (len a)) (= acc (count a i x)))
+                      (<= 0 (len a))
+                      (<= 0 (len a))
+                      (<= i (len a))
+                      (and (<= 0 (count a i x)) (<= (count a i x) i)))
+             :checked-at-run-time true)
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #ro4tuftjd2 :body 2 6 3 3 2 1 1)
+             :msg "cannot prove: the index is within the array"
+             :kind bounds
+             :goal (and (<= 0 i) (<= (+ i 1) (len a)))
+             :known ((<= (len a) 18446744073709551615)
+                      (<= 0 x)
+                      (<= x 255)
+                      (= v'7 0)
+                      (= (count a 0 x) v'7)
+                      (<= 0 i)
+                      (<= i 18446744073709551615)
+                      (<= 0 acc)
+                      (<= acc 18446744073709551615)
+                      (and (<= i (len a)) (= acc (count a i x)))
+                      (<= 0 (len a))
+                      (<= 0 (len a))
+                      (<= i (len a))
+                      (and (<= 0 (count a i x)) (<= (count a i x) i))
+                      (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                      (<= 0 (len a)))
+             :checked-at-run-time true)
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #ro4tuftjd2 :body 2 6 3 3)
+             :msg "cannot prove: the loop invariant holds for the next iteration"
+             :kind inv-step
+             :goal (and (<= (+ i 1) (len a)) (= v'12 (count a (+ i 1) x)))
+             :known ((= v'7 0)
+                      (= (count a 0 x) v'7)
+                      (<= 0 i)
+                      (<= i 18446744073709551615)
+                      (<= 0 acc)
+                      (<= acc 18446744073709551615)
+                      (and (<= i (len a)) (= acc (count a i x)))
+                      (<= 0 (len a))
+                      (<= 0 (len a))
+                      (<= i (len a))
+                      (and (<= 0 (count a i x)) (<= (count a i x) i))
+                      (and (<= 0 (+ i 1)) (<= i 18446744073709551614))
+                      (<= 0 (len a))
+                      (and (<= 0 i) (<= (+ i 1) (len a)))
+                      (<= 0 (get a i))
+                      (<= (get a i) 255)))))
+(result :hash #c3axs3bnex :status checked :diags ())
+(proof
+  :hash #c3axs3bnex
+  :status unverified
+  :obligations 11
+  :proved 10
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #c3axs3bnex :body 2 6 3 1)
+            :msg "cannot prove: the assertion"
+            :kind assert
+            :goal false
+            :known ())))
+(result :hash #hncqlvcrwj :status checked :diags ())
+(proof
+  :hash #hncqlvcrwj
+  :status unverified
+  :obligations 11
+  :proved 10
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #hncqlvcrwj :body 1)
+            :msg "cannot prove: the assertion"
+            :kind assert
+            :goal false
+            :known ())))
+(result :hash #l6broq4xad :status checked :diags ())
+(proof
+  :hash #l6broq4xad
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #l6broq4xad :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (and (<= lo v'4) (<= v'4 hi))
+            :known ((<= 0 (+ x 9223372036854775808))
+                     (<= x 9223372036854775807)
+                     (<= 0 (+ lo 9223372036854775808))
+                     (<= lo 9223372036854775807)
+                     (<= 0 (+ hi 9223372036854775808))
+                     (<= hi 9223372036854775807)
+                     (or
+                       (and (<= (+ x 1) lo) (= v'4 lo))
+                       (and
+                         (<= lo x)
+                         (or (and (<= (+ hi 1) x) (= v'3 hi)) (and (<= x hi) (= v'3 x)))
+                         (= v'4 v'3)))))))
+(result :hash #scv66b76hv :status checked :diags ())
+(proof
+  :hash #scv66b76hv
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #scv66b76hv :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (and (<= lo v'4) (<= (+ v'4 1) hi))
+            :known ((<= 0 (+ x 9223372036854775808))
+                     (<= x 9223372036854775807)
+                     (<= 0 (+ lo 9223372036854775808))
+                     (<= lo 9223372036854775807)
+                     (<= 0 (+ hi 9223372036854775808))
+                     (<= hi 9223372036854775807)
+                     (<= lo hi)
+                     (or
+                       (and (<= (+ x 1) lo) (= v'4 lo))
+                       (and
+                         (<= lo x)
+                         (or (and (<= (+ hi 1) x) (= v'3 hi)) (and (<= x hi) (= v'3 x)))
+                         (= v'4 v'3)))))))
+(result :hash #dvcbiw5gjm :status checked :diags ())
+(proof
+  :hash #dvcbiw5gjm
+  :status unverified
+  :obligations 4
+  :proved 3
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #dvcbiw5gjm :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (<= (+ (count a n x) 1) n)
+            :known ((<= 0 x)
+                     (<= x 255)
+                     (and (<= 0 n) (<= n (len a)))
+                     (= (count a n x) v'8)
+                     (or
+                       (and (= n 0) (= v'9 0))
+                       (and
+                         (or (<= (+ n 1) 0) (<= 1 n))
+                         (<= (+ (count a (+ n -1) x) 2) n)
+                         (= v'9 0)))))))
+(result :hash #swakfciqpi :status checked :diags ())
+(proof
+  :hash #swakfciqpi
+  :status unverified
+  :obligations 2
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #swakfciqpi :body)
+            :msg "cannot prove: the measure decreases in the inductive step"
+            :kind dec
+            :goal false
+            :known ())
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #swakfciqpi :post)
+             :msg "cannot prove: the postcondition"
+             :kind post
+             :goal false
+             :known ())))
+(result
+  :hash #kuthtqtwio
+  :status draft
+  :diags ((diag
+            :code E-TERM-NO-DEC
+            :severity error
+            :at (@ #kuthtqtwio :body)
+            :msg "a lemma that uses itself needs a :dec measure"
+            :fixes ((fix :effect "add a measure" :ops ((set-field (@ #kuthtqtwio) :dec ((hole)))))))))
+(proof
+  :hash #kuthtqtwio
+  :status unverified
+  :obligations 0
+  :proved 0
+  :diags ((diag
+            :code E-PROOF-DRAFT
+            :severity error
+            :msg "a draft cannot be verified; fix its errors and fill its holes first")))
+(result :hash #xphhubhspz :status checked :diags ())
+(proof
+  :hash #xphhubhspz
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #xphhubhspz :body 2)
+            :msg "cannot prove: the measure decreases on the recursive call"
+            :kind dec
+            :goal false
+            :known ())))
+(result
+  :hash #xc3yjfwlh2
+  :status draft
+  :diags ((diag
+            :code E-PROOF-UNFOLD
+            :severity error
+            :at (@ #xc3yjfwlh2 :body 1 1)
+            :msg "unfold needs a call of a defspec function"
+            :expected "(unfold (spec-function args...))")
+           (diag
+             :code E-NAME-UNBOUND
+             :severity error
+             :at (@ #xc3yjfwlh2 :body 1 1 0)
+             :msg "unknown name loopy"
+             :found loopy)))
+(proof
+  :hash #xc3yjfwlh2
+  :status unverified
+  :obligations 0
+  :proved 0
+  :diags ((diag
+            :code E-PROOF-DRAFT
+            :severity error
+            :msg "a draft cannot be verified; fix its errors and fill its holes first")))
+(result :hash #s6qgwkuuiz :status checked :diags ())
+(proof
+  :hash #s6qgwkuuiz
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #s6qgwkuuiz :body)
+            :msg "cannot prove: + does not overflow u8"
+            :kind overflow
+            :goal (and (<= 0 (+ x 1)) (<= x 254))
+            :known ((<= 0 x) (<= x 255))
+            :checked-at-run-time true)))
+(result :hash #37gk5mcnkt :status checked :diags ())
+(proof :hash #37gk5mcnkt :status verified :obligations 2 :proved 2 :diags ())
+(result :hash #ouwgw6yhef :status checked :diags ())
+(proof :hash #ouwgw6yhef :status verified :obligations 4 :proved 4 :diags ())
+(result :hash #toaflx744h :status checked :diags ())
+(proof
+  :hash #toaflx744h
+  :status unverified
+  :obligations 3
+  :proved 2
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #toaflx744h :body 1)
+            :msg "cannot prove: + does not overflow u64"
+            :kind overflow
+            :goal (and (<= 0 (+ lo hi)) (<= (+ lo hi) 18446744073709551615))
+            :known ((<= 0 lo)
+                     (<= lo 18446744073709551615)
+                     (<= 0 hi)
+                     (<= hi 18446744073709551615)
+                     (<= lo hi))
+            :checked-at-run-time true)))
+(result :hash #4ulnzzzb2u :status checked :diags ())
+(proof
+  :hash #4ulnzzzb2u
+  :status unverified
+  :obligations 1
+  :proved 1
+  :diags ((diag :code W-PROOF-ADMIT :severity warning :msg "the proof relies on admit")))
+(result :hash #souykvngpb :status checked :diags ())
+(proof
+  :hash #souykvngpb
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #souykvngpb :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (= x x) 1)
+            :known ((<= 0 (= x x)) (<= (= x x) 1)))))
+(result :hash #jjb2dmm7u4 :status checked :diags ())
+(proof :hash #jjb2dmm7u4 :status verified :obligations 1 :proved 1 :diags ())
+(result :hash #3ksb7yfie3 :status checked :diags ())
+(proof
+  :hash #3ksb7yfie3
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #3ksb7yfie3 :body)
+            :msg "cannot prove: the divisor is not zero and the quotient does not overflow"
+            :kind div
+            :goal (and
+                    (or (<= (+ b 1) 0) (<= 1 b))
+                    (or (<= 0 (+ a 2147483647)) (<= (+ b 2) 0) (<= 0 b)))
+            :known ((<= 0 (+ a 2147483648))
+                     (<= a 2147483647)
+                     (<= 0 (+ b 2147483648))
+                     (<= b 2147483647))
+            :checked-at-run-time true)))
+(result :hash #4uva4spu7k :status checked :diags ())
+(proof
+  :hash #4uva4spu7k
+  :status unverified
+  :obligations 6
+  :proved 5
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #4uva4spu7k :body 2 2)
+            :msg "cannot prove: the assertion"
+            :kind assert
+            :goal false
+            :known ())))
+(result :hash #ihgea3mg36 :status checked :bound (half) :diags ())
+(result :hash #unum2td3dn :status checked :bound (use1) :diags ())
+(result :hash #2xyc7arakj :status checked :bound (use2) :diags ())
+(proof :hash #ihgea3mg36 :status verified :obligations 2 :proved 2 :diags ())
+(proof :hash #unum2td3dn :status verified :obligations 1 :proved 1 :diags ())
+(proof
+  :hash #2xyc7arakj
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #2xyc7arakj :body)
+            :msg "cannot prove: the precondition of half"
+            :kind pre
+            :goal (<= x 99)
+            :known ((<= 0 x) (<= x 255)))))
+(returned 80)
+(returned 80)
+(returned 180)
+(ir "function u0:0(i8) -> i8 system_v {\n    sig0 = (i8) -> i8 system_v\n    fn0 = colocated u0:1 sig0\n\nblock0(v0: i8):\n    v4 -> v0\n    v1 = iconst.i8 50\n    v2 = icmp ult v0, v1  ; v1 = 50\n    v3 = iconst.i8 0\n    brif v2, block1, block2\n\nblock1:\n    v5 = call fn0(v4)\n    jump block3(v5)\n\nblock2:\n    v6 = iconst.i8 0\n    jump block3(v6)  ; v6 = 0\n\nblock3(v7: i8):\n    return v7\n}\n"
+  "function u0:0(i8) -> i8 system_v {\nblock0(v0: i8):\n    v1 = iconst.i8 2\n    v2 = uextend.i64 v0\n    v3 = uextend.i64 v1  ; v1 = 2\n    v4 = imul v2, v3\n    v5 = iconst.i64 0\n    v6 = icmp slt v4, v5  ; v5 = 0\n    v7 = iconst.i64 255\n    v8 = icmp sgt v4, v7  ; v7 = 255\n    v9 = bor v6, v8\n    v10 = ireduce.i8 v4\n    return v10\n}\n")
+(ir "function u0:0(i8) -> i8 system_v {\n    sig0 = (i8) -> i8 system_v\n    fn0 = colocated u0:1 sig0\n\nblock0(v0: i8):\n    v1 = call fn0(v0)\n    return v1\n}\n"
+  "function u0:0(i8) -> i8 system_v {\n    sig0 = (i32) system_v\n    fn0 = u0:2 sig0\n\nblock0(v0: i8):\n    v1 = iconst.i8 2\n    v2 = uextend.i64 v0\n    v3 = uextend.i64 v1  ; v1 = 2\n    v4 = imul v2, v3\n    v5 = iconst.i64 0\n    v6 = icmp slt v4, v5  ; v5 = 0\n    v7 = iconst.i64 255\n    v8 = icmp sgt v4, v7  ; v7 = 255\n    v9 = bor v6, v8\n    brif v9, block1, block2\n\nblock1 cold:\n    v10 = iconst.i32 1\n    call fn0(v10)  ; v10 = 1\n    trap user1\n\nblock2:\n    v11 = ireduce.i8 v4\n    return v11\n}\n")
+(result :hash #trdcyykqib :status checked :bound (q1) :diags ())
+(proof :hash #trdcyykqib :status verified :obligations 2 :proved 2 :diags ())
+(result :hash #6y5ygbergx :status checked :diags ())
+(proof
+  :hash #6y5ygbergx
+  :status unverified
+  :obligations 2
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #6y5ygbergx :body 2)
+            :msg "cannot prove: the assertion"
+            :kind assert
+            :goal (<= 0 y)
+            :known ())
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #6y5ygbergx :post)
+             :msg "cannot prove: the postcondition"
+             :kind post
+             :goal (= (forall ((y int)) (>= y 0)) 1)
+             :known ((<= 0 (forall ((y int)) (>= y 0))) (<= (forall ((y int)) (>= y 0)) 1)))))
+(result :hash #worajz2c75 :status checked :bound (q2) :diags ())
+(proof :hash #worajz2c75 :status verified :obligations 1 :proved 1 :diags ())
+(result :hash #jh3y7spupx :status checked :diags ())
+(proof
+  :hash #jh3y7spupx
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #jh3y7spupx :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (<= (get a k) 7)
+            :known ((<= 0 (forall ((j int)) (<= (get a j) 7)))
+                     (<= (forall ((j int)) (<= (get a j) 7)) 1)
+                     (= (forall ((j int)) (<= (get a j) 7)) 1)
+                     (<= 0 (len a))))))
+(result :hash #xzr2hzxdoo :status checked :bound (q3) :diags ())
+(proof :hash #xzr2hzxdoo :status verified :obligations 1 :proved 1 :diags ())
+(result :hash #ead7bnvo6u :status checked :diags ())
+(proof
+  :hash #ead7bnvo6u
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #ead7bnvo6u :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (exists ((m int)) (> m n)) 1)
+            :known ((<= 0 (exists ((m int)) (> m n)))
+                     (<= (exists ((m int)) (> m n)) 1)
+                     true
+                     (<= 0 (exists ((m int)) (> m n)))
+                     (<= (exists ((m int)) (> m n)) 1)))))
+(result :hash #qxqw3uz3sc :status checked :bound (q4) :diags ())
+(proof :hash #qxqw3uz3sc :status verified :obligations 2 :proved 2 :diags ())
+(result :hash #7m4nrl4u4v :status checked :bound (q5) :diags ())
+(result :hash #knpbwtxijw :status checked :diags ())
+(proof
+  :hash #knpbwtxijw
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #knpbwtxijw :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (exists ((m int)) (> m (+ n 1))) 1)
+            :known ((<= 0 (exists ((m int)) (> m n)))
+                     (<= (exists ((m int)) (> m n)) 1)
+                     (= (exists ((m int)) (> m n)) 1)
+                     (<= 0 (exists ((m int)) (> m (+ n 1))))
+                     (<= (exists ((m int)) (> m (+ n 1))) 1)))))
+(proof :hash #7m4nrl4u4v :status verified :obligations 2 :proved 2 :diags ())
+(result :hash #acjfafwkd6 :status checked :bound (option) :diags ())
+(result :hash #rll3ymuiho :status checked :bound (bad) :diags ())
+(result :hash #ainctbvmbu :status checked :bound (chk) :diags ())
+(proof :hash #ainctbvmbu :status verified :obligations 1 :proved 1 :diags ())
+(result :hash #fvh7bir4km :status checked :bound (safe) :diags ())
+(proof :hash #fvh7bir4km :status verified :obligations 2 :proved 2 :diags ())
+(result :hash #mwy55krcop :status checked :bound (pick) :diags ())
+(proof :hash #mwy55krcop :status verified :obligations 1 :proved 1 :diags ())
+(result :hash #thc33cl522 :status checked :bound (sum-to) :diags ())
+(proof :hash #thc33cl522 :status verified :obligations 7 :proved 7 :diags ())
+(ir "function u0:0(i32) -> i64 system_v {\nblock0(v0: i32):\n    v1 = iconst.i32 0\n    v2 = iconst.i64 0\n    jump block1(v1, v0, v2)  ; v1 = 0, v2 = 0\n\nblock1(v3: i32, v4: i32, v25: i64):\n    v8 -> v3\n    v24 -> v4\n    v7 -> v25\n    v19 -> v25\n    v23 -> v25\n    v5 = icmp eq v3, v4\n    v6 = iconst.i64 0\n    brif v5, block2, block3\n\nblock2:\n    jump block4\n\nblock3:\n    v9 = iconst.i32 1\n    v10 = uextend.i64 v8\n    v11 = uextend.i64 v9  ; v9 = 1\n    v12 = iadd v10, v11\n    v13 = iconst.i64 0\n    v14 = icmp slt v12, v13  ; v13 = 0\n    v15 = iconst.i64 0xffff_ffff\n    v16 = icmp sgt v12, v15  ; v15 = 0xffff_ffff\n    v17 = bor v14, v16\n    v18 = ireduce.i32 v12\n    v20 = uextend.i64 v8\n    v21 = iadd.i64 v19, v20\n    v22 = icmp ult v21, v19\n    jump block1(v18, v24, v21)\n\nblock5:\n    trap user2\n\nblock4:\n    return v23\n}\n")
+(returned 4999950000)

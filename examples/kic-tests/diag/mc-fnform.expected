@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-EVAL
+            :severity error
+            :line 14
+            :column 6
+            :msg "a function the macro calls is not one an expansion computes: what it computes is made of names, integers, true, false, (), trees, values of structs and enums and references to them; it has no arrays, regions, boxes, numbers with a point, or calls through a value")))

@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-SYN
+            :severity error
+            :line 12
+            :column 9
+            :msg "expected a name for a (syn ident) parameter")))

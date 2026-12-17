@@ -1,0 +1,3 @@
+(publish (deflemma lm :in ((n int)) :pre (<= 0 n) :post (<= 0 n) :body ()))
+(publish (defn f :in () :out (r u64) :eff ((err lm)) :body 1))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 0))

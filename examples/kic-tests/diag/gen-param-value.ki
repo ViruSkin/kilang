@@ -1,0 +1,2 @@
+(publish (defn g :gen ((a val)) :in ((d a)) :out (r a) :eff () :body a))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (g (the u64 3))))

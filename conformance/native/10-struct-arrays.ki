@@ -1,0 +1,21 @@
+; A struct with arrays in it: made in a region by (new r (T ...)), reached only through its reference.
+(publish (deftype st :body (struct (mem (arr u64)) (bytes (arr u8)) (n u64))))
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (defn bump :rgn (r) :in ((c (&! r st)) (i u64)) :out (o unit) :eff () :pre (< i (len (. c mem))) :body (do (set-at (. c mem) i (+% (get (. c mem) i) 1)) (set! (. c n) (+% (deref (. c n)) 1)))))
+(publish (defn total :rgn (q) :in ((m (& q (arr u64)))) :out (o u64) :eff (div) :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len m)) s (recur (+ i 1) (+% s (get m i)))))))
+(publish (defn g :in () :out (o u64) :eff (heap div (err oom)) :body (region a (let ((m (new-arr a 4 (the u64 10)))) (let ((b (new-arr a 3 (the u8 2)))) (let ((c (new a (st m b 0)))) (do (borrow! c q (bump q 1)) (borrow! c q (bump q 1)) (borrow! c q (bump q 3)) (+ (borrow c q (total (. q mem))) (+ (* 100 (deref (. c n))) (+ (len (. c bytes)) (cast u64 (get (. c bytes) 2))))))))))))
+(run g)
+; out of bounds through a field
+(publish (defn oob :in () :out (o u64) :eff (heap (err oom)) :body (region a (let ((m (new-arr a 4 (the u64 10)))) (let ((b (new-arr a 3 (the u8 2)))) (let ((c (new a (st m b 0)))) (get (. c mem) 4)))))))
+; refused: such a struct is not a value
+(publish (defn bad1 :rgn (r) :in ((m (&! r (arr u64))) (b (&! r (arr u8)))) :out (o u64) :eff () :body (let ((c (st m b 0))) 1)))
+; refused: an array of another region
+(publish (defn bad2 :in () :out (o u64) :eff (heap (err oom)) :body (region a (region z (let ((m (new-arr a 4 (the u64 10)))) (let ((b (new-arr z 3 (the u8 2)))) (let ((c (new z (st m b 0)))) 1)))))))
+; refused: it cannot be copied out of its reference
+(publish (defn bad3 :rgn (r) :in ((c (& r st))) :out (o u64) :eff () :body (let ((v (deref c))) 1)))
+; refused: the same field borrowed uniquely twice
+(publish (defn two :rgn (q) :in ((m (&! q (arr u64))) (k (&! q (arr u64)))) :out (o u64) :eff () :body (len m)))
+(publish (defn bad4 :rgn (r) :in ((c (&! r st))) :out (o u64) :eff () :body (borrow! c cq (two (. cq mem) (. cq mem)))))
+(publish (defn bad5 :rgn (r) :in ((p (&! r pt))) :out (o u64) :eff () :body (let ((a (. p x))) (let ((b (. p x))) (do (set! a 1) (set! b 2) (deref a))))))
+; an abort ends the script, so it comes last
+(run oob)

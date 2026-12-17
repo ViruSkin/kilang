@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-MACRO-ARGS
+            :severity error
+            :line 18
+            :column 8
+            :msg "wrong number of arguments to the macro"
+            :expected 1
+            :found 2)))

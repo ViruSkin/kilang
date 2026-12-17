@@ -1,0 +1,103 @@
+(result :hash #w2dcvndwxr :status checked :bound (io-error) :diags ())
+(result :hash #trhlquk3ga :status checked :bound (fs-write) :diags ())
+(result :hash #j2tp5jdypx :status checked :bound (put-le) :diags ())
+(result :hash #yytvz77f7t :status checked :bound (write-exit) :diags ())
+(proof :hash #j2tp5jdypx :status verified :obligations 6 :proved 6 :diags ())
+(proof :hash #yytvz77f7t :status verified :obligations 23 :proved 23 :diags ())
+(returned ())
+(result :hash #rk32effmdf :status checked :diags ())
+(proof
+  :hash #rk32effmdf
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #rk32effmdf :body)
+            :msg "cannot prove: the index is within the array"
+            :kind bounds
+            :goal (and (<= 0 i) (<= (+ i 1) (len buf)))
+            :known ((<= 0 (len buf))
+                     (<= 0 (len buf))
+                     (<= (len buf) 18446744073709551615)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 (len buf)))
+            :checked-at-run-time true)))
+(result
+  :hash #c53qcn3wkp
+  :status draft
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #c53qcn3wkp :body 1)
+            :msg "set-at needs a unique borrow"
+            :expected "(&! region (arr T))")))
+(result
+  :hash #dojfnjrr4e
+  :status draft
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :at (@ #dojfnjrr4e :body 1)
+            :msg "a shared borrow cannot be reborrowed uniquely"
+            :expected "(&! region T)")))
+(result :hash #pskzncwc6l :status checked :diags ())
+(proof
+  :hash #pskzncwc6l
+  :status unverified
+  :obligations 4
+  :proved 3
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #pskzncwc6l :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= elem'2 elem'6)
+            :known ((<= 0 elem'2)
+                     (<= elem'2 255)
+                     (<= 0 (+% elem'2 1))
+                     (<= (+% elem'2 1) 255)
+                     (<= 0 elem'6)
+                     (<= elem'6 255)))))
+(result :hash #fyk3ht6emh :status checked :diags ())
+(proof
+  :hash #fyk3ht6emh
+  :status unverified
+  :obligations 4
+  :proved 3
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #fyk3ht6emh :post)
+            :msg "cannot prove: the postcondition"
+            :kind post
+            :goal (= (get buf'2 0) (get buf'8 0))
+            :known ((<= (+% (get buf'2 0) 1) 255)
+                     (<= 1 (len buf))
+                     (<= 0 (len buf))
+                     (<= 0 (len buf'6))
+                     (= (len buf) (len buf'6))
+                     (<= 0 (len buf'6))
+                     (<= (len buf'6) 18446744073709551615)
+                     (<= 0 (len buf'6))
+                     (<= 0 (len buf'8))
+                     (= (len buf'6) (len buf'8))
+                     (<= 0 (len buf'8))
+                     (<= (len buf'8) 18446744073709551615)
+                     (<= 0 (len buf'8))
+                     (<= 1 (len buf'8))
+                     (<= 0 (get buf'8 0))
+                     (<= (get buf'8 0) 255)))))
+(result :hash #2dxfayb6sb :status checked :bound (fill-sum) :diags ())
+(proof :hash #2dxfayb6sb :status verified :obligations 9 :proved 9 :diags ())
+(result :hash #2iwivbnnma :status checked :bound (fs2) :diags ())
+(returned 0)
+(returned 14)
+(returned 163)
+(result :hash #b7mhmpgpzz :status checked :bound (oob) :diags ())
+(returned 1)
+(returned 9)
+(aborted :code 2 :msg "array index out of bounds")

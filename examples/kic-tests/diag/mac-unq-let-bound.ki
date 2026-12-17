@@ -1,0 +1,2 @@
+(publish (defmacro twice :in ((x (syn expr u64))) :out (syn expr u64) :body (let ((y x)) (quasi (+ (unq y) (unq y))))))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (twice 3 4)))
