@@ -1,0 +1,15 @@
+; slice-as: bytes seen as numbers without a copy: two f32 at byte 1, a u16 written at byte 11, a u32 read. Exit 7.
+(publish (defn fsum :rgn (q) :in ((a (& q (arr f32)))) :out (s f32) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the f32 0.0))) (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((b (new-arr g 13 (the u8 0))))
+    (do
+      ; at byte 1: 1.5 and -2.25 as f32, little-endian
+      (set-at b 3 (the u8 192)) (set-at b 4 (the u8 63))
+      (set-at b 7 (the u8 16)) (set-at b 8 (the u8 192))
+      (let ((s (slice-as f32 b 1 2 r (fsum r))))
+        (let ((w (slice-as u16 b 11 1 r (do (set-at r 0 (the u16 515)) (len r)))))
+          (let ((u (slice-as u32 b 1 1 r (get r 0))))
+            (+ (if (= s (the f32 -0.75)) 1 0)
+            (+ (if (and (= w 1) (= (get b 11) (the u8 3)) (= (get b 12) (the u8 2)) (= (get b 0) (the u8 0)) (= (len b) 13)) 2 0)
+               (if (= u (the u32 1069547520)) 4 0)))))))))))

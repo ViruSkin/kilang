@@ -1,0 +1,5 @@
+; lent shared in one branch of par and uniquely in the other
+(publish (defn rd :rgn (r) :in ((a (& r (arr u64)))) :out (u unit) :eff () :body ()))
+(publish (defn wr :rgn (r) :in ((a (&! r (arr u64)))) :out (u unit) :eff (div) :body (set-at a 0 1)))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 5 (the u64 0)))) (borrow! a aq (do (par (rd aq) (wr aq)) 0))))))

@@ -5,4 +5,4 @@
             :line 9
             :column 10
             :msg "missing field :body"
-            :expected (:doc :gen :tag :univ :body))))
+            :expected (:doc :rgn :gen :tag :univ :body))))

@@ -1,0 +1,2 @@
+; arr-of holds numbers or bools written out, each fitting its type
+(publish (defn kic-main :in () :out (code u64) :eff () :body (len (arr-of u8 (+ 1 2)))))

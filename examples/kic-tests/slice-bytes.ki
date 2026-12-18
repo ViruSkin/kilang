@@ -1,0 +1,13 @@
+; slice of bytes from offset 0 and 3 (the 8 bytes before the part are put back), of f32, one inside another. Exit 7.
+(publish (defn bump :rgn (q) :in ((a (&! q (arr u8)))) :out (u u64) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) (len a) (do (set-at a i (+% (get a i) (the u8 100))) (recur (+ i 1)))))))
+(publish (defn fsum :rgn (q) :in ((a (& q (arr f32)))) :out (s f32) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the f32 0.0))) (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))))
+(publish (defn bsum :rgn (q) :in ((a (& q (arr u8)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (recur (+ i 1) (+ s (cast u64 (get a i))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((b (new-arr g 20 (the u8 1))) (f (new-arr g 6 (the f32 1.5))))
+    (let ((n1 (slice b 3 5 r (bump r))) (n2 (slice b 0 2 r (slice r 1 1 t (bump t)))) (fx (slice f 2 3 r (fsum r))))
+      (+ (if (and (= n1 5) (= n2 1) (= (len b) 20) (= (bsum b) 620)) 1 0)
+      (+ (if (and (= (get b 2) (the u8 1)) (= (get b 8) (the u8 1)) (= (get b 7) (the u8 101)) (= (get b 0) (the u8 1)) (= (get b 1) (the u8 101))) 2 0)
+         (if (and (= fx (the f32 4.5)) (= (len f) 6) (= (fsum f) (the f32 9.0))) 4 0))))))))

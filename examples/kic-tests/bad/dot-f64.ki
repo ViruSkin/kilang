@@ -1,0 +1,3 @@
+; dot takes arrays of f32
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 7 (the f64 1.0)))) (borrow a aq (cast% u64 (dot aq aq)))))))

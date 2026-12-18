@@ -1,0 +1,3 @@
+; a branch of par cannot take memory
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (do (par (region g (let ((a (new-arr g 5 (the u64 0)))) ())) ()) 0)))

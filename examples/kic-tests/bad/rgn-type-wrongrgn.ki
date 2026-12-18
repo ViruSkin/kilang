@@ -1,0 +1,4 @@
+; the region a value is of is the one its type names
+(publish (deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64))))
+(publish (defn f :rgn (q p) :in ((a (& p (arr u64)))) :out (v (view q)) :eff () :body (view a 1)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body 0))

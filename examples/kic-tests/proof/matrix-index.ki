@@ -1,0 +1,9 @@
+; multiplication of two unknowns in proofs: a matrix of m rows of n kept row after row, len w = m n; the element
+; i n + j for i < m, j < n is within it. The Rust prover shows it (3 of 3); kic keeps its checks (7, none left out)
+(publish (defn at
+  :doc "Element j of row i of the matrix w of m rows of n."
+  :rgn (r) :in ((w (& r (arr u64))) (m u64) (n u64) (i u64) (j u64)) :out (x u64) :eff ()
+  :pre (and (= (len w) (* m n)) (< i m) (< j n))
+  :body (get w (+ (* i n) j))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((w (new-arr g 6 (the u64 3)))) (borrow w q (at q 2 3 1 2))))))

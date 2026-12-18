@@ -24,7 +24,7 @@ fn ord(u: &str) -> u8 {
         _ => 0,
     }
 }
-const CODE_ONLY: &[&str] = &["loop", "recur", "region", "device", "new", "box", "unbox", "borrow", "borrow!", "set!", "grow!", "raise", "try", "cast", "cast%"];
+const CODE_ONLY: &[&str] = &["loop", "par", "recur", "region", "device", "new", "box", "unbox", "borrow", "borrow!", "slice", "slice-as", "map-file", "set!", "grow!", "raise", "try", "cast", "cast%"];
 const ARITH: &[&str] = &["+", "-", "*", "/", "mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 const INTS_ONLY: &[&str] = &["mod", "+%", "-%", "*%", "bit-and", "bit-or", "bit-xor", "shl", "shr"];
 /// the forms over trees, computed at expansion: words of the language only in a function that declares the effect
@@ -283,9 +283,12 @@ impl Decl {
         let f = fields(t);
         let name = t.at(1).s().unwrap_or("").to_string();
         let body = f.get(":body").map(|x| x.0.clone()).unwrap_or_else(|| list(vec![]));
+        // the region parameters come first, as parameters of the universe rgn: a region named in an application
+        let mut gen: Vec<(String, String)> = f.get(":rgn").map(|(v, _)| v.items().iter().map(|r| (r.s().unwrap_or("").to_string(), "rgn".to_string())).collect()).unwrap_or_default();
+        gen.extend(gen_list(&f));
         Decl {
             hash: h.to_string(),
-            gen: gen_list(&f),
+            gen,
             univ: f.get(":univ").and_then(|(v, _)| v.s().map(|x| x.to_string())),
             kind: body.head().unwrap_or("").to_string(),
             items: body.tail(1).iter().map(|it| (it.at(0).s().unwrap_or("").to_string(), it.tail(1).iter().map(|x| simple_ty(store, x, Some(&name), h)).collect())).collect(),
@@ -529,6 +532,8 @@ pub struct Checker<'a> {
     spec: bool,
     pub holes: usize,
     nrho: usize,
+    /// inside a branch of par: the variables used there
+    par_used: Option<Vec<(usize, bool)>>,
     tyuniv: HashMap<String, String>,
     self_sig: Option<Rc<Sig>>,
     tvs: Vec<Option<Tree>>,
@@ -576,6 +581,7 @@ impl<'a> Checker<'a> {
             spec: false,
             holes: 0,
             nrho: 0,
+            par_used: None,
             tyuniv: HashMap::new(),
             self_sig: None,
             tvs: vec![],
@@ -956,7 +962,13 @@ impl<'a> Checker<'a> {
             }
             _ => {}
         }
-        let args: Vec<Tree> = t.items().iter().enumerate().skip(1).map(|(i, x)| self.ty(x, &pj(p, &[i]), env)).collect();
+        // the region parameters of the type are given regions
+        let nrgn = match (h.rf(), is_deftype && env.is_self(&h)) {
+            (Some(r), _) => self.decl(&r.hash).map_or(0, |d| d.gen.iter().filter(|g| g.1 == "rgn").count()),
+            (None, true) => self.f.get(":rgn").map_or(0, |(v, _)| v.len()),
+            _ => 0,
+        };
+        let args: Vec<Tree> = t.items().iter().enumerate().skip(1).map(|(i, x)| if i <= nrgn { self.rg(x, &pj(p, &[i]), env) } else { self.ty(x, &pj(p, &[i]), env) }).collect();
         if h.rf().is_some() {
             return self.user_type(&h, args, p);
         }
@@ -1183,6 +1195,9 @@ impl<'a> Checker<'a> {
         if self.spec {
             return self.sn(&ty);
         }
+        if let Some(u) = self.par_used.as_mut() {
+            u.push((vid, true));
+        }
         match self.state[vid].clone() {
             St::Moved(at) => {
                 self.d("E-LIN-REUSE", p, &format!("{} was already consumed", name),
@@ -1328,16 +1343,21 @@ impl<'a> Checker<'a> {
             "device" => self.f_device(e, p, env, hint),
             "new" => self.f_new(e, p, env),
             "new-arr" => self.f_new_arr(e, p, env),
+            "arr-of" => self.f_arr_of(e, p, env),
+            "map-file" => self.f_map_file(e, p, env),
             "set-at" => self.f_set_at(e, p, env),
             "box" => self.f_box(e, p, env),
             "unbox" => self.f_unbox(e, p, env),
             "borrow" | "borrow!" => self.f_borrow(e, p, env, hint, tail),
+            "slice" | "slice-as" => self.f_slice(e, p, env, hint),
             "deref" => self.f_deref(e, p, env),
             "set!" => self.f_set(e, p, env),
             "grow!" => self.f_grow(e, p, env),
             "." => self.f_dot(e, p, env),
             "get" => self.f_get(e, p, env),
             "len" => self.f_len(e, p, env),
+            "dot" => self.f_dot_prod(e, p, env),
+            "par" => self.f_par(e, p, env),
             "raise" => self.f_raise(e, p, env),
             "try" => self.f_try(e, p, env, hint),
             "match" => self.f_match(e, p, env, hint, tail),
@@ -1737,6 +1757,9 @@ impl<'a> Checker<'a> {
             self.check(a, &pj(p, &[*i]), env, pt, false);
         }
         for (k, &(i, vid, sh)) in lent.iter().enumerate() {
+            if let Some(u) = self.par_used.as_mut() {
+                u.push((vid, !sh));
+            }
             let ap = pj(p, &[i]);
             let (name, t) = (self.vars[vid].name.clone(), self.vars[vid].ty.clone());
             // lent shared more than once is fine; lent uniquely, only once
@@ -2145,6 +2168,41 @@ impl<'a> Checker<'a> {
         list(vec![s("&!"), r, list(vec![s("arr"), t])])
     }
 
+    /// (map-file r fd off n): a new array of u8 in r holding the n bytes of the open file fd from off, read as they are
+    /// needed (mmap; what is written to it stays in memory); of length 0 if the file is shorter or cannot be mapped
+    fn f_map_file(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
+        let r = self.rg(e.at(1), &pj(p, &[1]), env);
+        if let Some(Bind::Rgn(k @ ("borrow" | "device"))) = r.s().and_then(|n| env.get(n)) {
+            let m = if *k == "device" { "cannot allocate in the registers of a device" } else { "cannot allocate in a borrow region" };
+            self.d("E-RGN-NOT-ARENA", &pj(p, &[1]), m, Dg::new());
+        }
+        for i in 2..5 {
+            self.check(e.at(i), &pj(p, &[i]), env, &s("u64"), false);
+        }
+        self.eff(list(vec![s("alloc"), r.clone()]), p);
+        self.eff(s("fs"), p);
+        list(vec![s("&!"), r, list(vec![s("arr"), s("u8")])])
+    }
+
+    /// (arr-of T e...): an array of numbers (or bools) written out, kept in the program and never changed: (& static (arr T))
+    fn f_arr_of(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
+        let t = self.ty(e.at(1), &pj(p, &[1]), env);
+        let ok_t = t.s().map_or(false, |n| is_int_ty(n) || is_float_ty(n) || n == "bool");
+        if !ok_t {
+            self.d("E-TYPE", &pj(p, &[1]), "arr-of holds numbers or bools", Dg::new().found(t.clone()));
+        }
+        for i in 2..e.len() {
+            let x = e.at(i);
+            let lit = matches!(x, Tree::Int(_) | Tree::Float(_)) || x.is("true") || x.is("false");
+            if !lit {
+                self.d("E-TYPE", &pj(p, &[i]), "an element of arr-of is a number or a bool written out", Dg::new().found(x.clone()));
+            } else if ok_t {
+                self.check(x, &pj(p, &[i]), env, &t, false);
+            }
+        }
+        list(vec![s("&"), s("static"), list(vec![s("arr"), t])])
+    }
+
     /// (set-at array index value)
     fn f_set_at(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
         // a shared borrow of the array is a promise that it does not change meanwhile
@@ -2255,6 +2313,82 @@ impl<'a> Checker<'a> {
         if self.mentions(&rt, &rho) {
             let f = self.untype(&rt);
             self.d("E-RGN-ESCAPE", &pj(p, &[3]), &format!("the result refers to the borrow of {}, which ends here", name), Dg::new().found(f));
+            return self.fresh();
+        }
+        rt
+    }
+
+    /// (slice a off n s body): s is the part of the array a from off, n elements long, a unique borrow of it while body
+    /// runs; a is not usable in body. body cannot raise errors (kic puts back what it wrote beside the part when body ends)
+    /// (slice-as T a off n s body): the same of bytes, a an array of u8, off counted in bytes, s n numbers of type T
+    /// that lie there (as the machine lays them out, little-endian)
+    fn f_slice(&mut self, e: &Tree, p: P, env: &Env, hint: Option<&Tree>) -> Tree {
+        let k = (e.head() == Some("slice-as")) as usize;
+        let view = if k == 1 {
+            let t = self.ty(e.at(1), &pj(p, &[1]), env);
+            if !t.s().map_or(false, |n| is_int_ty(n) || is_float_ty(n)) {
+                self.d("E-TYPE", &pj(p, &[1]), "slice-as sees bytes as numbers: an integer or a float type", Dg::new().found(t.clone()));
+            }
+            Some(t)
+        } else {
+            None
+        };
+        self.check(e.at(2 + k), &pj(p, &[2 + k]), env, &s("u64"), false);
+        self.check(e.at(3 + k), &pj(p, &[3 + k]), env, &s("u64"), false);
+        let vid = match env.var_of(e.at(1 + k)) {
+            Some(i) => i,
+            None => {
+                self.unbound(e.at(1 + k), &pj(p, &[1 + k]), env, "variable");
+                return self.fresh();
+            }
+        };
+        let (name, vty) = (self.vars[vid].name.clone(), self.vars[vid].ty.clone());
+        let stt = self.state[vid].clone();
+        match &stt {
+            St::Moved(at) => self.d("E-LIN-REUSE", &pj(p, &[1 + k]), &format!("{} was already consumed", name), Dg::new().rel(at)),
+            St::Locked(_) => self.d("E-LIN-BORROWED", &pj(p, &[1 + k]), &format!("{} is already borrowed", name), Dg::new()),
+            _ => {}
+        }
+        let t = self.prune(&vty);
+        let inner = if t.head_in(&["&", "&!"]) { Some(self.prune(t.at(2))) } else { None };
+        let el = match &inner {
+            Some(a) if a.head() == Some("arr") && t.head() == Some("&!") && (k == 0 || self.prune(a.at(1)).is("u8")) => match &view {
+                Some(v) => v.clone(),
+                None => a.at(1).clone(),
+            },
+            Some(a) if a.head() == Some("arr") && k == 1 && t.head() == Some("&!") => {
+                self.mismatch(&pj(p, &[1 + k]), &st("(&! region (arr u8))"), &t, "slice-as needs an array of bytes");
+                return self.fresh();
+            }
+            Some(a) if a.head() == Some("arr") => {
+                self.d("E-TYPE-MISMATCH", &pj(p, &[1 + k]), "slice needs a unique borrow", Dg::new().exp(st("(&! region (arr T))")));
+                return self.fresh();
+            }
+            _ => {
+                if !matches!(t, Tree::Var(_)) {
+                    self.mismatch(&pj(p, &[1 + k]), &st("(&! region (arr T))"), &t, "slice needs an array");
+                }
+                return self.fresh();
+            }
+        };
+        self.nrho += 1;
+        let rho = format!("ρ{}", self.nrho);
+        self.state[vid] = St::Locked(true);
+        let env2 = env.with(&rho, Bind::Rgn("borrow"));
+        let bty = list(vec![s("&!"), s(&rho), list(vec![s("arr"), el])]);
+        let (env2, bid) = self.declare(e.at(4 + k), &bty, &pj(p, &[4 + k]), &env2, false);
+        let mark = self.effs.len();
+        let rt = self.infer(e.at(5 + k), &pj(p, &[5 + k]), &env2, hint, false);
+        self.close(&[bid]);
+        if matches!(self.state[vid], St::Locked(_)) {
+            self.state[vid] = stt;
+        }
+        if self.effs[mark..].iter().any(|(ef, _)| ef.head() == Some("err")) {
+            self.d("E-SLICE-ERR", &pj(p, &[5 + k]), "the body of slice cannot raise errors; catch them in it with try", Dg::new());
+        }
+        if self.mentions(&rt, &rho) {
+            let f = self.untype(&rt);
+            self.d("E-RGN-ESCAPE", &pj(p, &[5 + k]), &format!("the result refers to the borrow of {}, which ends here", name), Dg::new().found(f));
             return self.fresh();
         }
         rt
@@ -2434,6 +2568,53 @@ impl<'a> Checker<'a> {
         } else {
             t
         }
+    }
+
+    /// (par a b): a and b (of type unit) at the same time, b in a thread of its own. Neither takes memory nor raises
+    /// errors (E-PAR); a variable that is not a value (a unique borrow, an owned array) is used by one of them only.
+    fn f_par(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
+        let mark = self.effs.len();
+        let outer = self.par_used.take();
+        let mut used = vec![];
+        for i in 1..3 {
+            self.par_used = Some(vec![]);
+            self.check(e.at(i), &pj(p, &[i]), env, &s("unit"), false);
+            used.push(self.par_used.take().unwrap_or_default());
+        }
+        self.par_used = outer;
+        if let Some(u) = self.par_used.as_mut() {
+            u.extend(used[0].iter().chain(used[1].iter()).cloned());
+        }
+        let mut said = vec![];
+        for &(v, u1) in &used[1] {
+            let t = self.prune(&self.vars[v].ty.clone());
+            let u0 = used[0].iter().filter(|x| x.0 == v).map(|x| x.1).reduce(|a, b| a || b);
+            if u0.map_or(false, |u0| u0 || u1) && !said.contains(&v) && (t.head() == Some("&!") || self.univ(&t) != "val") {
+                said.push(v);
+                let name = self.vars[v].name.clone();
+                self.d("E-LIN-REUSE", &pj(p, &[2]), &format!("{} is used by both branches of par", name), Dg::new());
+            }
+        }
+        let bad = self.effs[mark..].iter().map(|(ef, _)| ef.clone()).find(|ef| ef.is("heap") || ef.head_in(&["alloc", "err"]));
+        if let Some(ef) = bad {
+            self.d("E-PAR", p, "a branch of par cannot take memory or raise errors (catch them in it with try)", Dg::new().found(ef));
+        }
+        s("unit")
+    }
+
+    /// (dot a b): the sum of a[i] b[i] over two arrays of f32 as long as each other, in four lanes (SPEC)
+    fn f_dot_prod(&mut self, e: &Tree, p: P, env: &Env) -> Tree {
+        for i in 1..3 {
+            let t0 = self.place(e.at(i), &pj(p, &[i]), env);
+            let (_, _, inner) = self.borrowed_t(&t0, &pj(p, &[i]), "dot");
+            if let Some(x) = inner {
+                let x = self.prune(&x);
+                if !matches!(x, Tree::Var(_)) && !(x.head() == Some("arr") && x.at(1).is("f32")) {
+                    self.mismatch(&pj(p, &[i]), &st("(arr f32)"), &x, "dot needs an array of f32");
+                }
+            }
+        }
+        s("f32")
     }
 
     fn f_len(&mut self, e: &Tree, p: P, env: &Env) -> Tree {

@@ -1,0 +1,2 @@
+; slice-as beyond the end: 9 bytes from 2 hold one u32, not two; the program stops (3).
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 9 (the u8 1)))) (slice-as u32 m 2 2 r (len r))))))

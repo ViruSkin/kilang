@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-SLICE-ERR
+            :severity error
+            :line 2
+            :column 110
+            :msg "the body of slice cannot raise errors; catch them in it with try")))

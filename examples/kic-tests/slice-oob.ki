@@ -1,0 +1,2 @@
+; slice beyond the end of the array stops the program (3, as an index out of bounds).
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 4 (the u64 1)))) (slice m 3 2 r (len r))))))

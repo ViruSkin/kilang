@@ -1,0 +1,19 @@
+; products of two unknowns in proofs: an index of a matrix kept row after row is within it
+(publish (defn at
+  :rgn (r) :in ((w (& r (arr u64))) (m u64) (n u64) (i u64) (j u64)) :out (x u64) :eff ()
+  :pre (and (= (len w) (* m n)) (< i m) (< j n))
+  :body (get w (+ (* i n) j))))
+(prove at)
+; with i <= m instead the index can be past the end: not shown
+(publish (defn at2
+  :rgn (r) :in ((w (& r (arr u64))) (m u64) (n u64) (i u64) (j u64)) :out (x u64) :eff ()
+  :pre (and (= (len w) (* m n)) (<= i m) (< j n))
+  :body (get w (+ (* i n) j))))
+(prove at2)
+; a product is not negative, and grows with a factor: i n <= m n for i <= m
+(publish (deflemma prod-mono
+  :in ((i int) (m int) (n int))
+  :pre (and (<= 0 i) (<= i m) (<= 0 n))
+  :post (<= (* i n) (* m n))
+  :body ()))
+(prove prod-mono)

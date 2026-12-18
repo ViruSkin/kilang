@@ -1,0 +1,4 @@
+; a value with region parameters holds the borrow it was made of: it must not outlive it
+(publish (deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64))))
+(publish (defn f :in () :out (c u64) :eff (heap (err oom)) :body (region g (let ((w (new-arr g 3 (the u64 2)))) (let ((v (borrow w wq (view wq 1)))) 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body 0))

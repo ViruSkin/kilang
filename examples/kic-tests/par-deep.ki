@@ -1,0 +1,22 @@
+; par through calls: four sums at the same time (each pair splits again in a function of its own), all reading the
+; same shared array; and par 3000 times in a loop. Exit: the low byte of the total.
+(publish (defn sum-into :rgn (r q) :in ((a (& r (arr u64))) (lo u64) (hi u64) (out (&! q (arr u64)))) :out (u unit) :eff (div)
+  :body (set-at out 0 (loop ((i lo) (s (the u64 0))) (if (>= i hi) s (recur (+ i 1) (+% s (*% (get a (mod i (len a))) (+ i 1)))))))))
+(publish (defn two :rgn (r q w) :in ((a (& r (arr u64))) (lo u64) (hi u64) (x (&! q (arr u64))) (y (&! w (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((m (+ lo (/ (- hi lo) 2)))) (par (sum-into a lo m x) (sum-into a m hi y)))))
+(publish (defn four :rgn (r q1 q2 q3 q4) :in ((a (& r (arr u64))) (c1 (&! q1 (arr u64))) (c2 (&! q2 (arr u64))) (c3 (&! q3 (arr u64))) (c4 (&! q4 (arr u64)))) :out (t u64) :eff (div)
+  :body (do (par (two a 0 200000 c1 c2) (two a 200000 400000 c3 c4))
+    (+% (+% (get c1 0) (get c2 0)) (+% (get c3 0) (get c4 0))))))
+(publish (defn many :rgn (r q w) :in ((a (& r (arr u64))) (c1 (&! q (arr u64))) (c2 (&! w (arr u64)))) :out (t u64) :eff (div)
+  :body (loop ((k (the u64 0)) (s (the u64 0)))
+    (if (>= k 3000) s
+      (do (par (sum-into a k (+ k 10) c1) (sum-into a (+ k 5) (+ k 20) c2))
+        (recur (+ k 1) (+% s (+% (get c1 0) (get c2 0)))))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g
+    (let ((a (new-arr g 1000 (the u64 0))) (c1 (new-arr g 1 (the u64 0))) (c2 (new-arr g 1 (the u64 0))) (c3 (new-arr g 1 (the u64 0))) (c4 (new-arr g 1 (the u64 0))))
+      (do
+        (borrow! a aq (loop ((i (the u64 0))) (if (>= i 1000) () (do (set-at aq i (*% i 2654435761)) (recur (+ i 1))))))
+        (let ((t1 (borrow a aq (borrow! c1 q1 (borrow! c2 q2 (borrow! c3 q3 (borrow! c4 q4 (four aq q1 q2 q3 q4)))))))
+              (t2 (borrow a aq (borrow! c1 q1 (borrow! c2 q2 (many aq q1 q2))))))
+          (bit-and (bit-xor t1 (shr t2 3)) 255)))))))

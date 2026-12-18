@@ -1,0 +1,23 @@
+; types with region parameters (deftype :rgn): a struct, an enum, one with a type parameter too, and one holding a unique
+; borrow, all holding borrows of a region; the array a view looks at outlives the view. Exit 36.
+(publish (deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64))))
+(publish (deftype pick :rgn (r) :body (enum (none) (one (& r (arr u64))))))
+(publish (deftype pair :rgn (r) :gen ((t val)) :body (struct (a (& r (arr t))) (x t))))
+(publish (deftype acc :rgn (r) :body (struct (out (&! r (arr u64))))))
+(publish (defn arr-of-view
+  :doc "The array a view looks at: of the region of the view, which may outlive the struct."
+  :rgn (q s) :in ((v (& s (view q)))) :out (a (& q (arr u64))) :eff () :body (deref (. v a))))
+(publish (defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (t u64) :eff (div)
+  :body (loop ((i (the u64 0)) (t (the u64 0))) (if (>= i (len a)) t (recur (+ i 1) (+% t (get a i)))))))
+(publish (defn first-of :rgn (q) :in ((p (pick q))) :out (t u64) :eff ()
+  :body (match p ((pick.none) 0) ((pick.one a) (if (> (len a) 0) (get a 0) 0)))))
+(publish (defn put :rgn (q) :in ((c (acc q)) (x u64)) :out (u unit) :eff ()
+  :body (match c ((acc o) (if (> (len o) 0) (set-at o 0 x) ())))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((w (new-arr g 4 (the u64 5))) (z (new-arr g 2 (the u64 0))))
+    (do
+      (borrow! z zq (put (acc zq) 7))
+      (borrow w wq
+        (let ((a (region h (let ((v (new h (view wq 3)))) (arr-of-view v)))))
+          (+ (+ (sum a) (first-of (pick.one wq)))
+             (+ (deref (. (new g (pair wq 4)) x)) (get z 0))))))))))

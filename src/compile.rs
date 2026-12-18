@@ -971,6 +971,13 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 self.env.truncate(mark);
                 Ok(v)
             }
+            // both branches one after the other: neither sees what the other changes (check), so this is one of the
+            // ways they may run
+            "par" => {
+                self.expr(e.at(1), &c(1))?;
+                self.expr(e.at(2), &c(2))?;
+                Ok(V::Unit)
+            }
             "do" => {
                 let mut v = V::Unit;
                 for i in 1..e.len() {
@@ -1049,6 +1056,63 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 let v = self.expr(e.at(3), &c(3))?;
                 self.env.truncate(mark);
                 Ok(v)
+            }
+            "map-file" => {
+                let mut v = vec![];
+                for i in 2..5 {
+                    let x = self.expr(e.at(i), &c(i))?;
+                    v.push(self.scalar(x, types::I64));
+                }
+                let ptr = self.rt_call("ki_map_file", &[types::I64, types::I64, types::I64], Some(PTR), &v)?.unwrap();
+                let none = self.b.ins().icmp_imm_u(IntCC::Equal, ptr, 0);
+                let zero = self.iconst(types::I64, 0);
+                let len = self.b.ins().select(none, zero, v[2]);
+                let fat = self.slot(16, 8);
+                let f = self.flags();
+                self.b.ins().store(f, ptr, fat, 0);
+                self.b.ins().store(f, len, fat, 8);
+                Ok(V::M(fat))
+            }
+            "arr-of" => {
+                // the elements, little-endian, each as large as its type, in data of the program; the value is {ptr, len}
+                let t = self.ty_at(p)?;
+                let et = t.at(2).at(1).clone();
+                let name = et.s().unwrap_or("").to_string();
+                let size: usize = match name.as_str() {
+                    "u8" | "i8" | "bool" => 1,
+                    "u16" | "i16" => 2,
+                    "u32" | "i32" | "f32" => 4,
+                    _ => 8,
+                };
+                let mut bytes: Vec<u8> = Vec::new();
+                for x in &e.items()[2..] {
+                    let bits: u64 = match (x, name.as_str()) {
+                        (Tree::Float(f), "f32") => (*f as f32).to_bits() as u64,
+                        (Tree::Float(f), _) => f.to_bits(),
+                        (Tree::Int(i), "f32") => (*i as f32).to_bits() as u64,
+                        (Tree::Int(i), "f64") => (*i as f64).to_bits(),
+                        (Tree::Int(i), _) => *i as i64 as u64,
+                        (b, _) => b.is("true") as u64,
+                    };
+                    bytes.extend_from_slice(&bits.to_le_bytes()[..size]);
+                }
+                let n = (e.len() - 2) as i64;
+                if bytes.is_empty() {
+                    bytes.push(0);
+                }
+                let id = self.g.m.declare_anonymous_data(false, false).map_err(|e| e.to_string())?;
+                let mut dd = DataDescription::new();
+                dd.define(bytes.into_boxed_slice());
+                dd.set_align(8);
+                self.g.m.define_data(id, &dd).map_err(|e| e.to_string())?;
+                let gv = self.g.m.declare_data_in_func(id, self.b.func);
+                let ptr = self.b.ins().symbol_value(PTR, gv);
+                let len = self.iconst(types::I64, n);
+                let fat = self.slot(16, 8);
+                let f = self.flags();
+                self.b.ins().store(f, ptr, fat, 0);
+                self.b.ins().store(f, len, fat, 8);
+                Ok(V::M(fat))
             }
             "new-arr" => {
                 let nv = self.expr(e.at(2), &c(2))?;
@@ -1148,6 +1212,50 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 let v = self.owned(view, &t)?;
                 let (sz, al) = (self.iconst(types::I64, size.max(1) as i64), self.iconst(types::I64, align as i64));
                 self.rt_call("ki_free", &[PTR, types::I64, types::I64], None, &[ptr, sz, al])?;
+                Ok(v)
+            }
+            "slice" | "slice-as" => {
+                // {ptr + off * size, n}, once the part is known to be within the array (slice-as: off in bytes, n * size of T)
+                let k = (h == "slice-as") as usize;
+                let ov = self.expr(e.at(2 + k), &c(2 + k))?;
+                let o = self.scalar(ov, types::I64);
+                let nv = self.expr(e.at(3 + k), &c(3 + k))?;
+                let n = self.scalar(nv, types::I64);
+                let name = e.at(1 + k).s().unwrap_or("");
+                let slot = self.lookup(name).ok_or("unknown variable")?;
+                let fat = match slot {
+                    Slot::M(a) => a,
+                    _ => return Err("internal: slice of an array not in memory".to_string()),
+                };
+                let bt = self.ck.vartys.get(&c(4 + k)).map(|t| subst(t, &self.sub)).ok_or("internal: slice type")?;
+                let size = self.tys().size_align(bt.at(2).at(1))?.0;
+                let f = self.flags();
+                let len = self.b.ins().load(types::I64, f, fat, 8);
+                self.elide = self.safe.contains(p);
+                let bad = if k == 0 {
+                    let big = self.b.ins().icmp(IntCC::UnsignedGreaterThan, n, len);
+                    let rest = self.b.ins().isub(len, n);
+                    let far = self.b.ins().icmp(IntCC::UnsignedGreaterThan, o, rest);
+                    self.b.ins().bor(big, far)
+                } else {
+                    let far = self.b.ins().icmp(IntCC::UnsignedGreaterThan, o, len);
+                    let rest = self.b.ins().isub(len, o);
+                    let room = self.b.ins().udiv_imm_u(rest, size as i64);
+                    let big = self.b.ins().icmp(IntCC::UnsignedGreaterThan, n, room);
+                    self.b.ins().bor(big, far)
+                };
+                self.abort_if(bad, A_BOUNDS)?;
+                self.elide = false;
+                let base = self.b.ins().load(PTR, f, fat, 0);
+                let off = self.b.ins().imul_imm_s(o, if k == 0 { size as i64 } else { 1 });
+                let ptr = self.b.ins().iadd(base, off);
+                let s2 = self.slot(16, 8);
+                self.b.ins().store(f, ptr, s2, 0);
+                self.b.ins().store(f, n, s2, 8);
+                let mark = self.env.len();
+                self.env.push((e.at(4 + k).s().unwrap_or("").to_string(), Slot::M(s2), bt.clone()));
+                let v = self.expr(e.at(5 + k), &c(5 + k))?;
+                self.env.truncate(mark);
                 Ok(v)
             }
             "borrow" | "borrow!" => {
@@ -1285,6 +1393,23 @@ impl<'a, 's, M: Module> Fx<'a, 's, M> {
                 let addr = if off == 0 { ptr } else { self.b.ins().iadd_imm_s(ptr, off as i64) };
                 // a field that is an array: the borrow of the array is the pair that lies in the field
                 Ok(if ft.head() == Some("arr") { V::M(addr) } else { V::S(addr) })
+            }
+            "dot" => {
+                let mut ptrs = vec![];
+                let mut lens = vec![];
+                for i in 1..3 {
+                    let av = self.place(e.at(i), &c(i))?;
+                    let at = self.ty_at(&c(i))?;
+                    let fat = self.mem(av, &at)?;
+                    let f = self.flags();
+                    lens.push(self.b.ins().load(types::I64, f, fat, 8));
+                    ptrs.push(self.b.ins().load(PTR, f, fat, 0));
+                }
+                self.elide = self.safe.contains(p);
+                let bad = self.b.ins().icmp(IntCC::NotEqual, lens[0], lens[1]);
+                self.abort_if(bad, A_BOUNDS)?;
+                let r = self.rt_call("ki_dot", &[PTR, PTR, types::I64], Some(types::F32), &[ptrs[0], ptrs[1], lens[0]])?.unwrap();
+                Ok(V::S(r))
             }
             "get" | "len" => {
                 let av = self.place(e.at(1), &c(1))?;
@@ -2176,6 +2301,47 @@ pub mod rt {
     extern "C" {
         fn clock_gettime(clk: i32, ts: *mut [i64; 2]) -> i32;
     }
+    extern "C" {
+        fn mmap(addr: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    }
+    /// (dot a b) over n elements: four lanes, lane k the sum of a[i] b[i] for i = k mod 4 below n - n mod 4 (each product
+    /// rounded, then added), then (s0 + s1) + (s2 + s3), then the rest one by one: so in every implementation
+    pub extern "C" fn ki_dot(a: *const f32, b: *const f32, n: u64) -> f32 {
+        let (a, b) = unsafe { (std::slice::from_raw_parts(a, n as usize), std::slice::from_raw_parts(b, n as usize)) };
+        let m = a.len() - a.len() % 4;
+        let mut s = [0.0f32; 4];
+        for i in (0..m).step_by(4) {
+            for k in 0..4 {
+                let p = a[i + k] * b[i + k];
+                s[k] += p;
+            }
+        }
+        let mut r = (s[0] + s[1]) + (s[2] + s[3]);
+        for i in m..a.len() {
+            let p = a[i] * b[i];
+            r += p;
+        }
+        r
+    }
+    /// (map-file r fd off n): the n bytes of file fd from off, mapped privately; null if the file is shorter or mmap fails
+    pub extern "C" fn ki_map_file(fd: u64, off: u64, n: u64) -> *mut u8 {
+        use std::os::unix::io::FromRawFd;
+        let none = std::ptr::null_mut();
+        if n == 0 || fd > i32::MAX as u64 {
+            return none;
+        }
+        let f = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+        let size = match f.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => return none,
+        };
+        if off > size || size - off < n {
+            return none;
+        }
+        let pg = off & 4095;
+        let p = unsafe { mmap(none, (pg + n) as usize, 3, 2, fd as i32, (off - pg) as i64) };
+        if p as isize == -1 { none } else { unsafe { p.add(pg as usize) } }
+    }
     pub extern "C" fn ki_os_clock() -> u64 {
         let mut ts = [0i64; 2];
         unsafe { clock_gettime(1, &mut ts) };
@@ -2226,6 +2392,8 @@ pub mod rt {
             ("ki_f64_fma", ki_f64_fma as *const u8),
             ("ki_f32_fma", ki_f32_fma as *const u8),
             ("ki_os_clock", ki_os_clock as *const u8),
+            ("ki_map_file", ki_map_file as *const u8),
+            ("ki_dot", ki_dot as *const u8),
             ("ki_print_u64", ki_print_u64 as *const u8),
             ("ki_print_i64", ki_print_i64 as *const u8),
             ("ki_print_str", ki_print_str as *const u8),

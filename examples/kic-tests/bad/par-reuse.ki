@@ -1,0 +1,4 @@
+; a unique borrow used by both branches of par
+(publish (defn fill :rgn (r) :in ((a (&! r (arr u64))) (k u64)) :out (u unit) :eff (div) :body (set-at a 0 k)))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 5 (the u64 0)))) (borrow! a aq (do (par (fill aq 1) (fill aq 2)) 0))))))

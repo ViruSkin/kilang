@@ -21,7 +21,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is twelve external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
   put a byte, a TCP socket (make one, bind and listen, accept), and a monotonic clock (`os-clock`, not with no
-  operating system).
+  operating system). A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
+  SPEC §0, Arrays).
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
@@ -99,15 +100,15 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | copies of generic functions (one per choice of types) | 256 |
 | distinct function types | 20 |
 | source text | 2 MiB |
-| emitted code | 2 MiB |
-| loops per pass | 800 |
+| emitted code | 4 MiB |
+| loops per pass | 1600 |
 | parameters of a function | 8 |
-| memory of a compiled program for arrays and `new` (then `oom`) | about 1 GiB |
+| memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 
 Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
-the emitted code stays within 2 MiB, and a program within 8192 functions.
+the emitted code stays within 4 MiB, and a program within 8192 functions.
 
 ## Known differences from the Rust implementation
 

@@ -182,6 +182,23 @@ impl Scope {
                 self.bind(&mut env, t.at(2).at(0), pj(&p, &[2, 0]));
                 self.expr(t.at(3), pj(&p, &[3]), &env);
             }
+            "slice-as" => {
+                self.ty(t.at(1), pj(&p, &[1]), env);
+                self.usage(t.at(2), pj(&p, &[2]), env, true);
+                self.expr(t.at(3), pj(&p, &[3]), env);
+                self.expr(t.at(4), pj(&p, &[4]), env);
+                let mut env = env.clone();
+                self.bind(&mut env, t.at(5), pj(&p, &[5]));
+                self.expr(t.at(6), pj(&p, &[6]), &env);
+            }
+            "slice" => {
+                self.usage(t.at(1), pj(&p, &[1]), env, true);
+                self.expr(t.at(2), pj(&p, &[2]), env);
+                self.expr(t.at(3), pj(&p, &[3]), env);
+                let mut env = env.clone();
+                self.bind(&mut env, t.at(4), pj(&p, &[4]));
+                self.expr(t.at(5), pj(&p, &[5]), &env);
+            }
             "borrow" | "borrow!" => {
                 self.usage(t.at(1), pj(&p, &[1]), env, true);
                 let mut env = env.clone();

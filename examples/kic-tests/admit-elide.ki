@@ -1,0 +1,7 @@
+; admit: what is admitted is relied on, also to leave out checks. sum reads a[i] for i < n, n admitted to be at most
+; (len a): the check of the index is left out (proof/admit-elide counts it). Exit 6.
+(publish (defn sum :rgn (q) :in ((a (& q (arr u64))) (n u64)) :out (s u64) :eff (div admit)
+  :body (do (admit (<= n (len a)))
+    (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i n) s (recur (+ i 1) (+% s (get a i))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div admit (err oom))
+  :body (region r (let ((a (new-arr r 3 (the u64 2)))) (sum a 3)))))

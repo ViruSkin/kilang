@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-TYPE-MISMATCH
+            :severity error
+            :line 2
+            :column 87
+            :msg "slice needs a unique borrow"
+            :expected "(&! region (arr T))")))

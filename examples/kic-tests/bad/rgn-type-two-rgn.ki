@@ -1,0 +1,7 @@
+; what a struct with one region parameter is made of is of that one region
+(publish (deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64))))
+(publish (deftype two :rgn (r) :body (struct (a (& r (arr u64))) (b (& r (arr u64))))))
+(publish (defn mk :rgn (q) :in ((a (& q (arr u64)))) :out (v (view q)) :eff () :body (view a 1)))
+(publish (defn arr-of-view :rgn (q s) :in ((v (& s (view q)))) :out (a (& q (arr u64))) :eff () :body (deref (. v a))))
+(publish (defn f :in () :out (c u64) :eff (heap (err oom)) :body (region g (let ((w (new-arr g 3 (the u64 2))) (x (new-arr g 3 (the u64 2)))) (borrow w wq (region h (let ((y (new-arr h 2 (the u64 1)))) (borrow y yq (let ((t (two wq yq))) 0)))))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body 0))

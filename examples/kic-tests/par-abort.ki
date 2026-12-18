@@ -1,0 +1,7 @@
+; an index out of the array in the thread (the first branch) stops the whole program with 3
+(publish (defn bad :rgn (r) :in ((a (&! r (arr u64))) (i u64)) :out (u unit) :eff () :body (set-at a i 1)))
+(publish (defn spin :rgn (r) :in ((a (&! r (arr u64)))) :out (u unit) :eff (div)
+  :body (loop ((k (the u64 0))) (if (>= k 30000000) () (do (set-at a 0 k) (recur (+ k 1)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 4 (the u64 0))) (b (new-arr g 4 (the u64 0))))
+    (do (borrow! a aq (borrow! b bq (par (bad aq 9) (spin bq)))) 7)))))

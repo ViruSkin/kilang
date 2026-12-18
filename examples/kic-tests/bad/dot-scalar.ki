@@ -1,0 +1,2 @@
+; dot takes borrows of arrays, not numbers
+(publish (defn f :in ((x f32)) :out (y f32) :eff () :body (dot x x)))

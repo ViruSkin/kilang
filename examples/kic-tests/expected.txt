@@ -371,3 +371,17 @@
 11 flt-prims
 7 lib-float
 15 lib-sort
+15 arr-of
+6 admit-elide
+192 slice
+7 slice-bytes
+5 slice-try
+3 slice-oob
+7 slice-as
+3 slice-as-oob
+31 map-file
+36 rgn-type
+186 dot
+200 par
+221 par-deep
+3 par-abort

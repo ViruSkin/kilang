@@ -1,0 +1,9 @@
+; par: two arrays filled at the same time (the first in a thread of its own), then summed. Exit 200.
+(publish (defn fill :rgn (r) :in ((a (&! r (arr u64))) (k u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i (+ (* i i) k)) (recur (+ i 1)))))))
+(publish (defn sum :rgn (r) :in ((a (& r (arr u64)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (recur (+ i 1) (+% s (get a i)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 500 (the u64 0))) (b (new-arr g 500 (the u64 0))) (k (the u64 2)))
+    (do (borrow! a aq (borrow! b bq (par (fill aq 1) (let ((j (+ k 0))) (fill bq j)))))
+      (borrow a aq (borrow b bq (bit-and (+% (sum aq) (sum bq)) 255))))))))

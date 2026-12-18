@@ -11,6 +11,8 @@
 #include <sys/socket.h>
 #include <signal.h>
 #include <time.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 
 typedef struct chunk { struct chunk *next; } chunk;
 typedef struct { chunk *chunks; uint8_t *cur; size_t left; } region;
@@ -227,4 +229,28 @@ float ki_f32_sqrt(float x) { __asm__("fsqrt.s %0, %1" : "=f"(x) : "f"(x)); retur
 double ki_f64_fma(double a, double b, double c) { double r; __asm__("fmadd.d %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c)); return r; }
 float ki_f32_fma(float a, float b, float c) { float r; __asm__("fmadd.s %0, %1, %2, %3" : "=f"(r) : "f"(a), "f"(b), "f"(c)); return r; }
 #endif
+/* (map-file r fd off n): the n bytes of file fd from off, mapped privately; NULL if the file is shorter or mmap fails */
+/* (dot a b): four lanes, lane k the sum of a[i] b[i] for i = k mod 4 below n - n mod 4 (each product rounded, then
+   added: no fused multiply-add), then (s0 + s1) + (s2 + s3), then the rest one by one, as in every implementation */
+#ifdef __clang__
+#pragma clang fp contract(off)
+#endif
+__attribute__((optimize("fp-contract=off")))
+float ki_dot(const float *a, const float *b, uint64_t n) {
+    uint64_t m = n - n % 4;
+    float s[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    for (uint64_t i = 0; i < m; i += 4)
+        for (int k = 0; k < 4; k++) { volatile float p = a[i + k] * b[i + k]; s[k] += p; }
+    float r = (s[0] + s[1]) + (s[2] + s[3]);
+    for (uint64_t i = m; i < n; i++) { volatile float p = a[i] * b[i]; r += p; }
+    return r;
+}
+uint8_t *ki_map_file(uint64_t fd, uint64_t off, uint64_t n) {
+    struct stat st;
+    if (n == 0 || fd > 0x7fffffff || fstat((int)fd, &st) != 0) return NULL;
+    if (off > (uint64_t)st.st_size || (uint64_t)st.st_size - off < n) return NULL;
+    uint64_t pg = off & 4095;
+    void *p = mmap(NULL, pg + n, PROT_READ | PROT_WRITE, MAP_PRIVATE, (int)fd, (off_t)(off - pg));
+    return p == MAP_FAILED ? NULL : (uint8_t *)p + pg;
+}
 uint64_t ki_os_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec; }

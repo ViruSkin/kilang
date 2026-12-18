@@ -618,6 +618,8 @@ struct Vc<'a> {
     proved: HashSet<Path>,
     admits: bool,
     shaky: bool,
+    /// the products of two unknowns made so far: the atom and its two factors
+    prods: Vec<(usize, Lin, Lin)>,
 }
 
 fn mut_arr(t: &Tree) -> bool {
@@ -630,10 +632,51 @@ fn unit() -> V {
 
 impl<'a> Vc<'a> {
     // ---- facts and goals ----
+    /// What holds of products of two unknowns, whatever they are (multiplication is not linear, so the solver
+    /// does not know it): x·y ≥ 0 for x, y ≥ 0, and for two products with a factor y ≥ 0 in common, x·y ≤ z·y if x ≤ z,
+    /// and x·y + y ≤ z·y if x < z (integers). Enough for an index i·n + j below m·n.
+    fn prod_lemmas(&self) -> Vec<F> {
+        let mut out = vec![];
+        let negv = |x: &Lin| le(x.plus(1));
+        for (i, (p, a, b)) in self.prods.iter().enumerate() {
+            let pl = Lin::atom(*p);
+            out.push(or(vec![negv(a), negv(b), le(pl.neg())]));
+            for (q, c, d) in self.prods.iter().skip(i + 1) {
+                let ql = Lin::atom(*q);
+                // the common factor y, the others x (of p) and z (of q)
+                let pairs = [(a, b, c, d), (a, b, d, c), (b, a, c, d), (b, a, d, c)];
+                for (y, x, y2, z) in pairs {
+                    if y != y2 {
+                        continue;
+                    }
+                    for (u, v, pu, pv) in [(x, z, &pl, &ql), (z, x, &ql, &pl)] {
+                        // y < 0, or u > v, or u·y <= v·y
+                        out.push(or(vec![negv(y), lt(v, u), leq(pu, pv)]));
+                        // y < 0, or u + 1 > v, or u·y + y <= v·y
+                        if let Some(lhs) = pu.add(y, 1) {
+                            out.push(or(vec![negv(y), lt(v, &u.plus(1)), leq(&lhs, pv)]));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn entails(&mut self, goal: &F) -> (bool, Vec<F>) {
         let mut set = HashSet::new();
         f_atoms(goal, &mut set);
         self.atoms.close(&mut set);
+        let extra = self.prod_lemmas();
+        let n0 = self.hyps.len();
+        self.hyps.extend(extra);
+        let r = self.entails_in(goal, set, n0);
+        self.hyps.truncate(n0);
+        r
+    }
+
+    /// (shown: the facts below n0 are those reported as known; the lemmas after them are not)
+    fn entails_in(&mut self, goal: &F, mut set: HashSet<usize>, n0: usize) -> (bool, Vec<F>) {
         let mut used = vec![false; self.hyps.len()];
         let mut sets: Vec<HashSet<usize>> = self.hyps.iter().map(|h| {
             let mut s = HashSet::new();
@@ -658,7 +701,8 @@ impl<'a> Vc<'a> {
         let mut todo = rel.clone();
         todo.push(neg(goal));
         let mut s = Solver { atoms: &self.atoms, budget: 400 };
-        (s.refute(todo, vec![], vec![]), rel)
+        let shown: Vec<F> = self.hyps.iter().zip(used.iter()).take(n0).filter(|x| *x.1).map(|x| x.0.clone()).collect();
+        (s.refute(todo, vec![], vec![]), shown)
     }
 
     /// A proof obligation; true if it is discharged.
@@ -1128,6 +1172,11 @@ impl<'a> Vc<'a> {
                 self.env.truncate(mark);
                 v
             }
+            "par" => {
+                self.eval(e.at(1), &c(1))?;
+                self.eval(e.at(2), &c(2))?;
+                Some(unit())
+            }
             "do" => {
                 let mut v = Some(unit());
                 for i in 1..e.len() {
@@ -1220,6 +1269,30 @@ impl<'a> Vc<'a> {
                 Some(self.fresh("new", None))
             }
             "box" | "unbox" => self.eval(e.at(1), &c(1)),
+            "slice" | "slice-as" => {
+                let k = (h == "slice-as") as usize;
+                let size = if k == 1 { e.at(1).s().map_or(1, |t| match t { "u16" | "i16" => 2, "u32" | "i32" | "f32" => 4, "u8" | "i8" => 1, _ => 8 }) } else { 1 };
+                let ov = self.eval(e.at(2 + k), &c(2 + k))?;
+                let nv = self.eval(e.at(3 + k), &c(3 + k))?;
+                let av = self.eval(e.at(1 + k), &c(1 + k))?;
+                let (o, n, a) = (self.lin(&ov), self.lin(&nv), self.lin(&av));
+                let la = self.len_of(&a);
+                let g = and(vec![le(o.neg()), le(n.neg()), le(o.add(&n, size)?.sub(&la))]);
+                self.oblige("bounds", p, g.clone(), "the part is within the array");
+                self.hyps.push(g);
+                let sv = self.fresh("slice", None);
+                let sl = self.lin(&sv);
+                let ls = self.len_of(&sl);
+                self.hyps.push(eq(ls.sub(&n)));
+                let mark = self.env.len();
+                self.env.push((e.at(4 + k).s().unwrap_or("").to_string(), Slot::Arr(sv)));
+                let v = self.eval(e.at(5 + k), &c(5 + k));
+                self.env.truncate(mark);
+                if let Some(name) = e.at(1 + k).s() {
+                    self.renew_arr(name);
+                }
+                v
+            }
             "borrow" | "borrow!" => {
                 let name = e.at(1).s().unwrap_or("");
                 if let Some(Slot::Arr(v)) = self.env.iter().rev().find(|x| x.0 == name).map(|x| x.1.clone()) {
@@ -1280,6 +1353,25 @@ impl<'a> Vc<'a> {
                 Some(v) => v,
                 None => self.fresh("field", None),
             }),
+            "map-file" => {
+                for i in 2..4 {
+                    self.eval(e.at(i), &c(i))?;
+                }
+                let nv = self.eval(e.at(4), &c(4))?;
+                let a = self.fresh("arr", None);
+                let (al, n) = (self.lin(&a), self.lin(&nv));
+                let len = self.len_of(&al);
+                self.hyps.push(le(len.sub(&n)));
+                self.range(&len, 0, U64MAX);
+                Some(a)
+            }
+            "arr-of" => {
+                let a = self.fresh("arr", None);
+                let al = self.lin(&a);
+                let len = self.len_of(&al);
+                self.hyps.push(eq(len.sub(&Lin::c(e.len() as i128 - 2))));
+                Some(a)
+            }
             "new-arr" => {
                 let nv = self.eval(e.at(2), &c(2))?;
                 self.eval(e.at(3), &c(3))?;
@@ -1304,6 +1396,19 @@ impl<'a> Vc<'a> {
                     self.renew_arr(n);
                 }
                 Some(unit())
+            }
+            "dot" => {
+                let av = self.eval(e.at(1), &c(1))?;
+                let bv = self.eval(e.at(2), &c(2))?;
+                let (a, b) = (self.lin(&av), self.lin(&bv));
+                let (na, nb) = (self.len_of(&a), self.len_of(&b));
+                if self.own && !self.spec {
+                    let g = and(vec![leq(&na, &nb), leq(&nb, &na)]);
+                    self.oblige("bounds", p, g.clone(), "the arrays are as long");
+                    self.hyps.push(g);
+                }
+                let ty = self.ty_at(p);
+                Some(self.fresh("dot", ty.as_ref()))
             }
             "get" | "len" => {
                 let mutable = e.at(1).s().map_or(false, |n| matches!(self.env.iter().rev().find(|x| x.0 == n).map(|x| &x.1), Some(Slot::Arr(_))));
@@ -1848,7 +1953,11 @@ impl<'a> Vc<'a> {
                         if h == "*" {
                             args.sort_by_key(|l| format!("{:?}", l));
                         }
-                        Lin::atom(self.app(h, h, args))
+                        let id = self.app(h, h, args.clone());
+                        if h == "*" && !self.prods.iter().any(|x| x.0 == id) && self.prods.len() < 64 {
+                            self.prods.push((id, args[0].clone(), args[1].clone()));
+                        }
+                        Lin::atom(id)
                     }
                 };
                 if let (true, Some((lo, hi))) = (runtime, rng) {
@@ -1965,13 +2074,14 @@ pub fn prove(s: &mut Session, h: &str) -> Rc<Proof> {
         let mut vc = Vc {
             store: &s.store, ck, hash: h.to_string(), tree, deps, atoms: Atoms::default(), hyps: vec![], env: vec![], spec: true, own: true,
             in_body: false, cur: (name, h.to_string()), loops: vec![], dec0: None, total: 0, proved_n: 0, diags: vec![], proved: HashSet::new(),
-            admits: false, shaky: false,
+            admits: false, shaky: false, prods: vec![],
         };
         vc.run();
         if vc.admits {
             vc.diags.push(list(vec![sym("diag"), kw(":code"), sym("W-PROOF-ADMIT"), kw(":severity"), sym("warning"), kw(":msg"), st("the proof relies on admit")]));
         }
-        let sound = !vc.admits && !vc.shaky;
+        // what is admitted is relied on, also to leave checks out: the function says so with the effect admit
+        let sound = !vc.shaky;
         Rc::new(Proof {
             verified: vc.total == vc.proved_n && !vc.admits,
             total: vc.total,

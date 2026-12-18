@@ -1,0 +1,2 @@
+; par is a word of the language
+(publish (defn main :in () :out (c u64) :eff () :body (let ((par (the u64 3))) par)))

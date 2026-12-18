@@ -1,0 +1,2 @@
+; a branch of par is of type unit
+(publish (defn main :in () :out (code u64) :eff () :body (do (par 1 ()) 0)))

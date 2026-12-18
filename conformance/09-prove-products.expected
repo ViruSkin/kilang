@@ -1,0 +1,55 @@
+(result :hash #gplp3bu4et :status checked :bound (at) :diags ())
+(proof :hash #gplp3bu4et :status verified :obligations 3 :proved 3 :diags ())
+(result :hash #3r5awlpzjd :status checked :bound (at2) :diags ())
+(proof
+  :hash #3r5awlpzjd
+  :status unverified
+  :obligations 3
+  :proved 1
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #3r5awlpzjd :body 2)
+            :msg "cannot prove: + does not overflow u64"
+            :kind overflow
+            :goal (and (<= 0 (+ j (* n i))) (<= (+ j (* n i)) 18446744073709551615))
+            :known ((<= 0 (len w))
+                     (<= 0 (len w))
+                     (<= (len w) 18446744073709551615)
+                     (<= 0 m)
+                     (<= m 18446744073709551615)
+                     (<= 0 n)
+                     (<= n 18446744073709551615)
+                     (<= 0 i)
+                     (<= i 18446744073709551615)
+                     (<= 0 j)
+                     (<= j 18446744073709551615)
+                     (and (= (len w) (* m n)) (<= i m) (<= (+ j 1) n))
+                     (<= 0 (len w))
+                     (and (<= 0 (* n i)) (<= (* n i) 18446744073709551615)))
+            :checked-at-run-time true)
+           (diag
+             :code W-PROOF-UNPROVED
+             :severity warning
+             :at (@ #3r5awlpzjd :body)
+             :msg "cannot prove: the index is within the array"
+             :kind bounds
+             :goal (and (<= 0 (+ j (* n i))) (<= (+ j (* n i) 1) (len w)))
+             :known ((<= 0 (len w))
+                      (<= 0 (len w))
+                      (<= (len w) 18446744073709551615)
+                      (<= 0 m)
+                      (<= m 18446744073709551615)
+                      (<= 0 n)
+                      (<= n 18446744073709551615)
+                      (<= 0 i)
+                      (<= i 18446744073709551615)
+                      (<= 0 j)
+                      (<= j 18446744073709551615)
+                      (and (= (len w) (* m n)) (<= i m) (<= (+ j 1) n))
+                      (<= 0 (len w))
+                      (and (<= 0 (* n i)) (<= (* n i) 18446744073709551615))
+                      (and (<= 0 (+ j (* n i))) (<= (+ j (* n i)) 18446744073709551615)))
+             :checked-at-run-time true)))
+(result :hash #v7ujiannrn :status checked :bound (prod-mono) :diags ())
+(proof :hash #v7ujiannrn :status verified :obligations 1 :proved 1 :diags ())

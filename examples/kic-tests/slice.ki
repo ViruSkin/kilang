@@ -1,0 +1,12 @@
+; slice: a part of an array (a unique borrow) is an array while the body runs: rows of a matrix filled and summed, a slice of a slice. Exit 192.
+(publish (defn fill :rgn (q) :in ((a (&! q (arr u64))) (x u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i x) (recur (+ i 1)))))))
+(publish (defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (s u64) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (recur (+ i 1) (+% s (get a i)))))))
+(publish (defn row :rgn (q) :in ((m (&! q (arr u64))) (i u64) (n u64)) :out (s u64) :eff (div)
+  :body (slice m (* i n) n r (sum r))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((m (new-arr g 12 (the u64 1))))
+    (do (slice m 4 4 r (fill r 5))
+        (slice m 8 4 r (slice r 1 2 t (fill t 7)))
+        (+ (* 100 (row m 0 4)) (+ (* 10 (bit-and (row m 1 4) 7)) (bit-and (sum m) 15))))))))

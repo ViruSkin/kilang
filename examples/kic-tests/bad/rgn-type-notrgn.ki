@@ -1,0 +1,4 @@
+; a type with region parameters is given regions in scope, first
+(publish (deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64))))
+(publish (defn f :rgn (q) :in ((v (view u64))) :out (c u64) :eff () :body 0))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body 0))

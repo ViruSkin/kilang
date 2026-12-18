@@ -32,8 +32,8 @@ for t in riscv64 arm64; do
   if [ $code != 7 ] || ! grep -q "hello q" "$out/uart"; then echo "FAIL $t-virt: echo ($code)"; cat "$out/uart"; bad=$((bad + 1)); fi
   while read want name; do
     # these read the command line or files, which a machine with no operating system has not
-    # device-run uses an address in the memory of a program on Linux; flt-prims reads the clock of Linux (os-clock)
-    case $name in arg|fs-*|lib-vec|device-run|flt-prims) continue;; esac
+    # device-run uses an address in the memory of a program on Linux; flt-prims reads the clock of Linux (os-clock); map-file maps a file of Linux; par and par-deep make threads with clone
+    case $name in arg|fs-*|lib-vec|device-run|flt-prims|map-file|par|par-deep) continue;; esac
     if [ "$1" = quick ]; then case $name in gen|ovf-i8|oob-str|lib-map-grow|grow-copy|device-run|closure*|float*) ;; *) continue;; esac; fi
     n=$((n + 1))
     if ! target/kic/kic1 $t-virt examples/kic-tests/$name.ki "$out/p" >/dev/null 2>&1; then echo "FAIL $t-virt: $name does not build"; bad=$((bad + 1)); continue; fi

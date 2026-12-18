@@ -1,0 +1,2 @@
+; slice-as sees the bytes of an array of u8 behind a unique borrow as numbers (integers or floats), and they do not get out
+(publish (defn f :rgn (q) :in ((a (& q (arr u8)))) :out (s u64) :eff () :body (slice-as u32 a 0 1 r (len r))))

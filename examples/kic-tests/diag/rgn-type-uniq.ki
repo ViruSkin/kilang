@@ -1,0 +1,4 @@
+; a struct with a field of a unique borrow cannot be copied
+(publish (deftype uview :rgn (r) :body (struct (a (&! r (arr u64))))))
+(publish (defn f :rgn (q) :in ((v (uview q))) :out (c u64) :eff () :body (let ((x v) (y v)) 0)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body 0))

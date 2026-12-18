@@ -1,0 +1,4 @@
+; a branch of par cannot raise errors
+(publish (deftype oops :body (struct (k u64))))
+(publish (defn f :in ((x u64)) :out (u unit) :eff ((err oops)) :body (if (> x 3) (raise (oops x)) ())))
+(publish (defn main :in () :out (code u64) :eff ((err oops)) :body (do (par (f 1) (f 9)) 0)))

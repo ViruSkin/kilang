@@ -267,6 +267,39 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :rgn (q) :in ((s (& q str))) …)`; `run` passes
   a literal to it: `(run n "abc")`.
 - `region` takes memory from the system, so a function with `new`/`new-arr` declares `heap`, and out-of-memory as `(err oom)`.
+- A part of an array, without a copy: `(slice a off n r body)` — `a : (&! g (arr T))`, and while `body` runs, `r : (&! ρ (arr T))`
+  is its `n` elements from `off` (`(slice m (* i cols) cols row (row-times row v))`). `off + n` beyond `(len a)` is an abort, as an index
+  is. `a` is not usable in `body` (`E-LIN-BORROWED`); `body` cannot raise errors (`E-SLICE-ERR`; catch them in it with `try`)
+  and `recur` cannot leave it; `r` cannot get out (`E-RGN-ESCAPE`). Only a unique borrow can be sliced: `kic` writes `n` in the
+  8 bytes before element `off` while `body` runs, and puts them back after.
+- Bytes seen as numbers, without a copy: `(slice-as f32 b off n r body)` — `b : (&! g (arr u8))`, `off` in bytes, and `r : (&! ρ (arr f32))`
+  is the `n` numbers that lie there (little-endian, as the machine lays them out; `off` need not be aligned). `T` is an integer or a
+  float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
+- A file as an array, read as it is needed: `(map-file r fd off n)` is a new `(&! r (arr u8))` holding the `n` bytes of the open file
+  `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
+  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. The effects are `(alloc r)` and `fs`; with
+  `slice-as` the bytes are numbers in place (a file of weights). Not with no operating system.
+- A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` as long as each other (else an abort, as an index out
+  of the array is; `prove` asks `(= (len a) (len b))`) — is the `f32` sum of `a[i] b[i]`, added in a fixed order so that every
+  implementation gives the same bits, and the machine can do four at a time: with `m` the length less its rest after division
+  by 4, lane `k` is the sum, from the first on, of the products for `i < m` with `i mod 4 = k` (each product rounded, then
+  added: no fused multiply-add); then `(s0 + s1) + (s2 + s3)`; then the products from `m` on are added one by one.
+  A sum written as a loop is not the same number. `dot` is a word of the language (no name for anything else).
+- Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
+  and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
+  not a value (an owned array, a linear value) is used by one branch only, unless both only lend it shared
+  (`E-LIN-REUSE`); a shared borrow (`&`) and numbers are read by both. Results come back through `&!` arrays given to
+  them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`. A branch cannot take memory (`heap`, `(alloc r)`) or
+  raise errors (`E-PAR`; catch them in it with `try`), and `recur` cannot leave it; `io` from both comes in no fixed
+  order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
+  others through calls (each call of a function that has one makes threads of its own). The Rust implementation runs
+  `a`, then `b` (one of the ways they may run); `kic` makes a thread with Linux `clone` (a stack of 16 MiB, the frame
+  copied to it), and waits with `futex`; not with no operating system (it stops with 3). In `kic` a `par` written
+  inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function. One array
+  cannot yet be split in two for the branches (a `slice` of it holds the whole while it lasts).
+- A table written out: `(arr-of i8 -127 -104 1 13)` is an array of type `(& static (arr i8))`, kept in the program and never
+  changed (no `heap`, no region). Its elements are numbers (or `true`/`false` for `bool`) that fit the type; `f32` and
+  `f64` take numbers with a point. A function gives it a name: `(defn grid :in () :out (t (& static (arr i8))) :eff () :body (arr-of i8 …))`.
 
 ### Errors
 
@@ -304,14 +337,16 @@ The type parameter is inferred from the arguments. A function value is the name 
 
 `(prove f)` checks `:pre`/`:post`, the absence of overflows and out-of-bounds array access, and loop termination.
 What is not proved gives the warning `W-PROOF-UNPROVED` with the goal (`:goal`) and the known facts (`:known`);
-such checks stay in the code and run at run time — this is normal. The solver does not prove
-nonlinear facts (`(* i i)`) or what is not in the facts: that a loop counter does not exceed its bound is told to it by an
-invariant `:inv`. How to prove — section 6 and example 10.1.
+such checks stay in the code and run at run time — this is normal. The solver is linear: of a product of two unknowns
+it knows only that it is not negative when both are not, and that it grows with a factor (`i n <= m n` for `i <= m`,
+`i n + n <= m n` for `i < m`, with `n >= 0`); `(* i i) >= i` and the like are not shown. Nor is what is not in the facts:
+that a loop counter does not exceed its bound is told to it by an invariant `:inv`. How to prove — section 6 and example 10.1.
 
-An index of a matrix kept row after row, `(+ (* i n) j)`, is not shown (a product of two unknowns). Keep the start
-of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits, `(<= (+ ro n) (len a))`
-(an `if`, or `:pre` of a function for the row): then `(+ ro j)` with `j < n` is shown and the inner loop has no checks
-(`examples/kic-tests/proof/matvec-row.ki`).
+An index of a matrix kept row after row, `(+ (* i n) j)` with `i < m`, `j < n` and `(= (len w) (* m n))` in the facts, is
+shown by the Rust implementation (`conformance/09-prove-products.ki`). `kic` keeps the check there; for code without checks in
+both, keep the start of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits,
+`(<= (+ ro n) (len a))` (an `if`, or `:pre` of a function for the row): then `(+ ro j)` with `j < n` is shown and the inner
+loop has no checks (`examples/kic-tests/proof/matvec-row.ki`).
 
 ---
 
@@ -360,8 +395,20 @@ type-checked (for each hole, the expected type and context are reported), but it
 
 Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :pre? :post? :dec? :body`.
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
-Fields of `deftype`: `:doc? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
+Fields of `deftype`: `:doc? :rgn? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
 `(enum (constructor T…)…)`, and `:univ` forces the universe (this is how resources are declared).
+
+**Types with region parameters.** `:rgn (r…)` lets the fields name regions: a struct of borrows of a region
+other than its own. An application gives the regions first, then the type arguments: `(view q)`, `(pair q u64)`.
+A value of such a type holds the borrows it was made of: it must not outlive them (`E-RGN-ESCAPE`), and what a
+struct with one region parameter is made of is of one region. A field of `(&! r T)` makes the struct one that is used
+at most once (universe `aff`). Read through a borrow of the struct, a field keeps the region the type names, which may
+outlive the struct:
+
+~~~
+(deftype view :rgn (r) :body (struct (a (& r (arr u64))) (k u64)))
+(defn arr-of-view :rgn (q s) :in ((v (& s (view q)))) :out (a (& q (arr u64))) :eff () :body (deref (. v a)))
+~~~
 
 ### Core expressions
 
@@ -369,7 +416,7 @@ Fields of `deftype`: `:doc? :gen? :tag? :univ? :body`, where `:body` is `(struct
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -583,7 +630,7 @@ Everything outside the fragment the author does explicitly — and this is the "
 | `(inst fact a…)` | apply a known `forall` to concrete values |
 | `(witness e…)` | prove an `exists` by giving a witness |
 | `(obtain ((x T)…) fact body)` | unpack a known `exists` |
-| `(admit p)` | accept without proof; effect `admit` |
+| `(admit p)` | accept without proof (relied on, also to remove checks); effect `admit` |
 
 Case analysis is an ordinary `if`/`match`; induction is a recursive call of a lemma (with `:dec`).
 There is no separate tactic language: **a proof is a program without effects**, which is erased at compilation.
@@ -869,8 +916,10 @@ no check in the code; an unproved one compiles to a check that calls `ki_abort`.
 Proofs rely on `:pre`, so a function with `:pre` is compiled in two variants:
 the trusting one (checks proved from `:pre` are removed), which is called only from places where `:pre` is
 proved, and the defensive one (all checks in place), for the other calls, for `run` and for export
-to an object file. If the function has `admit` or its invariant or `:post` is not proved, no checks
-are removed at all.
+to an object file. If the invariant or `:post` of the function is not proved, no checks
+are removed at all. What `(admit p)` says is relied on like a proved fact, also to remove checks: that is the way to
+say "trust me" in a hot loop (`(admit (<= n (len a)))` before a loop over `i < n`), and the function says so in its type,
+with the effect `admit`; it is never `verified`.
 
 A function value is a code address: a definition taken as a value gives the address of a small thunk function without region parameters (it passes empty regions to the function itself, so a function with `(alloc r)` cannot be a value yet). The thunk evaluates the function's `:pre`, stops the program if it is false, calls the trusting copy of the function, and translates the error number into the order of the error types by their text. A call through a value is indirect.
 

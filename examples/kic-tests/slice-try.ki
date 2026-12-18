@@ -1,0 +1,5 @@
+; slice: errors caught inside the body are fine. Exit 5.
+(publish (defn f :rgn (q) :in ((a (&! q (arr u64)))) :out (s u64) :eff (heap)
+  :body (slice a 1 2 r (try (region g (+ (len r) (len (new-arr g 3 (the u64 0))))) (catch (e oom) 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((m (new-arr g 4 (the u64 1)))) (f m)))))

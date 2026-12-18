@@ -1,0 +1,15 @@
+; map-file: the bytes of a file (here the program itself, an ELF file) as an array of u8, read as they are needed: from 0 and from 1, written to (only in memory), beyond the end (empty), then an array made after it; seen as a u32 with slice-as. Exit 31.
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div fs (err oom))
+  :body (region g (let ((path (new-arr g 32 (the u8 0))))
+    (do
+      (let ((s "/proc/self/exe")) (loop ((i (the u64 0))) (if (>= i (len s)) () (do (set-at path i (get s i)) (recur (+ i 1))))))
+      (let ((fd (borrow path p (os-open p 0 0))))
+        (let ((a (map-file g fd 0 4)) (b (map-file g fd 1 3)) (z (map-file g fd 1000000000000 4)) (c (map-file g fd 5 50)))
+          (do
+            (set-at b 0 (the u8 7))
+            (+ (if (and (= (len a) 4) (= (get a 0) (the u8 127)) (= (get a 1) (the u8 69)) (= (get a 3) (the u8 70))) 1 0)
+            (+ (if (and (= (len b) 3) (= (get b 0) (the u8 7)) (= (get b 2) (the u8 70)) (= (get a 1) (the u8 69))) 2 0)
+            (+ (if (and (= (len z) 0) (let ((after (new-arr g 3 (the u64 9)))) (and (= (get after 2) (the u64 9)) (= (get a 0) (the u8 127))))) 4 0)
+            (+ (if (= (len c) 50) 8 0)
+               (if (= (slice-as u32 a 0 1 r (get r 0)) (the u32 1179403647)) 16 0)))))))))))))

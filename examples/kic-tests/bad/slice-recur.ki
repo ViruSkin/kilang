@@ -1,0 +1,2 @@
+; slice takes a part of an array behind a unique borrow, which is not usable in the body; the body raises no errors and the part does not get out
+(publish (defn f :rgn (q) :in ((a (&! q (arr u64)))) :out (s u64) :eff (div) :body (loop ((i (the u64 0))) (if (> i 3) i (slice a 0 1 r (recur (+ i 1)))))))

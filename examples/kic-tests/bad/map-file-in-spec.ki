@@ -1,0 +1,2 @@
+; map-file takes a region, then fd, off and n, all u64; it has the effect fs, and is not in a condition
+(publish (defn f :rgn (q) :in ((a u64)) :out (s u64) :eff () :pre (= (len (map-file q 0 0 1)) 0) :body 0))

@@ -1,0 +1,2 @@
+; dot is a word of the language, no name of a variable
+(publish (defn main :in () :out (c u64) :eff () :body (let ((dot (the u64 3))) dot)))

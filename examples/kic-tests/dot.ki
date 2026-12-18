@@ -1,0 +1,16 @@
+; (dot a b) over arrays of f32 of every length from 0 to 20, with numbers far apart in size, so that the order of the
+; sums shows: four lanes, then (s0 + s1) + (s2 + s3), then the rest one by one. Exit: a hash of the 21 sums.
+(publish (defn fill :rgn (r) :in ((a (&! r (arr f32))) (seed u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)) (x seed))
+    (if (>= i (len a)) ()
+      (let ((y (+% (*% x 6364136223846793005) 1442695040888963407)))
+        (do (set-at a i (* (cast% f32 (bit-and (shr y 40) 1023)) (if (= (bit-and (shr y 20) 3) 0) 4096.0 (if (= (bit-and (shr y 20) 3) 1) 0.001 -0.37))))
+          (recur (+ i 1) y)))))))
+(publish (defn one :in ((n u64)) :out (h u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g n (the f32 0.0))) (b (new-arr g n (the f32 0.0))))
+    (do (borrow! a aq (fill aq (+ n 1))) (borrow! b bq (fill bq (+ n 77)))
+      (borrow a aq (borrow b bq (let ((d (dot aq bq))) (+% (cast% u64 (* (if (< d 0.0) (- 0.0 d) d) 1024.0)) (if (< d 0.0) 7 0))))))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (loop ((n (the u64 0)) (h (the u64 0)))
+    (if (> n 20) (bit-and (bit-xor h (shr h 8)) 255)
+      (recur (+ n 1) (*% (+% h (one n)) 1099511628211))))))

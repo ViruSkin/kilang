@@ -6,14 +6,14 @@ pub const DEF_FIELDS: &[(&str, &[&str])] = &[
     ("defspec", &[":doc?", ":gen?", ":in", ":out", ":pre?", ":post?", ":dec?", ":body"]),
     ("deflemma", &[":doc?", ":gen?", ":in", ":pre?", ":post", ":dec?", ":body"]),
     ("extern", &[":doc?", ":rgn?", ":gen?", ":in", ":out", ":eff", ":pre?", ":post?"]),
-    ("deftype", &[":doc?", ":gen?", ":tag?", ":univ?", ":body"]),
+    ("deftype", &[":doc?", ":rgn?", ":gen?", ":tag?", ":univ?", ":body"]),
 ];
 const UNSUPPORTED_DEFS: &[&str] = &["defmacro", "slot"];
 
 /// e expr, t type, s binder, r region, R region or _, f field name, v variable, B ((s e)...), T ((s t)...)
 pub const FORMS: &[(&str, &str)] = &[
     ("let", "Be"), ("do", "e+"), ("if", "eee"), ("the", "te"), ("cast", "te"), ("cast%", "te"), ("recur", "e*"),
-    ("new", "re"), ("new-arr", "ree"), ("set-at", "eee"), ("box", "e"), ("unbox", "e"), ("borrow", "vse"), ("borrow!", "vse"), ("deref", "e"),
+    ("new", "re"), ("new-arr", "ree"), ("arr-of", "te+"), ("map-file", "reee"), ("set-at", "eee"), ("box", "e"), ("unbox", "e"), ("borrow", "vse"), ("borrow!", "vse"), ("slice", "veese"), ("slice-as", "tveese"), ("dot", "ee"), ("par", "ee"), ("deref", "e"),
     ("set!", "ee"), ("grow!", "eee"), (".", "ef"), ("get", "ee"), ("len", "e"), ("raise", "e"), ("assert", "e"), ("admit", "e"),
     ("use", "e+"), ("unfold", "e"), ("intro", "Te"), ("inst", "e+"), ("witness", "e+"), ("obtain", "Tee"),
     ("forall", "Te"), ("exists", "Te"), ("rgn", "eR+"),

@@ -12,7 +12,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.6.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.7.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -38,9 +38,9 @@ Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilan
 your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.6.0/ki-0.6.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.6.0-x86_64-linux/ki ki-0.6.0-x86_64-linux/kic ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.6.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.7.0/ki-0.7.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.7.0-x86_64-linux/ki ki-0.7.0-x86_64-linux/kic ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.7.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 ki --version
 ~~~
@@ -175,8 +175,9 @@ sh conformance/cli.sh target/debug/ki                    # ki run / build / chec
 
 ## What is missing
 
-- Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products, struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
+- Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products are known only through a few lemmas (signs, monotonicity), struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
 - `slot`, mutual recursion (groups), effect row variables.
+- Threads: `(par a b)` only, its branches take no memory and raise no errors; one array cannot be split between them; `kic` runs them as threads on Linux only. `dot` is the one vector operation.
 - Modules have no name spaces of their own (a name says its module: `buf-put`); `import` works for files, not for operations on a store; a release does not install `lib/` yet.
 - Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.
 - The "outlives" relation between regions beyond the check on leaving the scope; aliases when taking a field through `&!` are not tracked.
