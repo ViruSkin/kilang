@@ -1,0 +1,2 @@
+(publish (defn greet :doc "héllo \"wörld\"\n\ttab \\ \u0001 😀 /" :in ((x u64)) :out (r u64) :eff () :body (+ x +007)))
+(publish (defn twice :doc "дважды — очень длинное описание, чтобы строка не поместилась в сто колонок при печати целиком" :in ((x u64)) :out (r u64) :eff () :body (greet (greet x))))

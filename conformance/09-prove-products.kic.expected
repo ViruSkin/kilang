@@ -1,0 +1,16 @@
+(result :hash #gplp3bu4et :status checked :bound (at) :diags ())
+(proof :hash #gplp3bu4et :status unverified :obligations 3 :proved 0 :diags ())
+(result :hash #3r5awlpzjd :status checked :bound (at2) :diags ())
+(proof :hash #3r5awlpzjd :status unverified :obligations 3 :proved 0 :diags ())
+(result :hash #v7ujiannrn :status checked :bound (prod-mono) :diags ())
+(proof
+  :hash #v7ujiannrn
+  :status unverified
+  :obligations 1
+  :proved 0
+  :diags ((diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :at (@ #v7ujiannrn 1)
+            :msg "cannot prove: the postcondition"
+            :kind post)))

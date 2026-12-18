@@ -1,0 +1,30 @@
+; kic-only
+; os-dents: the entries of a directory (getdents64: d_ino, d_off, then d_reclen at 16, d_type at 18, d_name from 19);
+; the directory the tests run in has examples, and . and ..: exit 3
+(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (defn name-is
+  :doc "Is the name of the entry at p the string t, ended by a 0?"
+  :rgn (b s) :in ((buf (& b (arr u8))) (p u64) (t (& s str))) :out (r bool) :eff (div)
+  :body (loop ((i (the u64 0)))
+    (if (>= (+ p (+ 19 i)) (len buf)) false
+      (if (>= i (len t)) (= (get buf (+ p (+ 19 i))) 0)
+        (if (= (get buf (+ p (+ 19 i))) (get t i)) (recur (+ i 1)) false))))))
+(publish (defn main :in () :out (code u64) :eff (heap div fs (err oom))
+  :body
+  (region h
+    (let ((path (new-arr h 8 (the u8 0))) (buf (new-arr h 65536 (the u8 0))))
+      (do
+        (set-at path 0 46)
+        (let ((fd (borrow path q (os-open q 0 0))))
+          (if (> fd 1000000) 100
+            ; read until nothing is left; count the three names
+            (loop ((found (the u64 0)))
+              (let ((n (borrow! buf q (os-dents fd q 0 65536))))
+                (if (or (= n 0) (> n 65536)) (do (os-close fd) found)
+                  (recur (loop ((p (the u64 0)) (f found))
+                    (if (>= (+ p 19) n) f
+                      (let ((rl (+ (cast u64 (get buf (+ p 16))) (* 256 (cast u64 (get buf (+ p 17)))))))
+                        (if (= rl 0) f
+                          (recur (+ p rl) (+ f (if (or (borrow buf q (name-is q p "examples")) (borrow buf q (name-is q p ".")) (borrow buf q (name-is q p ".."))) 1 0))))))))))))))))))

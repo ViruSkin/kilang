@@ -3,5 +3,5 @@
             :code E-RGN-ESCAPE
             :severity error
             :line 3
-            :column 130
+            :column 135
             :msg "the result refers to the borrow of w, which ends here")))

@@ -3,7 +3,7 @@
             :code E-LIN-ESCAPE
             :severity error
             :line 14
-            :column 110
+            :column 104
             :msg "an error raised here would leak the live linear value b"
             :expected (consumed-before b)
             :found (err bad))))

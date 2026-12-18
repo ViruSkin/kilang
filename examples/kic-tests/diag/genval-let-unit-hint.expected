@@ -3,7 +3,7 @@
             :code E-TYPE-MISMATCH
             :severity error
             :line 2
-            :column 61
+            :column 85
             :msg "type mismatch"
             :expected unit
             :found u64)))

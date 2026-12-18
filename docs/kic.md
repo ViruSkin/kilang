@@ -1,7 +1,14 @@
 # kic — the Ki compiler written in Ki
 
-`examples/kic.ki` is a compiler for Ki written in Ki. The Rust implementation (`src/`) builds the first
-`kic`; from then on `kic` compiles itself.
+`examples/kic.ki` is a compiler for Ki written in Ki, and the language grows here: new forms are made in `kic`
+only. The first `kic` of a build is `kic.ki` compiled by a `kic` built before, the seed `bin/kic-seed-x86_64.xz`
+(or the file `KIC_SEED` names; `KIC_RUST=1` has the Rust implementation, `src/`, build it as it did at first);
+from then on `kic` compiles itself. When `kic.ki` takes up something the seed does not know, build once with the
+old seed, then make the new stage 3 the seed (`xz -9e -c target/kic/s3-x86_64 > bin/kic-seed-x86_64.xz`).
+The Rust implementation stays as it was at 0.7, and the build needs no Rust: `kis` (docs/kis.md), built by `kic`,
+makes the stores, and `kic check` checks the tests. What Rust answered is kept as the expected answers: the hashes
+of the tests (`examples/kic-tests/hashes.txt`), the outputs of `examples/kis-tests` and of `conformance/`. A test
+whose first lines say `; kic-only` uses what only `kic` has (it has no hashes there).
 
 ~~~sh
 sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3, 4 must be identical)
@@ -14,14 +21,29 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   **RISC-V (RV64)** or **x86-64**: `kic1 arm64 prog.ki out`, `kic1 riscv64 prog.ki out`, `kic1 x86_64 prog.ki out`.
   Programs for another machine run under qemu-user. kic writes AArch64 code; for x86-64 it translates each
   instruction as it is written (the functions `x…` before `emit4`), floats with SSE2.
+- Checks a program and writes nothing: `kic check prog.ki`. It goes on after most errors and reports each one,
+  with `:related` where Rust gives it, and the warnings `W-TRY-UNUSED` and `W-EFF-UNUSED` and the holes (`(hole)`:
+  `I-HOLE` with `:expected` and `:ctx`) that a build does not report; exit 0 if there is no error and no hole.
+  `kic check prog.ki LINE COL` prints `(ctx ...)` and `(type T)` of the node at that place (as `ctx` and `type-of`
+  of the store say them); `kic check prog.ki prove` prints the steps not shown and `(proof ...)` of the last
+  definition. `kic hash prog.ki OUT expand` writes, after each line `name canonical-text`, a line `+` and the
+  definition as written with its macros expanded. `kis` runs all of these.
+- Runs a program at once: `kic run prog.ki ARGS…` compiles it for the machine kic runs on (as its own ELF file
+  says), writes it to `/tmp/kic-run-…`, removes the file and runs it from the open file (`execveat`): the program
+  is given `prog.ki` as its name and `ARGS…`, and its exit code is that of `kic run`.
 - Checks the same language as the Rust implementation: types, effects, linearity, regions, generics,
   structs and enums, `match`, errors (`raise`, `try`/`catch`), function values, macros, and the conditions
-  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error it prints one report in the same form as
-  the Rust implementation and stops at the first error.
+  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints one report in the same form
+  as the Rust implementation and stops at the first error.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
-- I/O is twelve external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte, a TCP socket (make one, bind and listen, accept), and a monotonic clock (`os-clock`, not with no
-  operating system). A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
+- I/O is sixteen external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
+  put a byte, a TCP socket (make one, bind and listen, accept), a monotonic clock (`os-clock`), remove a file
+  (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
+  from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
+  arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it
+  is below 2^32; the result is its exit code, 128 and the signal that ended it, or 127 if it could not be run; kic only),
+  and read the entries of a directory (`os-dents fd buf at n`, as `os-read`: Linux `getdents64`; kic only); the last five not
+  with no operating system. A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
   SPEC §0, Arrays).
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
@@ -49,7 +71,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   UART). On a Linux target the four are refused (`E-COMPILE`).
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
-  (`sh examples/build-kic.sh` compares them). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
+  (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
   as `analyse` in `src/scope.rs`, `cn-ser` writes); the hash is BLAKE2b-256 in base32, as in `lib/hash.ki`.
   `kic1 hash prog.ki out text` writes the canonical texts instead. A float with more than 15 significant digits,
   or below 1e-307 or from 1e308 on, is refused: Rust writes the shortest text of the nearest f64, which kic does
@@ -119,7 +141,9 @@ Both refuse the same programs with the same code, except:
   lemmas, names before types in conditions.
 - **Arrays of borrows of arrays** whose elements are not `u8` or `u64` (`(arr (& r (arr u32)))`): Rust accepts,
   `kic` has no representation for them. Arrays of arrays in code are refused by `kic` (`E-TYPE`).
-- **Warnings** (`W-…`) of the Rust implementation are not given by `kic`.
-- **Store operations** other than `publish` (`get`, `replace`, `run`, `prove`, …) exist only in the Rust
-  implementation; `kic` reports `E-OP-UNKNOWN`.
+- **Warnings** (`W-…`) are given by `kic check` only, not by a build.
+- **Store operations** are not `kic`'s: `kis` (docs/kis.md) does them; `kic` reports `E-OP-UNKNOWN`.
+- **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor; `kic`'s works
+  on differences and keeps those checks (`conformance/09-prove-products.ki`: Rust shows them, `kic` and `kis` do
+  not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.

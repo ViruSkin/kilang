@@ -83,6 +83,10 @@ not stop. An abort exits with code 3, an error that `main` raises with code 1.
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
 (extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
+(extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
+(extern os-exec :in ((fd u64) (from u64)) :out (r u64) :eff (fs))      ; become the program in open file fd, with arguments from - 1 on
+(extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)) ; kic: run cmd (path, args, each 0-ended, then a 0), output to out; its exit code
+(extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)) ; kic: getdents64 of an open directory
 ~~~
 
 **Numbers with a point** have these external functions, each one instruction (or none) of the processor,

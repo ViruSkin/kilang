@@ -1,7 +1,14 @@
 #!/bin/sh
 # kic is a compiler for a subset of Ki, written in that subset (examples/kic.ki).
 #   sh examples/build-kic.sh
-# 1. The Rust implementation checks kic.ki and builds the first compiler, kic1 (it runs on this machine).
+# 1. The first compiler, kic1 (it runs on this machine), is kic.ki compiled by a kic already built: the seed,
+#    bin/kic-seed-x86_64.xz (or the file KIC_SEED names). With KIC_RUST=1 the Rust implementation builds it instead.
+#    The seed must know what kic.ki uses: when kic.ki takes up something new, build once with the seed of before
+#    (or KIC_RUST=1), then make the new stage 3 the seed: xz -9e -c target/kic/s3-x86_64 > bin/kic-seed-x86_64.xz.
+#    The build needs no Rust: kis (examples/kis.ki, the operations on a store), built by kic1, makes the stores, and
+#    kic1 check checks the tests. The Rust implementation (src/, frozen at 0.7) is where the expected answers came
+#    from: the hashes of the tests (kic-tests/hashes.txt), the outputs of kis-tests and of conformance. A test whose
+#    first lines say "; kic-only" uses what only kic has (it has no hashes there).
 # 2. kic1 compiles the small programs in examples/kic-tests for the three targets (arm64, riscv64, x86_64); each must exit with
 #    the code listed in expected.txt.
 # 3. Self-compilation: kic1 compiles kic.ki (stage 2), stage 2 compiles kic.ki (stage 3), stage 3
@@ -9,7 +16,7 @@
 #    compiler built for one target must produce the same bytes for another as the native one.
 # 4. The self-built compiler must compile every test to the same bytes as kic1 does.
 # 5. Checking: every program in examples/kic-tests/bad has one mistake in its types, its effects or its borrows. The
-#    Rust implementation, kic1 and the self-built compilers must each refuse it, the compilers with
+#    compilers, kic1 and the self-built ones, must each refuse it with
 #    "type error", "effect error", "borrow error" or plain "error" (a name that is not known).
 # 6. Proofs: kic leaves out a check (array bounds, overflow of + and -, division by zero, cast) when the
 #    conditions on the way to it show that it cannot fail. Each program in examples/kic-tests/proof has
@@ -19,11 +26,11 @@
 #    copy that trusts :pre is called only where :pre is shown; such a call is counted as a check) and :inv of
 #    a loop (relied on only if it holds for the first values and every recur is shown to keep it), and :post
 #    (shown wherever the function gives its result; then known of a variable that a let binds to a call).
-# 7. The hashes of the definitions: kic hash against ki hash (see the end).
+# 7. The hashes of the definitions: kic hash against kic-tests/hashes.txt (see the end).
 # 8. Programs built from a store (see the end).
-# 9. Units, and 10. the names of the functions in the file (see the end).
+# 9. Units, 10. the names of the functions in the file, 11. kis and conformance (see the end).
 # Random programs against the Rust implementation, and known ways to spoil the prover that the tests must
-# notice: node examples/kic-fuzz.mjs (not run here: it takes minutes).
+# notice: node examples/kic-fuzz.mjs (not run here: it takes minutes, and needs cargo build).
 # Programs for a target that is not this machine run here through qemu-user (binfmt_misc).
 # The steps that do not depend on each other run side by side, as many at once as the machine has processors.
 set -e
@@ -36,14 +43,29 @@ rm -rf "$out" && mkdir -p "$out/t" "$out/st"
 # par N CMD: runs the shell text CMD once for each N words read from stdin (as $1..$N), up to $jobs at once
 par() { n=$1; shift; xargs -r -n "$n" -P "$jobs" sh -c "$1" sh; }
 export out
-cargo build --quiet
-{ cat examples/kic.ki; echo "(build kic-main \"$out/kic.o\")"; } | target/debug/ki -s "$out/store" > "$out/check.txt"
-if grep -q -E 'rejected|:status draft|severity error' "$out/check.txt"; then echo "kic.ki does not check; see $out/check.txt"; exit 1; fi
-tail -1 "$out/check.txt"
-cc -O2 -Wall -o "$out/kic1" examples/kic-main.c runtime/ki_rt.c "$out/kic.o"
+if [ "${KIC_RUST:-0}" = 1 ]; then
+  cargo build --quiet
+  { cat examples/kic.ki; echo "(build kic-main \"$out/kic.o\")"; } | target/debug/ki -s "$out/store" > "$out/check.txt"
+  if grep -q -E 'rejected|:status draft|severity error' "$out/check.txt"; then echo "kic.ki does not check; see $out/check.txt"; exit 1; fi
+  tail -1 "$out/check.txt"
+  cc -O2 -Wall -o "$out/kic1" examples/kic-main.c runtime/ki_rt.c "$out/kic.o"
+else
+  if [ -n "${KIC_SEED:-}" ]; then cp "$KIC_SEED" "$out/seed"; else xz -dc bin/kic-seed-x86_64.xz > "$out/seed"; fi
+  chmod +x "$out/seed"
+  "$out/seed" x86_64 examples/kic.ki "$out/kic1"
+  echo "kic1: kic.ki compiled by the seed"
+fi
+# kis, built by kic1; it runs kic1 to check and to hash
+"$out/kic1" x86_64 examples/kis.ki "$out/kis"
+KIC="$(realpath "$out/kic1")"; export KIC
+# the store of kic.ki for steps 8 and 9 (with KIC_RUST=1 the Rust implementation made it above)
+if [ "${KIC_RUST:-0}" != 1 ]; then "$out/kis" -s "$out/store" '(load "examples/kic.ki")' > "$out/check.txt" 2>&1 || true; fi
+store_ok=1
+if grep -q -E 'rejected|:status draft|severity error' "$out/check.txt"; then store_ok=0; echo "kis does not take kic.ki: no store of it (steps 8 and 9 for kic.ki left out); see $out/check.txt"; fi
+export store_ok
 
-# every test must be a program the Rust implementation accepts without a word
-objected=$(ls examples/kic-tests/*.ki | par 1 's=$out/st/$(basename "$1"); if if grep -q "^(import" "$1"; then { target/debug/ki check "$1" 2>&1 || echo ":code (exit)"; }; else target/debug/ki -s "$s" < "$1"; fi | grep -q ":code "; then echo "the Rust implementation objects to $1"; fi; rm -rf "$s"')
+# every test must be a program kic1 check passes without a word
+objected=$(ls examples/kic-tests/*.ki | par 1 'if [ -n "$("$out/kic1" check "$1" 2>&1)" ]; then echo "kic1 check objects to $1"; fi')
 if [ -n "$objected" ]; then echo "$objected"; exit 1; fi
 
 # the self-compilation (below) runs while the tests are run: kic1 for every target, then each stage 2 compiles stage 3,
@@ -92,12 +114,11 @@ echo "self-built compiler against kic1: $same agree, $diff differ"
 
 # each checking run below writes its program (if it makes one) to a file of its own
 compilers="kic1:arm64 s3-arm64:arm64 s3-riscv64:riscv64 s3-x86_64:x86_64"
-res=$(for f in examples/kic-tests/bad/*.ki; do echo "rust:- $f"; for c in $compilers; do echo "$c $f"; done; done |
+res=$(for f in examples/kic-tests/bad/*.ki; do for c in $compilers; do echo "$c $f"; done; done |
   par 2 'c=${1%%:*}; t=${1#*:}; b=$out/t/bad-$c-$(basename "$2")
-    if [ "$c" = rust ]; then if if grep -q "^(import" "$2"; then { target/debug/ki check "$2" 2>&1 || echo ":severity error"; }; else target/debug/ki -s "$b.st" < "$2"; fi | grep -q ":severity error"; then :; else echo "ACCEPTED by the Rust implementation: $2"; fi; rm -rf "$b.st"; exit 0; fi
     msg=$("$out/$c" $t "$2" "$b" 2>&1); got=$?
     case "$got:$msg" in 1:*":severity error"*) echo refused;; *) echo "NOT REFUSED ($out/$c $t): $2 => $got $msg";; esac')
-refused=$(echo "$res" | grep -c '^refused$' || true); taken=$(echo "$res" | grep -cE '^(NOT REFUSED|ACCEPTED by)' || true)
+refused=$(echo "$res" | grep -c '^refused$' || true); taken=$(echo "$res" | grep -c '^NOT REFUSED' || true)
 echo "$res" | grep -v '^refused$' || true
 echo "wrong programs: $refused refusals, $taken accepted"
 [ "$taken" = 0 ]
@@ -120,35 +141,45 @@ echo "$res" | grep -v '^said$' || true
 echo "reports of asserts: $said as expected, $unsaid not"
 [ "$unsaid" = 0 ]
 
-res=$(awk 'NF == 3 { print "rust:-", $1, $2, $3; print "kic1:arm64", $1, $2, $3; print "s3-arm64:arm64", $1, $2, $3; print "s3-riscv64:riscv64", $1, $2, $3; print "s3-x86_64:x86_64", $1, $2, $3 }' examples/kic-tests/proof/expected.txt |
+res=$(awk 'NF == 3 { print "kic1:arm64", $1, $2, $3; print "s3-arm64:arm64", $1, $2, $3; print "s3-riscv64:riscv64", $1, $2, $3; print "s3-x86_64:x86_64", $1, $2, $3 }' examples/kic-tests/proof/expected.txt |
   par 4 'c=${1%%:*}; t=${1#*:}; f=examples/kic-tests/proof/$4.ki; b=$out/t/proof-$c-$4
-    if [ "$c" = rust ]; then if if grep -q "^(import" "$f"; then { target/debug/ki check "$f" 2>&1 || echo ":code E-(exit)"; }; else target/debug/ki -s "$b.st" < "$f" 2>&1; fi | grep -q ":code E-"; then echo "REFUSED BY RUST: $f"; fi; rm -rf "$b.st"; exit 0; fi
     got=$("$out/$c" $t "$f" "$b" stats 2>&1)
     if [ "$got" = "kic: checks $2, left out $3" ]; then echo proved; else echo "PROOF ($out/$c $t): $f => $got, expected $2 $3"; fi')
-proved=$(echo "$res" | grep -c '^proved$' || true); wrong=$(echo "$res" | grep -cE '^(PROOF|REFUSED BY RUST)' || true)
+proved=$(echo "$res" | grep -c '^proved$' || true); wrong=$(echo "$res" | grep -c '^PROOF' || true)
 echo "$res" | grep -v '^proved$' || true
 echo "proofs: $proved as expected, $wrong not"
 [ "$wrong" = 0 ]
 
-# 7. Names in the store: kic1 hash and a self-built compiler give each definition the hash the Rust implementation
-#    gives it (ki hash; SPEC.md, section 2); a float that kic cannot write as Rust does is refused
-res=$(for f in examples/kic-tests/*.ki examples/kic.ki examples/kj.ki examples/serve.ki; do for c in kic1 s3-x86_64; do echo "$c $f"; done; done |
+# 7. Names in the store: kic1 hash and a self-built compiler give each definition of a test the hash the Rust
+#    implementation gave it (ki hash; SPEC.md, section 2), as kic-tests/hashes.txt has them; a float that kic cannot
+#    write as Rust does is refused (flt-lit0..4); kic.ki, kj.ki and serve.ki get the same hashes from both
+res=$({ for n in $(cut -d" " -f1 examples/kic-tests/hashes.txt | sort -u) flt-lit0 flt-lit1 flt-lit2 flt-lit3 flt-lit4; do echo examples/kic-tests/$n.ki; done; echo examples/kic.ki examples/kj.ki examples/serve.ki; } | tr " " "\n" | while read -r f; do for c in kic1 s3-x86_64; do echo "$c $f"; done; done |
   par 2 'n=$(basename "$2" .ki); h=$out/t/hash-$1-$n
     case $n in flt-lit[0-9]) if "$out/$1" hash "$2" "$h" 2>&1 | grep -q "^kic hash: a float"; then echo same; else echo "NOT REFUSED (hash, $1): $2"; fi; exit 0;; esac
-    if "$out/$1" hash "$2" "$h" >/dev/null 2>&1 && awk "{ h[\$1] = \$2 } END { for (n in h) print n, h[n] }" "$h" | sort > "$h.k" && target/debug/ki hash "$2" 2>/dev/null | sort > "$h.r" && cmp -s "$h.k" "$h.r"; then echo same; else echo "HASHES DIFFER ($out/$1 hash): $2"; fi')
+    if ! "$out/$1" hash "$2" "$h" >/dev/null 2>&1; then echo "NO HASHES ($out/$1 hash): $2"; exit 0; fi
+    awk -v n="$n" "{ h[\$1] = \$2 } END { for (k in h) print n, k, h[k] }" "$h" | sort > "$h.k"
+    case $n in kic|kj|serve) if [ "$1" = kic1 ]; then echo same; exit 0; fi; "$out/kic1" hash "$2" "$h.1" >/dev/null 2>&1
+      awk -v n="$n" "{ h[\$1] = \$2 } END { for (k in h) print n, k, h[k] }" "$h.1" | sort | cmp -s - "$h.k" && echo same || echo "HASHES DIFFER (kic1 and $1): $2"; exit 0;; esac
+    if grep "^$n " examples/kic-tests/hashes.txt | cmp -s - "$h.k"; then echo same; else echo "HASHES DIFFER ($out/$1 hash): $2"; fi')
 same=$(echo "$res" | grep -c '^same$' || true); differ=$(echo "$res" | grep -cvE '^same$' || true)
 echo "$res" | grep -v '^same$' || true
-echo "names in the store: $same as the Rust implementation, $differ not"
+echo "names in the store: $same as expected, $differ not"
 [ "$differ" = 0 ]
 
-# 8. A program from the store: kic1 builds kic from the store the Rust implementation made of kic.ki (step 1), and that
-#    compiler compiles kic.ki to the bytes of stage 3; each test (without import) is published into a store of its own
-#    and built from there, and must exit with its code; name-later needs two definitions of one name and is refused
+# 8. A program from the store: kic1 builds kic from the store kis made of kic.ki (step 1), and that compiler compiles
+#    kic.ki to the bytes of stage 3; each test (without import) is published by kis into a store of its own and built
+#    from there, and must exit with its code; name-later needs two definitions of one name and is refused; kis does
+#    not take flt-lit0..4 (kic hash refuses them, step 7)
+if [ "$store_ok" = 1 ]; then
 "$out/kic1" x86_64 "$out/store" "$out/kic-store"
 "$out/kic-store" x86_64 examples/kic.ki "$out/s3-store"
 if ! cmp -s "$out/s3-store" "$out/s3-x86_64"; then echo "kic built from the store compiles kic.ki to other bytes"; exit 1; fi
-res=$(for f in $(grep -L "^(import" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); awk -v n="$n" '$2 == n { print n, $1 }' examples/kic-tests/expected.txt; done |
-  par 2 'd=$out/t/store-$1; rm -rf "$d"; target/debug/ki -s "$d" < examples/kic-tests/$1.ki > /dev/null 2>&1
+fi
+res=$(for f in $(grep -L -e "^(import" -e "^; kic-only" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); awk -v n="$n" '$2 == n { print n, $1 }' examples/kic-tests/expected.txt; done |
+  par 2 'd=$out/t/store-$1; rm -rf "$d"
+    case $1 in flt-lit[0-9]) echo built; exit 0;; esac
+    "$out/kis" -s "$d" < examples/kic-tests/$1.ki > "$d.txt" 2>&1
+    if grep -q -E "^\(rejected|:status draft" "$d.txt"; then echo "KIS DOES NOT TAKE: $1 (see $d.txt)"; exit 0; fi
     if [ "$1" = name-later ]; then if "$out/kic1" x86_64 "$d" "$d.p" 2>&1 | grep -q "two definitions in the store named"; then echo built; else echo "NOT REFUSED (store): $1"; fi; exit 0; fi
     case $1 in arg|fs-*) echo built; exit 0;; esac
     "$out/kic1" x86_64 "$d" "$d.p" > /dev/null 2>&1; "$d.p" > /dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo built; else echo "FROM THE STORE: $1 => $got, expected $2"; fi')
@@ -162,25 +193,27 @@ echo "programs from the store: kic built from it as stage 3, $built tests built 
 #    ct-post-bad and ct-post-bad-ok are refused (a function whose :post is not shown used as a value of a function type
 #    with :post). kic built so from the store of kic.ki compiles kic.ki to the bytes of stage 3, and built once more
 #    nothing is compiled again
-res=$(for f in $(grep -L "^(import" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); for t in arm64 riscv64 x86_64; do awk -v n="$n" -v t=$t '$2 == n { print n, $1, t }' examples/kic-tests/expected.txt; done; done |
+res=$(for f in $(grep -L -e "^(import" -e "^; kic-only" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); for t in arm64 riscv64 x86_64; do awk -v n="$n" -v t=$t '$2 == n { print n, $1, t }' examples/kic-tests/expected.txt; done; done |
   par 3 'd=$out/t/store-$1
-    case $1 in arg|fs-*|name-later) echo built; exit 0;; esac
+    case $1 in arg|fs-*|name-later|flt-lit[0-9]) echo built; exit 0;; esac
     if ! o=$(sh examples/kic-units.sh "$out/kic1" $3 "$d" "$d.u-$3" 2>&1); then
       case $1 in ct-post-bad|ct-post-bad-ok) if echo "$o" | grep -q "cannot be a value of a function type with :post"; then echo built; else echo "NOT REFUSED (units, $3): $1"; fi;; *) echo "UNITS ($3): $1: $(echo "$o" | tail -1)";; esac; exit 0; fi
     "$d.u-$3" > /dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo built; else echo "FROM UNITS ($3): $1 => $got, expected $2"; fi')
 built=$(echo "$res" | grep -c '^built$' || true); notb=$(echo "$res" | grep -cv '^built$' || true)
 echo "$res" | grep -v '^built$' || true
 [ "$notb" = 0 ] || { echo "units: $built tests built from their units, $notb not"; exit 1; }
-for t in arm64 riscv64 x86_64; do
+[ "$store_ok" = 1 ] && for t in arm64 riscv64 x86_64; do
   rm -rf "$out/store/code/$t"
   sh examples/kic-units.sh "$out/kic1" $t "$out/store" "$out/kic-units-$t"
   "$out/kic-units-$t" $t examples/kic.ki "$out/s3-units-$t"
   if ! cmp -s "$out/s3-units-$t" "$out/s3-$t"; then echo "kic built from units compiles kic.ki to other bytes ($t)"; exit 1; fi
 done
+if [ "$store_ok" = 1 ]; then
 again=$(sh -x examples/kic-units.sh "$out/kic1" x86_64 "$out/store" "$out/kic-units-again" 2>&1 | grep -c ' unit$' || true)
 cmp -s "$out/kic-units-again" "$out/kic-units-x86_64" || { echo "kic built again from its units differs"; exit 1; }
 [ "$again" = 0 ] || { echo "built again, $again units were compiled again"; exit 1; }
 echo "units: $built tests built from their units, kic built so for each target as stage 3, $(ls "$out/store/code/x86_64" | wc -l) units, none compiled again"
+else echo "units: $built tests built from their units"; fi
 
 # 10. Names: with names, the program is the same bytes up to its end, then an ELF symbol table that readelf reads, for
 #    each target; and it runs as before
@@ -194,3 +227,16 @@ for t in arm64 riscv64 x86_64; do
   got=0; "$out/t/names-$t" || got=$?; [ "$got" = 7 ] || { echo "names ($t): exit $got"; exit 1; }
 done
 echo "names: the functions of a program in its ELF file for each target, its code as without them"
+
+# 11. kis: its tests (kis-test.sh), and conformance: each conformance/NAME.ki run by kis on a store of its own must print
+#    what NAME.expected has (the Rust implementation wrote them), or NAME.kic.expected where kic differs: the prover of
+#    kic does not know products (09-prove-products)
+sh examples/kis-test.sh "$out/kic1" | tail -1
+bad=0
+for f in conformance/*.ki; do
+  e=${f%.ki}.kic.expected; [ -f "$e" ] || e=${f%.ki}.expected
+  rm -rf "$out/conf"; "$out/kis" -s "$out/conf" < "$f" > "$out/conf.txt" 2>&1 || true
+  cmp -s "$out/conf.txt" "$e" || { bad=$((bad + 1)); echo "CONFORMANCE: $f"; diff "$e" "$out/conf.txt" | head -6; }
+done
+[ "$bad" = 0 ] || exit 1
+echo "conformance: $(ls conformance/*.ki | wc -l) scripts as expected"

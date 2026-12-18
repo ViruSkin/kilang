@@ -3,7 +3,7 @@
             :code E-LIN-UNIVERSE
             :severity error
             :line 13
-            :column 71
+            :column 70
             :msg "a type parameter declared val cannot stand for a lin type"
             :expected val
             :found (own u64))))

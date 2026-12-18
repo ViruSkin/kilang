@@ -3,7 +3,7 @@
             :code E-EFF-UNDECLARED
             :severity error
             :line 15
-            :column 16
+            :column 68
             :msg "effect is not declared in :eff"
             :expected ((err oom))
             :found heap)))

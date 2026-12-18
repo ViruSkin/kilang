@@ -2239,6 +2239,26 @@ pub mod rt {
         let c = unsafe { accept(fd as i32, std::ptr::null_mut(), std::ptr::null_mut()) };
         if c < 0 { u64::MAX } else { c as u64 }
     }
+    //   (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)): 0, or 2^64 - errno
+    pub extern "C" fn ki_os_rm(_p: *mut Region, path: *const Fat) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts((*path).ptr, (*path).len as usize) };
+        let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+        let name = String::from_utf8_lossy(&bytes[..end]).into_owned();
+        std::fs::remove_file(&name).map_or(u64::MAX, |_| 0)
+    }
+    //   (extern os-exec :in ((fd u64) (from u64)) :out (r u64) :eff (fs)): the program becomes the one in the open
+    //   file fd, given the arguments from number from - 1 on (that one as its name); back only if it cannot
+    pub extern "C" fn ki_os_exec(fd: u64, from: u64) -> u64 {
+        use std::os::unix::process::CommandExt;
+        let args: Vec<String> = ARGS.get().map_or(vec![], |a| a.iter().map(|s| String::from_utf8_lossy(s).into_owned()).collect());
+        let k = (from as usize).saturating_sub(1);
+        let mut c = std::process::Command::new(format!("/proc/self/fd/{}", fd));
+        if k < args.len() {
+            c.arg0(&args[k]).args(&args[k + 1..]);
+        }
+        let e = c.exec();
+        (-(e.raw_os_error().unwrap_or(1) as i64)) as u64
+    }
     pub extern "C" fn ki_os_close(fd: u64) {
         drop(unsafe { File::from_raw_fd(fd as i32) });
     }
@@ -2378,6 +2398,8 @@ pub mod rt {
             ("ki_os_read", ki_os_read as *const u8),
             ("ki_os_write", ki_os_write as *const u8),
             ("ki_os_close", ki_os_close as *const u8),
+            ("ki_os_rm", ki_os_rm as *const u8),
+            ("ki_os_exec", ki_os_exec as *const u8),
             ("ki_os_exit", ki_os_exit as *const u8),
             ("ki_os_put", ki_os_put as *const u8),
             ("ki_os_sock", ki_os_sock as *const u8),

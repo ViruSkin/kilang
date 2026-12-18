@@ -1,0 +1,157 @@
+(names
+  (clamp #jmk6ttl5ut defn checked)
+  (count #baxxul47cy defspec checked)
+  (count-bound #ddp723sayy deflemma checked)
+  (count-byte #5caom3v3db defn checked)
+  (count-lines #7xwxd5ldng defn checked)
+  (file #64b62sbj45 deftype checked)
+  (fs-close #z2nnboxgfz extern checked)
+  (fs-open #npseane2xg extern checked)
+  (fs-read-all #zzj7r2tt2v extern checked)
+  (io-error #w2dcvndwxr deftype checked)
+  (uart #5lkyttm5yq deftype checked)
+  (uart-putc #2a4nio36bt defn checked))
+(defn count-lines
+  :rgn (p)
+  :in ((path (& p str)))
+  :out (n u64)
+  :eff (fs heap (err io-error) (err oom))
+  :body (region r
+          (let
+            ((f (fs-open path)))
+            (let
+              ((data
+                 (try
+                   (borrow! f fb ((rgn fs-read-all r _) fb))
+                   (catch (e io-error) (do (fs-close f) (raise e)))
+                   (catch (e oom) (do (fs-close f) (raise e))))))
+              (do (fs-close f) (count-byte data 10))))))
+(region r (let ... ...))
+(rejected
+  :diags ((diag :code E-OP-PATH :severity error :msg "path goes through an atom at step 0")))
+(defn count-lines
+  :rgn (p)
+  :in ((path (& p str)))
+  :out (n u64)
+  :eff (fs heap (err io-error) (err oom)))
+(deps count-byte fs-open io-error fs-close fs-read-all)
+(dependents count-lines fs-open fs-read-all)
+(found
+  (@ count-lines :body 2 2 1 0 1 2 2 1)
+  (@ count-lines :body 2 2 1 0 1 3 2 1)
+  (@ count-lines :body 2 2 2 1))
+(found
+  (@ clamp :body)
+  (@ clamp :body 3)
+  (@ count :body)
+  (@ count :body 3 2)
+  (@ count-bound :body 2)
+  (@ count-byte :body 2 6)
+  (@ count-byte :body 2 6 3 3 2)
+  (@ uart-putc :body 2))
+(rejected
+  :diags ((diag
+            :code E-STORE-UNKNOWN
+            :severity error
+            :msg "no definition is bound to the name nope")))
+(rejected :diags ((diag :code E-OP-PATH :severity error :msg "no field :nofield here")))
+(rejected
+  :diags ((diag :code E-OP-PATH :severity error :msg "index 99 out of range (node has 3 children)")))
+(rejected
+  :diags ((diag :code E-OP-PATH :severity error :msg "index -1 out of range (node has 3 children)")))
+(rejected
+  :diags ((diag :code E-OP-PATH :severity error :msg "path goes through an atom at step 1")))
+(rejected
+  :diags ((diag :code E-STORE-UNKNOWN :severity error :msg "hash prefix #zz matches 1 definitions")))
+(rejected
+  :diags ((diag
+            :code E-OP-ADDR
+            :severity error
+            :msg "an address looks like (@ root step...)"
+            :found (x y))))
+(rejected
+  :diags ((diag
+            :code E-OP-ADDR
+            :severity error
+            :msg "an address looks like (@ root step...)"
+            :found -1)))
+(rejected
+  :diags ((diag
+            :code E-OP-UNKNOWN
+            :severity error
+            :msg "unknown operation frobnicate"
+            :expected (bind check
+                        ctx
+                        define
+                        delete
+                        dependents
+                        deps
+                        find
+                        get
+                        insert
+                        move
+                        names
+                        publish
+                        rename
+                        replace
+                        retarget
+                        set-field
+                        sig
+                        swap
+                        tx
+                        type-of
+                        unbind
+                        unwrap
+                        wrap))))
+(rejected
+  :diags ((diag
+            :code E-OP-UNKNOWN
+            :severity error
+            :msg "unknown operation defn: a definition is added with (publish (defn ...))"
+            :expected (bind check
+                        ctx
+                        define
+                        delete
+                        dependents
+                        deps
+                        find
+                        get
+                        insert
+                        move
+                        names
+                        publish
+                        rename
+                        replace
+                        retarget
+                        set-field
+                        sig
+                        swap
+                        tx
+                        type-of
+                        unbind
+                        unwrap
+                        wrap))))
+(rejected
+  :diags ((diag
+            :code E-OP-ADDR
+            :severity error
+            :msg "an address looks like (@ root step...)"
+            :found "s")))
+(rejected
+  :diags ((diag
+            :code E-STORE-UNKNOWN
+            :severity error
+            :msg "$ refers to the latest result, and there is none yet")))
+(exit 1)
+clamp jmk6ttl5utnf7ac7zw2z5e3swaae7zjk43fnx42g4kscj2b4jz4a
+count baxxul47cy3t322c5ka5odchs25ivsqp33ka3tsyzjpdtdwskepq
+count-bound ddp723sayy2sxpdin7lquwsptxt4z5hdzdabemkoaagbe3ll6hsq
+count-byte 5caom3v3dbswm7qkrr2ahlux3k24dtkkalwolqvx4vbeowl5ld4q
+count-lines 7xwxd5ldngmettscxlalsnnuyerpudzm77sc6vuo5fq4t77zum5a
+file 64b62sbj45mkhwsc4lo6yxxwp4o2ysnu5utihno42gda6ddrg2sa
+fs-close z2nnboxgfzljgdtgz3zlimkendmzcwgnakgwouwdug4mthqjbzlq
+fs-open npseane2xgi7oetyqt3rikqyykd246iwtsiqfwt655fg4vgss53a
+fs-read-all zzj7r2tt2vwjk6rrwj4xo5tx7tvoftnckbitdbshxtlfnjmruvvq
+io-error w2dcvndwxr5zoyh6bds3gaxadivairfzdrstzxvk3wkml3tjcd4q
+uart 5lkyttm5yqb6veby3g7u2ugmtcx3afgtdjbfhsyljooiresbbjwa
+uart-putc 2a4nio36btbyattz2d2yr4ekdoksxlis3spm6wmzuhh2tlufundq

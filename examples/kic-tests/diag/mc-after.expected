@@ -3,7 +3,7 @@
             :code E-TYPE-MISMATCH
             :severity error
             :line 17
-            :column 9
+            :column 13
             :msg "type mismatch"
             :expected u64
             :found bool)))

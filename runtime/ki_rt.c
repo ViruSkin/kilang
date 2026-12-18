@@ -173,6 +173,18 @@ uint64_t ki_os_write(region *b, uint64_t fd, const fat *buf, uint64_t at, uint64
     return k < 0 ? UINT64_MAX : (uint64_t)k;
 }
 void ki_os_close(uint64_t fd) { close((int)fd); }
+uint64_t ki_os_rm(region *p, const fat *path) {
+    (void)p;
+    if (!memchr(path->ptr, 0, path->len)) return UINT64_MAX;
+    return unlink((const char *)path->ptr) == 0 ? 0 : UINT64_MAX;
+}
+/* (os-exec fd from): the program becomes the one in the open file fd, with the arguments from from - 1 on */
+extern char **environ;
+uint64_t ki_os_exec(uint64_t fd, uint64_t from) {
+    if (from == 0 || from > (uint64_t)ki_argc) return UINT64_MAX;
+    fexecve((int)fd, ki_argv + from - 1, environ);
+    return UINT64_MAX;
+}
 void ki_os_exit(uint64_t code) { exit((int)code); }
 void ki_os_put(uint64_t c) { uint8_t b = (uint8_t)c; if (write(2, &b, 1) < 0) return; }
 

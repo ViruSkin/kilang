@@ -3,7 +3,7 @@
             :code E-LIN-UNUSED
             :severity error
             :line 10
-            :column 65
+            :column 24
             :msg "linear value b is never consumed"
             :expected (consumed-once b)
             :found (uses 0))))

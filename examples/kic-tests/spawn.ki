@@ -1,0 +1,27 @@
+; kic-only
+; os-spawn: a child's exit code, its fds 1 and 2 made out, a signal (128 + 9), a program that is not there (127)
+(publish (extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (defn put-str
+  :doc "t into buf from at; where it ends (the 0 after it is left as it is)"
+  :rgn (b s) :in ((buf (&! b (arr u8))) (at u64) (t (& s str))) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 0))) (if (or (>= i (len t)) (>= (+ at i) (len buf))) (+ at i) (do (set-at buf (+ at i) (get t i)) (recur (+ i 1)))))))
+(publish (defn sh
+  :doc "/bin/sh -c t, as os-spawn takes it"
+  :rgn (b s) :in ((buf (&! b (arr u8))) (t (& s str))) :out (r unit) :eff (div)
+  :body (let ((e (put-str buf 0 "/bin/sh"))) (let ((e2 (put-str buf (+ e 1) "-c"))) (let ((z (put-str buf (+ e2 1) t))) ())))))
+(publish (defn main :in () :out (code u64) :eff (heap div fs (err oom))
+  :body
+  (region h
+    (let ((c1 (new-arr h 128 (the u8 0))) (c2 (new-arr h 64 (the u8 0))) (c3 (new-arr h 64 (the u8 0))) (path (new-arr h 16 (the u8 0))))
+      (do
+        (borrow! c1 q (sh q "[ \"$(readlink /proc/$$/fd/2)\" = /dev/null ] && exit 7"))
+        (borrow! c2 q (sh q "kill -9 $$"))
+        (let ((z (borrow! c3 q (put-str q 0 "/nonexistent/prog")))) ())
+        (let ((z (borrow! path q (put-str q 0 "/dev/null")))) ())
+        (let ((fd (borrow path q (os-open q 1 0))))
+          (let ((a (borrow c1 q (os-spawn q fd))))
+            (do (os-close fd)
+              (let ((b (borrow c2 q (os-spawn q 4294967296))) (c (borrow c3 q (os-spawn q 4294967296))))
+                (if (and (= a 7) (= b 137) (= c 127)) 0 (+ 100 (+ a (+ b c)))))))))))))

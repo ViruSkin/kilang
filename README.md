@@ -7,18 +7,25 @@ content-addressed store and are changed by operations on the tree.
 
 - **[SPEC.md](SPEC.md)** — the language. To start writing programs, section 0 "Quick reference" is enough.
 - **[docs/kic.md](docs/kic.md)** — `kic`, the compiler for Ki written in Ki (AArch64, RISC-V and x86-64, self-hosting).
+- **[docs/kis.md](docs/kis.md)** — `kis`, the store and its operations written in Ki.
 
 Ki is meant both for ordinary programs (a server, a command-line utility on Linux) and for programs on
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.7.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.8.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
 
-The reference implementation is in **`src/`, in Rust**: the store, tree editing, type checking, proof
-checking and a compiler to machine code on Cranelift (JIT and object files).
+Ki is written in Ki: **`examples/kic.ki`** is the compiler (it checks, proves, hashes and writes machine code
+and ELF files by itself) and **`examples/kis.ki`** keeps the store and runs the operations on it, calling `kic` to
+check and hash. The language grows there. `kic` is built from a seed (`bin/kic-seed-x86_64.xz`, `kic` as it built
+itself) and then rebuilds itself; `sh examples/build-kic.sh` builds and tests both with no other compiler.
+
+The first implementation is in **`src/`, in Rust** (the `ki` command): the store, tree editing, type checking,
+proof checking and a compiler on Cranelift (JIT and object files). It is frozen at 0.7: what is new since then is
+in `kic` only. The answers it gave are kept as the expected answers of the tests.
 
 | Module (`src/*.rs`) | What it does |
 |---|---|
@@ -34,19 +41,20 @@ checking and a compiler to machine code on Cranelift (JIT and object files).
 
 ## Install
 
-Download `ki` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilang/releases) and put it on
-your `PATH`:
+Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/ViruSkin/kilang/releases) and put
+them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.7.0/ki-0.7.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.7.0-x86_64-linux/ki ki-0.7.0-x86_64-linux/kic ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.7.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.8.0/ki-0.8.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.8.0-x86_64-linux/kic ki-0.8.0-x86_64-linux/kis ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.8.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
-ki --version
+kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
+kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
 ~~~
 
-The archive also holds `kic`, the compiler for Ki written in Ki, as it built itself for x86-64 (see
-[docs/kic.md](docs/kic.md)): `kic x86_64 prog.ki out` writes a Linux executable with no other tools.
+`kic` and `kis` are as `kic` built them itself for x86-64. The Rust `ki` (frozen at 0.7) is in the
+[v0.7.0 release](https://github.com/ViruSkin/kilang/releases/tag/v0.7.0).
 
 `ki build` also needs a C compiler (`cc`) to link. From source (any platform Cranelift supports, with Rust
 installed): `cargo install --git https://github.com/ViruSkin/kilang`.
@@ -89,7 +97,7 @@ cargo build
 sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
 target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
 sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V, x86-64), tests and self-compilation of its version in the small language
-sh examples/build-kic.sh               # kic: the compiler for Ki in Ki; tests and self-compilation (stages 2, 3, 4 match)
+sh examples/build-kic.sh               # kic and kis: tests, self-compilation (stages 2, 3, 4 match), conformance; no Rust needed
 ~~~
 
 ## Operations
@@ -168,6 +176,7 @@ runs in the variant with all checks.
 
 ~~~sh
 python3 conformance/run.py target/debug/ki                # scenarios: store, edits, checking
+KIC=target/kic/kic1 python3 conformance/run.py --kic target/kic/kis   # the same with kis (sh examples/build-kic.sh runs it)
 python3 conformance/run.py --native target/debug/ki       # scenarios with compilation and running
 python3 conformance/fuzz_prove.py 1 600 target/debug/ki   # random functions: proved ⇒ not violated at run time
 sh conformance/cli.sh target/debug/ki                    # ki run / build / check

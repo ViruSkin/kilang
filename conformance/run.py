@@ -4,6 +4,8 @@
     python3 conformance/run.py --bless CMD...    (re)write the *.expected files from CMD
     python3 conformance/run.py --native CMD...   the scripts in native/ instead: they compile and run
                                                  code, which only the Rust implementation can do
+    python3 conformance/run.py --kic CMD...      for kis (KIC=kic1 in the environment): NAME.kic.expected where
+                                                 there is one (kic's prover does not know products)
 
 CMD is the implementation's command line, e.g.  target/debug/ki
 Each script runs against a fresh store: CMD -s <tmpdir> < script.ki
@@ -26,10 +28,13 @@ def run(cmd, script):
 def main(argv):
     bless = '--bless' in argv[:2]
     native = '--native' in argv[:2]
-    cmd = argv[bless + native:]
+    kic = '--kic' in argv[:2]
+    cmd = argv[bless + native + kic:]
     bad = 0
     for script in sorted(glob.glob(os.path.join(here, 'native' if native else '', '*.ki'))):
         out, exp = run(cmd, script), script[:-3] + '.expected'
+        if kic and os.path.exists(script[:-3] + '.kic.expected'):
+            exp = script[:-3] + '.kic.expected'
         if bless:
             with open(exp, 'w', encoding='utf-8') as f:
                 f.write(out)

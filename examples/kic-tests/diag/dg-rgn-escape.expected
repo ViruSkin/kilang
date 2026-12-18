@@ -3,5 +3,5 @@
             :code E-RGN-ESCAPE
             :severity error
             :line 10
-            :column 79
+            :column 81
             :msg "the result refers to region h, which ends here")))

@@ -1,0 +1,2273 @@
+; kis: the store of definitions, its operations (SPEC.md, sections 2 and 3), written in Ki: what the Rust implementation
+; does with ki -s STORE. Checking and hashes are kic's: kis runs it (os-spawn).
+;   kis [-s STORE] [OP...]      the operations: given as arguments (one each), or else read from the standard input
+; Each result is printed as the Rust implementation prints it (pretty, 100 columns, names for hashes). Exit 1 if one
+; was rejected.
+; Build: kic x86_64 examples/kis.ki kis
+;
+; Trees are kept on a tape (like kj): one u64 a node, kind | a << 3 | b << 34. Kinds: 0 a hash that is printed as a
+; hash (a result's :hash), 1 a symbol, 2 a keyword, 3 a string (its bytes, decoded), 4 an integer, 5 a float (as
+; written), 6 a hash reference (hash, or hash.member), 7 a list. An atom's text is in tx from a, b bytes; a list's
+; children follow it, and a is the index after its last node, b the number of its children.
+
+(import buf fmt bytes hash)
+
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)))
+(publish (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)))
+(publish (extern os-clock :in () :out (ns u64) :eff (io)))
+
+(publish (deftype kis
+  :doc "Everything kis knows. tx: the text of atoms (ntx used); tp: the tape (ntp); hs: the hashes, 52 bytes for each id (nid ids); ho: the root of the tree of each id; nm: the names, sorted, each a symbol node and its id (nnm of them); last: the id of $ and 1, or 0; dir: the path of the store, 0-ended; cs: what checking said of each id (0 not yet, 1 checked, 2 draft), cd: then the node of its diag, or 0; ms: for a macro published in this run, its defmacro as written (the store keeps only the function kic makes of it, without the kinds of its parameters), else 0; nx: how many macros were expanded in this run (their numbers go on from there, as Rust numbers them)."
+  :body (struct (tx (arr u8)) (ntx u64) (tp (arr u64)) (ntp u64) (hs (arr u8)) (ho (arr u64)) (nid u64)
+                (nm (arr u64)) (nnm u64) (last u64) (dir (arr u8)) (cs (arr u64)) (cd (arr u64)) (ms (arr u64)) (nx u64))))
+
+; ---- the tape
+
+(publish (defn nk :doc "The kind of a node." :in ((x u64)) :out (k u64) :eff () :body (bit-and x 7)))
+(publish (defn na :doc "Field a of a node." :in ((x u64)) :out (a u64) :eff () :body (bit-and (shr x 3) 2147483647)))
+(publish (defn nb :doc "Field b of a node." :in ((x u64)) :out (b u64) :eff () :body (shr x 34)))
+(publish (defn mk :doc "A node." :in ((k u64) (a u64) (b u64)) :out (x u64) :eff () :body (bit-or k (bit-or (shl (bit-and a 2147483647) 3) (shl (bit-and b 1073741823) 34)))))
+
+(publish (defn node
+  :doc "The node at i (0 past the tape)."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (x u64) :eff ()
+  :body (if (< i (len (. st tp))) (get (. st tp) i) 0)))
+
+(publish (defn skip
+  :doc "The index after the tree at i."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (j u64) :eff ()
+  :body (let ((x (node st i))) (if (= (nk x) 7) (na x) (+ i 1)))))
+
+(publish (defn kids :doc "How many children the node at i has (0 for an atom)." :rgn (r) :in ((st (& r kis)) (i u64)) :out (n u64) :eff ()
+  :body (let ((x (node st i))) (if (= (nk x) 7) (nb x) 0))))
+
+(publish (defn kid
+  :doc "Child k of the list at i."
+  :rgn (r) :in ((st (& r kis)) (i u64) (k u64)) :out (j u64) :eff (div)
+  :body (loop ((j (+ i 1)) (n k)) (if (= n 0) j (recur (skip st j) (- n 1))))))
+
+(publish (defn is-list :rgn (r) :in ((st (& r kis)) (i u64)) :out (b bool) :eff () :body (= (nk (node st i)) 7)))
+
+(publish (defn tx-at :doc "Byte k of the text of the atom at i." :rgn (r) :in ((st (& r kis)) (i u64) (k u64)) :out (c u64) :eff ()
+  :body (let ((p (+ (na (node st i)) k))) (if (< p (len (. st tx))) (cast u64 (get (. st tx) p)) 0))))
+
+(publish (defn atom-is
+  :doc "Is the node at i an atom of kind k whose text is t?"
+  :rgn (r s) :in ((st (& r kis)) (i u64) (k u64) (t (& s str))) :out (b bool) :eff (div)
+  :body (let ((x (node st i)))
+    (and (= (nk x) k) (= (nb x) (len t))
+         (loop ((j (the u64 0))) (if (>= j (len t)) true (if (= (tx-at st i j) (cast u64 (get t j))) (recur (+ j 1)) false)))))))
+
+(publish (defn is-sym :rgn (r s) :in ((st (& r kis)) (i u64) (t (& s str))) :out (b bool) :eff (div) :body (atom-is st i 1 t)))
+
+(publish (defn head-is
+  :doc "Is the node at i a list whose first child is the symbol t?"
+  :rgn (r s) :in ((st (& r kis)) (i u64) (t (& s str))) :out (b bool) :eff (div)
+  :body (and (is-list st i) (> (kids st i) 0) (is-sym st (+ i 1) t))))
+
+(publish (defn same-text
+  :doc "Do the atoms at i and j have the same text?"
+  :rgn (r) :in ((st (& r kis)) (i u64) (j u64)) :out (b bool) :eff (div)
+  :body (let ((n (nb (node st i))))
+    (and (= n (nb (node st j))) (loop ((k (the u64 0))) (if (>= k n) true (if (= (tx-at st i k) (tx-at st j k)) (recur (+ k 1)) false)))))))
+
+(publish (defn same-tree
+  :doc "Are the trees at i and j equal (as Rust compares them: kinds 0 and 6 alike)?"
+  :rgn (r) :in ((st (& r kis)) (i u64) (j u64)) :out (b bool) :eff (div)
+  :body (let ((x (node st i)) (y (node st j)))
+    (if (= (nk x) 7)
+      (and (= (nk y) 7) (= (nb x) (nb y))
+           (loop ((a (+ i 1)) (b (+ j 1)) (k (the u64 0))) (if (>= k (nb x)) true (if (same-tree st a b) (recur (skip st a) (skip st b) (+ k 1)) false))))
+      (and (or (= (nk x) (nk y)) (and (or (= (nk x) 0) (= (nk x) 6)) (or (= (nk y) 0) (= (nk y) 6))))
+           (!= (nk y) 7) (same-text st i j))))))
+
+; ---- building trees
+
+(publish (defn put-node
+  :doc "Add a node to the tape; its index."
+  :rgn (r) :in ((st (&! r kis)) (x u64)) :out (i u64) :eff (div)
+  :body (let ((i (deref (. st ntp)))) (do (if (< i (len (. st tp))) (set-at (. st tp) i x) ()) (set! (. st ntp) (+ i 1)) i))))
+
+
+(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn put-byte
+  :doc "Add a byte to the text."
+  :rgn (r) :in ((st (&! r kis)) (c u64)) :out (u unit) :eff ()
+  :body (let ((n (deref (. st ntx)))) (if (< n (len (. st tx))) (do (set-at (. st tx) n (cast% u8 c)) (set! (. st ntx) (+ n 1))) ()))))
+
+(publish (defn b-atom
+  :doc "An atom of kind k whose text is the string t."
+  :rgn (r s) :in ((st (&! r kis)) (k u64) (t (& s str))) :out (i u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((j (the u64 0))) (if (>= j (len t)) () (do (put-byte st (cast u64 (get t j))) (recur (+ j 1)))))
+        (put-node st (mk k p (len t)))))))
+
+(publish (defn b-sym :rgn (r s) :in ((st (&! r kis)) (t (& s str))) :out (i u64) :eff (div) :body (b-atom st 1 t)))
+(publish (defn b-kw :rgn (r s) :in ((st (&! r kis)) (t (& s str))) :out (i u64) :eff (div) :body (b-atom st 2 t)))
+(publish (defn b-str :rgn (r s) :in ((st (&! r kis)) (t (& s str))) :out (i u64) :eff (div) :body (b-atom st 3 t)))
+
+(publish (defn b-int
+  :doc "An integer atom."
+  :rgn (r) :in ((st (&! r kis)) (v u64)) :out (i u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (let ((n (loop ((d (the u64 1)) (k (the u64 1))) (if (< v (* d 10)) k (if (> d 1000000000000000000) (+ k 1) (recur (* d 10) (+ k 1)))))))
+      (do (loop ((k n) (x v)) (if (= k 0) () (do (put-byte st 48) (recur (- k 1) x))))
+          (loop ((k n) (x v)) (if (= k 0) () (do (let ((q (+ p (- k 1)))) (if (< q (len (. st tx))) (set-at (. st tx) q (cast% u8 (+ 48 (mod x 10)))) ())) (recur (- k 1) (/ x 10)))))
+          (put-node st (mk 4 p n)))))))
+
+(publish (defn b-ref
+  :doc "A reference to the definition id: kind 0 (printed as a hash) or 6."
+  :rgn (r) :in ((st (&! r kis)) (id u64) (k u64)) :out (i u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((j (the u64 0))) (if (>= j 52) () (do (put-byte st (let ((q (+ (* id 52) j))) (if (< q (len (. st hs))) (cast u64 (get (. st hs) q)) 0))) (recur (+ j 1)))))
+        (put-node st (mk k p 52))))))
+
+(publish (defn b-open :doc "Start a list; its index (close it with b-close)." :rgn (r) :in ((st (&! r kis))) :out (i u64) :eff (div) :body (put-node st (mk 7 0 0))))
+
+(publish (defn b-close
+  :doc "End the list started at i with what has been added since."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (j u64) :eff (div)
+  :body (let ((e (deref (. st ntp))))
+    (let ((n (loop ((j (+ i 1)) (n (the u64 0))) (if (>= j e) n (recur (skip st j) (+ n 1))))))
+      (do (if (< i (len (. st tp))) (set-at (. st tp) i (mk 7 e n)) ()) i)))))
+
+(publish (defn b-copy
+  :doc "A copy of the tree at i at the end of the tape (the text is shared)."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (j u64) :eff (div)
+  :body (let ((e (skip st i)) (at (deref (. st ntp))))
+    (do (loop ((k i)) (if (>= k e) () (let ((x (node st k))) (do (let ((z (put-node st (if (= (nk x) 7) (mk 7 (+ (- (na x) i) at) (nb x)) x)))) ()) (recur (+ k 1))))))
+        at))))
+
+(publish (defn b-list2 :doc "(a b), of two trees made just before at a and b." :rgn (r) :in ((st (&! r kis)) (a u64) (b u64)) :out (i u64) :eff (div)
+  :body (let ((o (b-open st))) (let ((x (b-copy st a)) (y (b-copy st b))) (b-close st o)))))
+
+; ---- reading text into trees
+
+(publish (deftype rerr :doc "Text that cannot be read: where (a byte offset) and what (0 unbalanced ), 1 missing ), 2 a string not ended, 3 a bad escape, 4 a malformed hash, 5 an integer too large)." :body (struct (at u64) (what u64))))
+
+(publish (defn is-space :in ((c u64)) :out (b bool) :eff () :body (or (= c 32) (= c 10) (= c 9) (= c 13) (= c 12) (= c 11))))
+(publish (defn is-delim :in ((c u64)) :out (b bool) :eff () :body (or (is-space c) (= c 40) (= c 41) (= c 34) (= c 59))))
+(publish (defn is-digit :in ((c u64)) :out (b bool) :eff () :body (and (>= c 48) (<= c 57))))
+
+(publish (defn digits-to
+  :doc "The index after the digits of src from p (to e)."
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (q u64) :eff (div)
+  :body (loop ((q p)) (if (and (< q e) (< q (len src)) (is-digit (cast u64 (get src q)))) (recur (+ q 1)) q))))
+
+(publish (defn sign-to :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (q u64) :eff ()
+  :body (if (and (< p e) (< p (len src)) (or (= (get src p) 43) (= (get src p) 45))) (+ p 1) p)))
+
+(publish (defn atom-kind
+  :doc "The kind of the atom src[p..e): 4 an integer, 5 a float, 6 a hash, 2 a keyword, 1 a symbol."
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (k u64) :eff (div)
+  :body (let ((d (sign-to src p e)))
+    (let ((m (digits-to src d e)))
+      (if (and (> m d) (= m e)) 4
+        (if (and (> m d) (< m e) (= (get src m) 46))
+          (let ((f (digits-to src (+ m 1) e)))
+            (if (= f (+ m 1)) 1
+              (if (= f e) 5
+                (if (or (= (get src f) 101) (= (get src f) 69))
+                  (let ((g (digits-to src (sign-to src (+ f 1) e) e))) (if (and (= g e) (> g (sign-to src (+ f 1) e))) 5 1))
+                  1))))
+          (if (= (get src p) 35) 6 (if (= (get src p) 58) 2 1))))))))
+
+(publish (defn hex-val :in ((c u64)) :out (v u64) :eff ()
+  :body (if (is-digit c) (- c 48) (if (and (>= c 97) (<= c 102)) (- c 87) (if (and (>= c 65) (<= c 70)) (- c 55) 99)))))
+
+(publish (defn hex4
+  :doc "The 4 hex digits of src at p, or 99999 if they are not."
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (v u64) :eff (div)
+  :body (if (> (+ p 4) e) 99999
+    (loop ((k (the u64 0)) (v (the u64 0))) (if (>= k 4) v (let ((h (hex-val (cast u64 (get src (+ p k)))))) (if (> h 15) 99999 (recur (+ k 1) (+ (* v 16) h)))))))))
+
+(publish (defn put-utf8
+  :doc "The code point c in UTF-8 into the text."
+  :rgn (r) :in ((st (&! r kis)) (c u64)) :out (u unit) :eff ()
+  :body (if (< c 128) (put-byte st c)
+    (if (< c 2048) (do (put-byte st (+ 192 (shr c 6))) (put-byte st (+ 128 (bit-and c 63))))
+      (if (< c 65536) (do (put-byte st (+ 224 (shr c 12))) (put-byte st (+ 128 (bit-and (shr c 6) 63))) (put-byte st (+ 128 (bit-and c 63))))
+        (do (put-byte st (+ 240 (shr c 18))) (put-byte st (+ 128 (bit-and (shr c 12) 63))) (put-byte st (+ 128 (bit-and (shr c 6) 63))) (put-byte st (+ 128 (bit-and c 63)))))))))
+
+(publish (defn read-str
+  :doc "The string whose opening quote is at p: its bytes decoded into the text, then its node; where it ends. raise: not ended, a bad escape."
+  :rgn (r s) :in ((st (&! r kis)) (src (& s (arr u8))) (p u64) (e u64)) :out (q u64) :eff (div (err rerr))
+  :body
+  (let ((t0 (deref (. st ntx))))
+    (loop ((j (+ p 1)))
+      (if (>= j e) (raise (rerr p 2))
+        (let ((c (cast u64 (get src j))))
+          (if (= c 34) (do (let ((z (put-node st (mk 3 t0 (- (deref (. st ntx)) t0))))) ()) (+ j 1))
+            (if (!= c 92) (do (put-byte st c) (recur (+ j 1)))
+              (if (or (>= (+ j 1) e) (= (get src (+ j 1)) 10)) (raise (rerr p 2))
+                (let ((x (cast u64 (get src (+ j 1)))))
+                  (if (= x 117)
+                    (let ((cp (hex4 src (+ j 2) e)))
+                      (if (> cp 65535) (raise (rerr p 3))
+                        (if (and (>= cp 55296) (< cp 56320) (< (+ j 7) e) (= (get src (+ j 6)) 92) (= (get src (+ j 7)) 117))
+                          (let ((lo (hex4 src (+ j 8) e)))
+                            (if (and (>= lo 56320) (< lo 57344)) (do (put-utf8 st (+ 65536 (+ (shl (- cp 55296) 10) (- lo 56320)))) (recur (+ j 12)))
+                              (raise (rerr p 3))))
+                          (if (and (>= cp 55296) (< cp 57344)) (raise (rerr p 3)) (do (put-utf8 st cp) (recur (+ j 6)))))))
+                    (let ((y (the u64 (if (= x 34) 34 (if (= x 92) 92 (if (= x 47) 47 (if (= x 98) 8 (if (= x 102) 12 (if (= x 110) 10 (if (= x 114) 13 (if (= x 116) 9 999)))))))))))
+                      (if (= y 999) (raise (rerr p 3)) (do (put-byte st y) (recur (+ j 2))))))))))))))))
+
+(publish (defn hash-ok
+  :doc "Is src[p..e) (after the #) a hash: letters a-z and digits 2-7, then perhaps . and a member that is not empty?"
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (b bool) :eff (div)
+  :body (loop ((j p))
+    (if (>= j e) (> j p)
+      (let ((c (cast u64 (get src j))))
+        (if (or (and (>= c 97) (<= c 122)) (and (>= c 50) (<= c 55))) (recur (+ j 1))
+          (and (= c 46) (> j p) (< (+ j 1) e))))))))
+
+(publish (defn read-forms
+  :doc "Read src[from..e) onto the tape: the forms one after another from the index it gives back. raise if it cannot be read."
+  :rgn (r s g) :in ((st (&! r kis)) (src (& s (arr u8))) (from u64) (e u64) (opens (&! g (arr u64)))) :out (first u64) :eff (div (err rerr))
+  :body
+  (let ((first (deref (. st ntp))))
+    (loop ((p from) (depth (the u64 0)))
+      (if (>= p e)
+        (if (> depth 0) (raise (rerr (get opens (- depth 1)) 1)) first)
+        (let ((c (cast u64 (get src p))))
+          (if (is-space c) (recur (+ p 1) depth)
+            (if (= c 59) (recur (loop ((q p)) (if (and (< q e) (!= (get src q) 10)) (recur (+ q 1)) q)) depth)
+              (if (= c 40)
+                (if (>= (* 2 depth) (len opens)) (raise (rerr p 1))
+                  (do (set-at opens depth p) (set-at opens (+ depth (/ (len opens) 2)) (b-open st)) (recur (+ p 1) (+ depth 1))))
+                (if (= c 41)
+                  (if (= depth 0) (raise (rerr p 0))
+                    (do (let ((z (b-close st (get opens (+ (- depth 1) (/ (len opens) 2)))))) ()) (recur (+ p 1) (- depth 1))))
+                  (if (= c 34) (recur (read-str st src p e) depth)
+                    (let ((q (loop ((q p)) (if (and (< q e) (not (is-delim (cast u64 (get src q))))) (recur (+ q 1)) q))))
+                      (let ((k (atom-kind src p q)))
+                        (if (and (= k 6) (not (hash-ok src (+ p 1) q))) (raise (rerr p 4))
+                          (let ((t0 (deref (. st ntx))) (from (if (= k 6) (+ p 1) p)))
+                            (do (loop ((j from)) (if (>= j q) () (do (put-byte st (cast u64 (get src j))) (recur (+ j 1)))))
+                                (let ((z (put-node st (mk k t0 (- q from))))) ())
+                                (recur q depth)))))))))))))))))
+
+; ---- printing
+
+(publish (defn char-len
+  :doc "How many characters (not bytes: UTF-8) the text of the atom at i has, from k on."
+  :rgn (r) :in ((st (& r kis)) (i u64) (k u64)) :out (n u64) :eff (div)
+  :body (loop ((j k) (n (the u64 0))) (if (>= j (nb (node st i))) n (recur (+ j 1) (if (= (bit-and (tx-at st i j) 192) 128) n (+ n 1)))))))
+
+(publish (defn int-start
+  :doc "Where the digits of the integer at i begin once its sign and leading zeros are passed (the last digit at most)."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (k u64) :eff (div)
+  :body (let ((n (nb (node st i))))
+    (loop ((k (the u64 (if (and (> n 0) (or (= (tx-at st i 0) 43) (= (tx-at st i 0) 45))) 1 0))))
+      (if (and (< (+ k 1) n) (= (tx-at st i k) 48)) (recur (+ k 1)) k)))))
+
+(publish (defn int-neg
+  :doc "Is the integer at i below 0 (a - and not all zeros)?"
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (b bool) :eff (div)
+  :body (and (= (tx-at st i 0) 45) (not (and (= (- (nb (node st i)) (int-start st i)) 1) (= (tx-at st i (int-start st i)) 48))))))
+
+(publish (defn esc-len
+  :doc "How many characters the byte c takes in a JSON string."
+  :in ((c u64)) :out (n u64) :eff ()
+  :body (if (or (= c 34) (= c 92) (= c 10) (= c 13) (= c 9) (= c 8) (= c 12)) 2 (if (< c 32) 6 (if (= (bit-and c 192) 128) 0 1)))))
+
+(publish (defn name-of
+  :doc "The index in nm of the first name bound to the id, or nnm if none."
+  :rgn (r) :in ((st (& r kis)) (id u64)) :out (k u64) :eff (div)
+  :body (loop ((k (the u64 0))) (if (>= k (deref (. st nnm))) k (if (= (get (. st nm) (+ (* 2 k) 1)) id) k (recur (+ k 1)))))))
+
+(publish (defn ref-id
+  :doc "The id of the hash at i (its first 52 letters), or nid if it is not in the store."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (id u64) :eff (div)
+  :body (if (< (nb (node st i)) 52) (deref (. st nid))
+    (loop ((id (the u64 0)))
+      (if (>= id (deref (. st nid))) id
+        (if (loop ((j (the u64 0))) (if (>= j 52) true (if (= (tx-at st i j) (let ((q (+ (* id 52) j))) (if (< q (len (. st hs))) (cast u64 (get (. st hs) q)) 0))) (recur (+ j 1)) false))) id (recur (+ id 1))))))))
+
+(publish (defn member-at
+  :doc "Where the member of the hash at i starts (its . ), or its length."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (k u64) :eff (div)
+  :body (loop ((k (the u64 0))) (if (>= k (nb (node st i))) k (if (= (tx-at st i k) 46) k (recur (+ k 1)))))))
+
+(publish (defn ref-name
+  :doc "For a hash at i printed with names: the index in nm of its name, or nnm."
+  :rgn (r) :in ((st (& r kis)) (i u64) (named bool)) :out (k u64) :eff (div)
+  :body (if (and named (= (nk (node st i)) 6)) (let ((id (ref-id st i))) (if (< id (deref (. st nid))) (name-of st id) (deref (. st nnm)))) (deref (. st nnm)))))
+
+(publish (defn show-len
+  :doc "How many characters the tree at i takes on one line (named: hashes as their names; full: whole hashes; lists deeper than d as ...)."
+  :rgn (r) :in ((st (& r kis)) (i u64) (named bool) (full bool) (d u64)) :out (n u64) :eff (div)
+  :body (let ((x (node st i)) (k (nk (node st i))))
+    (if (= k 7)
+      (if (and (= d 0) (> (nb x) 0)) 3
+        (+ (+ 1 (nb x))
+           (loop ((j (+ i 1)) (c (the u64 0)) (n (the u64 0)))
+             (if (>= c (nb x)) (if (> c 0) n (+ n 1))
+               (recur (skip st j) (+ c 1) (+ n (show-len st j (and named (not (and (= c 1) (is-sym st (+ i 1) "@") (or (= (nk (node st j)) 6) (= (nk (node st j)) 0))))) full (- d 1))))))))
+      (if (= k 3) (+ 2 (loop ((j (the u64 0)) (n (the u64 0))) (if (>= j (nb x)) n (recur (+ j 1) (+ n (esc-len (tx-at st i j)))))))
+        (if (= k 4) (+ (if (int-neg st i) 1 0) (- (nb x) (int-start st i)))
+          (if (or (= k 6) (= k 0))
+            (let ((m (member-at st i)) (nmk (ref-name st i named)))
+              (+ (if (< nmk (deref (. st nnm))) (char-len st (get (. st nm) (* 2 nmk)) 0) (+ 1 (if (or full (< m 10)) m 10)))
+                 (- (nb x) m)))
+            (char-len st i 0))))))))
+
+(publish (defn put-text
+  :doc "The text of the atom at i from k to e, to out."
+  :rgn (r o) :in ((st (& r kis)) (i u64) (k u64) (e u64) (out (&! o buf))) :out (u unit) :eff (div fs)
+  :body (loop ((j k)) (if (>= j e) () (do (buf-put out (tx-at st i j)) (recur (+ j 1)))))))
+
+(publish (defn show
+  :doc "The tree at i on one line, to out (see show-len)."
+  :rgn (r o) :in ((st (& r kis)) (i u64) (named bool) (full bool) (d u64) (out (&! o buf))) :out (u unit) :eff (div fs)
+  :body (let ((x (node st i)) (k (nk (node st i))))
+    (if (= k 7)
+      (if (and (= d 0) (> (nb x) 0)) (buf-str out "...")
+        (do (buf-put out 40)
+            (loop ((j (+ i 1)) (c (the u64 0)))
+              (if (>= c (nb x)) ()
+                (do (if (> c 0) (buf-put out 32) ())
+                    (show st j (and named (not (and (= c 1) (is-sym st (+ i 1) "@") (or (= (nk (node st j)) 6) (= (nk (node st j)) 0))))) full (- d 1) out)
+                    (recur (skip st j) (+ c 1)))))
+            (buf-put out 41)))
+      (if (= k 3)
+        (do (buf-put out 34)
+            (loop ((j (the u64 0)))
+              (if (>= j (nb x)) ()
+                (let ((c (tx-at st i j)))
+                  (do (if (= c 34) (buf-str out "\\\"") (if (= c 92) (buf-str out "\\\\") (if (= c 10) (buf-str out "\\n") (if (= c 13) (buf-str out "\\r") (if (= c 9) (buf-str out "\\t")
+                        (if (= c 8) (buf-str out "\\b") (if (= c 12) (buf-str out "\\f") (if (< c 32) (do (buf-str out "\\u00") (buf-put out (fmt-hex-digit (shr c 4))) (buf-put out (fmt-hex-digit (bit-and c 15)))) (buf-put out c)))))))))
+                      (recur (+ j 1))))))
+            (buf-put out 34))
+        (if (= k 4) (do (if (int-neg st i) (buf-put out 45) ()) (put-text st i (int-start st i) (nb x) out))
+          (if (or (= k 6) (= k 0))
+            (let ((m (member-at st i)) (nmk (ref-name st i named)))
+              (do (if (< nmk (deref (. st nnm))) (let ((ni (get (. st nm) (* 2 nmk)))) (put-text st ni 0 (nb (node st ni)) out))
+                    (do (buf-put out 35) (put-text st i 0 (if (or full (< m 10)) m 10) out)))
+                  (put-text st i m (nb x) out)))
+            (put-text st i 0 (nb x) out))))))))
+
+(publish (defn pad :rgn (o) :in ((out (&! o buf)) (n u64)) :out (u unit) :eff (div fs) :body (buf-repeat out 32 n)))
+
+(publish (defn pretty
+  :doc "The tree at i as the Rust implementation prints a result: on one line if it fits in 100 columns from indent, else a child to a line (a keyword and its value on one)."
+  :rgn (r o) :in ((st (& r kis)) (i u64) (named bool) (d u64) (indent u64) (out (&! o buf))) :out (u unit) :eff (div fs)
+  :body (let ((x (node st i)))
+    (if (or (!= (nk x) 7) (= (nb x) 0) (and (= d 0) (> (nb x) 0)) (<= (+ (show-len st i named false d) indent) 100))
+      (show st i named false d out)
+      (let ((f (+ i 1)))
+        (do (buf-put out 40)
+          (let ((start (the u64
+                  (if (is-list st f) (do (pretty st f named (- d 1) (+ indent 1) out) 1)
+                    (do (show st f named false (- d 1) out)
+                        (let ((s (skip st f)))
+                          (if (and (> (nb x) 1) (not (is-list st s)) (!= (nk (node st s)) 2))
+                            (do (buf-put out 32) (show st s named false (- d 1) out) 2)
+                            1)))))))
+            (loop ((c start) (j (kid st i start)))
+              (if (>= c (nb x)) ()
+                (do (buf-put out 10) (pad out (+ indent 2))
+                  (if (and (= (nk (node st j)) 2) (< (+ c 1) (nb x)))
+                    (do (show st j named false (- d 1) out) (buf-put out 32)
+                        (pretty st (skip st j) named (- d 1) (+ indent (+ 3 (char-len st j 0))) out)
+                        (recur (+ c 2) (skip st (skip st j))))
+                    (do (pretty st j named (- d 1) (+ indent 2) out) (recur (+ c 1) (skip st j))))))))
+          (buf-put out 41)))))))
+
+; ---- results
+
+(publish (defn b-diag
+  :doc "(diag :code C :severity error :msg M [:expected E] [:found F]); E, F: trees made before, or 0 for none."
+  :rgn (r a b) :in ((st (&! r kis)) (code (& a str)) (msg (& b str)) (ex u64) (fd u64)) :out (i u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((z (b-sym st "diag")) (y (b-kw st ":code")) (w (b-sym st code)) (v (b-kw st ":severity")) (u (b-sym st "error")) (t (b-kw st ":msg")) (s (b-str st msg))) ())
+        (if (> ex 0) (let ((z (b-kw st ":expected")) (y (b-copy st ex))) ()) ())
+        (if (> fd 0) (let ((z (b-kw st ":found")) (y (b-copy st fd))) ()) ())
+        (b-close st o)))))
+
+(publish (defn b-rejected
+  :doc "(rejected :diags (D)) of one diag made at d."
+  :rgn (r) :in ((st (&! r kis)) (d u64)) :out (i u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((z (b-sym st "rejected")) (y (b-kw st ":diags"))) ())
+        (let ((l (b-open st))) (let ((c (b-copy st d))) (let ((z (b-close st l))) ())))
+        (b-close st o)))))
+
+(publish (defn err-res
+  :doc "A rejected result of one diag, marked as an error (high bit)."
+  :rgn (r a b) :in ((st (&! r kis)) (code (& a str)) (msg (& b str)) (ex u64) (fd u64)) :out (i u64) :eff (div)
+  :body (bit-or 9223372036854775808 (b-rejected st (b-diag st code msg ex fd)))))
+
+(publish (defn is-err :in ((v u64)) :out (b bool) :eff () :body (>= v 9223372036854775808)))
+(publish (defn res-of :doc "The result node of v (an error or not)." :in ((v u64)) :out (i u64) :eff () :body (bit-and v 9223372036854775807)))
+
+; ---- names and hashes
+
+(publish (defn hash-of-text
+  :doc "The id whose hash is text[p..p+n) exactly, or nid."
+  :rgn (r s) :in ((st (& r kis)) (t (& s (arr u8))) (p u64) (n u64)) :out (id u64) :eff (div)
+  :body (if (!= n 52) (deref (. st nid))
+    (loop ((id (the u64 0)))
+      (if (>= id (deref (. st nid))) id
+        (if (loop ((j (the u64 0))) (if (>= j 52) true (if (and (< (+ p j) (len t)) (< (+ (* id 52) j) (len (. st hs))) (= (get t (+ p j)) (get (. st hs) (+ (* id 52) j)))) (recur (+ j 1)) false))) id (recur (+ id 1))))))))
+
+(publish (defn name-find
+  :doc "The index in nm of the name that is the text of the symbol at i, or nnm."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (k u64) :eff (div)
+  :body (loop ((k (the u64 0))) (if (>= k (deref (. st nnm))) k (if (same-text st (get (. st nm) (* 2 k)) i) k (recur (+ k 1)))))))
+
+
+(publish (defn text-less
+  :doc "Does the text of the atom at i come before that of j (bytes, then the shorter first)?"
+  :rgn (r) :in ((st (& r kis)) (i u64) (j u64)) :out (b bool) :eff (div)
+  :body (let ((n (nb (node st i))) (m (nb (node st j))))
+    (loop ((k (the u64 0)))
+      (if (or (>= k n) (>= k m)) (< n m)
+        (let ((a (tx-at st i k)) (b (tx-at st j k))) (if (= a b) (recur (+ k 1)) (< a b))))))))
+
+(publish (defn bind-name
+  :doc "Bind the name (the symbol at i, copied) to id, in order; the id it had before and 1, or 0."
+  :rgn (r) :in ((st (&! r kis)) (i u64) (id u64)) :out (was u64) :eff (div)
+  :body (let ((k (name-find st i)))
+    (if (< k (deref (. st nnm)))
+      (let ((old (get (. st nm) (+ (* 2 k) 1)))) (do (set-at (. st nm) (+ (* 2 k) 1) id) (+ old 1)))
+      (let ((n (deref (. st nnm))))
+        (if (>= (+ (* 2 n) 2) (len (. st nm))) 0
+          (let ((ni (b-copy st i)))
+            ; shift the later names up by one
+            (let ((at (loop ((k (the u64 0))) (if (>= k n) n (if (text-less st ni (get (. st nm) (* 2 k))) k (recur (+ k 1)))))))
+              (do (loop ((k n)) (if (<= k at) () (do (set-at (. st nm) (* 2 k) (get (. st nm) (- (* 2 k) 2))) (set-at (. st nm) (+ (* 2 k) 1) (get (. st nm) (- (* 2 k) 1))) (recur (- k 1)))))
+                  (set-at (. st nm) (* 2 at) ni) (set-at (. st nm) (+ (* 2 at) 1) id)
+                  (set! (. st nnm) (+ n 1))
+                  0)))))))))
+
+(publish (defn unbind-at
+  :doc "Remove name k."
+  :rgn (r) :in ((st (&! r kis)) (k u64)) :out (u unit) :eff (div)
+  :body (let ((n (deref (. st nnm))))
+    (do (loop ((j k)) (if (>= (+ j 1) n) () (do (set-at (. st nm) (* 2 j) (get (. st nm) (+ (* 2 j) 2))) (set-at (. st nm) (+ (* 2 j) 1) (get (. st nm) (+ (* 2 j) 3))) (recur (+ j 1)))))
+        (set! (. st nnm) (- n 1))))))
+
+(publish (defn hash-less
+  :doc "Does the hash of id a come before that of b?"
+  :rgn (r) :in ((st (& r kis)) (a u64) (b u64)) :out (r bool) :eff (div)
+  :body (loop ((j (the u64 0)))
+    (if (>= j 52) false
+      (let ((x (get (. st hs) (+ (* a 52) j))) (y (get (. st hs) (+ (* b 52) j))))
+        (if (= x y) (recur (+ j 1)) (< x y)))))))
+
+(publish (defn sort-ids
+  :doc "Sort ids[0..n) by their hashes (insertion)."
+  :rgn (r g) :in ((st (& r kis)) (ids (&! g (arr u64))) (n u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 1)))
+    (if (>= i n) ()
+      (do (loop ((j i)) (if (= j 0) () (if (hash-less st (get ids j) (get ids (- j 1))) (let ((t (get ids j))) (do (set-at ids j (get ids (- j 1))) (set-at ids (- j 1) t) (recur (- j 1)))) ())))
+          (recur (+ i 1)))))))
+
+(publish (defn deps-of
+  :doc "The ids referred to in the tree of id, each once, into ids sorted by hash; how many."
+  :rgn (r g) :in ((st (& r kis)) (id u64) (ids (&! g (arr u64)))) :out (n u64) :eff (div)
+  :body (let ((root (get (. st ho) id)))
+    (let ((n (loop ((j root) (n (the u64 0)))
+                (if (>= j (skip st root)) n
+                  (let ((x (node st j)))
+                    (if (= (nk x) 6)
+                      (let ((d (ref-id st j)))
+                        (if (and (< d (deref (. st nid))) (< n (len ids)) (not (loop ((k (the u64 0))) (if (>= k n) false (if (= (get ids k) d) true (recur (+ k 1)))))))
+                          (do (set-at ids n d) (recur (+ j 1) (+ n 1)))
+                          (recur (+ j 1) n)))
+                      (recur (+ j 1) n)))))))
+      (do (sort-ids st ids n) n)))))
+
+; ---- addresses
+
+(publish (defn msg-start :rgn (r) :in ((st (& r kis))) :out (p u64) :eff () :body (deref (. st ntx))))
+(publish (defn msg-str :rgn (r s) :in ((st (&! r kis)) (t (& s str))) :out (u unit) :eff (div)
+  :body (loop ((j (the u64 0))) (if (>= j (len t)) () (do (put-byte st (cast u64 (get t j))) (recur (+ j 1)))))))
+(publish (defn msg-atom :rgn (r) :in ((st (&! r kis)) (i u64)) :out (u unit) :eff (div)
+  :body (let ((n (nb (node st i)))) (loop ((j (the u64 0))) (if (>= j n) () (do (put-byte st (tx-at st i j)) (recur (+ j 1))))))))
+(publish (defn msg-num :rgn (r) :in ((st (&! r kis)) (v u64)) :out (u unit) :eff (div)
+  :body (let ((t (b-int st v))) (do (set! (. st ntp) (- (deref (. st ntp)) 1)) ()))))
+(publish (defn msg-tree
+  :doc "The tree at i as show prints it without names (simple: atoms as written, lists of them)."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (u unit) :eff (div)
+  :body (let ((x (node st i)))
+    (if (= (nk x) 7)
+      (do (put-byte st 40) (loop ((j (+ i 1)) (c (the u64 0))) (if (>= c (nb x)) () (do (if (> c 0) (put-byte st 32) ()) (msg-tree st j) (recur (skip st j) (+ c 1))))) (put-byte st 41))
+      (do (if (or (= (nk x) 6) (= (nk x) 0)) (put-byte st 35) ()) (if (= (nk x) 3) (put-byte st 34) ()) (msg-atom st i) (if (= (nk x) 3) (put-byte st 34) ()))))))
+(publish (defn err-msg
+  :doc "An error result whose message is the text from m (msg-start) to now."
+  :rgn (r a) :in ((st (&! r kis)) (code (& a str)) (m u64) (ex u64) (fd u64)) :out (v u64) :eff (div)
+  :body (let ((s (put-node st (mk 3 m (- (deref (. st ntx)) m)))))
+    (let ((o (b-open st)))
+      (do (let ((z (b-sym st "diag")) (y (b-kw st ":code")) (w (b-sym st code)) (v (b-kw st ":severity")) (u (b-sym st "error")) (t (b-kw st ":msg")) (q (b-copy st s))) ())
+          (if (> ex 0) (let ((z (b-kw st ":expected")) (y (b-copy st ex))) ()) ())
+          (if (> fd 0) (let ((z (b-kw st ":found")) (y (b-copy st fd))) ()) ())
+          (let ((d (b-close st o))) (bit-or 9223372036854775808 (b-rejected st d))))))))
+(publish (defn err-name
+  :doc "E-STORE-UNKNOWN: no definition is bound to the name at i."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (v u64) :eff (div)
+  :body (let ((m (msg-start st)))
+    (do (msg-str st "no definition is bound to the name ") (msg-atom st i)
+        (err-msg st "E-STORE-UNKNOWN" m 0 0)))))
+(publish (defn err-prefix
+  :doc "E-STORE-UNKNOWN: hash prefix #h matches n definitions."
+  :rgn (r) :in ((st (&! r kis)) (i u64) (n u64)) :out (v u64) :eff (div)
+  :body (let ((m (msg-start st)))
+    (do (msg-str st "hash prefix #") (msg-atom st i) (msg-str st " matches ") (msg-num st n) (msg-str st " definitions")
+        (err-msg st "E-STORE-UNKNOWN" m 0 0)))))
+(publish (defn err-res-found
+  :doc "E-STORE-UNKNOWN: expected a name or a hash, got X."
+  :rgn (r a) :in ((st (&! r kis)) (code (& a str)) (i u64)) :out (v u64) :eff (div)
+  :body (let ((m (msg-start st)))
+    (do (msg-str st "expected a name or a hash, got ") (msg-tree st i)
+        (err-msg st code m 0 0)))))
+
+; a message made piece by piece: msg-start notes where the text is, the pieces are added to it, err-msg makes the string node
+
+
+(publish (defn resolve
+  :doc "The id of a root: a name, a hash (#prefix of at least 4 letters, or whole) or $; an error result if none."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (v u64) :eff (div)
+  :body (let ((x (node st i)))
+    (if (is-sym st i "$")
+      (if (= (deref (. st last)) 0) (err-res st "E-STORE-UNKNOWN" "$ refers to the latest result, and there is none yet" 0 0) (- (deref (. st last)) 1))
+      (if (= (nk x) 1)
+        (let ((k (name-find st i)))
+          (if (< k (deref (. st nnm))) (get (. st nm) (+ (* 2 k) 1))
+            (err-name st i)))
+        (if (or (= (nk x) 6) (= (nk x) 0))
+          (let ((m (member-at st i)))
+            ; exact, or the one whose hash starts so
+            (let ((ex (loop ((id (the u64 0))) (if (>= id (deref (. st nid))) id (if (and (= m 52) (loop ((j (the u64 0))) (if (>= j 52) true (if (= (tx-at st i j) (cast u64 (get (. st hs) (+ (* id 52) j)))) (recur (+ j 1)) false)))) id (recur (+ id 1)))))))
+              (if (< ex (deref (. st nid))) ex
+                (let ((cnt (loop ((id (the u64 0)) (c (the u64 0)) (one (the u64 0)))
+                             (if (>= id (deref (. st nid))) (bit-or c (shl one 20))
+                               (if (and (<= m 52) (loop ((j (the u64 0))) (if (>= j m) true (if (= (tx-at st i j) (cast u64 (get (. st hs) (+ (* id 52) j)))) (recur (+ j 1)) false))))
+                                 (recur (+ id 1) (+ c 1) id) (recur (+ id 1) c one))))))
+                  (if (and (>= m 4) (= (bit-and cnt 1048575) 1)) (shr cnt 20)
+                    (err-prefix st i (bit-and cnt 1048575)))))))
+          (err-res-found st "E-STORE-UNKNOWN" i)))))))
+
+
+
+
+(publish (defn int-value
+  :doc "The value of the integer at i (not below 0), at most 2^62."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (v u64) :eff (div)
+  :body (loop ((j (int-start st i)) (v (the u64 0))) (if (>= j (nb (node st i))) v (recur (+ j 1) (if (> v 400000000000000000) 4611686018427387904 (+ (* v 10) (- (tx-at st i j) 48))))))))
+
+(publish (defn addr
+  :doc "The address at i: (@ root step...), or a root alone; the id and the node it names, as id << 32 | node, or an error result."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (v u64) :eff (div)
+  :body (let ((x (node st i)))
+    (if (or (= (nk x) 1) (= (nk x) 6) (= (nk x) 0))
+      (let ((id (resolve st i))) (if (is-err id) id (bit-or (shl id 32) (get (. st ho) id))))
+      (if (not (and (= (nk x) 7) (>= (nb x) 2) (is-sym st (+ i 1) "@")))
+        (err-res st "E-OP-ADDR" "an address looks like (@ root step...)" 0 i)
+        (let ((id (resolve st (kid st i 1))))
+          (if (is-err id) id
+            (loop ((n (get (. st ho) id)) (c (the u64 2)) (s (kid st i 2)))
+              (if (>= c (nb x)) (bit-or (shl id 32) n)
+                (let ((y (node st n)) (sx (node st s)))
+                  (if (!= (nk y) 7)
+                    (let ((m (msg-start st))) (do (msg-str st "path goes through an atom at step ") (msg-tree st s) (err-msg st "E-OP-PATH" m 0 0)))
+                    (let ((k (if (= (nk sx) 2)
+                               (loop ((k (the u64 0)) (j (+ n 1))) (if (>= k (nb y)) 4611686018427387904 (if (and (= (nk (node st j)) 2) (same-text st j s)) (+ k 1) (recur (+ k 1) (skip st j)))))
+                               (if (= (nk sx) 4) (if (int-neg st s) 4611686018427387905 (int-value st s)) 4611686018427387906))))
+                      (if (= k 4611686018427387904)
+                        (let ((m (msg-start st))) (do (msg-str st "no field ") (msg-atom st s) (msg-str st " here") (err-msg st "E-OP-PATH" m 0 0)))
+                        (if (= k 4611686018427387906)
+                          (let ((m (msg-start st))) (do (msg-str st "bad path step ") (msg-tree st s) (err-msg st "E-OP-PATH" m 0 0)))
+                          (if (>= k (nb y))
+                            (let ((m (msg-start st))) (do (msg-str st "index ") (if (= k 4611686018427387905) (msg-tree st s) (msg-num st k)) (msg-str st " out of range (node has ") (msg-num st (nb y)) (msg-str st " children)") (err-msg st "E-OP-PATH" m 0 0)))
+                            (recur (kid st n k) (+ c 1) (skip st s)))))))))))))))))
+
+; ---- the operations
+
+(publish (defn op-names
+  :doc "(names): each name, its hash, its kind and checked (a name is bound only to a definition that checks)."
+  :rgn (r) :in ((st (&! r kis))) :out (v u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((z (b-sym st "names"))) ())
+        (loop ((k (the u64 0)))
+          (if (>= k (deref (. st nnm))) ()
+            (let ((id (get (. st nm) (+ (* 2 k) 1))))
+              (let ((l (b-open st)))
+                (let ((a (b-copy st (get (. st nm) (* 2 k)))) (b (b-ref st id 0)) (c (b-copy st (+ (get (. st ho) id) 1))) (d (b-sym st "checked")))
+                  (let ((z (b-close st l))) (recur (+ k 1))))))))
+        (b-close st o)))))
+
+(publish (defn op-deps
+  :doc "(deps a) or (dependents a): the definitions the tree of a refers to, or those whose trees refer to it, by hash."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (dependents bool) (ids (&! g (arr u64)))) :out (v u64) :eff (div)
+  :body (let ((a (addr st (kid st op 1))))
+    (if (is-err a) a
+      (let ((id (shr a 32)))
+        (let ((n (if dependents
+                   (let ((tmp (loop ((d (the u64 0)) (n (the u64 0)))
+                                (if (>= d (deref (. st nid))) n
+                                  (let ((refers (let ((root (get (. st ho) d))) (loop ((j root)) (if (>= j (skip st root)) false (if (and (= (nk (node st j)) 6) (= (ref-id st j) id)) true (recur (+ j 1))))))))
+                                    (if (and refers (< n (len ids))) (do (set-at ids n d) (recur (+ d 1) (+ n 1))) (recur (+ d 1) n)))))))
+                     (do (sort-ids st ids tmp) tmp))
+                   (deps-of st id ids))))
+          (let ((o (b-open st)))
+            (do (let ((z (b-sym st (if dependents "dependents" "deps")))) ())
+                (loop ((k (the u64 0))) (if (>= k n) () (let ((z (b-ref st (get ids k) 6))) (recur (+ k 1)))))
+                (b-close st o)))))))))
+
+(publish (defn op-get
+  :doc "(get a [:depth d]): the node at the address; lists deeper than d as ... The depth is given back in d (2^62 if none)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (dd (&! g (arr u64)))) :out (v u64) :eff (div)
+  :body (let ((n (kids st op)))
+    (let ((pos (loop ((c (the u64 1)) (j (kid st op 1)) (p (the u64 0)))
+                 (if (>= c n) (if (= p 0) 0 p)
+                   (if (and (= (nk (node st j)) 2) (< (+ c 1) n))
+                     (do (if (and (atom-is st j 2 ":depth") (= (nk (node st (skip st j))) 4))
+                           (set-at dd 0 (if (int-neg st (skip st j)) 4611686018427387904 (int-value st (skip st j)))) ())
+                         (recur (+ c 2) (skip st (skip st j)) p))
+                     (recur (+ c 1) (skip st j) (if (= p 0) j p)))))))
+      (if (= pos 0) (err-res st "E-OP-ADDR" "an address looks like (@ root step...)" 0 (b-atom st 4 "-1"))
+        (let ((a (addr st pos))) (if (is-err a) a (bit-and a 4294967295))))))))
+
+(publish (defn op-sig
+  :doc "(sig a): the definition without its :body (a type keeps it)."
+  :rgn (r) :in ((st (&! r kis)) (op u64)) :out (v u64) :eff (div)
+  :body (let ((a (addr st (kid st op 1))))
+    (if (is-err a) a
+      (let ((root (get (. st ho) (shr a 32))))
+        (if (head-is st root "deftype") root
+          ; the last :body at an even place from 2
+          (let ((bi (loop ((c (the u64 2)) (j (kid st root 2)) (found (the u64 0)))
+                      (if (>= (+ c 1) (kids st root)) found
+                        (recur (+ c 2) (skip st (skip st j)) (if (atom-is st j 2 ":body") c found))))))
+            (if (= bi 0) root
+              (let ((o (b-open st)))
+                (do (loop ((c (the u64 0)) (j (+ root 1)))
+                      (if (>= c (kids st root)) ()
+                        (do (if (or (= c bi) (= c (+ bi 1))) () (let ((z (b-copy st j))) ()))
+                            (recur (+ c 1) (skip st j)))))
+                    (b-close st o)))))))))))
+
+(publish (defn pat-of
+  :doc "A copy of the pattern at i in which a name bound in the store is its hash."
+  :rgn (r) :in ((st (&! r kis)) (i u64)) :out (j u64) :eff (div)
+  :body (let ((at (b-copy st i)))
+    (do (loop ((j at))
+          (if (>= j (skip st at)) ()
+            (do (if (= (nk (node st j)) 1)
+                  (let ((k (name-find st j)))
+                    (if (< k (deref (. st nnm)))
+                      (let ((p (deref (. st ntx))))
+                        (do (loop ((q (the u64 0))) (if (>= q 52) () (do (put-byte st (cast u64 (get (. st hs) (+ (* (get (. st nm) (+ (* 2 k) 1)) 52) q)))) (recur (+ q 1)))))
+                            (set-at (. st tp) j (mk 6 p 52))))
+                      ()))
+                  ())
+                (recur (+ j 1)))))
+        at))))
+
+(publish (defn matches
+  :doc "Does the pattern at p match the tree at t? _ matches one node, ___ at the end of a list the rest."
+  :rgn (r) :in ((st (& r kis)) (p u64) (t u64)) :out (b bool) :eff (div)
+  :body (if (is-sym st p "_") true
+    (let ((x (node st p)) (y (node st t)))
+      (if (= (nk x) 7)
+        (and (= (nk y) 7)
+          (let ((rest (and (> (nb x) 0) (is-sym st (kid st p (- (nb x) 1)) "___"))))
+            (and (if rest (>= (nb y) (- (nb x) 1)) (= (nb y) (nb x)))
+              (loop ((a (+ p 1)) (b (+ t 1)) (k (the u64 0)))
+                (if (>= k (if rest (- (nb x) 1) (nb x))) true
+                  (if (matches st a b) (recur (skip st a) (skip st b) (+ k 1)) false))))))
+        (same-tree st p t))))))
+
+(publish (defn nice-path
+  :doc "The steps from the node at root to the node at t, as find gives them (a keyword for a field), added to the list being made."
+  :rgn (r) :in ((st (&! r kis)) (root u64) (t u64)) :out (u unit) :eff (div)
+  :body (loop ((n root))
+    (if (or (= n t) (!= (nk (node st n)) 7)) ()
+      (recur
+        (loop ((c (the u64 0)) (j (+ n 1)) (prev (the u64 0)))
+          (if (>= c (kids st n)) t
+            (if (and (<= j t) (< t (skip st j)))
+              (do (let ((z (if (and (> c 0) (= (nk (node st prev)) 2)) (b-copy st prev) (b-int st c)))) ()) j)
+              (recur (+ c 1) (skip st j) j)))))))))
+
+(publish (defn op-find
+  :doc "(find pattern): the addresses, in the definitions bound to names, of the nodes the pattern matches (100 at most). ids: room for the matches (name, node)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (ids (&! g (arr u64)))) :out (v u64) :eff (div)
+  :body (if (!= (kids st op) 2) (err-res st "E-OP-ARGS" "usage: (find pattern), _ matches one node, ___ the rest of a list" 0 0)
+    (let ((pat (pat-of st (kid st op 1))))
+      (let ((count (loop ((k (the u64 0)) (cnt (the u64 0)))
+                     (if (or (>= k (deref (. st nnm))) (>= cnt 100)) cnt
+                       (let ((root (get (. st ho) (get (. st nm) (+ (* 2 k) 1)))))
+                         (recur (+ k 1)
+                           (loop ((j root) (cnt cnt))
+                             (if (or (>= j (skip st root)) (>= cnt 100)) cnt
+                               (if (and (matches st pat j) (< (+ (* 2 cnt) 1) (len ids)))
+                                 (do (set-at ids (* 2 cnt) k) (set-at ids (+ (* 2 cnt) 1) j) (recur (+ j 1) (+ cnt 1)))
+                                 (recur (+ j 1) cnt))))))))))
+        (let ((o (b-open st)))
+          (do (let ((z (b-sym st "found"))) ())
+              (if (>= count 100) (let ((z (b-kw st ":truncated")) (y (b-sym st "true"))) ()) ())
+              (loop ((c (the u64 0)))
+                (if (>= c count) ()
+                  (let ((k (get ids (* 2 c))) (j (get ids (+ (* 2 c) 1))))
+                    (let ((l (b-open st)))
+                      (let ((z (b-sym st "@")) (y (b-copy st (get (. st nm) (* 2 k)))))
+                        (do (nice-path st (get (. st ho) (get (. st nm) (+ (* 2 k) 1))) j)
+                            (let ((w (b-close st l))) (recur (+ c 1)))))))))
+              (b-close st o))))))))
+
+(publish (defn op-unknown
+  :doc "E-OP-UNKNOWN, with the operations there are."
+  :rgn (r) :in ((st (&! r kis)) (op u64)) :out (v u64) :eff (div)
+  :body (if (or (!= (nk (node st op)) 7) (= (kids st op) 0) (!= (nk (node st (+ op 1))) 1))
+    (err-res st "E-OP-UNKNOWN" "an operation is a list that starts with its name" 0 0)
+    (let ((ex (let ((o (b-open st)))
+                (do (let ((a (b-sym st "bind")) (b (b-sym st "check")) (c (b-sym st "ctx")) (d (b-sym st "define")) (e (b-sym st "delete")) (f (b-sym st "dependents")) (g (b-sym st "deps")) (h (b-sym st "find")) (i (b-sym st "get")) (j (b-sym st "insert")) (k (b-sym st "move")) (l (b-sym st "names"))) ())
+                    (let ((a (b-sym st "publish")) (b (b-sym st "rename")) (c (b-sym st "replace")) (d (b-sym st "retarget")) (e (b-sym st "set-field")) (f (b-sym st "sig")) (g (b-sym st "swap")) (h (b-sym st "tx")) (i (b-sym st "type-of")) (j (b-sym st "unbind")) (k (b-sym st "unwrap")) (l (b-sym st "wrap"))) ())
+                    (b-close st o)))))
+      (let ((m (msg-start st)))
+        (do (msg-str st "unknown operation ") (msg-atom st (+ op 1))
+            (if (or (is-sym st (+ op 1) "defn") (is-sym st (+ op 1) "deftype") (is-sym st (+ op 1) "defspec") (is-sym st (+ op 1) "deflemma") (is-sym st (+ op 1) "defmacro") (is-sym st (+ op 1) "extern"))
+              (do (msg-str st ": a definition is added with (publish (") (msg-atom st (+ op 1)) (msg-str st " ...))")) ())
+            (err-msg st "E-OP-UNKNOWN" m ex 0)))))))
+
+; ---- the store on disk
+
+(publish (defn path-of
+  :doc "Into path: the store's directory, then the text t, then the text of the atom at i if i > 0 (and nothing more if it does not fit), ended by 0; its length."
+  :rgn (r s g) :in ((st (& r kis)) (t (& s str)) (i u64) (path (&! g (arr u8)))) :out (n u64) :eff (div)
+  :body (let ((a (loop ((k (the u64 0))) (if (or (>= k (len (. st dir))) (= (get (. st dir) k) 0) (>= (+ k 1) (len path))) k (do (set-at path k (get (. st dir) k)) (recur (+ k 1)))))))
+    (let ((b (loop ((k (the u64 0))) (if (or (>= k (len t)) (>= (+ a (+ k 1)) (len path))) (+ a k) (do (set-at path (+ a k) (get t k)) (recur (+ k 1)))))))
+      (let ((c (if (= i 0) b (loop ((k (the u64 0))) (if (or (>= k (nb (node st i))) (>= (+ b (+ k 1)) (len path))) (+ b k) (do (set-at path (+ b k) (cast% u8 (tx-at st i k))) (recur (+ k 1))))))))
+        (do (if (< c (len path)) (set-at path c 0) ()) c))))))
+
+(publish (defn read-all
+  :doc "The whole file at path into buf; how many bytes (2^64 - 1 if it cannot be opened)."
+  :rgn (p b) :in ((path (& p (arr u8))) (buf (&! b (arr u8)))) :out (n u64) :eff (div fs)
+  :body (let ((fd (os-open path 0 0)))
+    (if (> fd 1000000) 18446744073709551615
+      (let ((n (loop ((at (the u64 0))) (let ((k (if (< at (len buf)) (os-read fd buf at (- (len buf) at)) 0))) (if (or (= k 0) (> k (len buf))) at (recur (+ at k)))))))
+        (do (os-close fd) n))))))
+
+(publish (defn load-object
+  :doc "The object whose file name is the 52 bytes of dbuf at p: read and given the next id (if it can be read)."
+  :rgn (r d g) :in ((st (&! r kis)) (dbuf (& d (arr u8))) (p u64) (path (&! g (arr u8))) (fbuf (&! g (arr u8))) (opens (&! g (arr u64)))) :out (u unit) :eff (div fs)
+  :body
+  (let ((id (deref (. st nid))) (pn (path-of st "/objects/" 0 path)))
+    (if (or (>= id (len (. st ho))) (>= (+ pn 53) (len path))) ()
+      (do
+        (loop ((k (the u64 0))) (if (>= k 52) () (do (set-at (. st hs) (+ (* id 52) k) (get dbuf (+ p k))) (set-at path (+ pn k) (get dbuf (+ p k))) (recur (+ k 1)))))
+        (set-at path (+ pn 52) 0)
+        (let ((fl (read-all path fbuf)))
+          (if (> fl (len fbuf)) ()
+            (let ((root (try (read-forms st fbuf 0 fl opens) (catch (e rerr) 18446744073709551615))))
+              (if (or (= root 18446744073709551615) (>= root (deref (. st ntp)))) ()
+                (do (set-at (. st ho) id root) (set! (. st nid) (+ id 1))))))))))))
+
+(publish (defn ap
+  :doc "The string t into cmd from at; where it ends."
+  :rgn (g s) :in ((cmd (&! g (arr u8))) (at u64) (t (& s str))) :out (e u64) :eff (div)
+  :body (loop ((i (the u64 0))) (if (or (>= i (len t)) (>= (+ at i) (len cmd))) (+ at i) (do (set-at cmd (+ at i) (get t i)) (recur (+ i 1)))))))
+
+(publish (defn sh-run
+  :doc "Run through /bin/sh the command whose text is cmd from 11 to e (cmd starts with /bin/sh, -c: see sh-start); its exit code."
+  :rgn (g) :in ((cmd (&! g (arr u8))) (e u64)) :out (r u64) :eff (div fs)
+  :body (if (>= (+ e 2) (len cmd)) 255 (do (set-at cmd e 0) (set-at cmd (+ e 1) 0) (os-spawn cmd 4294967296)))))
+
+(publish (defn sh-start
+  :doc "/bin/sh, 0, -c, 0 into cmd; 11, where the command goes."
+  :rgn (g) :in ((cmd (&! g (arr u8)))) :out (e u64) :eff (div)
+  :body (let ((a (ap cmd 0 "/bin/sh"))) (do (set-at cmd a 0) (let ((b (ap cmd (+ a 1) "-c"))) (do (set-at cmd b 0) (+ b 1)))))))
+
+(publish (defn make-store
+  :doc "Make the directory objects/ of the store (mkdir -p through /bin/sh); its exit code."
+  :rgn (r g) :in ((st (& r kis)) (cmd (&! g (arr u8)))) :out (c u64) :eff (div fs)
+  :body (let ((a (ap cmd (sh-start cmd) "mkdir -p '")))
+    (let ((b (loop ((j (the u64 0)) (at a)) (if (or (>= j (len (. st dir))) (= (get (. st dir) j) 0) (>= at (len cmd))) at (do (set-at cmd at (get (. st dir) j)) (recur (+ j 1) (+ at 1)))))))
+      (sh-run cmd (ap cmd b "/objects'"))))))
+
+(publish (defn load-objects
+  :doc "Every file of objects/ whose name is 52 bytes long, as an object."
+  :rgn (r g) :in ((st (&! r kis)) (path (&! g (arr u8))) (fbuf (&! g (arr u8))) (dbuf (&! g (arr u8))) (opens (&! g (arr u64)))) :out (u unit) :eff (div fs)
+  :body
+  (let ((z (path-of st "/objects" 0 path)))
+    (let ((dfd (let ((d0 (os-open path 0 0))) (if (> d0 1000000) (let ((c (make-store st dbuf))) (os-open path 0 0)) d0))))
+      (if (> dfd 1000000) ()
+        (do
+          (loop ((more true))
+            (if (not more) ()
+              (let ((n (os-dents dfd dbuf 0 (len dbuf))))
+                (if (or (= n 0) (> n (len dbuf))) (recur false)
+                  (do
+                    (loop ((p (the u64 0)))
+                      (if (>= (+ p 19) n) ()
+                        (let ((rl (+ (cast u64 (get dbuf (+ p 16))) (* 256 (cast u64 (get dbuf (+ p 17)))))))
+                          (if (= rl 0) ()
+                            (do
+                              (if (and (< (+ p 71) n) (= (get dbuf (+ p 71)) 0) (!= (get dbuf (+ p 19)) 46) (!= (get dbuf (+ p 70)) 0))
+                                (borrow dbuf dq (load-object st dq (+ p 19) path fbuf opens))
+                                ())
+                              (recur (+ p rl)))))))
+                    (recur true))))))
+          (os-close dfd)))))))
+
+(publish (defn load-names
+  :doc "The names of the store: its file names, lines of a name, a space and a hash."
+  :rgn (r g) :in ((st (&! r kis)) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs)
+  :body
+  (let ((z (path-of st "/names" 0 path)))
+    (let ((fl (read-all path fbuf)))
+      (if (> fl (len fbuf)) ()
+        (loop ((p (the u64 0)))
+          (if (>= p fl) ()
+            (let ((sp (loop ((q p)) (if (or (>= q fl) (= (get fbuf q) 32) (= (get fbuf q) 10)) q (recur (+ q 1))))))
+              (let ((eol (loop ((q sp)) (if (or (>= q fl) (= (get fbuf q) 10)) q (recur (+ q 1))))))
+                (do
+                  (if (and (< sp fl) (= (get fbuf sp) 32) (> sp p))
+                    (let ((id (borrow fbuf fq (hash-of-text st fq (+ sp 1) (- eol (+ sp 1))))))
+                      (if (>= id (deref (. st nid))) ()
+                        (let ((t0 (deref (. st ntx))))
+                          (do (loop ((q p)) (if (>= q sp) () (do (put-byte st (cast u64 (get fbuf q))) (recur (+ q 1)))))
+                              (let ((ni (put-node st (mk 1 t0 (- sp p)))))
+                                (let ((w (bind-name st ni id))) ()))))))
+                    ())
+                  (recur (+ eol 1))))))))))))
+
+(publish (defn save-names
+  :doc "Write the names of the store to its file names, a line each: the name, a space, the hash."
+  :rgn (r g) :in ((st (& r kis)) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs)
+  :body (let ((n (loop ((k (the u64 0)) (at (the u64 0)))
+                   (if (>= k (deref (. st nnm))) at
+                     (let ((ni (get (. st nm) (* 2 k))) (id (get (. st nm) (+ (* 2 k) 1))))
+                       (if (>= (+ at (+ (nb (node st ni)) 54)) (len fbuf)) at
+                         (let ((a2 (loop ((j (the u64 0))) (if (>= j (nb (node st ni))) (+ at j) (do (set-at fbuf (+ at j) (cast% u8 (tx-at st ni j))) (recur (+ j 1)))))))
+                           (do (set-at fbuf a2 32)
+                               (loop ((j (the u64 0))) (if (>= j 52) () (do (set-at fbuf (+ a2 (+ 1 j)) (get (. st hs) (+ (* id 52) j))) (recur (+ j 1)))))
+                               (set-at fbuf (+ a2 53) 10)
+                               (recur (+ k 1) (+ a2 54))))))))))
+    (let ((z (path-of st "/names" 0 path)))
+      (let ((fd (os-open path 577 420)))
+        (if (> fd 1000000) ()
+          (do (loop ((at (the u64 0))) (if (>= at n) () (let ((k (os-write fd fbuf at (- n at)))) (if (or (= k 0) (> k n)) () (recur (+ at k))))))
+              (os-close fd))))))))
+
+(publish (defn op-unbind
+  :doc "(unbind name): the name is no longer bound; (unbound name #hash)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs)
+  :body (let ((k (if (and (= (kids st op) 2) (= (nk (node st (kid st op 1))) 1)) (name-find st (kid st op 1)) (deref (. st nnm)))))
+    (if (>= k (deref (. st nnm))) (err-res st "E-STORE-UNKNOWN" "usage: (unbind name) with a bound name" 0 0)
+      (let ((id (get (. st nm) (+ (* 2 k) 1))))
+        (do (unbind-at st k)
+            (save-names st path fbuf)
+            (let ((o (b-open st)))
+              (let ((a (b-sym st "unbound")) (b (b-copy st (kid st op 1))) (c (b-ref st id 0)))
+                (b-close st o)))))))))
+
+
+; ---- kic: checking and hashes. A definition is written, with every definition it needs before it, as a source of
+; (publish ...) forms, a line each (a hash as the name of the definition it refers to); kic check says whether it
+; checks (and where it does not, by line and column), kic hash ... text gives its canonical text (SPEC.md, section 2).
+
+(publish (defn src-ref-name
+  :doc "For a hash at i: the node of the name its definition has, or 0 if it is not in the store."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (n u64) :eff (div)
+  :body (let ((id (ref-id st i))) (if (< id (deref (. st nid))) (kid st (get (. st ho) id) 1) 0))))
+
+(publish (defn name-find-base
+  :doc "The index in nm of the name that the symbol at i is, or that it starts with before a . (name.member), or nnm."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (k u64) :eff (div)
+  :body (let ((e (member-at st i)))
+    (loop ((k (the u64 0)))
+      (if (>= k (deref (. st nnm))) k
+        (let ((ni (get (. st nm) (* 2 k))))
+          (if (and (= (nb (node st ni)) e) (loop ((j (the u64 0))) (if (>= j e) true (if (= (tx-at st ni j) (tx-at st i j)) (recur (+ j 1)) false))))
+            k (recur (+ k 1)))))))))
+
+(publish (defn sym-alias
+  :doc "For a symbol at i that is a name of the store (or starts with one before a .) bound to a definition that calls itself otherwise (rename), that name not bound to another one: the node of that name, else 0. The source has the definition under its own name (a definition's own name is left as it is)."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (n u64) :eff (div)
+  :body (if (or (!= (nk (node st i)) 1)
+              (and (>= i 2) (= (nk (node st (- i 2))) 7) (> (kids st (- i 2)) 1) (= (kid st (- i 2) 1) i)
+                   (or (head-is st (- i 2) "defn") (head-is st (- i 2) "defspec") (head-is st (- i 2) "deflemma") (head-is st (- i 2) "extern") (head-is st (- i 2) "deftype"))))
+          0
+    (let ((k (name-find-base st i)))
+      (if (>= k (deref (. st nnm))) 0
+        (let ((on (kid st (get (. st ho) (get (. st nm) (+ (* 2 k) 1))) 1)))
+          ; not if that name is bound to another definition now (two definitions that differ only in their names are one tree,
+          ; under the first name): then the definition is written under this name (emit-as)
+          (if (same-text st on (get (. st nm) (* 2 k))) 0
+            (let ((k2 (name-find-base st on)))
+              (if (and (< k2 (deref (. st nnm))) (!= (get (. st nm) (+ (* 2 k2) 1)) (get (. st nm) (+ (* 2 k) 1)))) 0 on)))))))))
+
+(publish (defn src-len
+  :doc "How many characters the tree at i takes as source (a hash as its definition's name)."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (n u64) :eff (div)
+  :body (let ((x (node st i)))
+    (if (= (nk x) 7)
+      (+ (+ 1 (nb x)) (loop ((j (+ i 1)) (c (the u64 0)) (n (the u64 0))) (if (>= c (nb x)) (if (> c 0) n (+ n 1)) (recur (skip st j) (+ c 1) (+ n (src-len st j))))))
+      (if (or (= (nk x) 6) (= (nk x) 0))
+        (let ((nn (src-ref-name st i))) (if (> nn 0) (+ (char-len st nn 0) (- (nb x) (member-at st i))) (show-len st i false true 0)))
+        (let ((a (sym-alias st i))) (if (> a 0) (+ (char-len st a 0) (- (nb x) (member-at st i))) (show-len st i false false 0))))))))
+
+(publish (defn src-show
+  :doc "The tree at i as source, to out (see src-len)."
+  :rgn (r o) :in ((st (& r kis)) (i u64) (out (&! o buf))) :out (u unit) :eff (div fs)
+  :body (let ((x (node st i)))
+    (if (= (nk x) 7)
+      (do (buf-put out 40)
+          (loop ((j (+ i 1)) (c (the u64 0))) (if (>= c (nb x)) () (do (if (> c 0) (buf-put out 32) ()) (src-show st j out) (recur (skip st j) (+ c 1)))))
+          (buf-put out 41))
+      (if (or (= (nk x) 6) (= (nk x) 0))
+        (let ((nn (src-ref-name st i))) (if (> nn 0) (do (put-text st nn 0 (nb (node st nn)) out) (put-text st i (member-at st i) (nb x) out)) (show st i false true 0 out)))
+        (let ((a (sym-alias st i))) (if (> a 0) (do (put-text st a 0 (nb (node st a)) out) (put-text st i (member-at st i) (nb x) out)) (show st i false false 0 out))))))))
+
+(publish (defn src-find
+  :doc "The node of the tree at i (which starts at column at) that starts at column col, or 2^63; the ) of a list is the place after its last child (what is missing there): the list | 2^62."
+  :rgn (r) :in ((st (& r kis)) (i u64) (at u64) (col u64)) :out (n u64) :eff (div)
+  :body (if (= at col) i
+    (let ((x (node st i)))
+      (if (or (!= (nk x) 7) (< col at) (>= col (+ at (src-len st i)))) 9223372036854775808
+        (if (= col (- (+ at (src-len st i)) 1)) (bit-or i 4611686018427387904)
+        (loop ((j (+ i 1)) (c (the u64 0)) (pos (+ at 1)))
+          (if (>= c (nb x)) 9223372036854775808
+            (let ((w (src-len st j)))
+              (if (and (> c 0) (= (+ col 1) pos)) j
+              (if (and (>= col pos) (< col (+ pos w))) (src-find st j pos col)
+                (recur (skip st j) (+ c 1) (+ pos (+ w 1))))))))))))))
+
+(publish (defn field-of
+  :doc "The value after the keyword t in the list at i, or 0."
+  :rgn (r s) :in ((st (& r kis)) (i u64) (t (& s str))) :out (v u64) :eff (div)
+  :body (if (not (is-list st i)) 0
+    (loop ((c (the u64 0)) (j (+ i 1)))
+      (if (>= (+ c 1) (kids st i)) 0
+        (if (atom-is st j 2 t) (skip st j) (recur (+ c 1) (skip st j))))))))
+
+
+(publish (defn macro-obj
+  :doc "Is the definition at x a macro as the store keeps it, (defn name :in ((x tree)...) :out (out% tree) :eff (div expand) :body e)?"
+  :rgn (r) :in ((st (& r kis)) (x u64)) :out (b bool) :eff (div)
+  :body (and (head-is st x "defn") (let ((o (field-of st x ":out"))) (and (> o 0) (is-list st o) (> (kids st o) 0) (atom-is st (kid st o 0) 1 "out%"))))))
+
+(publish (defn macro-show
+  :doc "Write the macro at x (macro-obj) as source: (defmacro name [:doc d] :in ((x (syn expr))...) :out (syn expr) :body e); the kinds are not kept, each is expr."
+  :rgn (r o) :in ((st (& r kis)) (x u64) (out (&! o buf))) :out (u unit) :eff (div fs)
+  :body (do (buf-str out "(defmacro ") (src-show st (kid st x 1) out)
+    (let ((d (field-of st x ":doc"))) (if (= d 0) () (do (buf-str out " :doc ") (src-show st d out))))
+    (buf-str out " :in (")
+    (let ((ins (field-of st x ":in")))
+      (if (= ins 0) ()
+        (loop ((c (the u64 0)) (j (+ ins 1)))
+          (if (>= c (kids st ins)) ()
+            (do (if (> c 0) (buf-put out 32) ()) (buf-put out 40) (src-show st (kid st j 0) out) (buf-str out " (syn expr))")
+                (recur (+ c 1) (skip st j)))))))
+    (buf-str out ") :out (syn expr) :body ") (src-show st (field-of st x ":body") out) (buf-put out 41))))
+
+(publish (defn emit-def
+  :doc "Write the definition id as a line of source, after the definitions it refers to that are not written yet (marks); how many lines."
+  :rgn (r g o) :in ((st (& r kis)) (id u64) (marks (&! g (arr u64))) (out (&! o buf))) :out (n u64) :eff (div fs)
+  :body (if (or (>= id (len marks)) (!= (get marks id) 0)) 0
+    (do (set-at marks id 1)
+      (let ((root (get (. st ho) id)))
+        (let ((n (loop ((j root) (n (the u64 0)))
+                   (if (>= j (skip st root)) n
+                     (if (= (nk (node st j)) 6) (recur (+ j 1) (+ n (emit-def st (ref-id st j) marks out))) (recur (+ j 1) n))))))
+          (do (buf-str out "(publish ") (if (macro-obj st root) (if (and (< id (len (. st ms))) (!= (get (. st ms) id) 0)) (src-show st (get (. st ms) id) out) (macro-show st root out)) (src-show st root out)) (buf-str out ")") (buf-put out 10) (+ n 1))))))))
+
+(publish (defn emit-as
+  :doc "Write the definition id as a line of source named by the symbol at nm (the store keeps one tree for definitions that differ only in their names, with the first name), after the definitions it refers to (marks); how many lines."
+  :rgn (r g o) :in ((st (& r kis)) (id u64) (nm u64) (marks (&! g (arr u64))) (out (&! o buf))) :out (n u64) :eff (div fs)
+  :body (let ((root (get (. st ho) id)))
+    (let ((n (loop ((j root) (n (the u64 0)))
+               (if (>= j (skip st root)) n
+                 (if (= (nk (node st j)) 6) (recur (+ j 1) (+ n (emit-def st (ref-id st j) marks out))) (recur (+ j 1) n))))))
+      (do (buf-str out "(publish (") (src-show st (kid st root 0) out) (buf-str out " ") (src-show st nm out)
+          (loop ((k (the u64 2))) (if (>= k (kids st root)) () (do (buf-str out " ") (src-show st (kid st root k) out) (recur (+ k 1)))))
+          (buf-str out "))") (buf-put out 10) (+ n 1))))))
+
+(publish (defn write-src
+  :doc "The source for the tree at x (of the definition self, or nid if it is new): what it needs (its hashes; if syms, the names of the store it uses too, not its own), then x, a line each; the line of x."
+  :rgn (r g o) :in ((st (& r kis)) (x u64) (self u64) (syms bool) (marks (&! g (arr u64))) (out (&! o buf))) :out (line u64) :eff (div fs)
+  :body (do
+    (loop ((k (the u64 0))) (if (>= k (len marks)) () (do (set-at marks k 0) (recur (+ k 1)))))
+    (if (< self (len marks)) (set-at marks self 1) ())
+    (let ((xname (kid st x 1)))
+     (let ((nmac ; the macros published in this run first, all of them, as Rust knows them all (one may call another)
+            (loop ((k (the u64 0)) (n (the u64 0))) (if (or (>= k (deref (. st nid))) (>= k (len (. st ms)))) n (recur (+ k 1) (if (and (!= (get (. st ms) k) 0) (!= k self)) (+ n (emit-def st k marks out)) n))))))
+      (let ((n (loop ((j x) (n (the u64 0)))
+                 (if (>= j (skip st x)) n
+                   (let ((y (node st j)))
+                     (if (= (nk y) 6) (recur (+ j 1) (+ n (emit-def st (ref-id st j) marks out)))
+                       (if (and syms (= (nk y) 1) (not (same-text st j xname)))
+                         (let ((k (name-find-base st j)))
+                           (recur (+ j 1) (+ n (if (>= k (deref (. st nnm))) 0
+                             (let ((id (get (. st nm) (+ (* 2 k) 1))) (nn (get (. st nm) (* 2 k))))
+                               ; kept under another name, and src-show writes this one (sym-alias): written under it, once
+                               (if (and (< id (deref (. st nid))) (not (same-text st nn (kid st (get (. st ho) id) 1))) (= (sym-alias st j) 0))
+                                 (if (loop ((q x)) (if (>= q j) true (if (and (= (nk (node st q)) 1) (< (name-find-base st q) (deref (. st nnm))) (= (name-find-base st q) k)) false (recur (+ q 1)))))
+                                   (emit-as st id nn marks out) 0)
+                                 (emit-def st id marks out)))))))
+                         (recur (+ j 1) n))))))))
+        (do (buf-str out "(publish ") (src-show st x out) (buf-str out ")") (buf-put out 10) (+ nmac (+ n 1)))))))))
+
+(publish (defn tmp-path
+  :doc "Into path: /tmp/kis- and the clock in nanoseconds, and ext; its length (0 after it)."
+  :rgn (g s) :in ((path (&! g (arr u8))) (t u64) (ext (& s str))) :out (n u64) :eff (div)
+  :body (let ((pre "/tmp/kis-"))
+    (let ((a (loop ((i (the u64 0))) (if (>= i (len pre)) i (do (set-at path i (get pre i)) (recur (+ i 1)))))))
+      (let ((nd (loop ((d (the u64 1)) (k (the u64 1))) (if (or (< t (* d 10)) (> d 1000000000000000000)) k (recur (* d 10) (+ k 1))))))
+        (do (loop ((k nd) (x t)) (if (= k 0) () (do (set-at path (+ a (- k 1)) (cast% u8 (+ 48 (mod x 10)))) (recur (- k 1) (/ x 10)))))
+            (let ((b (+ a nd)))
+              (let ((c (loop ((i (the u64 0))) (if (>= i (len ext)) (+ b i) (do (set-at path (+ b i) (get ext i)) (recur (+ i 1)))))))
+                (do (set-at path c 0) c)))))))))
+
+(publish (defn ap-tmp
+  :doc "/tmp/kis-T and the string ext into cmd from at; where it ends."
+  :rgn (g s) :in ((cmd (&! g (arr u8))) (at u64) (t u64) (ext (& s str))) :out (e u64) :eff (div)
+  :body (let ((a (ap cmd at "/tmp/kis-")))
+    (let ((nd (loop ((d (the u64 1)) (k (the u64 1))) (if (or (< t (* d 10)) (> d 1000000000000000000)) k (recur (* d 10) (+ k 1))))))
+      (do (loop ((k nd) (x t)) (if (= k 0) () (do (if (< (+ a (- k 1)) (len cmd)) (set-at cmd (+ a (- k 1)) (cast% u8 (+ 48 (mod x 10)))) ()) (recur (- k 1) (/ x 10)))))
+          (ap cmd (+ a nd) ext))))))
+
+(publish (defn ap-dec
+  :doc "The number v in decimal into cmd from at; where it ends."
+  :rgn (g) :in ((cmd (&! g (arr u8))) (at u64) (v u64)) :out (e u64) :eff (div)
+  :body (let ((nd (loop ((d (the u64 1)) (k (the u64 1))) (if (or (< v (* d 10)) (> d 1000000000000000000)) k (recur (* d 10) (+ k 1))))))
+    (do (loop ((k nd) (x v)) (if (= k 0) () (do (if (< (+ at (- k 1)) (len cmd)) (set-at cmd (+ at (- k 1)) (cast% u8 (+ 48 (mod x 10)))) ()) (recur (- k 1) (/ x 10)))))
+        (+ at nd)))))
+
+
+(publish (defn run-kic
+  :doc "kic (the variable KIC, else kic on the PATH) on /tmp/kis-T.ki: kic check, or kic hash with /tmp/kis-T.h expand nx (the expansions of macros numbered from nx); what it says goes to /tmp/kis-T.out. Its exit code."
+  :rgn (g) :in ((t u64) (hash bool) (cmd (&! g (arr u8))) (nx u64)) :out (r u64) :eff (div fs)
+  :body (let ((a (ap cmd (sh-start cmd) (if hash "\"${KIC:-kic}\" hash " "\"${KIC:-kic}\" check "))))
+    (let ((b (ap-tmp cmd a t ".ki")))
+      (let ((c (if hash (ap-dec cmd (ap cmd (ap-tmp cmd (ap cmd b " ") t ".h") " expand ") nx) b)))
+        (sh-run cmd (ap-tmp cmd (ap cmd c " > ") t ".out 2>&1")))))))
+
+(publish (defn rm-tmp
+  :doc "Remove /tmp/kis-T.ki, .out and .h."
+  :rgn (g) :in ((t u64) (cmd (&! g (arr u8)))) :out (u unit) :eff (div fs)
+  :body (let ((a (ap cmd (sh-start cmd) "rm -f ")))
+    (let ((r (sh-run cmd (ap-tmp cmd (ap cmd (ap-tmp cmd (ap cmd (ap-tmp cmd a t ".ki") " ") t ".out") " ") t ".h")))) ()))))
+
+(publish (defn read-tmp
+  :doc "The file /tmp/kis-T and ext into fbuf; how many bytes (2^64 - 1 if there is none)."
+  :rgn (g s) :in ((t u64) (ext (& s str)) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (n u64) :eff (div fs)
+  :body (let ((e (ap-tmp path 0 t ext))) (do (if (< e (len path)) (set-at path e 0) ()) (read-all path fbuf)))))
+
+(publish (defn glob
+  :doc "The tree at x as the store keeps it: a copy in which each name the canonical text at c (of the same tree) has as a hash is that hash, and each float is as c writes it; top: x is the definition (its :doc is not in c)."
+  :rgn (r) :in ((st (&! r kis)) (x u64) (c u64) (top bool)) :out (n u64) :eff (div)
+  :body (let ((a (node st x)) (b (node st c)))
+    (if (and (= (nk a) 7) (= (nk b) 7))
+      (let ((o (b-open st)))
+        (do (loop ((k (the u64 0)) (j (+ x 1)) (q (+ c 1)) (m (the u64 0)))
+              (if (>= k (nb a)) ()
+                (if (and top (atom-is st j 2 ":doc") (< (+ k 1) (nb a)))
+                  (do (let ((z (b-copy st j)) (y (b-copy st (skip st j)))) ()) (recur (+ k 2) (skip st (skip st j)) q m))
+                  (do (let ((z (if (< m (nb b)) (glob st j q false) (b-copy st j)))) ()) (recur (+ k 1) (skip st j) (skip st q) (+ m 1))))))
+            (b-close st o)))
+      ; a float as kic writes it in the canonical text, which is as Rust writes it
+      (if (or (and (= (nk a) 1) (= (nk b) 6)) (and (= (nk a) 5) (= (nk b) 5))) (b-copy st c) (b-copy st x))))))
+
+(publish (defn write-object
+  :doc "Write the tree at t to objects/ under the hash of id."
+  :rgn (r g) :in ((st (& r kis)) (id u64) (t u64) (path (&! g (arr u8)))) :out (u unit) :eff (div fs heap (err oom))
+  :body (let ((pn (path-of st "/objects/" 0 path)))
+    (if (>= (+ pn 53) (len path)) ()
+      (do (loop ((k (the u64 0))) (if (>= k 52) () (do (set-at path (+ pn k) (get (. st hs) (+ (* id 52) k))) (recur (+ k 1)))))
+          (set-at path (+ pn 52) 0)
+          (let ((fd (os-open path 577 420)))
+            (if (> fd 1000000) ()
+              (region w (let ((ob (new w (buf (new-arr w 65536 (the u8 0)) 0 fd))))
+                (do (show st t false true 4611686018427387904 ob) (buf-put ob 10) (buf-flush ob) (os-close fd)))))))))))
+
+(publish (defn add-object
+  :doc "The id of the hash in h; a new one for the tree at t (also written to objects/) if the store has no such hash. If it has and that is the id over, the tree at t takes its place (only names changed)."
+  :rgn (r g s) :in ((st (&! r kis)) (h (& s (arr u8))) (t u64) (over u64) (path (&! g (arr u8)))) :out (id u64) :eff (div fs heap (err oom))
+  :body (let ((old (hash-of-text st h 0 52)))
+    (if (< old (deref (. st nid)))
+      (do (if (= old over) (do (set-at (. st ho) old t) (write-object st old t path)) ()) old)
+      (let ((id old))
+        (if (>= id (len (. st ho))) id
+          (do (loop ((k (the u64 0))) (if (>= k 52) () (do (set-at (. st hs) (+ (* id 52) k) (get h k)) (recur (+ k 1)))))
+              (set-at (. st ho) id t) (set! (. st nid) (+ id 1))
+              (write-object st id t path)
+              id)))))))
+
+(publish (defn b-at
+  :doc "(@ #h steps) for the place at line li, column co of the source (of the tree x, at line xl, from column 10), or (@ input steps) if id is nid; 2^63 if it is not in x."
+  :rgn (r) :in ((st (&! r kis)) (x u64) (xl u64) (id u64) (li u64) (co u64)) :out (n u64) :eff (div)
+  :body (let ((t (if (= li xl) (src-find st x 10 co) 9223372036854775808)))
+    (if (>= t 9223372036854775808) t
+      (let ((l (b-open st)))
+        (let ((y (b-sym st "@")) (w (if (< id (deref (. st nid))) (b-ref st id 0) (b-sym st "input"))))
+          (do (nice-path st x (bit-and t 4611686018427387903))
+              (if (>= t 4611686018427387904) (let ((u (b-int st (kids st (bit-and t 4611686018427387903))))) ()) ())
+              (b-close st l))))))))
+
+(publish (defn at-of
+  :doc "A copy of the diag at d in which :line L :column C (of the source line xl, where x starts at column 10) is :at (@ #h steps) in the tree x of id, or (@ input steps) if id is nid; and :related ((L C)...) is :related ((@ ...)...)."
+  :rgn (r) :in ((st (&! r kis)) (d u64) (x u64) (xl u64) (id u64)) :out (n u64) :eff (div)
+  :body (let ((li (field-of st d ":line")) (co (field-of st d ":column")))
+    (let ((t (if (and (> li 0) (> co 0) (= (int-value st li) xl)) (src-find st x 10 (int-value st co)) 9223372036854775808)))
+      (let ((o (b-open st)))
+        (do (loop ((c (the u64 0)) (j (+ d 1)))
+              (if (>= c (kids st d)) ()
+                (if (and (atom-is st j 2 ":line") (< t 9223372036854775808))
+                  (let ((z (b-kw st ":at")) (a (b-at st x xl id (int-value st li) (int-value st co)))) (recur (+ c 2) (skip st (skip st j))))
+                  (if (and (atom-is st j 2 ":column") (< t 9223372036854775808)) (recur (+ c 2) (skip st (skip st j)))
+                    (if (and (atom-is st j 2 ":related") (< (+ c 1) (kids st d)) (= (nk (node st (skip st j))) 7))
+                      (let ((rl (skip st j)))
+                        (let ((z (b-kw st ":related")) (l (b-open st)))
+                          (do (loop ((q (the u64 0)) (k (+ rl 1)))
+                                (if (>= q (kids st rl)) ()
+                                  (do (if (and (= (nk (node st k)) 7) (= (kids st k) 2))
+                                        (let ((a (b-at st x xl id (int-value st (kid st k 0)) (int-value st (kid st k 1))))) (if (>= a 9223372036854775808) (let ((u (b-copy st k))) ()) ()))
+                                        (let ((u (b-copy st k))) ()))
+                                      (recur (+ q 1) (skip st k)))))
+                              (let ((w (b-close st l))) (recur (+ c 2) (skip st rl))))))
+                      (do (let ((z (b-copy st j))) ()) (recur (+ c 1) (skip st j))))))))
+            (b-close st o)))))))
+
+; ---- fixes: what the Rust implementation offers to do about a diag, made from the diag and the tree
+
+(publish (defn within
+  :doc "Is the node t in the tree at a (a itself too)?"
+  :rgn (r) :in ((st (& r kis)) (a u64) (t u64)) :out (b bool) :eff ()
+  :body (and (<= a t) (< t (skip st a)))))
+
+(publish (defn edit-dist
+  :doc "The edit distance (Levenshtein) of the texts of the atoms at a and b, byte by byte."
+  :rgn (r) :in ((st (& r kis)) (a u64) (b u64)) :out (d u64) :eff (div heap (err oom))
+  :body (let ((m (nb (node st a))) (n (nb (node st b))))
+    (region w
+      (let ((pv (new-arr w (+ n 1) (the u64 0))) (cu (new-arr w (+ n 1) (the u64 0))))
+        (do (loop ((j (the u64 0))) (if (> j n) () (do (set-at pv j j) (recur (+ j 1)))))
+            (loop ((i (the u64 0)))
+              (if (>= i m) (get pv n)
+                (do (set-at cu 0 (+ i 1))
+                    (loop ((j (the u64 0)))
+                      (if (>= j n) ()
+                        (let ((c1 (+ (get pv (+ j 1)) 1)) (c2 (+ (get cu j) 1)) (c3 (+ (get pv j) (if (= (tx-at st a i) (tx-at st b j)) 0 1))))
+                          (do (set-at cu (+ j 1) (if (and (<= c1 c2) (<= c1 c3)) c1 (if (<= c2 c3) c2 c3))) (recur (+ j 1))))))
+                    (loop ((j (the u64 0))) (if (> j n) () (do (set-at pv j (get cu j)) (recur (+ j 1)))))
+                    (recur (+ i 1)))))))))))
+
+(publish (defn close-pick
+  :doc "Of the atoms in pl (pn of them) those within edit distance max(1, len/3) of the atom at w and not the same as it, nearest first, then by their text, each text once: the k-th of them (from 0), or 0. dl: room for the distances."
+  :rgn (r g h) :in ((st (& r kis)) (w u64) (pl (& g (arr u64))) (pn u64) (k u64) (dl (&! h (arr u64)))) :out (n u64) :eff (div heap (err oom))
+  :body (let ((lim (if (< (nb (node st w)) 6) 1 (/ (nb (node st w)) 3))))
+    (do (loop ((i (the u64 0))) (if (or (>= i pn) (>= i (len dl))) () (do (set-at dl i (if (same-text st w (get pl i)) 1000000 (edit-dist st w (get pl i)))) (recur (+ i 1)))))
+      ; the k-th: k times take the least (distance, text) above the one taken before
+      (loop ((round (the u64 0)) (prev (the u64 0)) (pd (the u64 0)))
+        (let ((best (loop ((i (the u64 0)) (b (the u64 0)) (bd (the u64 1000000)))
+                      (if (or (>= i pn) (>= i (len dl))) b
+                        (let ((c (get pl i)) (d (get dl i)))
+                          (if (and (<= d lim)
+                                   (or (= prev 0) (> d pd) (and (= d pd) (text-less st prev c)))
+                                   (or (= b 0) (< d bd) (and (= d bd) (text-less st c b))))
+                            (recur (+ i 1) c d) (recur (+ i 1) b bd)))))))
+          (if (or (= best 0) (= round k)) best
+            (recur (+ round 1) best (loop ((i (the u64 0))) (if (>= i pn) 0 (if (same-text st (get pl i) best) (get dl i) (recur (+ i 1)))))))))))))
+
+(publish (defn b-text2
+  :doc "A string atom: the string t and the text of the atom at i."
+  :rgn (r s) :in ((st (&! r kis)) (t (& s str)) (i u64)) :out (n u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((j (the u64 0))) (if (>= j (len t)) () (do (put-byte st (cast u64 (get t j))) (recur (+ j 1)))))
+        (loop ((j (the u64 0))) (if (>= j (nb (node st i))) () (do (put-byte st (tx-at st i j)) (recur (+ j 1)))))
+        (put-node st (mk 3 p (- (deref (. st ntx)) p)))))))
+
+(publish (defn b-member
+  :doc "A reference (kind 6) with the hash of the reference at i and the text of the atom at c as its member."
+  :rgn (r) :in ((st (&! r kis)) (i u64) (c u64)) :out (n u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((j (the u64 0))) (if (>= j (member-at st i)) () (do (put-byte st (tx-at st i j)) (recur (+ j 1)))))
+        (put-byte st 46)
+        (loop ((j (the u64 0))) (if (>= j (nb (node st c))) () (do (put-byte st (tx-at st c j)) (recur (+ j 1)))))
+        (put-node st (mk (if (= (nk (node st i)) 1) 1 6) p (- (deref (. st ntx)) p)))))))
+
+(publish (defn b-root-at
+  :doc "(@ R) with R the root of the address at a, (@ R ...)."
+  :rgn (r) :in ((st (&! r kis)) (a u64)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st))) (let ((y (b-sym st "@")) (z (b-copy st (kid st a 1)))) (b-close st o)))))
+
+(publish (defn show-less
+  :doc "Does the tree at a come before that at b, as the Rust implementation sorts a set of effects (by how they are written: a list, ( first, by its head)?"
+  :rgn (r) :in ((st (& r kis)) (a u64) (b u64)) :out (l bool) :eff (div)
+  :body (let ((la (= (nk (node st a)) 7)) (lb (= (nk (node st b)) 7)))
+    (if (and la (not lb)) true
+      (if (and lb (not la)) false
+        (if la (if (same-text st (kid st a 0) (kid st b 0)) (and (> (kids st a) 1) (> (kids st b) 1) (text-less st (kid st a 1) (kid st b 1))) (text-less st (kid st a 0) (kid st b 0)))
+          (text-less st a b)))))))
+
+(publish (defn b-eff-set
+  :doc "The effects declared at dl (0: none) and, if add, the :found of each E-EFF-UNDECLARED of the diags at all, as a sorted list with each once; if not add, those declared that are not in the list at drop. ef: room."
+  :rgn (r g) :in ((st (&! r kis)) (dl u64) (all u64) (add bool) (drop u64) (ef (&! g (arr u64)))) :out (n u64) :eff (div)
+  :body (let ((n1 (if (= dl 0) 0
+                     (loop ((c (the u64 0)) (j (+ dl 1)) (n (the u64 0)))
+                       (if (or (>= c (kids st dl)) (>= n (len ef))) n
+                         (if (and (> drop 0) (loop ((q (the u64 0)) (k (+ drop 1))) (if (>= q (kids st drop)) false (if (same-tree st k j) true (recur (+ q 1) (skip st k))))))
+                           (recur (+ c 1) (skip st j) n)
+                           (do (set-at ef n j) (recur (+ c 1) (skip st j) (+ n 1)))))))))
+    (let ((n2 (if (or (not add) (= all 0)) n1
+                (loop ((c (the u64 0)) (j (+ all 1)) (n n1))
+                  (if (or (>= c (kids st all)) (>= n (len ef))) n
+                    (let ((cd (field-of st j ":code")) (f (field-of st j ":found")))
+                      (if (and (> cd 0) (atom-is st cd 1 "E-EFF-UNDECLARED") (> f 0)) (do (set-at ef n f) (recur (+ c 1) (skip st j) (+ n 1))) (recur (+ c 1) (skip st j) n))))))))
+      (let ((o (b-open st)))
+        (do (loop ((prev (the u64 0)))
+              (let ((best (loop ((i (the u64 0)) (b (the u64 0)))
+                            (if (>= i n2) b
+                              (let ((c (get ef i)))
+                                (if (and (or (= prev 0) (show-less st prev c)) (or (= b 0) (show-less st c b))) (recur (+ i 1) c) (recur (+ i 1) b)))))))
+                (if (= best 0) () (let ((z (b-copy st best))) (recur best)))))
+            (b-close st o)))))))
+
+(publish (defn binders-at
+  :doc "Into pl from pn: the names a variable or region can have at the node t of the definition x: its parameters and regions, and those of each let, loop, region, borrow and borrow! around t; how many there are then."
+  :rgn (r g) :in ((st (& r kis)) (x u64) (t u64) (pl (&! g (arr u64))) (pn u64)) :out (n u64) :eff (div)
+  :body (loop ((j x) (n pn))
+    (if (or (>= j (skip st x)) (>= (+ n 64) (len pl))) n
+      (if (not (and (= (nk (node st j)) 7) (> (kids st j) 1))) (recur (+ j 1) n)
+        (let ((h (kid st j 0)))
+          ; :in ((x T)...) and :rgn (r...) of the definition
+          (if (and (= j x) (> (kids st x) 2))
+            (recur (+ j 1)
+              (loop ((c (the u64 2)) (k (kid st x 2)) (n2 n))
+                (if (>= (+ c 1) (kids st x)) n2
+                  (let ((v (skip st k)))
+                    (if (and (atom-is st k 2 ":in") (= (nk (node st v)) 7))
+                      (recur (+ c 2) (skip st v) (loop ((q (the u64 0)) (b (+ v 1)) (m n2)) (if (>= q (kids st v)) m (recur (+ q 1) (skip st b) (if (and (= (nk (node st b)) 7) (> (kids st b) 0)) (do (set-at pl m (kid st b 0)) (+ m 1)) m)))))
+                      (if (and (atom-is st k 2 ":rgn") (= (nk (node st v)) 7))
+                        (recur (+ c 2) (skip st v) (loop ((q (the u64 0)) (b (+ v 1)) (m n2)) (if (>= q (kids st v)) m (recur (+ q 1) (skip st b) (if (= (nk (node st b)) 1) (do (set-at pl m b) (+ m 1)) m)))))
+                        (recur (+ c 2) (skip st v) n2)))))))
+            (if (not (and (within st j t) (!= j t))) (recur (+ j 1) n)
+              (if (or (is-sym st h "let") (is-sym st h "loop"))
+                (let ((bs (kid st j 1)))
+                  (recur (+ j 1) (if (!= (nk (node st bs)) 7) n
+                                   (loop ((q (the u64 0)) (b (+ bs 1)) (m n)) (if (>= q (kids st bs)) m (recur (+ q 1) (skip st b) (if (and (= (nk (node st b)) 7) (> (kids st b) 0)) (do (set-at pl m (kid st b 0)) (+ m 1)) m)))))))
+                (if (is-sym st h "region") (do (set-at pl n (kid st j 1)) (recur (+ j 1) (+ n 1)))
+                  (if (and (or (is-sym st h "borrow") (is-sym st h "borrow!")) (> (kids st j) 2)) (do (set-at pl n (kid st j 2)) (recur (+ j 1) (+ n 1)))
+                    (recur (+ j 1) n))))))))))))
+
+(publish (defn b-fix
+  :doc "(fix :effect E :ops (OP)) of a string E made at e and an op made at op."
+  :rgn (r) :in ((st (&! r kis)) (e u64) (op u64)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((a (b-sym st "fix")) (b (b-kw st ":effect")) (c (b-copy st e)) (d (b-kw st ":ops")) (l (b-open st))) (let ((z (b-copy st op))) (let ((y (b-close st l))) ())))
+        (b-close st o)))))
+
+(publish (defn b-op3
+  :doc "(H A X) of the symbol H and trees made at a and x (x 0: (H A))."
+  :rgn (r s) :in ((st (&! r kis)) (h (& s str)) (a u64) (x u64)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st))) (let ((p (b-sym st h)) (q (b-copy st a)) (z (if (= x 0) 0 (b-copy st x)))) (b-close st o)))))
+
+(publish (defn b-hole :doc "(hole)" :rgn (r) :in ((st (&! r kis))) :out (n u64) :eff (div) :body (let ((o (b-open st))) (let ((z (b-sym st "hole"))) (b-close st o)))))
+
+(publish (defn b-uses
+  :doc "Into fx from 0: the fixes that put the k nearest names of pl (pn of them) to the atom at w at the address at, (fix :effect \"use C\" :ops ((replace AT C))), C a reference to the member C of the reference at ref if ref > 0; atref: at | ref << 32."
+  :rgn (r g h f) :in ((st (&! r kis)) (w u64) (pl (& g (arr u64))) (pn u64) (k u64) (dl (&! h (arr u64))) (atref u64) (fx (&! f (arr u64)))) :out (u unit) :eff (div heap (err oom))
+  :body (let ((at (bit-and atref 4294967295)) (ref (shr atref 32))) (loop ((i (the u64 0)))
+    (if (or (>= i k) (>= i (len fx))) ()
+      (let ((c (close-pick st w pl pn i dl)))
+        (if (= c 0) ()
+          (let ((e (b-text2 st "use " c)) (rp (if (> ref 0) (b-member st ref c) c)))
+            (let ((op (let ((o (b-open st))) (let ((p (b-sym st "replace")) (q (b-copy st at)) (z (b-copy st rp))) (b-close st o)))))
+              (do (set-at fx i (b-fix st e op)) (recur (+ i 1))))))))))))
+
+(publish (defn match-arms
+  :doc "The fixes of E-TYPE-MATCH-MISSING for the match at m whose missing patterns are the list at miss: (insert AT N ARM) for each, N from the number of children of the match, ARM (P (hole)): P a reference to the constructor (with _ for each of its fields) if an arm names one, true or false, else _; made as one fix."
+  :rgn (r) :in ((st (&! r kis)) (m u64) (miss u64) (at u64)) :out (n u64) :eff (div)
+  :body (let ((ref (loop ((j (kid st m 2))) (if (>= j (skip st m)) 0 (if (and (or (= (nk (node st j)) 6) (= (nk (node st j)) 1)) (< (member-at st j) (nb (node st j)))) j (recur (+ j 1)))))))
+    (let ((en (if (or (= ref 0) (!= (nk (node st ref)) 6)) 0 (let ((id (ref-id st ref))) (if (< id (deref (. st nid))) (field-of st (get (. st ho) id) ":body") 0)))))
+      (let ((e (b-str st "add the missing arms")) (ops (b-open st)))
+        (do (loop ((q (the u64 0)) (c (+ miss 1)))
+              (if (>= q (kids st miss)) ()
+                (let ((nf (if (= en 0) 0 (loop ((k (the u64 1)) (v (kid st en 1))) (if (>= k (kids st en)) 0 (if (and (= (nk (node st v)) 7) (same-text st (kid st v 0) c)) (- (kids st v) 1) (recur (+ k 1) (skip st v))))))))
+                  (let ((o (b-open st)))
+                    (do (let ((h (b-sym st "insert")) (a (b-copy st at)) (i (b-int st (+ (kids st m) q)))) ())
+                        (let ((arm (b-open st)))
+                          (do (if (> ref 0)
+                                (if (= nf 0) (let ((z (b-member st ref c))) ())
+                                  (let ((pl (b-open st))) (do (let ((z (b-member st ref c))) ()) (loop ((k (the u64 0))) (if (>= k nf) () (let ((y (b-sym st "_"))) (recur (+ k 1))))) (let ((w (b-close st pl))) ()))))
+                                (let ((z (b-copy st c))) ()))
+                              (let ((hl (b-hole st))) ())
+                              (let ((w (b-close st arm))) ())))
+                        (let ((w (b-close st o))) (recur (+ q 1) (skip st c))))))))
+            (let ((w (b-close st ops)))
+              (let ((o (b-open st)))
+                (do (let ((a (b-sym st "fix")) (b (b-kw st ":effect")) (c (b-copy st e)) (d (b-kw st ":ops")) (f (b-copy st w))) ())
+                    (b-close st o))))))))))
+
+(publish (defn with-fixes
+  :doc "A copy of the diag at d (as at-of made it; o the diag kic said, at line xl of the source, x the tree) with what the Rust implementation adds: :related ((@ R :eff)) and :fixes. all: the diags of the same check; pl, dl: room."
+  :rgn (r g h) :in ((st (&! r kis)) (d u64) (o u64) (x u64) (xl u64) (all u64) (pl (&! g (arr u64))) (dl (&! h (arr u64)))) :out (n u64) :eff (div heap (err oom))
+  :body (let ((cd (field-of st d ":code")) (at (field-of st d ":at")) (fd (field-of st d ":found")) (ex (field-of st d ":expected")) (ms (field-of st d ":msg")))
+    (if (or (= cd 0) (= at 0) (!= (nk (node st at)) 7) (< (kids st at) 2)) (b-copy st d)
+      (let ((li (field-of st o ":line")) (co (field-of st o ":column")))
+        (let ((t (if (and (> li 0) (> co 0) (= (int-value st li) xl)) (bit-and (src-find st x 10 (int-value st co)) 4611686018427387903) 0)))
+          (region fw
+            (let ((fx (new-arr fw 8 (the u64 0))))
+              (do
+                (if (atom-is st cd 1 "E-LIN-ESCAPE")
+                  (if (and (> fd 0) (= (nk (node st fd)) 7) (> (kids st fd) 1))
+                    (let ((tm (let ((o2 (b-open st)))
+                                (do (let ((a (b-sym st "try")) (b (b-sym st "_"))) ())
+                                    (let ((c (b-open st)))
+                                      (do (let ((a (b-sym st "catch")) (b (let ((e (b-open st))) (let ((y (b-sym st "e")) (z (b-copy st (kid st fd 1)))) (b-close st e))))) ())
+                                          (let ((dd (b-open st)))
+                                            (do (let ((a (b-sym st "do")) (b (b-hole st)) (c2 (let ((e (b-open st))) (let ((y (b-sym st "raise")) (z (b-sym st "e"))) (b-close st e))))) ())
+                                                (let ((w (b-close st dd))) ())))
+                                          (let ((w (b-close st c))) ())))
+                                    (b-close st o2)))))
+                      (set-at fx 0 (b-fix st (b-str st "catch, clean up, re-raise") (b-op3 st "wrap" at tm))))
+                    ())
+                  ())
+                (if (atom-is st cd 1 "E-TYPE-LITERAL")
+                  (let ((tm (let ((o2 (b-open st))) (let ((a (b-sym st "the")) (b (b-hole st)) (c (b-sym st "_"))) (b-close st o2)))))
+                    (set-at fx 0 (b-fix st (b-str st "annotate") (b-op3 st "wrap" at tm))))
+                  ())
+                (if (atom-is st cd 1 "E-TYPE-INFINITE")
+                  (let ((tm (let ((o2 (b-open st))) (let ((a (b-sym st "own")) (c (b-sym st "_"))) (b-close st o2)))))
+                    (set-at fx 0 (b-fix st (b-str st "put it behind own") (b-op3 st "wrap" at tm))))
+                  ())
+                (if (atom-is st cd 1 "E-TERM-NO-DEC")
+                  (let ((rt (b-root-at st at)) (hl (let ((l (b-open st))) (let ((h (b-hole st))) (b-close st l)))))
+                    (let ((op (let ((o2 (b-open st))) (let ((a (b-sym st "set-field")) (b (b-copy st rt)) (c (b-kw st ":dec")) (e (b-copy st hl))) (b-close st o2)))))
+                      (set-at fx 0 (b-fix st (b-str st "add a measure") op))))
+                  ())
+                (if (and (atom-is st cd 1 "E-LIN-UNIVERSE") (> ex 0) (= (nk (node st ex)) 1) (> ms 0) (> (nb (node st ms)) 17) (= (tx-at st ms 4) 116) (= (tx-at st ms 9) 99))
+                  (set-at fx 0 (b-fix st (b-text2 st "declare it " ex) (b-op3 st "replace" at ex)))
+                  ())
+                (if (atom-is st cd 1 "W-TRY-UNUSED")
+                  (set-at fx 0 (b-fix st (b-str st "remove the handler") (b-op3 st "delete" at 0)))
+                  ())
+                (if (or (atom-is st cd 1 "E-EFF-UNDECLARED") (atom-is st cd 1 "W-EFF-UNUSED"))
+                  (let ((add (atom-is st cd 1 "E-EFF-UNDECLARED")))
+                    (let ((set (b-eff-set st (field-of st x ":eff") all add (if add 0 fd) dl)) (rt (b-root-at st at)))
+                      (let ((op (let ((o2 (b-open st))) (let ((a (b-sym st "set-field")) (b (b-copy st rt)) (c (b-kw st ":eff")) (e (b-copy st set))) (b-close st o2)))))
+                        (set-at fx 0 (b-fix st (b-str st (if add "declare the effect" "remove them")) op)))))
+                  ())
+                (if (and (atom-is st cd 1 "E-NAME-FIELD") (> fd 0) (> ex 0) (= (nk (node st ex)) 7))
+                  (let ((pn (loop ((q (the u64 0)) (k (+ ex 1))) (if (or (>= q (kids st ex)) (>= q (len pl))) q (do (set-at pl q k) (recur (+ q 1) (skip st k)))))))
+                    (borrow! fx fq (b-uses st fd pl pn 2 dl at fq)))
+                  ())
+                (if (and (atom-is st cd 1 "E-NAME-UNBOUND") (> fd 0) (= (nk (node st fd)) 1))
+                  (if (and (> ex 0) (= (nk (node st ex)) 7))
+                    ; a constructor: those of the type, as references to them
+                    (let ((pn (loop ((q (the u64 0)) (k (+ ex 1))) (if (or (>= q (kids st ex)) (>= q (len pl))) q (do (set-at pl q k) (recur (+ q 1) (skip st k)))))))
+                      (borrow! fx fq (b-uses st fd pl pn 2 dl (bit-or at (shl (if (and (> t 0) (or (= (nk (node st t)) 6) (= (nk (node st t)) 0) (and (= (nk (node st t)) 1) (< (member-at st t) (nb (node st t)))))) t 0) 32)) fq)))
+                    ; a name: the variables and regions there, and the names of the store
+                    (let ((pn (loop ((k (the u64 0)) (n (if (> t 0) (binders-at st x t pl 0) 0))) (if (or (>= k (deref (. st nnm))) (>= n (len pl))) n (do (set-at pl n (get (. st nm) (* 2 k))) (recur (+ k 1) (+ n 1)))))))
+                      (borrow! fx fq (b-uses st fd pl pn 3 dl at fq))))
+                  ())
+                (if (and (atom-is st cd 1 "E-TYPE-MATCH-MISSING") (> fd 0) (= (nk (node st fd)) 7) (> t 0) (= (nk (node st t)) 7) (> (kids st t) 2))
+                  (set-at fx 0 (match-arms st t fd at))
+                  ())
+                ; the diag again, with :related and :fixes
+                (let ((rt (if (atom-is st cd 1 "E-EFF-UNDECLARED") (let ((a (b-root-at st at))) (let ((y (b-kw st ":eff"))) (b-close st a))) 0)))
+                  (let ((nd (b-open st)))
+                    (do (loop ((c (the u64 0)) (j (+ d 1))) (if (>= c (kids st d)) () (let ((z (b-copy st j))) (recur (+ c 1) (skip st j)))))
+                        (if (> rt 0) (let ((k (b-kw st ":related")) (l (b-open st))) (let ((a (b-copy st rt))) (let ((w (b-close st l))) ()))) ())
+                        (if (= (get fx 0) 0) ()
+                          (let ((k (b-kw st ":fixes")) (l (b-open st)))
+                            (do (loop ((q (the u64 0))) (if (or (>= q 8) (= (get fx q) 0)) () (let ((z (b-copy st (get fx q)))) (recur (+ q 1)))))
+                                (let ((w (b-close st l))) ()))))
+                        (b-close st nd)))))))))))))
+
+(publish (defn diags-of
+  :doc "The list of the diags of what kic said, read at i, each as at-of makes it, with the fixes (with-fixes); 0 if none."
+  :rgn (r) :in ((st (&! r kis)) (i u64) (x u64) (xl u64) (id u64)) :out (n u64) :eff (div heap (err oom))
+  :body (let ((ds (field-of st i ":diags")))
+    (if (or (= ds 0) (= (kids st ds) 0)) 0
+      (let ((l1 (let ((o (b-open st)))
+                  (do (loop ((c (the u64 0)) (j (+ ds 1))) (if (>= c (kids st ds)) () (let ((z (at-of st j x xl id))) (recur (+ c 1) (skip st j)))))
+                      (b-close st o)))))
+        (region w
+          (let ((pl (new-arr w 4096 (the u64 0))) (dl (new-arr w 4096 (the u64 0))) (rs (new-arr w 2048 (the u64 0))))
+            (let ((n (loop ((c (the u64 0)) (j (+ ds 1)) (d (+ l1 1)))
+                       (if (or (>= c (kids st ds)) (>= c 2048)) c
+                         (let ((z (borrow! pl pq (borrow! dl dq (with-fixes st d j x xl l1 pq dq))))) (do (set-at rs c z) (recur (+ c 1) (skip st j) (skip st d))))))))
+              (let ((o (b-open st)))
+                (do (loop ((c (the u64 0))) (if (>= c n) () (let ((z (b-copy st (get rs c)))) (recur (+ c 1)))))
+                    (b-close st o)))))))))))
+
+(publish (defn copy-diags
+  :doc "A copy of each diag of the list at l (0: none) at the end of the tape; only those of severity error if errors."
+  :rgn (r) :in ((st (&! r kis)) (l u64) (errors bool)) :out (u unit) :eff (div)
+  :body (if (= l 0) ()
+    (loop ((c (the u64 0)) (j (+ l 1)))
+      (if (>= c (kids st l)) ()
+        (do (if (or (not errors) (let ((sv (field-of st j ":severity"))) (and (> sv 0) (is-sym st sv "error")))) (let ((z (b-copy st j))) ()) ())
+            (recur (+ c 1) (skip st j))))))))
+
+(publish (defn has-error
+  :doc "Has the list of diags at l (0: none) one of severity error?"
+  :rgn (r) :in ((st (& r kis)) (l u64)) :out (b bool) :eff (div)
+  :body (and (> l 0) (loop ((c (the u64 0)) (j (+ l 1))) (if (>= c (kids st l)) false (let ((sv (field-of st j ":severity"))) (if (and (> sv 0) (is-sym st sv "error")) true (recur (+ c 1) (skip st j)))))))))
+
+(publish (defn first-diag
+  :doc "The first diag of what kic said (rejected :diags (D ...)) read at i, or 0."
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (d u64) :eff (div)
+  :body (let ((ds (field-of st i ":diags"))) (if (and (> ds 0) (> (kids st ds) 0)) (+ ds 1) 0))))
+
+(publish (defn b-result
+  :doc "(result :hash #h :status S [:bound (n) | :not-rebound-draft (n) when key is 1 or 2] :diags (D...)) of id; n the symbol at name."
+  :rgn (r) :in ((st (&! r kis)) (id u64) (key u64) (name u64)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((a (b-sym st "result")) (b (b-kw st ":hash")) (c (b-ref st id 0)) (d (b-kw st ":status")) (e (b-sym st (if (= (get (. st cs) id) 1) "checked" "draft")))) ())
+        (if (= key 0) ()
+          (let ((z (b-kw st (if (= key 1) ":bound" ":not-rebound-draft"))) (l (b-open st)))
+            (let ((y (b-copy st name))) (let ((w (b-close st l))) ()))))
+        (let ((z (b-kw st ":diags")) (l (b-open st)))
+          (do (copy-diags st (get (. st cd) id) false)
+              (let ((w (b-close st l))) ())))
+        (do (set! (. st last) (+ id 1)) (b-close st o))))))
+
+(publish (defn check-id
+  :doc "Check with kic the tree at x (of the definition id; nid if it is not in the store yet, and then syms: it uses names), its source in /tmp/kis-T.ki (path is also where the command is made, and marks where the reader keeps its stack); when id is in the store, cs and cd say what was found. Gives what kic said, read onto the tape (0 if it said nothing), and the line of x, as said | line << 40."
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (id u64) (syms bool) (t u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (said u64) :eff (div fs heap (err oom))
+  :body (let ((e (ap-tmp path 0 t ".ki")))
+    (do (if (< e (len path)) (set-at path e 0) ())
+      (let ((fd (os-open path 577 420)))
+        (if (> fd 1000000) 0
+          (let ((xl (region w (let ((ob (new w (buf (new-arr w 65536 (the u8 0)) 0 fd)))) (let ((l (write-src st x id syms marks ob))) (do (buf-flush ob) l))))))
+            (do (os-close fd)
+              (let ((code (run-kic t false path 0)))
+                (let ((n (read-tmp t ".out" path fbuf)))
+                  (let ((said (if (or (= n 0) (> n (len fbuf))) 0 (try (borrow fbuf fq (read-forms st fq 0 n marks)) (catch (e rerr) 0)))))
+                    (do (if (< id (len (. st cs)))
+                          (do (set-at (. st cs) id (if (= code 0) 1 2))
+                              (set-at (. st cd) id (if (= said 0) 0 (diags-of st said x xl id))))
+                          ())
+                        (bit-or (bit-or said (shl xl 40)) (if (= code 0) 0 4611686018427387904))))))))))))))
+
+(publish (defn resolve-refs
+  :doc "A copy of the tree at x in which each hash (#prefix) is the whole hash of the definition it names; an error result if one names none."
+  :rgn (r) :in ((st (&! r kis)) (x u64)) :out (v u64) :eff (div)
+  :body (let ((c (b-copy st x)))
+    (loop ((j c))
+      (if (>= j (skip st c)) c
+        (if (= (nk (node st j)) 6)
+          (let ((id (resolve st j)))
+            (if (is-err id) id
+              (let ((p (deref (. st ntx))) (m (member-at st j)))
+                (do (loop ((q (the u64 0))) (if (>= q 52) () (do (put-byte st (cast u64 (get (. st hs) (+ (* id 52) q)))) (recur (+ q 1)))))
+                    (loop ((q m)) (if (>= q (nb (node st j))) () (do (put-byte st (tx-at st j q)) (recur (+ q 1)))))
+                    (set-at (. st tp) j (mk 6 p (+ 52 (- (nb (node st j)) m))))
+                    (recur (+ j 1))))))
+          (recur (+ j 1))))))))
+
+(publish (defn code-starts
+  :doc "Does the :code of the diag at d start with t?"
+  :rgn (r s) :in ((st (& r kis)) (d u64) (t (& s str))) :out (b bool) :eff (div)
+  :body (let ((c (field-of st d ":code")))
+    (and (> c 0) (>= (nb (node st c)) (len t)) (loop ((j (the u64 0))) (if (>= j (len t)) true (if (= (tx-at st c j) (cast u64 (get t j))) (recur (+ j 1)) false)))))))
+
+(publish (defn expansions
+  :doc "The number M of the last line = M of what kic hash ... expand wrote (fbuf[0..n)): the expansions of macros so far; else old."
+  :rgn (g) :in ((fbuf (& g (arr u8))) (n u64) (old u64)) :out (m u64) :eff (div)
+  :body (if (or (= n 0) (> n (len fbuf))) old
+    (let ((e (if (= (get fbuf (- n 1)) 10) (- n 1) n)))
+      (let ((p (loop ((q e)) (if (or (= q 0) (= (get fbuf (- q 1)) 10)) q (recur (- q 1))))))
+        (if (or (>= (+ p 2) e) (!= (get fbuf p) 61)) old
+          (loop ((q (+ p 2)) (v (the u64 0))) (if (>= q e) v (recur (+ q 1) (+ (* v 10) (- (cast u64 (get fbuf q)) 48)))))))))))
+
+(publish (defn line-end
+  :doc "Where the line of fbuf that starts at p ends (its newline, or n)."
+  :rgn (g) :in ((fbuf (& g (arr u8))) (p u64) (n u64)) :out (e u64) :eff (div)
+  :body (loop ((q p)) (if (or (>= q n) (= (get fbuf q) 10)) q (recur (+ q 1))))))
+
+
+(publish (defn name-line
+  :doc "In what kic hash ... expand wrote (fbuf[0..n)): where the line of the name at nm (the name, a blank, the canonical text) starts, the last such; n if there is none."
+  :rgn (r g) :in ((st (& r kis)) (fbuf (& g (arr u8))) (n u64) (nm u64)) :out (p u64) :eff (div)
+  :body (loop ((p (the u64 0)) (found n))
+    (if (>= p n) found
+      (let ((e (loop ((q p)) (if (or (>= q n) (= (get fbuf q) 10)) q (recur (+ q 1))))))
+        (recur (+ e 1)
+          (if (and (< (+ p (nb (node st nm))) e) (= (get fbuf (+ p (nb (node st nm)))) 32)
+                   (loop ((k (the u64 0))) (if (>= k (nb (node st nm))) true (if (= (cast u64 (get fbuf (+ p k))) (tx-at st nm k)) (recur (+ k 1)) false))))
+            p found)))))))
+
+(publish (defn with-doc
+  :doc "The definition at g with the :doc of the definition at x after its name, if x has one."
+  :rgn (r) :in ((st (&! r kis)) (x u64) (g u64)) :out (n u64) :eff (div)
+  :body (let ((d (field-of st x ":doc")))
+    (if (or (= d 0) (< (kids st g) 2)) g
+      (let ((o (b-open st)))
+        (do (let ((a (b-copy st (kid st g 0))) (b (b-copy st (kid st g 1))) (k (b-kw st ":doc")) (v (b-copy st d))) ())
+            (loop ((c (the u64 2)) (j (kid st g 2))) (if (>= c (kids st g)) () (let ((z (b-copy st j))) (recur (+ c 1) (skip st j)))))
+            (b-close st o)))))))
+
+(publish (defn canon-store
+  :doc "After kic hash ... expand: the last two lines of fbuf[0..n) are a name, a blank and the canonical text of x, then + and x as written with its macros expanded; x is kept in the store as glob makes it (expanded if it is a macro or uses one, with its :doc) (in place of over if that has the same hash), its id given back (2^64 - 1 if the text cannot be read)."
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (n u64) (over u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (id u64) :eff (div fs heap (err oom))
+  :body
+  ; the line of the name of x (kic hash may write definitions of its runtime after it), and the + line after it
+  (let ((ls (let ((p (name-line st fbuf n (kid st x 1)))) (if (< p n) p (let ((ee (if (= (get fbuf (- n 1)) 10) (- n 1) n))) (let ((es (loop ((q ee)) (if (or (= q 0) (= (get fbuf (- q 1)) 10)) q (recur (- q 1)))))) (let ((c0 (if (and (< es ee) (= (get fbuf es) 43) (> es 0)) (- es 1) ee))) (loop ((q c0)) (if (or (= q 0) (= (get fbuf (- q 1)) 10)) q (recur (- q 1)))))))))))
+    (let ((ce (line-end fbuf ls n)))
+      (let ((es (+ ce 1)))
+        (let ((ee (if (< es n) (line-end fbuf es n) es)) (xp (and (< es n) (= (get fbuf es) 43))))
+          (let ((cs (loop ((q ls)) (if (or (>= q ce) (= (get fbuf q) 32)) (+ q 1) (recur (+ q 1))))))
+            (region w
+              (let ((h (new-arr w 52 (the u8 0))))
+                (do (borrow fbuf fq (borrow! h hq (hash-text fq cs ce hq)))
+                  (let ((c (try (borrow fbuf fq (read-forms st fq cs ce marks)) (catch (e rerr) 18446744073709551615))))
+                    (if (= c 18446744073709551615) c
+                      ; a macro, or a definition that uses one: kept as kic expands it, with the :doc of x
+                      (let ((ex (if (and xp (or (head-is st x "defmacro") (!= (- (skip st x) x) (+ (- (skip st c) c) (if (> (field-of st x ":doc") 0) 2 0)))))
+                                  (try (borrow fbuf fq (read-forms st fq (+ es 2) ee marks)) (catch (e rerr) 0)) 0)))
+                        (let ((gt (if (= ex 0) (glob st x c true) (if (head-is st x "defmacro") (glob st ex c true) (with-doc st x (glob st ex c true))))))
+                          (borrow h hq (add-object st hq gt over path))))))))))))))))
+
+(publish (defn put-tree
+  :doc "The tree at x (it uses names) checked by kic and kept in the store (cs, cd say what checking found): its id, or an error result: E-SHAPE as (rejected ...) with (@ #h ...) for the id at (or (@ input ...) if at is nid); over: if its hash is that of at, it takes at's place (an edit that changed only names)."
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (at u64) (over bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body
+  (let ((t (os-clock)))
+    (let ((said (check-id st x (deref (. st nid)) true t marks path fbuf)))
+      (let ((d (first-diag st (bit-and said 1099511627775))) (xl (bit-and (shr said 40) 4194303)) (bad (>= said 4611686018427387904)))
+        (if (and (> d 0) (code-starts st d "E-SHAPE"))
+          (let ((v (bit-or 9223372036854775808 (let ((ds (diags-of st (bit-and said 1099511627775) x xl at)) (o (b-open st))) (do (let ((z (b-sym st "rejected")) (y (b-kw st ":diags")) (l (b-open st))) (do (copy-diags st ds false) (let ((w (b-close st l))) ()))) (b-close st o)))))) (do (rm-tmp t path) v))
+          (let ((hc (run-kic t true path (deref (. st nx)))))
+            (let ((n (read-tmp t ".h" path fbuf)))
+              (do (rm-tmp t path) (set! (. st nx) (expansions fbuf n (deref (. st nx))))
+                (if (or (!= hc 0) (> n (len fbuf)) (= n 0)) (err-res st "E-INTERNAL" "kic hash did not give the hash" 0 0)
+                  (let ((id (canon-store st x n (if over at (deref (. st nid))) marks path fbuf)))
+                    (if (>= id (len (. st cs))) (err-res st "E-INTERNAL" "the store is full, or kic hash gave a text that cannot be read" 0 0)
+                      (do (set-at (. st cs) id (if bad 2 1))
+                          (set-at (. st cd) id (if (= d 0) 0 (diags-of st (bit-and said 1099511627775) x xl id)))
+                          id)))))))))))))
+
+(publish (defn macro-shape
+  :doc "Is the defmacro at x of the shape (defmacro name :doc? :in (...) :out O :body e)?"
+  :rgn (r) :in ((st (& r kis)) (x u64)) :out (b bool) :eff (div)
+  :body (and (>= (kids st x) 8) (= (nk (node st (kid st x 1))) 1)
+    (let ((i (field-of st x ":in"))) (and (> i 0) (is-list st i)))
+    (> (field-of st x ":out") 0) (> (field-of st x ":body") 0))))
+
+(publish (defn op-publish
+  :doc "(publish X) (bind) or (define X): X checked by kic and kept in the store; published, it is bound to its name if it checks."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (bind bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body
+  (if (!= (kids st op) 2) (err-res st "E-OP-ARGS" (if bind "usage: (publish tree)" "usage: (define tree)") 0 0)
+    (if (and (head-is st (kid st op 1) "defmacro") (not (macro-shape st (kid st op 1))))
+      (err-res st "E-MACRO-SHAPE" "expected (defmacro name :doc? :in ((x (syn kind))...) :out (syn kind) :body e), kind: expr, ident, type, or list and one of these (the last parameter only)" 0 0)
+      (let ((x (resolve-refs st (kid st op 1))))
+        (if (is-err x) x
+          (let ((id (put-tree st x (deref (. st nid)) false marks path fbuf)))
+            (if (is-err id) id (do (if (and (head-is st x "defmacro") (< id (len (. st ms)))) (set-at (. st ms) id x) ())
+              (if (and bind (= (get (. st cs) id) 1))
+                (let ((w0 (bind-name st (kid st x 1) id))) (do (save-names st path fbuf) (if (head-is st x "defmacro") (let ((o (b-open st))) (let ((a (b-sym st "macro")) (b (b-copy st (kid st x 1)))) (b-close st o))) (b-result st id 1 (kid st x 1)))))
+                (b-result st id (if bind 2 0) (kid st x 1))))))))))))
+
+; ---- edits: each changes the tree of a definition as it is in the transaction (ho holds it meanwhile); at the end
+; each tree that changed is checked and kept, and the names it was reached by are bound to it if it checks)
+
+(publish (defn parent-of
+  :doc "The list in the tree at root that has t as a child, and t's index there, as parent << 32 | index; 2^64 - 1 if t is root or not in it."
+  :rgn (r) :in ((st (& r kis)) (root u64) (t u64)) :out (v u64) :eff (div)
+  :body (loop ((n root))
+    (if (or (= n t) (!= (nk (node st n)) 7)) 18446744073709551615
+      (let ((c (loop ((c (the u64 0)) (j (+ n 1))) (if (>= c (kids st n)) 18446744073709551615 (if (and (<= j t) (< t (skip st j))) c (recur (+ c 1) (skip st j)))))))
+        (if (= c 18446744073709551615) c
+          (if (= (kid st n c) t) (bit-or (shl n 32) c) (recur (kid st n c)))))))))
+
+(publish (defn rebuild
+  :doc "A copy of the tree at i, changed as ed says: ed[0] is put as the tree at ed[1], ed[2] as ed[3]; the nodes ed[4] and ed[5] are left out; in the list ed[6] the tree ed[8] goes in at the place ed[7] (counted after those left out). 2^63 for none."
+  :rgn (r g) :in ((st (&! r kis)) (i u64) (ed (& g (arr u64)))) :out (n u64) :eff (div)
+  :body (if (= i (get ed 0)) (b-copy st (get ed 1))
+    (if (= i (get ed 2)) (b-copy st (get ed 3))
+      (if (!= (nk (node st i)) 7) (b-copy st i)
+        (let ((o (b-open st)))
+          (do (let ((k (loop ((c (the u64 0)) (j (+ i 1)) (k (the u64 0)))
+                         (if (>= c (kids st i)) k
+                           (if (or (= j (get ed 4)) (= j (get ed 5))) (recur (+ c 1) (skip st j) k)
+                             (do (if (and (= i (get ed 6)) (= k (get ed 7))) (let ((z (b-copy st (get ed 8)))) ()) ())
+                                 (let ((z (rebuild st j ed))) ())
+                                 (recur (+ c 1) (skip st j) (+ k (if (and (= i (get ed 6)) (= k (get ed 7))) 2 1)))))))))
+                (if (and (= i (get ed 6)) (= k (get ed 7))) (let ((z (b-copy st (get ed 8)))) ()) ()))
+              (b-close st o))))))))
+
+(publish (defn ed-clear
+  :doc "An edit that changes nothing."
+  :rgn (g) :in ((ed (&! g (arr u64)))) :out (u unit) :eff (div)
+  :body (loop ((k (the u64 0))) (if (>= k (len ed)) () (do (set-at ed k 9223372036854775808) (recur (+ k 1)))))))
+
+(publish (defn usage-of
+  :doc "The usage of an edit, as a string node."
+  :rgn (r) :in ((st (&! r kis)) (op u64)) :out (n u64) :eff (div)
+  :body (let ((h (+ op 1)))
+    (b-str st (if (is-sym st h "replace") "(replace addr tree)" (if (is-sym st h "insert") "(insert addr index tree)" (if (is-sym st h "delete") "(delete addr)"
+      (if (is-sym st h "wrap") "(wrap addr template-with-one-_)" (if (is-sym st h "unwrap") "(unwrap addr child)" (if (is-sym st h "swap") "(swap addr addr)"
+        (if (is-sym st h "move") "(move from-addr to-parent-addr index)" (if (is-sym st h "set-field") "(set-field root :field tree)" "(rename binder-addr new-name)"))))))))))))
+
+(publish (defn note-name
+  :doc "If the address at a names its root by a name (not $, not a hash), note it in wk (from 512: how many, then id and name node each) for the id."
+  :rgn (r g) :in ((st (& r kis)) (a u64) (id u64) (wk (&! g (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((root (if (= (nk (node st a)) 7) (if (> (kids st a) 1) (kid st a 1) 0) a)))
+    (if (or (= root 0) (!= (nk (node st root)) 1) (is-sym st root "$")) ()
+      (let ((n (get wk 512)))
+        (if (or (>= (+ 514 (* 2 n)) (len wk))
+                (loop ((k (the u64 0))) (if (>= k n) false (if (and (= (get wk (+ 513 (* 2 k))) id) (same-text st (get wk (+ 514 (* 2 k))) root)) true (recur (+ k 1))))))
+          ()
+          (do (set-at wk (+ 513 (* 2 n)) id) (set-at wk (+ 514 (* 2 n)) root) (set-at wk 512 (+ n 1)))))))))
+
+(publish (defn work-set
+  :doc "The tree of id is now the one at t (in ho); wk (from 0: how many, then id, the root it had, each) keeps the first."
+  :rgn (r g) :in ((st (&! r kis)) (id u64) (t u64) (wk (&! g (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((n (get wk 0)))
+    (do (if (or (loop ((k (the u64 0))) (if (>= k n) false (if (= (get wk (+ 1 (* 2 k))) id) true (recur (+ k 1))))) (>= (+ 2 (* 2 n)) 512)) ()
+          (do (set-at wk (+ 1 (* 2 n)) id) (set-at wk (+ 2 (* 2 n)) (get (. st ho) id)) (set-at wk 0 (+ n 1))))
+        (set-at (. st ho) id t)))))
+
+(publish (defn err-usage
+  :doc "E-OP-ARGS: wrong number of arguments for the edit, with its usage."
+  :rgn (r) :in ((st (&! r kis)) (op u64)) :out (v u64) :eff (div)
+  :body (let ((u (usage-of st op)) (m (msg-start st)))
+    (do (msg-str st "wrong number of arguments for ") (msg-atom st (+ op 1)) (err-msg st "E-OP-ARGS" m u 0)))))
+
+(publish (defn err-path
+  :doc "E-OP-PATH with a message."
+  :rgn (r s) :in ((st (&! r kis)) (msg (& s str))) :out (v u64) :eff (div)
+  :body (err-res st "E-OP-PATH" msg 0 0)))
+
+(publish (defn step-of
+  :doc "The child of the list at n that the step at s names (a field keyword: the value after it; an index), or an error result as addr gives."
+  :rgn (r) :in ((st (&! r kis)) (n u64) (s u64)) :out (v u64) :eff (div)
+  :body (let ((y (node st n)) (sx (node st s)))
+    (if (!= (nk y) 7)
+      (let ((m (msg-start st))) (do (msg-str st "path goes through an atom at step ") (msg-tree st s) (err-msg st "E-OP-PATH" m 0 0)))
+      (let ((k (if (= (nk sx) 2)
+                 (loop ((k (the u64 0)) (j (+ n 1))) (if (>= k (nb y)) 4611686018427387904 (if (and (= (nk (node st j)) 2) (same-text st j s)) (+ k 1) (recur (+ k 1) (skip st j)))))
+                 (if (= (nk sx) 4) (if (int-neg st s) 4611686018427387905 (int-value st s)) 4611686018427387906))))
+        (if (= k 4611686018427387904)
+          (let ((m (msg-start st))) (do (msg-str st "no field ") (msg-atom st s) (msg-str st " here") (err-msg st "E-OP-PATH" m 0 0)))
+          (if (= k 4611686018427387906)
+            (let ((m (msg-start st))) (do (msg-str st "bad path step ") (msg-tree st s) (err-msg st "E-OP-PATH" m 0 0)))
+            (if (>= k (nb y))
+              (let ((m (msg-start st))) (do (msg-str st "index ") (msg-tree st s) (msg-str st " out of range (node has ") (msg-num st (nb y)) (msg-str st " children)") (err-msg st "E-OP-PATH" m 0 0)))
+              (kid st n k)))))))))
+
+(publish (defn field-order
+  :doc "The place of the field keyword at k among the fields of a definition whose head is at h (as DEF_FIELDS in src/schema.rs has them), or 99 if it is not one of them."
+  :rgn (r) :in ((st (& r kis)) (h u64) (k u64)) :out (i u64) :eff (div)
+  :body (let ((d (is-sym st h "defn")) (s (is-sym st h "defspec")) (l (is-sym st h "deflemma")) (e (is-sym st h "extern")) (t (is-sym st h "deftype")))
+    (the u64
+    (if (atom-is st k 2 ":doc") (if (or d s l e t) 0 99)
+    (if (atom-is st k 2 ":rgn") (if (or d e t) 1 99)
+    (if (atom-is st k 2 ":gen") (if (or d s l e t) 2 99)
+    (if (atom-is st k 2 ":tag") (if t 3 99)
+    (if (atom-is st k 2 ":univ") (if t 4 99)
+    (if (atom-is st k 2 ":in") (if (or d s l e) 5 99)
+    (if (atom-is st k 2 ":out") (if (or d s e) 6 99)
+    (if (atom-is st k 2 ":eff") (if (or d e) 7 99)
+    (if (atom-is st k 2 ":pre") (if (or d s l e) 8 99)
+    (if (atom-is st k 2 ":post") (if (or d s l e) 9 99)
+    (if (atom-is st k 2 ":dec") (if (or d s l) 10 99)
+    (if (atom-is st k 2 ":body") (if (or d s l t) 11 99) 99))))))))))))))))
+
+(publish (defn b-field-list
+  :doc "The fields of a definition whose head is at h, as keywords in a list (for the report of set-field)."
+  :rgn (r) :in ((st (&! r kis)) (h u64)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((d (is-sym st h "defn")) (s (is-sym st h "defspec")) (l (is-sym st h "deflemma")) (e (is-sym st h "extern")) (t (is-sym st h "deftype")))
+          (do (if (or d s l e t) (let ((z (b-kw st ":doc"))) ()) ())
+              (if (or d e t) (let ((z (b-kw st ":rgn"))) ()) ())
+              (if (or d s l e t) (let ((z (b-kw st ":gen"))) ()) ())
+              (if t (let ((z (b-kw st ":tag")) (y (b-kw st ":univ"))) ()) ())
+              (if (or d s l e) (let ((z (b-kw st ":in"))) ()) ())
+              (if (or d s e) (let ((z (b-kw st ":out"))) ()) ())
+              (if (or d e) (let ((z (b-kw st ":eff"))) ()) ())
+              (if (or d s l e) (let ((z (b-kw st ":pre")) (y (b-kw st ":post"))) ()) ())
+              (if (or d s l) (let ((z (b-kw st ":dec"))) ()) ())
+              (if (or d s l t) (let ((z (b-kw st ":body"))) ()) ())))
+        (b-close st o)))))
+
+(publish (defn canon-of
+  :doc "The canonical text of the tree at x (of the definition self, or nid; syms: it uses names), as kic hash gives it, read onto the tape: its node, or 2^64 - 1."
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (self u64) (syms bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (c u64) :eff (div fs io heap (err oom))
+  :body
+  (let ((t (os-clock)))
+    (let ((e (ap-tmp path 0 t ".ki")))
+      (do (if (< e (len path)) (set-at path e 0) ())
+        (let ((fd (os-open path 577 420)))
+          (if (> fd 1000000) 18446744073709551615
+            (let ((xl (region w (let ((ob (new w (buf (new-arr w 65536 (the u8 0)) 0 fd)))) (let ((l (write-src st x self syms marks ob))) (do (buf-flush ob) l))))))
+              (do (os-close fd)
+                (let ((hc (run-kic t true path (deref (. st nx)))))
+                  (let ((n (read-tmp t ".h" path fbuf)))
+                    (do (rm-tmp t path)
+                      (if (or (!= hc 0) (> n (len fbuf)) (= n 0)) 18446744073709551615
+                        ; the line before the last (+ and the text as written, see canon-store)
+                        (let ((ls (let ((p (name-line st fbuf n (kid st x 1)))) (if (< p n) p (let ((ee (if (= (get fbuf (- n 1)) 10) (- n 1) n))) (let ((es (loop ((q ee)) (if (or (= q 0) (= (get fbuf (- q 1)) 10)) q (recur (- q 1)))))) (let ((c0 (if (and (< es ee) (= (get fbuf es) 43) (> es 0)) (- es 1) ee))) (loop ((q c0)) (if (or (= q 0) (= (get fbuf (- q 1)) 10)) q (recur (- q 1)))))))))))
+                          (let ((ce (line-end fbuf ls n)))
+                            (let ((cs (loop ((q ls)) (if (or (>= q ce) (= (get fbuf q) 32)) (+ q 1) (recur (+ q 1))))))
+                              (try (borrow fbuf fq (read-forms st fq cs ce marks)) (catch (e rerr) 18446744073709551615))))))))))))))))))
+
+(publish (defn use-of
+  :doc "If the canonical atom at c is %N (N decimal, perhaps .member after it) or %self (N = 0): N; else 2^63."
+  :rgn (r) :in ((st (& r kis)) (c u64)) :out (n u64) :eff (div)
+  :body (if (or (!= (nk (node st c)) 1) (!= (tx-at st c 0) 37)) 9223372036854775808
+    (if (atom-is st c 1 "%self") 0
+      (let ((e (member-at st c)))
+        (if (< e 2) 9223372036854775808
+          (loop ((k (the u64 1)) (v (the u64 0)))
+            (if (>= k e) v
+              (let ((d (tx-at st c k))) (if (is-digit d) (recur (+ k 1) (+ (* v 10) (- d 48))) 9223372036854775808))))))))))
+
+(publish (defn binder-index
+  :doc "Walk the tree at x with its canonical text at c (top: the definition, whose :doc is not in c): count the binders (_ in c) in rs[0], and when the one at t is met, put its number in rs[1]."
+  :rgn (r g) :in ((st (& r kis)) (x u64) (c u64) (top bool) (t u64) (rs (&! g (arr u64)))) :out (u unit) :eff (div)
+  :body (let ((a (node st x)) (b (node st c)))
+    (if (and (= (nk a) 7) (= (nk b) 7))
+      (loop ((k (the u64 0)) (j (+ x 1)) (q (+ c 1)) (m (the u64 0)))
+        (if (>= k (nb a)) ()
+          (if (and top (atom-is st j 2 ":doc") (< (+ k 1) (nb a))) (recur (+ k 2) (skip st (skip st j)) q m)
+            (do (if (< m (nb b)) (binder-index st j q false t rs) ()) (recur (+ k 1) (skip st j) (skip st q) (+ m 1))))))
+      (if (and (= (nk a) 1) (atom-is st c 1 "_"))
+        (do (if (= x t) (set-at rs 1 (get rs 0)) ()) (set-at rs 0 (+ (get rs 0) 1)))
+        ())))))
+
+(publish (defn b-renamed
+  :doc "The atom at x with its name (before a .) the symbol at nw."
+  :rgn (r) :in ((st (&! r kis)) (x u64) (nw u64)) :out (n u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((q (the u64 0))) (if (>= q (nb (node st nw))) () (do (put-byte st (tx-at st nw q)) (recur (+ q 1)))))
+        (loop ((q (member-at st x))) (if (>= q (nb (node st x))) () (do (put-byte st (tx-at st x q)) (recur (+ q 1)))))
+        (put-node st (mk 1 p (- (deref (. st ntx)) p)))))))
+
+(publish (defn ren-build
+  :doc "A copy of the tree at x (canonical text at c, top as in binder-index) in which the binder t and each use of binder number rs[1] is named as the symbol rs[3]."
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (c u64) (top bool) (t u64) (rs (& g (arr u64)))) :out (n u64) :eff (div)
+  :body (let ((a (node st x)) (b (node st c)))
+    (if (and (= (nk a) 7) (= (nk b) 7))
+      (let ((o (b-open st)))
+        (do (loop ((k (the u64 0)) (j (+ x 1)) (q (+ c 1)) (m (the u64 0)))
+              (if (>= k (nb a)) ()
+                (if (and top (atom-is st j 2 ":doc") (< (+ k 1) (nb a)))
+                  (do (let ((z (b-copy st j)) (y (b-copy st (skip st j)))) ()) (recur (+ k 2) (skip st (skip st j)) q m))
+                  (do (let ((z (if (< m (nb b)) (ren-build st j q false t rs) (b-copy st j)))) ()) (recur (+ k 1) (skip st j) (skip st q) (+ m 1))))))
+            (b-close st o)))
+      (if (or (= x t) (and (= (nk a) 1) (= (use-of st c) (get rs 1)))) (b-renamed st x (get rs 3)) (b-copy st x))))))
+
+(publish (defn op-rename
+  :doc "(rename binder-addr new-name) on the tree of id (in ho), t the binder: it and its uses get the new name; 0 or an error result."
+  :rgn (r g w) :in ((st (&! r kis)) (op u64) (id u64) (t u64) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((root (get (. st ho) id)) (nw (kid st op 2)))
+    (let ((c (canon-of st root id true marks path fbuf)))
+      (region q
+        (let ((rs (new-arr q 4 (the u64 0))))
+          (do (set-at rs 1 9223372036854775808) (set-at rs 3 nw)
+            (if (!= c 18446744073709551615) (borrow! rs rq (binder-index st root c true t rq)) ())
+            (if (= (get rs 1) 9223372036854775808)
+              (err-res st "E-OP-RENAME" "the address must point at a binder (a name being introduced)" 0 t)
+              (if (or (!= (nk (node st nw)) 1) (< (member-at st nw) (nb (node st nw))) (= (tx-at st nw 0) 37))
+                (err-res st "E-OP-RENAME" "not a valid name" 0 nw)
+                (if (loop ((j root)) (if (>= j (skip st root)) false (if (and (= (nk (node st j)) 1) (= (member-at st j) (nb (node st nw))) (loop ((k (the u64 0))) (if (>= k (nb (node st nw))) true (if (= (tx-at st j k) (tx-at st nw k)) (recur (+ k 1)) false)))) true (recur (+ j 1)))))
+                  (let ((m (msg-start st))) (do (msg-str st "the name ") (msg-atom st nw) (msg-str st " already occurs in this definition") (err-msg st "E-OP-RENAME" m 0 0)))
+                  (do (work-set st id (borrow rs rq (ren-build st root c true t rq)) wk) 0)))))))))))
+
+(publish (defn op-edit
+  :doc "One edit; 0, or an error result. wk: the trees changed and the names used (see work-set, note-name); ed: room for an edit (rebuild)."
+  :rgn (r g e h) :in ((st (&! r kis)) (op u64) (wk (&! g (arr u64))) (ed (&! e (arr u64))) (marks (&! h (arr u64))) (path (&! h (arr u8))) (fbuf (&! h (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((h (+ op 1)) (na (- (kids st op) 1)))
+    (if (and (is-sym st h "delete") (!= na 1)) (err-usage st op)
+    (if (and (or (is-sym st h "replace") (is-sym st h "wrap") (is-sym st h "unwrap") (is-sym st h "swap") (is-sym st h "rename")) (!= na 2)) (err-usage st op)
+    (if (and (or (is-sym st h "insert") (is-sym st h "move") (is-sym st h "set-field")) (!= na 3)) (err-usage st op)
+      (let ((a1 (kid st op 1)))
+        (let ((av (addr st a1)))
+          (if (is-err av) av
+            (let ((id (shr av 32)) (t (bit-and av 4294967295)))
+              (let ((root (get (. st ho) id)) (z (note-name st a1 id wk)))
+                (do (ed-clear ed)
+                  (if (is-sym st h "replace")
+                    (do (set-at ed 0 t) (set-at ed 1 (kid st op 2)) (work-set st id (rebuild st root ed) wk) 0)
+                  (if (is-sym st h "delete")
+                    (if (= t root) (err-path st "cannot delete the root; use unbind")
+                      (let ((pi (parent-of st root t)))
+                        (let ((pr (shr pi 32)) (ix (bit-and pi 4294967295)))
+                          (do (set-at ed 4 t)
+                              (if (> ix 0) (let ((pk (kid st pr (- ix 1)))) (if (= (nk (node st pk)) 2) (set-at ed 5 pk) ())) ())
+                              (work-set st id (rebuild st root ed) wk) 0))))
+                  (if (is-sym st h "insert")
+                    (let ((ix (kid st op 2)))
+                      (if (!= (nk (node st ix)) 4) (err-res st "E-OP-ARGS" "insert needs a child index" (usage-of st op) 0)
+                        (if (!= (nk (node st t)) 7) (err-path st "cannot insert into an atom")
+                          (if (or (int-neg st ix) (> (int-value st ix) (kids st t)))
+                            (let ((m (msg-start st))) (do (msg-str st "insert index ") (msg-tree st ix) (msg-str st " out of range") (err-msg st "E-OP-PATH" m 0 0)))
+                            (do (set-at ed 6 t) (set-at ed 7 (int-value st ix)) (set-at ed 8 (kid st op 3)) (work-set st id (rebuild st root ed) wk) 0)))))
+                  (if (is-sym st h "wrap")
+                    (let ((tm (kid st op 2)))
+                      (let ((spots (loop ((j tm) (n (the u64 0)) (at (the u64 0))) (if (>= j (skip st tm)) (bit-or (shl at 20) n) (if (is-sym st j "_") (recur (+ j 1) (+ n 1) j) (recur (+ j 1) n at))))))
+                        (if (!= (bit-and spots 1048575) 1)
+                          (err-res st "E-OP-TEMPLATE" "the template must contain exactly one _" 0 (b-int st (bit-and spots 1048575)))
+                          (let ((w (do (set-at ed 0 (shr spots 20)) (set-at ed 1 t) (rebuild st tm ed))))
+                            (do (ed-clear ed) (set-at ed 0 t) (set-at ed 1 w) (work-set st id (rebuild st root ed) wk) 0)))))
+                  (if (is-sym st h "unwrap")
+                    (let ((c (step-of st t (kid st op 2))))
+                      (if (is-err c) c (do (set-at ed 0 t) (set-at ed 1 c) (work-set st id (rebuild st root ed) wk) 0)))
+                  (if (or (is-sym st h "swap") (is-sym st h "move"))
+                    (let ((a2 (kid st op 2)))
+                      (let ((bv (addr st a2)))
+                        (if (is-err bv) bv
+                          (let ((id2 (shr bv 32)) (q (bit-and bv 4294967295)) (y (note-name st a2 (shr bv 32) wk)))
+                            (if (is-sym st h "swap")
+                              (if (or (!= id id2) (within st t q) (within st q t)) (err-path st "swap needs two disjoint nodes of one definition")
+                                (do (set-at ed 0 t) (set-at ed 1 q) (set-at ed 2 q) (set-at ed 3 t) (work-set st id (rebuild st root ed) wk) 0))
+                              (let ((ix (kid st op 3)))
+                                (if (or (!= id id2) (= t root) (within st t q) (!= (nk (node st ix)) 4))
+                                  (err-res st "E-OP-PATH" "move needs a node and a parent outside it, in one definition" (usage-of st op) 0)
+                                  (let ((pi (parent-of st root t)))
+                                    (let ((cnt (- (kids st q) (if (= (shr pi 32) q) 1 0))))
+                                      (if (!= (nk (node st q)) 7) (err-path st "cannot insert into an atom")
+                                        (let ((i (if (int-neg st ix) 4611686018427387904 (int-value st ix))))
+                                          (let ((i2 (if (and (= (shr pi 32) q) (> i (bit-and pi 4294967295)) (< i 4611686018427387904)) (- i 1) i)))
+                                            (if (> i2 cnt)
+                                              (let ((m (msg-start st))) (do (msg-str st "insert index ") (if (int-neg st ix) (msg-tree st ix) (msg-num st i2)) (msg-str st " out of range") (err-msg st "E-OP-PATH" m 0 0)))
+                                              (do (set-at ed 4 t) (set-at ed 6 q) (set-at ed 7 i2) (set-at ed 8 t) (work-set st id (rebuild st root ed) wk) 0))))))))))))))
+                  (if (is-sym st h "set-field")
+                    (let ((k (kid st op 2)))
+                      (let ((ko (if (and (= t root) (= (nk (node st k)) 2)) (field-order st (+ root 1) k) 99)))
+                        (if (= ko 99) (err-res st "E-OP-ARGS" "set-field needs a definition and one of its fields" (b-field-list st (+ root 1)) k)
+                          ; the field there: its value replaced; else the field goes before the first field that comes after it
+                          (let ((at (loop ((c (the u64 2)) (j (kid st root 2)) (f (the u64 0))) (if (>= (+ c 1) (kids st root)) f (recur (+ c 2) (skip st (skip st j)) (if (and (= (nk (node st j)) 2) (same-text st j k)) (skip st j) f))))))
+                            (if (> at 0) (do (set-at ed 0 at) (set-at ed 1 (kid st op 3)) (work-set st id (rebuild st root ed) wk) 0)
+                              (let ((before (loop ((c (the u64 2)) (j (kid st root 2)) (best (the u64 0)) (bo (the u64 99)))
+                                              (if (>= (+ c 1) (kids st root)) (bit-or (shl best 8) bo)
+                                                (let ((o (if (= (nk (node st j)) 2) (field-order st (+ root 1) j) 99)))
+                                                  (recur (+ c 2) (skip st (skip st j)) (if (and (> o ko) (< o bo)) c best) (if (and (> o ko) (< o bo)) o bo)))))))
+                                (let ((pos (if (= (bit-and before 255) 99) (kids st root) (shr before 8))))
+                                  (let ((pair (let ((o (b-open st))) (let ((z (b-copy st k)) (y (b-copy st (kid st op 3)))) (b-close st o)))))
+                                    (do (set-at ed 6 root) (set-at ed 7 pos) (set-at ed 8 (+ pair 1))
+                                        (let ((t1 (rebuild st root ed)))
+                                          (do (ed-clear ed) (set-at ed 6 t1) (set-at ed 7 (+ pos 1)) (set-at ed 8 (+ pair 2))
+                                              (work-set st id (rebuild st t1 ed) wk) 0)))))))))))
+                    (op-rename st op id t wk marks path fbuf))))))))))))))))))))
+
+(publish (defn b-result-tx
+  :doc "(result :hash #h :status S :was #old [:bound (names)] [:not-rebound-draft (names)] :diags (D...)): the names noted in wk for old are bound to id, or kept if it does not check (unless same: only names changed)."
+  :rgn (r g) :in ((st (&! r kis)) (id u64) (old u64) (same bool) (wk (& g (arr u64)))) :out (n u64) :eff (div)
+  :body (let ((ok (or same (= (get (. st cs) id) 1))) (nn (loop ((k (the u64 0)) (c (the u64 0))) (if (>= k (get wk 512)) c (recur (+ k 1) (if (= (get wk (+ 513 (* 2 k))) old) (+ c 1) c))))))
+    (let ((o (b-open st)))
+      (do (let ((a (b-sym st "result")) (b (b-kw st ":hash")) (c (b-ref st id 0)) (d (b-kw st ":status")) (e (b-sym st (if (= (get (. st cs) id) 1) "checked" "draft")))
+                (f (b-kw st ":was")) (g (b-ref st old 0))) ())
+          (if (= nn 0) ()
+            (let ((z (b-kw st (if ok ":bound" ":not-rebound-draft"))) (l (b-open st)))
+              (do (loop ((k (the u64 0))) (if (>= k (get wk 512)) () (do (if (= (get wk (+ 513 (* 2 k))) old) (let ((y (b-copy st (get wk (+ 514 (* 2 k)))))) ()) ()) (recur (+ k 1)))))
+                  (let ((w (b-close st l))) ()))))
+          (let ((z (b-kw st ":diags")) (l (b-open st)))
+            (do (copy-diags st (get (. st cd) id) false)
+                (let ((w (b-close st l))) ())))
+          (do (set! (. st last) (+ id 1)) (b-close st o)))))))
+
+(publish (defn is-edit
+  :doc "Is the node at i an edit (a list whose head is one)?"
+  :rgn (r) :in ((st (& r kis)) (i u64)) :out (b bool) :eff (div)
+  :body (or (head-is st i "replace") (head-is st i "insert") (head-is st i "delete") (head-is st i "wrap") (head-is st i "unwrap") (head-is st i "swap") (head-is st i "move") (head-is st i "set-field") (head-is st i "rename"))))
+
+(publish (defn tx-finish
+  :doc "After the edits: each tree in wk that changed is checked and kept, its names bound to it if it checks; the result (unchanged, one result, or (results ...)), or an error result."
+  :rgn (r g w) :in ((st (&! r kis)) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((n (get wk 0)))
+    (let ((e (loop ((k (the u64 0)) (nr (the u64 0)))
+               (if (>= k n) (bit-or 4611686018427387904 nr)
+                 (let ((id (get wk (+ 1 (* 2 k)))) (cur (get wk (+ 1024 k))))
+                   (if (same-tree st cur (get (. st ho) id)) (recur (+ k 1) nr)
+                     (let ((nw (put-tree st cur id true marks path fbuf)))
+                       (if (is-err nw) nw
+                         (let ((same (= nw id)))
+                           (do (if (or same (= (get (. st cs) nw) 1))
+                                 (do (loop ((q (the u64 0))) (if (>= q (get wk 512)) () (do (if (= (get wk (+ 513 (* 2 q))) id) (let ((z (bind-name st (get wk (+ 514 (* 2 q))) nw))) ()) ()) (recur (+ q 1)))))
+                                     (save-names st path fbuf))
+                                 ())
+                               (set-at wk (+ 1536 nr) (b-result-tx st nw id same wk))
+                               (recur (+ k 1) (+ nr 1))))))))))))
+      (if (is-err e) e
+        (let ((nr (bit-and e 1023)))
+          (if (= nr 0) (let ((o (b-open st))) (let ((z (b-sym st "unchanged"))) (b-close st o)))
+            (if (= nr 1) (get wk 1536)
+              (let ((o (b-open st)))
+                (do (let ((z (b-sym st "results"))) ())
+                    (loop ((k (the u64 0))) (if (>= k nr) () (let ((z (b-copy st (get wk (+ 1536 k))))) (recur (+ k 1)))))
+                    (b-close st o)))))))))))
+
+(publish (defn op-tx
+  :doc "(tx [:base a] edit...), or an edit alone (single): the edits one after another, then what changed is kept (tx-finish)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (single bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body
+  (region w
+    (let ((wk (new-arr w 2048 (the u64 0))) (ed (new-arr w 16 (the u64 0))))
+      ; tx: every positional argument must be an edit; :base and its value aside
+      (let ((bad (if single 0
+                   (loop ((c (the u64 1)) (j (kid st op 1)))
+                     (if (>= c (kids st op)) 0
+                       (if (and (= (nk (node st j)) 2) (< (+ c 1) (kids st op))) (recur (+ c 2) (skip st (skip st j)))
+                         (if (is-edit st j) (recur (+ c 1) (skip st j)) j)))))))
+        (if (> bad 0)
+          (let ((ex (let ((o (b-open st)))
+                      (do (let ((a (b-sym st "delete")) (b (b-sym st "insert")) (c (b-sym st "move")) (d (b-sym st "rename")) (e (b-sym st "replace")) (f (b-sym st "set-field")) (g (b-sym st "swap")) (h (b-sym st "unwrap")) (i (b-sym st "wrap"))) ())
+                          (b-close st o)))))
+            (err-res st "E-OP-ARGS" "tx may contain only edit operations" ex bad))
+          (let ((e (if single (borrow! wk wq (borrow! ed eq (op-edit st op wq eq marks path fbuf)))
+                     (loop ((c (the u64 1)) (j (kid st op 1)))
+                       (if (>= c (kids st op)) 0
+                         (if (and (= (nk (node st j)) 2) (< (+ c 1) (kids st op))) (recur (+ c 2) (skip st (skip st j)))
+                           (let ((v (borrow! wk wq (borrow! ed eq (op-edit st j wq eq marks path fbuf))))) (if (> v 0) v (recur (+ c 1) (skip st j))))))))))
+            ; the trees as they were go back into ho; the changed ones are kept in wk from 1024
+            (do (loop ((k (the u64 0))) (if (>= k (get wk 0)) () (let ((id (get wk (+ 1 (* 2 k))))) (do (set-at wk (+ 1024 k) (get (. st ho) id)) (set-at (. st ho) id (get wk (+ 2 (* 2 k)))) (recur (+ k 1))))))
+              (if (> e 0) e
+                (let ((base (if single 0 (field-of st op ":base"))))
+                  (let ((want (if (= base 0) 0 (resolve st base))))
+                    (if (is-err want) want
+                      (let ((stale (if (= base 0) 1048576 (loop ((k (the u64 0))) (if (>= k (get wk 512)) 1048576 (if (!= (get wk (+ 513 (* 2 k))) want) k (recur (+ k 1))))))))
+                        (if (< stale 1048576)
+                          (let ((o (b-open st)))
+                            (do (let ((a (b-sym st "diag")) (b (b-kw st ":code")) (c (b-sym st "E-STORE-STALE")) (d (b-kw st ":severity")) (e2 (b-sym st "error")) (f (b-kw st ":msg")) (g (b-str st "the name no longer points at the base version"))
+                                      (h (b-kw st ":expected")) (i (b-ref st want 0)) (j (b-kw st ":found")) (k (b-ref st (get wk (+ 513 (* 2 stale))) 0)) (l (b-kw st ":name")) (m (b-copy st (get wk (+ 514 (* 2 stale)))))) ())
+                                (bit-or 9223372036854775808 (b-rejected st (b-close st o)))))
+                          (borrow! wk wq (tx-finish st wq marks path fbuf))))))))))))))))
+
+(publish (defn dep-count
+  :doc "How many definitions the tree of h needs, all the way down (each once); | 2^62 if old is one of them. seen, wl, tmp: room."
+  :rgn (r g e f) :in ((st (& r kis)) (h u64) (old u64) (seen (&! g (arr u64))) (wl (&! e (arr u64))) (tmp (&! f (arr u64)))) :out (n u64) :eff (div)
+  :body (do
+    (loop ((k (the u64 0))) (if (>= k (len seen)) () (do (set-at seen k 0) (recur (+ k 1)))))
+    (set-at wl 0 h)
+    (loop ((w (the u64 1)) (n (the u64 0)) (has false) (k (the u64 0)) (m (the u64 0)))
+      (if (< k m)
+        (let ((e (get tmp k)))
+          (if (or (>= e (len seen)) (= (get seen e) 1) (>= w (len wl))) (recur w n has (+ k 1) m)
+            (do (set-at seen e 1) (set-at wl w e) (recur (+ w 1) (+ n 1) (or has (= e old)) (+ k 1) m))))
+        (if (= w 0) (if has (bit-or n 4611686018427387904) n)
+          (let ((m2 (deps-of st (get wl (- w 1)) tmp))) (recur (- w 1) n has 0 m2))))))))
+
+(publish (defn b-ref-m
+  :doc "A reference (kind 6) to the definition id with the member of the reference at i."
+  :rgn (r) :in ((st (&! r kis)) (id u64) (i u64)) :out (j u64) :eff (div)
+  :body (let ((p (deref (. st ntx))))
+    (do (loop ((j (the u64 0))) (if (>= j 52) () (do (put-byte st (let ((q (+ (* id 52) j))) (if (< q (len (. st hs))) (cast u64 (get (. st hs) q)) 0))) (recur (+ j 1)))))
+        (loop ((q (member-at st i))) (if (>= q (nb (node st i))) () (do (put-byte st (tx-at st i q)) (recur (+ q 1)))))
+        (put-node st (mk 6 p (- (deref (. st ntx)) p)))))))
+
+(publish (defn b-retarget
+  :doc "A copy of the tree at i in which each reference to a definition d with mp[d] < 2^63 refers to mp[d] instead (its member kept)."
+  :rgn (r g) :in ((st (&! r kis)) (i u64) (mp (& g (arr u64)))) :out (j u64) :eff (div)
+  :body (let ((at (deref (. st ntp))) (e (skip st i)))
+    (do (loop ((k i))
+          (if (>= k e) ()
+            (let ((x (node st k)))
+              (do (let ((z (if (= (nk x) 7) (put-node st (mk 7 (+ (- (na x) i) at) (nb x)))
+                             (if (= (nk x) 6)
+                               (let ((d (ref-id st k)))
+                                 (if (and (< d (len mp)) (< (get mp d) 9223372036854775808)) (b-ref-m st (get mp d) k) (put-node st x)))
+                               (put-node st x))))) ())
+                  (recur (+ k 1))))))
+        at))))
+
+(publish (defn same-sig
+  :doc "Do the canonical trees at a and b agree, but for the value after :body at the top (kept if body: a deftype)?"
+  :rgn (r) :in ((st (& r kis)) (a u64) (b u64) (body bool)) :out (s bool) :eff (div)
+  :body (if (or (= a 18446744073709551615) (= b 18446744073709551615) (!= (kids st a) (kids st b))) false
+    (loop ((k (the u64 0)) (i (+ a 1)) (j (+ b 1)) (sk false))
+      (if (>= k (kids st a)) true
+        (if (or sk (same-tree st i j))
+          (recur (+ k 1) (skip st i) (skip st j) (and (not sk) (not body) (atom-is st i 2 ":body")))
+          false))))))
+
+(publish (defn b-dep-entry
+  :doc "(name #h #h2 :status S :rebound true|false :diags (D...)) for retarget; nn the name."
+  :rgn (r) :in ((st (&! r kis)) (nn u64) (h u64) (h2 u64) (ok bool)) :out (n u64) :eff (div)
+  :body (let ((o (b-open st)))
+    (do (let ((a (b-copy st nn)) (b (b-ref st h 0)) (c (b-ref st h2 0)) (d (b-kw st ":status")) (e (b-sym st (if (= (get (. st cs) h2) 1) "checked" "draft")))
+              (f (b-kw st ":rebound")) (g (b-sym st (if ok "true" "false"))) (i (b-kw st ":diags"))) ())
+        (let ((l (b-open st)))
+          (do (copy-diags st (get (. st cd) h2) true)
+              (let ((w (b-close st l))) ())))
+        (b-close st o)))))
+
+(publish (defn op-retarget
+  :doc "(retarget old new): each named definition that needs old (all the way down) is made again with new in its place (and the ones made before in place of theirs), fewest needs first; if it checks, its name is bound to it."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body
+  (if (!= (kids st op) 3) (err-res st "E-OP-ARGS" "usage: (retarget old new)" 0 0)
+    (let ((old (resolve st (kid st op 1))))
+      (if (is-err old) old
+        (let ((nw (resolve st (kid st op 2))))
+          (if (is-err nw) nw
+            (region w
+              (let ((mp (new-arr w 65536 (the u64 9223372036854775808))) (seen (new-arr w 65536 (the u64 0))) (wl (new-arr w 65536 (the u64 0)))
+                    (tmp (new-arr w 4096 (the u64 0))) (af (new-arr w 8192 (the u64 0))) (ents (new-arr w 8192 (the u64 0))))
+                (do (set-at mp old nw)
+                  (let ((na (loop ((k (the u64 0)) (n (the u64 0)))
+                              (if (or (>= k (deref (. st nnm))) (>= n (len af))) n
+                                (let ((c (borrow! seen sq (borrow! wl wq (borrow! tmp tq (dep-count st (get (. st nm) (+ (* 2 k) 1)) old sq wq tq))))))
+                                  (if (>= c 4611686018427387904) (do (set-at af n (bit-or (shl (bit-and c 4294967295) 32) k)) (recur (+ k 1) (+ n 1))) (recur (+ k 1) n)))))))
+                    (do (loop ((i (the u64 1)))
+                          (if (>= i na) ()
+                            (do (loop ((j i)) (if (or (= j 0) (<= (get af (- j 1)) (get af j))) () (let ((t (get af j))) (do (set-at af j (get af (- j 1))) (set-at af (- j 1) t) (recur (- j 1))))))
+                                (recur (+ i 1)))))
+                      (let ((e (loop ((q (the u64 0)) (any false))
+                                 (if (>= q na) (the u64 (if any 1 0))
+                                   (let ((k (bit-and (get af q) 4294967295)))
+                                     (let ((h (get (. st nm) (+ (* 2 k) 1))) (nn (get (. st nm) (* 2 k))))
+                                       (let ((h2 (if (< (get mp h) 9223372036854775808) (get mp h)
+                                                   (let ((x (borrow mp mq (b-retarget st (get (. st ho) h) mq))))
+                                                     (let ((v (put-tree st x (deref (. st nid)) false marks path fbuf)))
+                                                       (do (if (is-err v) () (set-at mp h v)) v))))))
+                                         (if (is-err h2) h2
+                                           (let ((ok (= (get (. st cs) h2) 1)))
+                                             (do (if ok (let ((z (bind-name st nn h2))) ()) ())
+                                                 (set-at ents q (b-dep-entry st nn h h2 ok))
+                                                 (recur (+ q 1) (or any ok))))))))))))
+                        (if (is-err e) e
+                          (do (if (= e 1) (save-names st path fbuf) ())
+                            (let ((ca (canon-of st (get (. st ho) old) old false marks path fbuf)))
+                              (let ((cb (canon-of st (get (. st ho) nw) nw false marks path fbuf)))
+                                (let ((same (same-sig st ca cb (head-is st (get (. st ho) old) "deftype"))))
+                                  (let ((o (b-open st)))
+                                    (do (let ((a (b-sym st "retargeted")) (b (b-kw st ":sig")) (c (b-sym st (if same "same" "changed"))) (d (b-kw st ":dependents"))) ())
+                                        (let ((l (b-open st)))
+                                          (do (loop ((q (the u64 0))) (if (>= q na) () (let ((z (b-copy st (get ents q)))) (recur (+ q 1)))))
+                                              (let ((y (b-close st l))) ())))
+                                        (b-close st o)))))))))))))))))))))
+
+(publish (defn status-of
+  :doc "Check the definition id if that has not been done (cs, cd)."
+  :rgn (r g) :in ((st (&! r kis)) (id u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs io heap (err oom))
+  :body (if (or (>= id (len (. st cs))) (!= (get (. st cs) id) 0)) ()
+    (let ((t (os-clock)))
+      (let ((said (check-id st (get (. st ho) id) id false t marks path fbuf)))
+        (rm-tmp t path))))))
+
+(publish (defn node-col
+  :doc "The column of the node n in the tree at i, which starts at column at, written as source (src-len); at itself if n is not in it."
+  :rgn (r) :in ((st (& r kis)) (i u64) (at u64) (n u64)) :out (c u64) :eff (div)
+  :body (if (or (= i n) (!= (nk (node st i)) 7)) at
+    (loop ((j (+ i 1)) (c (the u64 0)) (pos (+ at 1)))
+      (if (>= c (nb (node st i))) at
+        (if (and (>= n j) (< n (skip st j))) (node-col st j pos n)
+          (recur (skip st j) (+ c 1) (+ pos (+ (src-len st j) 1)))))))))
+
+(publish (defn op-probe
+  :doc "(type-of a) or (ctx a): kic check SOURCE LINE COL at the node of the address says its type, (type T), and what is in scope there, (ctx ...); the one asked for (head: type or ctx)."
+  :rgn (r g s) :in ((st (&! r kis)) (op u64) (head (& s str)) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((a (addr st (kid st op 1))))
+    (if (is-err a) a
+      (let ((id (shr a 32)) (n (bit-and a 4294967295)) (t (os-clock)))
+        (let ((root (get (. st ho) id)) (e (ap-tmp path 0 t ".ki")))
+          (do (if (< e (len path)) (set-at path e 0) ())
+            (let ((fd (os-open path 577 420)))
+              (if (> fd 1000000) (err-res st "E-STORE-IO" "cannot write the source for kic" 0 0)
+                (let ((xl (region w (let ((ob (new w (buf (new-arr w 65536 (the u8 0)) 0 fd)))) (let ((l (write-src st root id false marks ob))) (do (buf-flush ob) l))))))
+                  (do (os-close fd)
+                    (let ((c1 (ap path (sh-start path) "\"${KIC:-kic}\" check ")))
+                      (let ((c2 (ap-dec path (ap path (ap-dec path (ap path (ap-tmp path c1 t ".ki") " ") xl) " ") (node-col st root 10 n))))
+                        (let ((code (sh-run path (ap-tmp path (ap path c2 " > ") t ".out 2>&1"))))
+                          (let ((nr (read-tmp t ".out" path fbuf)))
+                            (let ((f (if (or (= nr 0) (> nr (len fbuf))) 0 (try (borrow fbuf fq (read-forms st fq 0 nr marks)) (catch (e rerr) 0)))))
+                              (let ((found (if (= f 0) 0 (loop ((j f)) (if (>= j (deref (. st ntp))) 0 (if (head-is st j head) j (recur (skip st j))))))))
+                                (do (rm-tmp t path)
+                                  (if (= found 0) (err-res st "E-OP-ADDR" "kic did not reach the node at the address" 0 0) found)))))))))))))))))))
+
+(publish (defn sum-fields
+  :doc "The sum of the integers after the keywords k1 and k2 in the list at i (0 for one that is not there)."
+  :rgn (r s) :in ((st (& r kis)) (i u64) (k1 (& s str)) (k2 (& s str))) :out (n u64) :eff (div)
+  :body (let ((a (field-of st i k1)) (b (field-of st i k2)))
+    (+ (if (= a 0) 0 (int-value st a)) (if (= b 0) 0 (int-value st b))))))
+
+(publish (defn op-prove
+  :doc "(prove a): kic check SOURCE prove on the definition: (proof :hash #h :status verified|unverified :obligations N :proved K :diags (D...)), N its proof steps and run-time checks, K those shown (the checks left out), D what kic says of the steps not shown."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((a (addr st (kid st op 1))))
+    (if (is-err a) a
+      (let ((id (shr a 32)) (t (os-clock)))
+        (let ((root (get (. st ho) id)) (e (ap-tmp path 0 t ".ki")))
+          (do (if (< e (len path)) (set-at path e 0) ())
+            (let ((fd (os-open path 577 420)))
+              (if (> fd 1000000) (err-res st "E-STORE-IO" "cannot write the source for kic" 0 0)
+                (let ((xl (region w (let ((ob (new w (buf (new-arr w 65536 (the u8 0)) 0 fd)))) (let ((l (write-src st root id false marks ob))) (do (buf-flush ob) l))))))
+                  (do (os-close fd)
+                    (let ((c1 (ap path (sh-start path) "\"${KIC:-kic}\" check ")))
+                      (let ((code (sh-run path (ap-tmp path (ap path (ap-tmp path c1 t ".ki") " prove > ") t ".out 2>&1"))))
+                        (let ((nr (read-tmp t ".out" path fbuf)))
+                          (let ((f (if (or (= nr 0) (> nr (len fbuf))) 0 (try (borrow fbuf fq (read-forms st fq 0 nr marks)) (catch (e rerr) 0)))))
+                            (let ((pf (if (= f 0) 0 (loop ((j f)) (if (>= j (deref (. st ntp))) 0 (if (head-is st j "proof") j (recur (skip st j))))))))
+                              (do (rm-tmp t path)
+                                (if (= pf 0) (err-res st "E-OP-ADDR" "kic said nothing of the proofs" 0 0)
+                                  (let ((nv (sum-fields st pf ":obligations" ":checks")) (pv (sum-fields st pf ":proved" ":left-out")))
+                                    ; the diags of the steps of this definition, at their addresses
+                                    (let ((dl (b-open st)))
+                                      (let ((dl2 (do (loop ((j f)) (if (>= j pf) ()
+                                                       (do (if (and (head-is st j "diag") (> (field-of st j ":line") 0) (= (int-value st (field-of st j ":line")) xl)) (let ((z (at-of st j root xl id))) ()) ())
+                                                           (recur (skip st j)))))
+                                                     (b-close st dl))))
+                                        (let ((o (b-open st)))
+                                          (do (let ((a1 (b-sym st "proof")) (b1 (b-kw st ":hash")) (c1 (b-ref st id 0)) (d1 (b-kw st ":status")) (e1 (b-sym st (if (= nv pv) "verified" "unverified")))
+                                                    (f1 (b-kw st ":obligations")) (g1 (b-int st nv)) (h1 (b-kw st ":proved")) (i1 (b-int st pv)) (j1 (b-kw st ":diags")) (k1 (b-copy st dl2))) ())
+                                              (b-close st o))))))))))))))))))))))))
+
+(publish (defn op-load
+  :doc "(load \"FILE\"): every definition of FILE ((publish X) each, no import) checked by kic at once and kept, each bound to its name if the whole file checks: (loaded N), N how many. One kic check and one kic hash for all, where publishing them one by one checks each with what it needs: so the build makes the store of kic.ki. Not an operation of the Rust implementation."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (if (or (!= (kids st op) 2) (!= (nk (node st (kid st op 1))) 3)) (err-res st "E-OP-ARGS" "usage: (load \"file\")" 0 0)
+    (let ((fa (kid st op 1)) (t (os-clock)))
+      (do (loop ((j (the u64 0))) (if (or (>= j (nb (node st fa))) (>= (+ j 1) (len path))) (set-at path j 0) (do (set-at path j (cast% u8 (tx-at st fa j))) (recur (+ j 1)))))
+        (let ((n (read-all path fbuf)))
+          (if (or (= n 0) (> n (len fbuf))) (err-res st "E-OP-ARGS" "the file cannot be read" 0 0)
+            (let ((f0 (try (borrow fbuf fq (read-forms st fq 0 n marks)) (catch (e rerr) 0))) (stop (deref (. st ntp))))
+              (if (= f0 0) (err-res st "E-SYNTAX" "the file cannot be read as forms" 0 0)
+                (do
+                  ; the file as it is, for kic
+                  (let ((e (ap-tmp path 0 t ".ki"))) (if (< e (len path)) (set-at path e 0) ()))
+                  (let ((fd (os-open path 577 420))) (if (> fd 1000000) () (do (let ((w (os-write fd fbuf 0 n))) ()) (os-close fd))))
+                  (let ((ok (= (run-kic t false path 0) 0)) (hc (run-kic t true path (deref (. st nx)))))
+                    (let ((m (read-tmp t ".h" path fbuf)))
+                      (do (rm-tmp t path) (set! (. st nx) (expansions fbuf m (deref (. st nx))))
+                        (if (or (!= hc 0) (= m 0) (> m (len fbuf))) (err-res st "E-INTERNAL" "kic hash did not give the hashes" 0 0)
+                          ; the definitions in order, each with its two lines: name and canonical text, + and it expanded
+                          (let ((cnt (loop ((j f0) (p (the u64 0)) (k (the u64 0)))
+                                       (if (or (>= j stop) (>= p m)) k
+                                         (let ((x (if (and (head-is st j "publish") (= (kids st j) 2)) (kid st j 1) 0)))
+                                           (if (or (= x 0) (not (or (head-is st x "defn") (head-is st x "deftype") (head-is st x "extern") (head-is st x "defspec") (head-is st x "deflemma") (head-is st x "defmacro"))))
+                                             (recur (skip st j) p k)
+                                             (let ((ce (line-end fbuf p m)))
+                                               (let ((es (+ ce 1)))
+                                                 (let ((ee (line-end fbuf es m)) (cs (loop ((q p)) (if (or (>= q ce) (= (get fbuf q) 32)) (+ q 1) (recur (+ q 1))))))
+                                                   (let ((id (region w
+                                                               (let ((h (new-arr w 52 (the u8 0))))
+                                                                 (do (borrow fbuf fq (borrow! h hq (hash-text fq cs ce hq)))
+                                                                   (let ((c (try (borrow fbuf fq (read-forms st fq cs ce marks)) (catch (e rerr) 18446744073709551615))))
+                                                                     (if (= c 18446744073709551615) c
+                                                                       (let ((ex (if (and (< es ee) (= (get fbuf es) 43) (or (head-is st x "defmacro") (!= (- (skip st x) x) (+ (- (skip st c) c) (if (> (field-of st x ":doc") 0) 2 0)))))
+                                                                                   (try (borrow fbuf fq (read-forms st fq (+ es 2) ee marks)) (catch (e rerr) 0)) 0)))
+                                                                         (let ((gt (if (= ex 0) (glob st x c true) (if (head-is st x "defmacro") (glob st ex c true) (with-doc st x (glob st ex c true))))))
+                                                                           (borrow h hq (add-object st hq gt (deref (. st nid)) path)))))))))))
+                                                     (if (>= id (len (. st cs))) k
+                                                       (do (set-at (. st cs) id (if ok 1 2)) (set-at (. st cd) id 0) (if (head-is st x "defmacro") (set-at (. st ms) id x) ())
+                                                           (if ok (let ((w0 (bind-name st (kid st x 1) id))) ()) ())
+                                                           (recur (skip st j) (+ ee 1) (+ k 1))))))))))))))
+                            (do (save-names st path fbuf)
+                              (let ((o (b-open st))) (let ((a (b-sym st "loaded")) (b (b-int st cnt))) (b-close st o)))))))))))))))))))
+
+(publish (defn op-check
+  :doc "(check a): what checking says of the definition."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (let ((a (addr st (kid st op 1))))
+    (if (is-err a) a
+      (let ((id (shr a 32))) (do (status-of st id marks path fbuf) (b-result st id 0 0)))))))
+
+(publish (defn op-bind
+  :doc "(bind name #h): name is bound to h, if h checks."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (if (or (!= (kids st op) 3) (!= (nk (node st (kid st op 1))) 1)) (err-res st "E-OP-ARGS" "usage: (bind name #hash)" 0 0)
+    (let ((id (resolve st (kid st op 2))))
+      (if (is-err id) id
+        (do (status-of st id marks path fbuf)
+          (if (!= (get (. st cs) id) 1)
+            (let ((d1 (b-diag st "E-STORE-DRAFT" "a draft cannot be published under a name" 0 (b-ref st id 0))))
+              (let ((o (b-open st)))
+                (do (let ((a (b-sym st "rejected")) (b (b-kw st ":diags")) (l (b-open st)))
+                      (let ((c (b-copy st d1)))
+                        (do (copy-diags st (get (. st cd) id) true)
+                            (let ((z (b-close st l))) ()))))
+                    (bit-or 9223372036854775808 (b-close st o)))))
+            (let ((was (bind-name st (kid st op 1) id)))
+              (do (save-names st path fbuf)
+                (let ((o (b-open st)))
+                  (do (let ((a (b-sym st "bound")) (b (b-copy st (kid st op 1))) (c (b-ref st id 0))) ())
+                      (if (and (> was 0) (!= (- was 1) id)) (let ((a (b-kw st ":was")) (b (b-ref st (- was 1) 0))) ()) ())
+                      (b-close st o))))))))))))
+
+; ---- the command line and the loop
+
+(publish (defn syntax-err
+  :doc "E-SYNTAX for text that cannot be read: (rejected :diags ((diag ... :line L :column C))), the column in characters."
+  :rgn (r s) :in ((st (&! r kis)) (src (& s (arr u8))) (at u64) (what u64)) :out (v u64) :eff (div)
+  :body (let ((line (loop ((q (the u64 0)) (l (the u64 1))) (if (>= q at) l (recur (+ q 1) (if (= (get src q) 10) (+ l 1) l)))))
+              (col (loop ((q at) (c (the u64 1))) (if (or (= q 0) (= (get src (- q 1)) 10)) c (recur (- q 1) (if (= (bit-and (cast u64 (get src (- q 1))) 192) 128) c (+ c 1)))))))
+    (let ((m (msg-start st)))
+      (do (if (= what 0) (msg-str st "unbalanced )") (if (= what 1) (msg-str st "missing ) for the ( opened here") (if (= what 2) (msg-str st "unexpected character or unterminated string")
+            (if (= what 3) (msg-str st "bad string escape")
+              (do (msg-str st "malformed hash reference ")
+                  (loop ((q at)) (if (or (>= q (len src)) (is-delim (cast u64 (get src q)))) () (do (put-byte st (cast u64 (get src q))) (recur (+ q 1))))))))))
+          (let ((s (put-node st (mk 3 m (- (deref (. st ntx)) m)))))
+            (let ((o (b-open st)))
+              (do (let ((z (b-sym st "diag")) (y (b-kw st ":code")) (w (b-sym st "E-SYNTAX")) (v (b-kw st ":severity")) (u (b-sym st "error")) (t (b-kw st ":msg")) (q (b-copy st s))
+                        (a (b-kw st ":line")) (b (b-int st line)) (c (b-kw st ":column")) (d (b-int st col))) ())
+                  (let ((dg (b-close st o))) (b-rejected st dg))))))))))
+
+(publish (defn dispatch
+  :doc "Do the operation at op; its result (an error has the high bit)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (ids (&! g (arr u64))) (dd (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :body (do (set-at dd 0 4611686018427387904)
+    (if (head-is st op "names") (op-names st)
+      (if (head-is st op "get") (op-get st op dd)
+      (if (head-is st op "type-of") (op-probe st op "type" ids path fbuf)
+      (if (head-is st op "prove") (op-prove st op ids path fbuf)
+      (if (head-is st op "load") (op-load st op ids path fbuf)
+      (if (head-is st op "ctx") (op-probe st op "ctx" ids path fbuf)
+        (if (head-is st op "sig") (op-sig st op)
+          (if (head-is st op "deps") (op-deps st op false ids)
+            (if (head-is st op "dependents") (op-deps st op true ids)
+              (if (head-is st op "find") (op-find st op ids)
+                (if (head-is st op "unbind") (op-unbind st op path fbuf)
+                  (if (head-is st op "publish") (op-publish st op true ids path fbuf)
+                    (if (head-is st op "define") (op-publish st op false ids path fbuf)
+                      (if (head-is st op "check") (op-check st op ids path fbuf)
+                        (if (head-is st op "bind") (op-bind st op ids path fbuf)
+                          (if (head-is st op "retarget") (op-retarget st op ids path fbuf) (if (head-is st op "tx") (op-tx st op false ids path fbuf)
+                            (if (is-edit st op) (op-tx st op true ids path fbuf)
+                              (op-unknown st op))))))))))))))))))))))
+
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+  :body
+  (region g
+    (let ((st (new g (kis (new-arr g 67108864 (the u8 0)) 0 (new-arr g 8388608 (the u64 0)) 0 (new-arr g 3407872 (the u8 0)) (new-arr g 65536 (the u64 0)) 0
+                          (new-arr g 131072 (the u64 0)) 0 0 (new-arr g 4096 (the u8 0)) (new-arr g 65536 (the u64 0)) (new-arr g 65536 (the u64 0)) (new-arr g 65536 (the u64 0)) 0)))
+          (od (new-arr g 65536 (the u8 0))) (path (new-arr g 4096 (the u8 0))) (fbuf (new-arr g 16777216 (the u8 0))) (dbuf (new-arr g 65536 (the u8 0)))
+          (opens (new-arr g 8192 (the u64 0))) (ids (new-arr g 65536 (the u64 0))) (dd (new-arr g 4 (the u64 0))))
+      (let ((out (new g (buf od 0 1))))
+        ; -s STORE, else .ki
+        (let ((first (the u64 (if (and (>= (os-argc) 3) (= (os-arg 1 0) 45) (= (os-arg 1 1) 115) (= (os-arg 1 2) 0))
+                       (do (loop ((j (the u64 0))) (let ((c (os-arg 2 j))) (if (or (= c 0) (>= (+ j 1) (len (. st dir)))) () (do (set-at (. st dir) j c) (recur (+ j 1)))))) 3)
+                       (do (set-at (. st dir) 0 46) (set-at (. st dir) 1 107) (set-at (. st dir) 2 105) 1)))))
+          (let ((bad (do (load-objects st path fbuf dbuf opens) (load-names st path fbuf) (the u64 0))))
+            ; the operations: the arguments, a line each, or the standard input
+            (let ((n (if (< first (os-argc))
+                       (loop ((i first) (at (the u64 0)))
+                         (if (>= i (os-argc)) at
+                           (let ((e (loop ((j (the u64 0))) (let ((c (os-arg i j))) (if (or (= c 0) (>= (+ at j) (len fbuf))) (+ at j) (do (set-at fbuf (+ at j) c) (recur (+ j 1))))))))
+                             (do (if (< e (len fbuf)) (set-at fbuf e 10) ()) (recur (+ i 1) (+ e 1))))))
+                       (loop ((at (the u64 0))) (let ((k (if (< at (len fbuf)) (os-read 0 fbuf at (- (len fbuf) at)) 0))) (if (or (= k 0) (> k (len fbuf))) at (recur (+ at k))))))))
+              ; the script is kept at the end of fbuf's use: copy it to its own array
+              (let ((src (new-arr g (+ n 1) (the u8 0))))
+                (do (loop ((i (the u64 0))) (if (>= i n) () (do (set-at src i (get fbuf i)) (recur (+ i 1)))))
+                  (let ((code (the u64
+                          (try
+                            (let ((f0 (borrow src s (read-forms st s 0 n opens))))
+                              (let ((stop (deref (. st ntp))))
+                                (loop ((op f0) (code (the u64 0)))
+                                  (if (>= op stop) code
+                                    (let ((v (dispatch st op ids dd path fbuf)))
+                                      (do (pretty st (res-of v) true (get dd 0) 0 out) (buf-put out 10)
+                                          (recur (skip st op) (if (is-err v) 1 code))))))))
+                            (catch (e rerr) (match e ((rerr at what)
+                              (let ((v (borrow src s (syntax-err st s at what))))
+                                (do (pretty st v true 4611686018427387904 0 out) (buf-put out 10) 1)))))))))
+                    (do (buf-flush out) code))))))))))))

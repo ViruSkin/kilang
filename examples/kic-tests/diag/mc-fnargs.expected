@@ -3,7 +3,7 @@
             :code E-TYPE-ARITY
             :severity error
             :line 10
-            :column 89
+            :column 88
             :msg "wrong number of arguments"
             :expected 1
             :found 2)))

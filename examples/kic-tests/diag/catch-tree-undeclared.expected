@@ -3,7 +3,7 @@
             :code E-EFF-UNDECLARED
             :severity error
             :line 2
-            :column 16
+            :column 67
             :msg "effect is not declared in :eff"
             :expected ()
             :found (err unit))))

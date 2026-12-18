@@ -1,0 +1,155 @@
+(result :hash #jmk6ttl5ut :status checked :bound (clamp) :diags ())
+(rejected
+  :diags ((diag
+            :code E-SHAPE-ARITY
+            :severity error
+            :at (@ #jmk6ttl5ut :body)
+            :msg "wrong number of children for if"
+            :expected "(if expr expr expr)"
+            :found 2)))
+(rejected
+  :diags ((diag
+            :code E-SHAPE-NAME
+            :severity error
+            :at (@ #jmk6ttl5ut :in 0 0)
+            :msg "expected a fresh name (not reserved, no dot)"
+            :found if)))
+(result :hash #gw53it5wfv :status checked :was #jmk6ttl5ut :bound (clamp) :diags ())
+(if (< x lo) hi (if (> x hi) hi x))
+(if (< x lo) hi (if (> x hi) hi x))
+(if (< x lo) hi (if (> x hi) hi x))
+(result :hash #4xthdfiri7 :status checked :was #gw53it5wfv :bound (clamp) :diags ())
+(result :hash #gw53it5wfv :status checked :was #4xthdfiri7 :bound (clamp) :diags ())
+(result :hash #guwsediise :status checked :was #gw53it5wfv :bound (clamp) :diags ())
+(result :hash #4pk4b4tze5 :status checked :was #guwsediise :bound (clamp) :diags ())
+(result :hash #pnwf2phroq :status checked :was #4pk4b4tze5 :bound (clamp) :diags ())
+(result :hash #4xthdfiri7 :status checked :was #pnwf2phroq :bound (clamp) :diags ())
+(defn clamp
+  :in ((x i64) (lo i64) (hi i64))
+  :out (r i64)
+  :eff ()
+  :pre (<= lo hi)
+  :post (and (<= lo r) (<= r hi))
+  :body (if (< x lo) hi (do (if (> x hi) hi x))))
+(result :hash #gpnxkbvdz5 :status checked :was #4xthdfiri7 :bound (clamp) :diags ())
+(result :hash #4xthdfiri7 :status checked :was #gpnxkbvdz5 :bound (clamp) :diags ())
+(result :hash #4xthdfiri7 :status checked :was #4xthdfiri7 :bound (clamp) :diags ())
+(defn clamp
+  :doc "limits x"
+  :in ((x i64) (lo i64) (hi i64))
+  :out (r i64)
+  :eff ()
+  :pre (<= lo hi)
+  :post (and (<= lo r) (<= r hi))
+  :body (if (< x lo) hi (do (if (> x hi) hi x))))
+(result :hash #4xthdfiri7 :status checked :was #4xthdfiri7 :bound (clamp) :diags ())
+(rejected
+  :diags ((diag
+            :code E-OP-RENAME
+            :severity error
+            :msg "the name hi already occurs in this definition")))
+(result :hash #4xthdfiri7 :status checked :was #4xthdfiri7 :bound (clamp) :diags ())
+(defn limit
+  :doc "limits x"
+  :in ((x i64) (low i64) (hi i64))
+  :out (r i64)
+  :eff ()
+  :pre (<= low hi)
+  :post (and (<= low r) (<= r hi))
+  :body (if (< x low) hi (do (if (> x hi) hi x))))
+(result :hash #gyl4jwwf6n :status checked :bound (twice) :diags ())
+(result :hash #fxr46752bc :status checked :bound (thrice) :diags ())
+(result :hash #rbah7y5y27 :status checked :diags ())
+(retargeted
+  :sig changed
+  :dependents ((twice #gyl4jwwf6n #7kanajpt4m :status checked :rebound true :diags ())
+                (thrice #fxr46752bc #m2tamfqxcs :status checked :rebound true :diags ())))
+(defn thrice :in ((x i64)) :out (r i64) :eff () :body (#rbah7y5y27 (twice x) 0 9))
+(names
+  (clamp #4xthdfiri7 defn checked)
+  (thrice #m2tamfqxcs defn checked)
+  (twice #7kanajpt4m defn checked))
+(result :hash #6eohhw4fso :status checked :diags ())
+(retargeted :sig changed :dependents ())
+(names
+  (clamp #4xthdfiri7 defn checked)
+  (thrice #m2tamfqxcs defn checked)
+  (twice #7kanajpt4m defn checked))
+(found)
+(found (@ clamp :body))
+(rejected
+  :diags ((diag
+            :code E-STORE-UNKNOWN
+            :severity error
+            :msg "no definition is bound to the name nope")))
+(rejected
+  :diags ((diag :code E-OP-PATH :severity error :msg "index 9 out of range (node has 4 children)")))
+(rejected
+  :diags ((diag
+            :code E-OP-UNKNOWN
+            :severity error
+            :msg "unknown operation frobnicate"
+            :expected (bind check
+                        ctx
+                        define
+                        delete
+                        dependents
+                        deps
+                        find
+                        get
+                        insert
+                        move
+                        names
+                        publish
+                        rename
+                        replace
+                        retarget
+                        set-field
+                        sig
+                        swap
+                        tx
+                        type-of
+                        unbind
+                        unwrap
+                        wrap))))
+(rejected
+  :diags ((diag
+            :code E-OP-TEMPLATE
+            :severity error
+            :msg "the template must contain exactly one _"
+            :found 0)))
+(unbound thrice #m2tamfqxcs)
+(rejected
+  :diags ((diag :code E-STORE-UNKNOWN :severity error :msg "usage: (unbind name) with a bound name")))
+(rejected
+  :diags ((diag
+            :code E-STORE-STALE
+            :severity error
+            :msg "the name no longer points at the base version"
+            :expected #7kanajpt4m
+            :found #4xthdfiri7
+            :name clamp)))
+(rejected
+  :diags ((diag
+            :code E-SHAPE-UNSUPPORTED
+            :severity error
+            :at (@ input :body)
+            :msg "a template is (quasi T): in it (unq e) and (unq* e) take one expression, unq* not as the whole template, no quasi or quote; unq and unq* only in a template")))
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FIELD
+            :severity error
+            :at (@ input 4)
+            :msg "field :in is duplicated or out of order"
+            :expected (:doc :rgn :gen :in :out :eff :pre :post :dec :body))))
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FORM
+            :severity error
+            :at (@ input)
+            :msg "expected a definition form"
+            :expected (defn defspec deflemma extern deftype))))
+(rejected :diags ((diag :code E-OP-PATH :severity error :msg "insert index 9 out of range")))
+(exit 1)
+clamp 4xthdfiri7moj2sdmfogxa4owb54kxsmp5qooa253pr2efebqi5a
+twice 7kanajpt4mmceg6br32gvwd7tpddqhy5hrffkxzfqzoitxvk2jaq

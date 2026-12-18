@@ -3,7 +3,7 @@
             :code E-TYPE-MISMATCH
             :severity error
             :line 15
-            :column 113
+            :column 125
             :msg "type mismatch"
             :expected (-> (point) i32 ())
             :found integer-literal)))

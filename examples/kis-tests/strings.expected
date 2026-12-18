@@ -1,0 +1,26 @@
+(defn greet
+  :doc "héllo \"wörld\"\n\ttab \\ \u0001 😀 /"
+  :in ((x u64))
+  :out (r u64)
+  :eff ()
+  :body (+ x 7))
+(defn twice
+  :doc "дважды — очень длинное описание, чтобы строка не поместилась в сто колонок при печати целиком"
+  :in ((x u64))
+  :out (r u64)
+  :eff ()
+  :body (greet (greet x)))
+(found (@ twice :body) (@ twice :body 1))
+7
+(rejected :diags ((diag :code E-OP-PATH :severity error :msg "bad path step 1.5")))
+(rejected
+  :diags ((diag :code E-STORE-UNKNOWN :severity error :msg "usage: (unbind name) with a bound name")))
+(unbound twice #5igxf6poan)
+(names (greet #o4el76jtpe defn checked))
+(rejected
+  :diags ((diag
+            :code E-STORE-UNKNOWN
+            :severity error
+            :msg "no definition is bound to the name twice")))
+(exit 1)
+greet o4el76jtpet5crzw7m2v3n7xpkkro647wlx2sfydxcxe2e7h3hea

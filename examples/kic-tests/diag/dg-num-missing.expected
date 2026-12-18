@@ -3,6 +3,6 @@
             :code E-TYPE-MATCH-MISSING
             :severity error
             :line 19
-            :column 65
+            :column 59
             :msg "match is not exhaustive"
             :found (_))))

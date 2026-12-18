@@ -3,6 +3,6 @@
             :code E-LIN-BRANCH
             :severity error
             :line 19
-            :column 132
+            :column 111
             :msg "a is consumed on some paths but not on others"
             :expected (consumed-on-every-path a))))

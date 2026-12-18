@@ -3,7 +3,7 @@
             :code E-TYPE-MISMATCH
             :severity error
             :line 1
-            :column 88
+            :column 92
             :msg "type mismatch"
             :expected unit
             :found integer-literal)))
