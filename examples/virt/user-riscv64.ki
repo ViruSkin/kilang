@@ -1,0 +1,45 @@
+; User mode, with no operating system (riscv64-virt): the program puts a few instructions of a user program into the
+; memory and runs them with hw-user, first with no translation (satp 0), then at another address through a page table
+; of Sv39 it makes. Each time the user program adds 7 and 35 and makes the system call exit (ecall, a7 = 93), which
+; hw-user gives back as cause 8 with the registers of the user; run on after the ecall, it reads address 0, which is
+; not there: a fault (5, or 13 with the page table) at 0. A ctx shorter than 68 is refused. Result: 42 if all is as
+; it should be.
+;   kic riscv64-virt examples/virt/user-riscv64.ki user
+;   qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel user
+(publish (extern hw-user :rgn (r) :in ((ctx (&! r (arr u64)))) :out (cause u64) :eff (dev)))
+
+(publish (defn poke32 :in ((a u64) (v u32)) :out (r unit) :eff (dev) :body (device d (u u32 a) (mmio-store u v))))
+(publish (defn poke64 :in ((a u64) (v u64)) :out (r unit) :eff (dev) :body (device d (u u64 a) (mmio-store u v))))
+
+(publish (defn put-code
+  :doc "The user program at the physical address a: li a0, 7; li a1, 35; add a0, a0, a1; li a7, 93; ecall; ld a0, 0(zero)."
+  :in ((a u64)) :out (r unit) :eff (dev)
+  :body (do (poke32 a 7341331) (poke32 (+ a 4) 36701587) (poke32 (+ a 8) 11863347) (poke32 (+ a 12) 97519763)
+            (poke32 (+ a 16) 115) (poke32 (+ a 20) 13571))))
+
+(publish (defn run-twice
+  :doc "Run the user program from pc with this satp: 1 if the first trap is the ecall with a0 = 42 and a7 = 93 and the second, after it, a fault of kind fault at 0."
+  :rgn (r) :in ((ctx (&! r (arr u64))) (pc u64) (satp u64) (fault u64)) :out (ok u64) :eff (dev)
+  :body (do
+    (set-at ctx 32 pc) (set-at ctx 34 satp)
+    (let ((c1 (hw-user ctx)))
+      (if (or (!= c1 8) (!= (get ctx 10) 42) (!= (get ctx 17) 93) (!= (get ctx 32) (+ pc 16))) 0
+        (do (set-at ctx 32 (+ (get ctx 32) 4))
+            (let ((c2 (hw-user ctx)))
+              (if (and (= c2 fault) (= (get ctx 33) 0) (= (get ctx 32) (+ pc 20))) 1 0))))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev heap (err oom))
+  :body
+  (region g
+    (let ((ctx (new-arr g 68 (the u64 0))))
+      (do
+        (put-code 3288334336)                                   ; 0xC4000000
+        ; Sv39: the virtual page 0x400000 is the physical page 0xC4000000 (root 0xC4100000, then 0xC4101000, 0xC4102000)
+        (poke64 3289382912 (+ (shl (/ 3289387008 4096) 10) 1))   ; root[0] -> the table at 0xC4101000
+        (poke64 (+ 3289387008 16) (+ (shl (/ 3289391104 4096) 10) 1))   ; [2] -> 0xC4102000
+        (poke64 3289391104 (+ (shl (/ 3288334336 4096) 10) 223))  ; [0]: the page, V R W X U A D
+        (let ((a (run-twice ctx 3288334336 0 5))
+              (b (run-twice ctx 4194304 (+ (shl 8 60) (/ 3289382912 4096)) 13)))
+          ; with fewer than 68 elements hw-user runs nothing
+          (let ((c (region h (let ((short (new-arr h 35 (the u64 0)))) (hw-user short)))))
+            (if (= c 18446744073709551615) (+ 40 (+ a b)) 0))))))))

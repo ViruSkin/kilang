@@ -215,6 +215,30 @@ cmp -s "$out/kic-units-again" "$out/kic-units-x86_64" || { echo "kic built again
 echo "units: $built tests built from their units, kic built so for each target as stage 3, $(ls "$out/store/code/x86_64" | wc -l) units, none compiled again"
 else echo "units: $built tests built from their units"; fi
 
+# 9b. Libraries: each test without import split into a library (every form but main) and a program (main); the
+#    library compiled once (kic TARGET LIB OUT lib), the program against it (kic TARGET SOURCE OUT with LIB), for
+#    each target; it must exit with its code. ct-post-bad and ct-post-bad-ok are refused, as for units. A library of
+#    two forms or more and no macro is a library on a library: its first half alone, then the rest on it (kic TARGET
+#    SOURCE OUT lib with LIB)
+res=$(for f in $(grep -L -e "^(import" -e "^; kic-only" examples/kic-tests/*.ki); do n=$(basename "$f" .ki); for t in arm64 riscv64 x86_64; do awk -v n="$n" -v t=$t '$2 == n { print n, $1, t }' examples/kic-tests/expected.txt; done; done |
+  par 3 'd=$out/t/kl-$1-$3
+    case $1 in arg|fs-*|name-later|flt-lit[0-9]) echo built; exit 0;; esac
+    : > "$d.lib.ki"; : > "$d.main.ki"
+    awk -v L="$d.lib.ki" -v P="$d.main.ki" '"'"'/^\(/ { m = ($0 ~ /^\((publish \()?defn (kic-)?main( |$)/) } { print > (m ? P : L) }'"'"' examples/kic-tests/$1.ki
+    h=$(($(grep -c "^(" "$d.lib.ki") / 2)); if grep -q defmacro "$d.lib.ki"; then h=0; fi
+    if [ $h -ge 1 ]; then
+      awk -v h=$h -v A="$d.l1.ki" -v B="$d.l2.ki" '"'"'/^\(/ { c++ } { print > (c <= h ? A : B) }'"'"' "$d.lib.ki"
+      if ! o=$("$out/kic1" $3 "$d.l1.ki" "$d.kil1" lib 2>&1); then echo "LIBRARY ($3): $1: $(echo "$o" | tail -1)"; exit 0; fi
+      if ! o=$("$out/kic1" $3 "$d.l2.ki" "$d.kil" lib with "$d.kil1" 2>&1); then echo "LIBRARY ON A LIBRARY ($3): $1: $(echo "$o" | tail -1)"; exit 0; fi
+    elif ! o=$("$out/kic1" $3 "$d.lib.ki" "$d.kil" lib 2>&1); then echo "LIBRARY ($3): $1: $(echo "$o" | tail -1)"; exit 0; fi
+    if ! o=$("$out/kic1" $3 "$d.main.ki" "$d.p" with "$d.kil" 2>&1); then
+      case $1 in ct-post-bad|ct-post-bad-ok) if echo "$o" | grep -q "cannot be a value of a function type with :post"; then echo built; else echo "NOT REFUSED (with, $3): $1"; fi;; *) echo "WITH ($3): $1: $(echo "$o" | tail -1)";; esac; exit 0; fi
+    "$d.p" > /dev/null 2>&1; got=$?; if [ "$got" = "$2" ]; then echo built; else echo "WITH A LIBRARY ($3): $1 => $got, expected $2"; fi')
+built=$(echo "$res" | grep -c '^built$' || true); notb=$(echo "$res" | grep -cv '^built$' || true)
+echo "$res" | grep -v '^built$' || true
+[ "$notb" = 0 ] || { echo "libraries: $built tests built against a library, $notb not"; exit 1; }
+echo "libraries: $built tests built against a library of the rest of them (a library on a library)"
+
 # 10. Names: with names, the program is the same bytes up to its end, then an ELF symbol table that readelf reads, for
 #    each target; and it runs as before
 for t in arm64 riscv64 x86_64; do

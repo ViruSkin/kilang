@@ -13,7 +13,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.8.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.9.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -45,9 +45,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.8.0/ki-0.8.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.8.0-x86_64-linux/kic ki-0.8.0-x86_64-linux/kis ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.8.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.9.0/ki-0.9.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.9.0-x86_64-linux/kic ki-0.9.0-x86_64-linux/kis ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.9.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -76,7 +76,11 @@ listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, and `exa
 server (`sh examples/serve-test.sh`), are written with them.
 
 `kic` also makes programs that run with no operating system on the machine `virt` of qemu (`riscv64-virt`,
-`arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md).
+`arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`
+such a program can run code in user mode with its own page table and get back each trap (`hw-user`), and lock
+memory until reset (`hw-pmp`): enough for a kernel that runs programs as processes. A library is compiled once
+(`kic TARGET LIB OUT lib`) and programs against it (`kic TARGET SOURCE OUT with LIB`), and a library can be put
+on a library, one definition at a time (docs/kic.md).
 
 Under these commands `ki` is a store of definitions that takes operations:
 

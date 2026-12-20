@@ -58,7 +58,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   code (`bare-start`) sets the stack (argc 1, an empty argv[0]), turns on the FPU (and on AArch64 the MMU with the
   identity map, so that memory is normal memory), and takes the system calls of the program in a handler of its
   own: exit ends qemu with the code (the test device of RISC-V, semihosting on AArch64), write puts the bytes on
-  the UART, any other returns -38 (there are no files, no arguments, no sockets); any other exception ends qemu
+  the UART (on RISC-V each when the UART can take it, LSR.THRE: qemu drops bytes written sooner when its output is slow), any other returns -38 (there are no files, no arguments, no sockets); any other exception ends qemu
   with 99. A driver is written in Ki with `device` (SPEC.md, "Devices"): `examples/virt/hello-riscv64.ki`,
   `examples/virt/hello-arm64.ki`; `sh examples/virt/test.sh` runs them and the tests that need no files.
 - **Timer and interrupts with no operating system:** four externs reach the processor — `hw-time` (its counter),
@@ -69,6 +69,25 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   controllers (PLIC, GIC) are driven in Ki with `device`: `examples/virt/clock.ki` (ticks of the timer, one program
   for both machines), `examples/virt/echo-riscv64.ki` and `echo-arm64.ki` (an echo woken by the interrupts of the
   UART). On a Linux target the four are refused (`E-COMPILE`).
+- **User mode with no operating system** (riscv64-virt only, for now): `(extern hw-user :rgn (r) :in ((ctx (&! r
+  (arr u64)))) :out (cause u64) :eff (dev))` runs code in user mode with the registers in `ctx` — `x0`…`x31` at 0…31,
+  the pc at 32, `satp` at 34 (0: no translation; else a page table of Sv39 the program made), `f0`…`f31` at 35…66 and
+  `fcsr` at 67 — until a trap: a system
+  call (`ecall`, cause 8), a fault (its kind, the address at 33), an interrupt (bit 63). Then `ctx` holds the
+  registers of the user (the pc at the instruction that trapped) and the result is `mcause`; the kernel runs it on
+  with `hw-user` again. User mode may reach all memory (PMP entry 8, written on each entry), the page table says what
+  of it; entries 0 to 7 come before it. The registers of the
+  floating point of the kernel are not kept (a kernel that uses none needs nothing more). With fewer than 68 elements
+  in `ctx` the result is 2^64 - 1 at once. `examples/virt/user-riscv64.ki` runs a user
+  program with no translation and through a page table.
+- **Memory locked** (riscv64-virt only): `(extern hw-pmp :rgn (r) :in ((a (&! r (arr u64)))) :out (cfg u64) :eff
+  (dev))` writes the protection of memory (PMP) from `a`: `pmpaddr0`…`pmpaddr7` at 0…7, then `pmpcfg0` at 8 (the
+  eight bytes of the configuration of entries 0 to 7). The result is `pmpcfg0` as it then reads (2^64 - 1 at once
+  with fewer than 9 elements). An entry with the bit L (128) is locked: it holds for machine mode too, and neither
+  it nor its configuration can change until the machine is reset; so a kernel can lock its own code read and run
+  only, and the data it must never write read only. The lowest entry that matches decides, so these come before the
+  entry 8 of `hw-user`. The code of a program for `riscv64-virt` lies from 0x80000000; its arrays begin at
+  0x80200000. `examples/virt/pmp-riscv64.ki` locks its code and a page, and a store into that page faults.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
   (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
@@ -99,6 +118,25 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. `sh examples/build-kic.sh`
   builds every test from its units for each target, and kic itself: from 696 units it compiles `kic.ki` to the bytes
   of stage 3; a change of one small function compiles some twenty units again in a second instead of all in twenty.
+- **Libraries: compiled once.** `kic TARGET LIB OUT lib` compiles the definitions of `LIB` (no `main` needed) as a
+  unit compiles its function, every copy of each, into a file of a library: a table of the functions and the
+  offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole if `LIB` has a
+  macro, for an expansion may compute them) and the code. `kic TARGET SOURCE OUT with LIB` reads the heads before
+  `SOURCE`, compiles `SOURCE` as a unit, puts the code of the library first and that of `SOURCE` after it, and makes
+  each call of a function of the library go there; `kic check SOURCE with LIB` checks `SOURCE` against the heads. A
+  library is for one target (kic says so otherwise). The lines of an error are those of `SOURCE`. A session that
+  compiles many small programs against the same definitions reads only their heads each time: an operating system
+  in Ki that compiles each form typed against a large library (some 250 functions) does it in 0.9 s instead of 2.1.
+  `build-kic.sh` splits each test into a library (every form but `main`) and a program, for each target.
+- **A library on a library.** `kic TARGET SOURCE OUT lib with LIB` compiles `SOURCE` against the heads of `LIB`, as
+  `with` does, and writes a library that is both: the code of `LIB` and then that of `SOURCE` (its calls into `LIB`
+  linked), the table of `LIB` and then the functions of `SOURCE`, the heads of `LIB` and then those of `SOURCE`. So
+  definitions are added one at a time, each compiled once, and a program is compiled against the last library. A
+  function of `SOURCE` of a name `LIB` has takes its place in the table: programs compiled against the new library
+  call it, while the code of `LIB` keeps calling what it called (a later definition hides an earlier one). A macro of
+  `SOURCE` cannot call a function of `LIB` that the heads hold only up to `:body` (a library with no macro). A session
+  can be kept so: each definition is compiled once onto the library of all before it. `build-kic.sh` builds each test with
+  no macro as a library of its first half, the rest on it, and the program on that.
 - The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
   exit code. `examples/kj.ki` (a small jq, `sh examples/kj-test.sh`) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.

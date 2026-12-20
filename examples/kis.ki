@@ -1040,6 +1040,16 @@
       (do (loop ((k nd) (x t)) (if (= k 0) () (do (if (< (+ a (- k 1)) (len cmd)) (set-at cmd (+ a (- k 1)) (cast% u8 (+ 48 (mod x 10)))) ()) (recur (- k 1) (/ x 10)))))
           (ap cmd (+ a nd) ext))))))
 
+(publish (defn tmp-stamp
+  :doc "A stamp T for the files /tmp/kis-T.*, from the clock, that no other process has: /tmp/kis-T.ki is made here with O_EXCL, and if it is there already (a kis running beside this one, as the tests do), T + 1 is tried. path is where the name is made."
+  :rgn (g) :in ((path (&! g (arr u8)))) :out (t u64) :eff (io fs div)
+  :body (loop ((t (os-clock)) (k (the u64 0)))
+    (let ((e (ap-tmp path 0 t ".ki")))
+      (do (if (< e (len path)) (set-at path e 0) ())
+          (let ((fd (os-open path 193 384)))
+            (if (and (> fd 1000000) (< k 100000)) (recur (+ t 1) (+ k 1))
+              (do (if (> fd 1000000) () (os-close fd)) t))))))))
+
 (publish (defn ap-dec
   :doc "The number v in decimal into cmd from at; where it ends."
   :rgn (g) :in ((cmd (&! g (arr u8))) (at u64) (v u64)) :out (e u64) :eff (div)
@@ -1539,7 +1549,7 @@
   :doc "The tree at x (it uses names) checked by kic and kept in the store (cs, cd say what checking found): its id, or an error result: E-SHAPE as (rejected ...) with (@ #h ...) for the id at (or (@ input ...) if at is nid); over: if its hash is that of at, it takes at's place (an edit that changed only names)."
   :rgn (r g) :in ((st (&! r kis)) (x u64) (at u64) (over bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
   :body
-  (let ((t (os-clock)))
+  (let ((t (tmp-stamp path)))
     (let ((said (check-id st x (deref (. st nid)) true t marks path fbuf)))
       (let ((d (first-diag st (bit-and said 1099511627775))) (xl (bit-and (shr said 40) 4194303)) (bad (>= said 4611686018427387904)))
         (if (and (> d 0) (code-starts st d "E-SHAPE"))
@@ -1703,7 +1713,7 @@
   :doc "The canonical text of the tree at x (of the definition self, or nid; syms: it uses names), as kic hash gives it, read onto the tape: its node, or 2^64 - 1."
   :rgn (r g) :in ((st (&! r kis)) (x u64) (self u64) (syms bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (c u64) :eff (div fs io heap (err oom))
   :body
-  (let ((t (os-clock)))
+  (let ((t (tmp-stamp path)))
     (let ((e (ap-tmp path 0 t ".ki")))
       (do (if (< e (len path)) (set-at path e 0) ())
         (let ((fd (os-open path 577 420)))
@@ -2051,7 +2061,7 @@
   :doc "Check the definition id if that has not been done (cs, cd)."
   :rgn (r g) :in ((st (&! r kis)) (id u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs io heap (err oom))
   :body (if (or (>= id (len (. st cs))) (!= (get (. st cs) id) 0)) ()
-    (let ((t (os-clock)))
+    (let ((t (tmp-stamp path)))
       (let ((said (check-id st (get (. st ho) id) id false t marks path fbuf)))
         (rm-tmp t path))))))
 
@@ -2069,7 +2079,7 @@
   :rgn (r g s) :in ((st (&! r kis)) (op u64) (head (& s str)) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
   :body (let ((a (addr st (kid st op 1))))
     (if (is-err a) a
-      (let ((id (shr a 32)) (n (bit-and a 4294967295)) (t (os-clock)))
+      (let ((id (shr a 32)) (n (bit-and a 4294967295)) (t (tmp-stamp path)))
         (let ((root (get (. st ho) id)) (e (ap-tmp path 0 t ".ki")))
           (do (if (< e (len path)) (set-at path e 0) ())
             (let ((fd (os-open path 577 420)))
@@ -2096,7 +2106,7 @@
   :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
   :body (let ((a (addr st (kid st op 1))))
     (if (is-err a) a
-      (let ((id (shr a 32)) (t (os-clock)))
+      (let ((id (shr a 32)) (t (tmp-stamp path)))
         (let ((root (get (. st ho) id)) (e (ap-tmp path 0 t ".ki")))
           (do (if (< e (len path)) (set-at path e 0) ())
             (let ((fd (os-open path 577 420)))
@@ -2126,7 +2136,7 @@
   :doc "(load \"FILE\"): every definition of FILE ((publish X) each, no import) checked by kic at once and kept, each bound to its name if the whole file checks: (loaded N), N how many. One kic check and one kic hash for all, where publishing them one by one checks each with what it needs: so the build makes the store of kic.ki. Not an operation of the Rust implementation."
   :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
   :body (if (or (!= (kids st op) 2) (!= (nk (node st (kid st op 1))) 3)) (err-res st "E-OP-ARGS" "usage: (load \"file\")" 0 0)
-    (let ((fa (kid st op 1)) (t (os-clock)))
+    (let ((fa (kid st op 1)) (t (tmp-stamp path)))
       (do (loop ((j (the u64 0))) (if (or (>= j (nb (node st fa))) (>= (+ j 1) (len path))) (set-at path j 0) (do (set-at path j (cast% u8 (tx-at st fa j))) (recur (+ j 1)))))
         (let ((n (read-all path fbuf)))
           (if (or (= n 0) (> n (len fbuf))) (err-res st "E-OP-ARGS" "the file cannot be read" 0 0)

@@ -1188,13 +1188,15 @@ scheduler of the OS, not by the language.
 
 ### What there is
 
-- **The Rust implementation** (`src/`, see README.md) is the reference: the content-addressed store, tree
+- **The Rust implementation** (`src/`, see README.md) was the first: the content-addressed store, tree
   edits, checking of types, effects, linearity and regions, proofs, and compilation (Cranelift) for the machine
-  it runs on.
+  it runs on. It is frozen at 0.7; what it answered is kept as the expected answers of the tests.
 - **`kic`** (`examples/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
   recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
   AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
   byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eleven system calls `os-*` (files, arguments, TCP sockets).
+- **`kis`** (`examples/kis.ki`, [docs/kis.md](docs/kis.md)) keeps the store and runs its operations — the edits,
+  the queries, `prove`, macros — in Ki, calling `kic` to check and hash. The build needs no Rust.
 - The language already has device access (`device`, `mmio-load`, `mmio-store`, the effects `dev` and `(mmio r)`; example 10.3
   sends a byte to a UART without an OS), function values, macros, errors and regions.
 
@@ -1205,17 +1207,18 @@ scheduler of the OS, not by the language.
    write to the UART); drivers are written in Ki with `device`. Still missing: boards (their
    addresses and start-up), the rest of the I/O through drivers instead of system calls. Interrupts are there as
    events: `hw-wait` sleeps until one is pending, the program then asks the controller (the timer through
-   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); handlers that interrupt the program are not, and switching
-   between tasks is next.
+   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); handlers that interrupt the program are not. A program can run code in user mode and get back each trap of it
+   (`hw-user`, riscv64 for now): the start of a kernel that runs programs as processes; and lock memory until
+   reset, for itself too (`hw-pmp`: its code, what it must never write).
 2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
    its fixed tables (hence its limits: 1024 functions, 20 function types, 2 MiB of text). A program that grows
    for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
-   calls, taken from the store by hash (section 2: callers depend only on the signature). Together with this:
-   the store and the tree edits (`publish`, `replace`, `rename`, …), which exist only in Rust today, in Ki;
-   so far `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a
+   calls, taken from the store by hash (section 2: callers depend only on the signature). The store and the tree edits
+   are in Ki already (`kis`); `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a
    program from a store by hash, and compiles it a function at a time: each function into a unit of its own in
    the store, against the heads of what it calls, only if that unit is not there yet, and the units linked into a
-   program (docs/kic.md, "Units");
+   program (docs/kic.md, "Units"); and a library compiled once, against whose heads many programs are compiled and
+   linked (`kic ... lib`, `kic ... with LIB`; docs/kic.md, "Libraries");
    compiling into memory and calling the result; replacing a function at run time (`slot`, section 9).
 3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
    code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.

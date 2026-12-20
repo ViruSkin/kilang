@@ -1,6 +1,6 @@
 #!/bin/sh
 # Programs with no operating system, made by kic for the machine virt of qemu (arm64-virt, riscv64-virt): the two
-# UART drivers in Ki, the timer (clock), the interrupts of the UART (echo), then the kic tests that need no arguments and no files, each must end qemu with its expected
+# UART drivers in Ki, the timer (clock), the interrupts of the UART (echo), user mode and memory locked (riscv64), then the kic tests that need no arguments and no files, each must end qemu with its expected
 # code. Needs qemu-system-aarch64 and qemu-system-riscv64; run sh examples/build-kic.sh first.
 #   sh examples/virt/test.sh [quick]     quick: the drivers and a few tests only
 cd "$(dirname "$0")/../.."
@@ -30,6 +30,16 @@ for t in riscv64 arm64; do
     fi; code=$?
   else code=fail; fi
   if [ $code != 7 ] || ! grep -q "hello q" "$out/uart"; then echo "FAIL $t-virt: echo ($code)"; cat "$out/uart"; bad=$((bad + 1)); fi
+  if [ $t = riscv64 ]; then
+    # user mode: a user program run with hw-user, with no translation and through a page table (Sv39)
+    n=$((n + 1))
+    target/kic/kic1 $t-virt examples/virt/user-$t.ki "$out/user-$t" >/dev/null && run $t "$out/user-$t"; code=$?
+    if [ $code != 42 ]; then echo "FAIL $t-virt: user ($code)"; cat "$out/uart"; bad=$((bad + 1)); fi
+    # memory locked with hw-pmp: a locked entry holds for machine mode too and cannot be unlocked; a store into it faults (99)
+    n=$((n + 1))
+    target/kic/kic1 $t-virt examples/virt/pmp-$t.ki "$out/pmp-$t" >/dev/null && run $t "$out/pmp-$t"; code=$?
+    if [ $code != 99 ] || ! grep -q "locked, still locked" "$out/uart"; then echo "FAIL $t-virt: pmp ($code)"; cat "$out/uart"; bad=$((bad + 1)); fi
+  fi
   while read want name; do
     # these read the command line or files, which a machine with no operating system has not
     # device-run uses an address in the memory of a program on Linux; flt-prims reads the clock of Linux (os-clock); map-file maps a file of Linux; par and par-deep make threads with clone; spawn starts programs and dents reads a directory

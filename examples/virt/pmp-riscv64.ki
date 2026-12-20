@@ -1,0 +1,33 @@
+; Memory locked with hw-pmp, with no operating system (riscv64-virt): the program locks its own code (0x80000000 to
+; 0x80200000, where its arrays begin) read and run only, and 0xC0000000 to 0xC0001000 read only; an entry locked holds
+; for the program too, which runs in machine mode, and stays until reset: an array too short is refused, a second call
+; cannot unlock. Then it writes to 0xC0000000: the store faults, and the start-up code ends qemu with 99.
+;   kic riscv64-virt examples/virt/pmp-riscv64.ki pmp
+;   qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel pmp     (exit code 99, after "locked, still locked")
+(publish (extern hw-pmp :rgn (r) :in ((a (&! r (arr u64)))) :out (cfg u64) :eff (dev)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+
+(publish (defn peek64 :in ((a u64)) :out (r u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))
+(publish (defn poke64 :in ((a u64) (v u64)) :out (r unit) :eff (dev) :body (device d (u u64 a) (mmio-store u v))))
+(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (div io)
+  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (os-put (cast u64 (get s i))) (recur (+ i 1)))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div io heap (err oom))
+  :body (region r
+    (let ((a (new-arr r 9 (the u64 0))) (short (new-arr r 8 (the u64 0))))
+      (do (set-at a 0 (shr 2147483648 2)) (set-at a 1 (shr 2149580800 2)) (set-at a 2 (shr 3221225472 2)) (set-at a 3 (shr 3221229568 2))
+          ; entry 0 off, 1 TOR read run locked (0x8d); 2 off, 3 TOR read locked (0x89)
+          (set-at a 8 (bit-or (shl 141 8) (shl 137 24)))
+          (poke64 3221225472 42)
+          (if (!= (hw-pmp short) 18446744073709551615) 1
+            (if (!= (bit-and (hw-pmp a) 4294967295) (get a 8)) 2
+              (do (say "locked, ")
+                  ; unlock: refused, the entries stay as they were
+                  (set-at a 8 0)
+                  (if (!= (bit-and (hw-pmp a) 4294967295) (bit-or (shl 141 8) (shl 137 24))) 3
+                    (do (say "still locked") (os-put 10)
+                        ; read: allowed; write outside: allowed; write inside: a fault
+                        (if (!= (peek64 3221225472) 42) 4
+                          (do (poke64 3221229568 7)
+                              (poke64 3221225472 43)
+                              5))))))))))))
