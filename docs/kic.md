@@ -161,13 +161,15 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 |---|---|
 | functions of a program | 1024 |
 | copies of generic functions (one per choice of types) | 256 |
-| distinct function types | 20 |
+| distinct function types | 64 |
 | source text | 2 MiB |
 | emitted code | 4 MiB |
 | loops per pass | 1600 |
 | parameters of a function | 8 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the copies of `split` |
+| elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 
 Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
@@ -188,3 +190,5 @@ Both refuse the same programs with the same code, except:
   on differences and keeps those checks (`conformance/09-prove-products.ki`: Rust shows them, `kic` and `kis` do
   not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
+- **Only in `kic`**: `(dot …)` over `i8` and `(dot a i b j n)`, `(split a k l r body)` (`E-SPLIT`). The Rust
+  implementation, frozen at 0.7, refuses them.

@@ -1,0 +1,3 @@
+; the body of split cannot take memory of a region outside it (the copy of the second part is given back after it)
+(publish (defn f :rgn (r g) :in ((a (&! r (arr u64))) (b (& g (arr u64)))) :out (n u64) :eff ((alloc g) (err oom))
+  :body (split a 2 l x (len (new-arr g 3 (the u64 0))))))

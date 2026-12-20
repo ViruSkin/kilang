@@ -1,0 +1,14 @@
+; par in a tree of calls 8 deep: 255 at the same time, more than the 64 workers kept, so that some are made for one
+; par only and end after it; the tree done three times (the later times with the workers kept), then two sums at the
+; same time. Exit 9 if all is done and the sums are right.
+(publish (defn spin :in ((k u64)) :out (u unit) :eff (div)
+  :body (let ((s (loop ((i (the u64 0)) (s k)) (if (>= i 20000) s (recur (+ i 1) (+% (*% s 6364136223846793005) i)))))) ())))
+(publish (defn fork :in ((d u64) (k u64)) :out (u unit) :eff (div)
+  :body (if (= d 0) (spin k) (par (fork (- d 1) (* k 2)) (fork (- d 1) (+ (* k 2) 1))))))
+(publish (defn sum-into :rgn (q) :in ((out (&! q (arr u64))) (n u64)) :out (u unit) :eff (div)
+  :body (set-at out 0 (loop ((i (the u64 0)) (s (the u64 0))) (if (> i n) s (recur (+ i 1) (+ s i)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((x (new-arr g 1 (the u64 0))) (y (new-arr g 1 (the u64 0))))
+    (do (fork 8 1) (fork 8 2) (fork 8 3)
+      (borrow! x xq (borrow! y yq (par (sum-into xq 1000) (sum-into yq 2000))))
+      (if (and (= (get x 0) 500500) (= (get y 0) 2001000)) 9 1))))))

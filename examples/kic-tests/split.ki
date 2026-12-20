@@ -1,0 +1,34 @@
+; (split a k l r body): l the first k elements of a, r the rest, each a unique borrow of its own while body runs,
+; so that two branches of par fill one array, each its part; split inside split, of every k from 0 to the length,
+; arrays of f32, u8, u64 and i16, and a region inside the body. Exit 42 if all is right.
+(publish (defn fillf :rgn (r) :in ((a (&! r (arr f32))) (base u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i (cast% f32 (+ base i))) (recur (+ i 1)))))))
+(publish (defn fill8 :rgn (r) :in ((a (&! r (arr u8))) (base u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i (cast% u8 (+ base i))) (recur (+ i 1)))))))
+(publish (defn fill64 :rgn (r) :in ((a (&! r (arr u64))) (base u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i (*% (+ base i) 1000003)) (recur (+ i 1)))))))
+(publish (defn fill16 :rgn (r) :in ((a (&! r (arr i16))) (base u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) () (do (set-at a i (cast% i16 (- 0 (cast% i64 (+ base i))))) (recur (+ i 1)))))))
+(publish (defn halves :rgn (r) :in ((a (&! r (arr f32))) (base u64)) :out (u unit) :eff (div)
+  :body (let ((h (/ (len a) 2))) (split a h l r (par (fillf l base) (fillf r (+ base h)))))))
+(publish (defn quarters :rgn (r) :in ((a (&! r (arr f32)))) :out (u unit) :eff (div)
+  :body (let ((h (/ (len a) 2))) (split a h l r (par (halves l 0) (halves r h))))))
+(publish (defn okf :rgn (r) :in ((a (& r (arr f32)))) :out (ok bool) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len a)) true (if (= (get a i) (cast% f32 i)) (recur (+ i 1)) false)))))
+(publish (defn one :in ((n u64) (k u64)) :out (ok bool) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g n (the u8 0))) (b (new-arr g n (the u64 0))) (c (new-arr g n (the i16 0))))
+    (do
+      (borrow! a aq (split aq k l r (par (fill8 l 0) (fill8 r k))))
+      (borrow! b bq (split bq k l r (par (fill64 l 0) (fill64 r k))))
+      (borrow! c cq (split cq k l r (do (par (fill16 l 0) (fill16 r k)) (try (region h (let ((t (new-arr h 3 (the u8 5)))) (if (> (len l) 0) (set-at l 0 (cast% i16 (get t 0))) ()))) (catch (e oom) ())))))
+      (loop ((i (the u64 0)))
+        (if (>= i n) (and (= (len a) n) (= (len b) n) (= (len c) n))
+          (if (and (= (get a i) (cast% u8 i)) (= (get b i) (*% i 1000003)) (= (get c i) (if (and (= i 0) (> k 0)) 5 (cast% i16 (- 0 (cast% i64 i))))))
+            (recur (+ i 1)) false))))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((f (new-arr g 1001 (the f32 -1.0))))
+    (if (not (borrow! f fq (do (quarters fq) (borrow fq q (okf q))))) 1
+      (loop ((n (the u64 0)))
+        (if (> n 20) 42
+          (if (loop ((k (the u64 0))) (if (> k n) true (if (one n k) (recur (+ k 1)) false)))
+            (recur (+ n 1)) (+ n 2)))))))))

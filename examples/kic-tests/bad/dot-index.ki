@@ -1,0 +1,2 @@
+; where to begin in an array of dot is a u64
+(publish (defn f :rgn (r q) :in ((a (& r (arr i8))) (b (& q (arr i8))) (i i64)) :out (x i32) :eff () :body (dot a i b 0 4)))

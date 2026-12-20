@@ -1,0 +1,3 @@
+; while split holds its parts, the array itself cannot be used
+(publish (defn f :rgn (r) :in ((a (&! r (arr u64)))) :out (n u64) :eff ()
+  :body (split a 2 l x (len a))))

@@ -1,0 +1,4 @@
+; (dot a b) over arrays of i8 longer than 65536 stops the program (3): the sum might not fit an i32
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 65537 (the i8 1))))
+    (borrow a aq (cast% u64 (dot aq aq)))))))

@@ -1,0 +1,5 @@
+; (dot a i b j n) stops the program (3) when the n elements from i do not lie within a (here 6 from 5 in 10),
+; as an index out of the array does
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 10 (the f32 1.0))) (b (new-arr g 10 (the f32 2.0))))
+    (borrow a aq (borrow b bq (cast% u64 (dot aq 5 bq 0 6))))))))

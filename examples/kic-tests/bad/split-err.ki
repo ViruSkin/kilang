@@ -1,0 +1,3 @@
+; the body of split cannot raise errors (it must end where split put the parts back)
+(publish (defn f :rgn (r) :in ((a (&! r (arr u64)))) :out (u unit) :eff ((err u64))
+  :body (split a 2 l x (raise (the u64 1)))))

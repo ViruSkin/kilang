@@ -387,3 +387,10 @@
 3 par-abort
 0	spawn
 3	dents
+77	dot-i8
+3	dot-range
+3	dot-i8-long
+9	par-tree
+42	split
+3	split-range
+30	fnty-many

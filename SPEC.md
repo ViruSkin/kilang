@@ -289,18 +289,33 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   by 4, lane `k` is the sum, from the first on, of the products for `i < m` with `i mod 4 = k` (each product rounded, then
   added: no fused multiply-add); then `(s0 + s1) + (s2 + s3)`; then the products from `m` on are added one by one.
   A sum written as a loop is not the same number. `dot` is a word of the language (no name for anything else).
+  Over `(arr i8)` (both arrays) `(dot a b)` is the `i32` sum of the products, exact, so in any order; the arrays may have
+  at most 65536 elements (else an abort), so that it always fits. `(dot a i b j n)` is the same over the `n` elements
+  from `a[i]` and from `b[j]` (`i`, `j`, `n` of type `u64`; the lanes of `f32` counted from `a[i]`, as if those `n` were
+  arrays of their own); the parts must lie within the arrays (else an abort). It reads shared borrows, so the branches of
+  a `par` can each take blocks of one array of weights: `(dot w (* r cols) x 0 cols)`. Over `i8` and with five operands
+  only in `kic` (the Rust implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
   not a value (an owned array, a linear value) is used by one branch only, unless both only lend it shared
   (`E-LIN-REUSE`); a shared borrow (`&`) and numbers are read by both. Results come back through `&!` arrays given to
-  them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`. A branch cannot take memory (`heap`, `(alloc r)`) or
+  them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`, or through the two parts of one array (`split`, below).
+  A branch cannot take memory (`heap`, `(alloc r)`) or
   raise errors (`E-PAR`; catch them in it with `try`), and `recur` cannot leave it; `io` from both comes in no fixed
   order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
-  others through calls (each call of a function that has one makes threads of its own). The Rust implementation runs
-  `a`, then `b` (one of the ways they may run); `kic` makes a thread with Linux `clone` (a stack of 16 MiB, the frame
-  copied to it), and waits with `futex`; not with no operating system (it stops with 3). In `kic` a `par` written
-  inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function. One array
-  cannot yet be split in two for the branches (a `slice` of it holds the whole while it lasts).
+  others through calls. The Rust implementation runs
+  `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
+  of 16 MiB and 1 GiB for the copies of `split`, pages given as they are touched): `a` goes to one that is free, which
+  waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
+  thread is made for that `par` only. Not with no operating system (it stops with 3). In `kic` a `par` written
+  inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function.
+- One array in two parts: `(split a k l r body)` — `a : (&! g (arr T))`, and while `body` runs, `l : (&! ρ1 (arr T))` is
+  its first `k` elements and `r : (&! ρ2 (arr T))` the rest, each a unique borrow of its own, so that they can go to the
+  two branches of a `par`: `(split y h y1 y2 (par (rows w x y1 0) (rows w x y2 h)))`. `k` beyond `(len a)` is an abort.
+  `a` is not usable in `body` (`E-LIN-BORROWED`), the parts cannot get out (`E-RGN-ESCAPE`); `body` cannot raise errors
+  nor take memory of a region outside it (`E-SPLIT`; a `region` inside it may), and `recur` cannot leave it. In `kic`
+  `l` is `a` itself, its length `k` meanwhile, and `r` a copy of the rest (in the memory for arrays, given back when
+  `body` ends, where it is copied back): it costs as much as copying the `(len a) - k` elements twice. Only in `kic`.
 - A table written out: `(arr-of i8 -127 -104 1 13)` is an array of type `(& static (arr i8))`, kept in the program and never
   changed (no `heap`, no region). Its elements are numbers (or `true`/`false` for `bool`) that fit the type; `f32` and
   `f64` take numbers with a point. A function gives it a name: `(defn grid :in () :out (t (& static (arr i8))) :eff () :body (arr-of i8 …))`.
@@ -420,7 +435,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -1211,7 +1226,7 @@ scheduler of the OS, not by the language.
    (`hw-user`, riscv64 for now): the start of a kernel that runs programs as processes; and lock memory until
    reset, for itself too (`hw-pmp`: its code, what it must never write).
 2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
-   its fixed tables (hence its limits: 1024 functions, 20 function types, 2 MiB of text). A program that grows
+   its fixed tables (hence its limits: 1024 functions, 64 function types, 2 MiB of text). A program that grows
    for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
    calls, taken from the store by hash (section 2: callers depend only on the signature). The store and the tree edits
    are in Ki already (`kis`); `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a

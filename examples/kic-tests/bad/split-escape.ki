@@ -1,0 +1,3 @@
+; a part of split cannot get out of its body
+(publish (defn f :rgn (r) :in ((a (&! r (arr u64)))) :out (n u64) :eff ()
+  :body (let ((p (split a 2 l x x))) (len p))))

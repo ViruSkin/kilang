@@ -1,0 +1,2 @@
+; dot takes two arrays, or an array, where to begin in it, another, where to begin in that and how many
+(publish (defn f :rgn (r q) :in ((a (& r (arr f32))) (b (& q (arr f32)))) :out (x f32) :eff () :body (dot a 0 b)))

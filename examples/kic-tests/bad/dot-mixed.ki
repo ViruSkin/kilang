@@ -1,0 +1,2 @@
+; dot takes two arrays of one kind: f32 and f32, or i8 and i8
+(publish (defn f :rgn (r q) :in ((a (& r (arr f32))) (b (& q (arr i8)))) :out (x f32) :eff () :body (dot a b)))

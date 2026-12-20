@@ -1,0 +1,454 @@
+# The code that kic emits for (par a b) (par-go, par-end, par-wait in kic.ki), for the three targets.
+# Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,-c,-relax, and GNU as for x86-64;
+# J1 and JW are the jumps kic fills in (J1: over the worker's code to b; JW: back to WL, the worker's wait);
+# on RISC-V the addi after AD gets the distance from AD to E. Each part is a file of its own: split at the lines ##.
+## a64_p.s
+.text
+P:
+    movz x1, #0x80, lsl #16
+    add  x1, x1, #16
+    mov  x6, #64
+    mov  w4, #1
+1:  ldaxr w2, [x1]
+    cbnz w2, 2f
+    stxr w3, w4, [x1]
+    cbnz w3, 1b
+    b 3f
+2:  add x1, x1, #16
+    subs x6, x6, #1
+    b.ne 1b
+    mov x1, #0
+3:  mov x9, x1
+    cbz x9, 4f
+    ldr x7, [x9, #8]
+    cbnz x7, 6f
+4:  mov x0, #0
+    movz x1, #0x4100, lsl #16
+    mov x2, #3
+    movz x3, #0x4022
+    movn x4, #0
+    mov x5, #0
+    mov x8, #222
+    svc #0
+    cmp x0, #0
+    b.ge 5f
+8:  mov x0, #3
+    mov x8, #94
+    svc #0
+5:  mov x7, x0
+    movz x10, #0xff, lsl #16
+    movk x10, #0xfbe0
+    add x1, x7, x10
+    str x9, [x1, #1032]
+    movz x10, #0x4100, lsl #16
+    add x10, x7, x10
+    str x10, [x1, #1048]
+    add x4, x1, #1044
+    mov w2, #1
+    str w2, [x4]
+    movz x0, #0x2d, lsl #16
+    movk x0, #0x0f00
+    mov x2, #0
+    add x3, x1, #1040
+    mov x8, #220
+    svc #0
+    cmp x0, #0
+    b.lt 8b
+    cbz x0, WL
+    cbz x9, 6f
+    str x7, [x9, #8]
+6:  movz x10, #0xff, lsl #16
+    movk x10, #0xfbe0
+    add x6, x7, x10
+    stp x19, x20, [x6, #-48]
+    stp x21, x22, [x6, #-32]
+    stp x23, x24, [x6, #-16]
+    mov x2, x29
+    mov x5, #128
+7:  ldr x0, [x2], #8
+    str x0, [x6], #8
+    subs x5, x5, #1
+    b.ne 7b
+    adr x5, E
+    str x5, [x6]
+    add x3, x6, #16
+    mov w2, #1
+    stlr w2, [x3]
+    mov x0, x3
+    mov x1, #1
+    mov x2, #1
+    mov x8, #98
+    svc #0
+    str x7, [sp, #-16]!
+J1: .skip 4
+WL: movz x10, #0xff, lsl #16
+    movk x10, #0xfff0
+    add x3, x7, x10
+1:  ldar w2, [x3]
+    cmp w2, #1
+    b.eq 2f
+    mov x0, x3
+    mov x1, #0
+    mov x4, x3
+    mov x3, #0
+    mov x8, #98
+    svc #0
+    mov x3, x4
+    b 1b
+2:  movz x10, #0xff, lsl #16
+    movk x10, #0xfbe0
+    add x6, x7, x10
+    ldp x19, x20, [x6, #-48]
+    ldp x21, x22, [x6, #-32]
+    ldp x23, x24, [x6, #-16]
+    mov sp, x6
+    mov x29, x6
+    mov x26, x7
+    movz x10, #0x80, lsl #16
+    add x25, x7, x10
+    movz x10, #0x100, lsl #16
+    add x28, x7, x10
+    ldr x5, [x6, #1024]
+    br x5
+E:
+## a64_end.s
+.text
+    movz x10, #0xff, lsl #16
+    movk x10, #0xfbe0
+    sub x7, x29, x10
+    ldr x6, [x29, #1032]
+    add x3, x29, #1040
+    stlr wzr, [x3]
+    mov x0, x3
+    mov x1, #1
+    mov x2, #1
+    mov x8, #98
+    svc #0
+    cbz x6, 1f
+JW: .skip 4
+1:  mov x0, #0
+    mov x8, #93
+    svc #0
+## a64_wait.s
+.text
+    ldr x7, [sp], #16
+    movz x10, #0xff, lsl #16
+    movk x10, #0xfbe0
+    add x6, x7, x10
+    ldr x9, [x6, #1032]
+    add x3, x6, #1040
+    cbnz x9, 1f
+    add x3, x6, #1044
+1:  ldar w2, [x3]
+    cbz w2, 2f
+    mov x0, x3
+    mov x1, #0
+    mov x4, x3
+    mov x3, #0
+    mov x8, #98
+    svc #0
+    mov x3, x4
+    b 1b
+2:  cbz x9, 3f
+    stlr wzr, [x9]
+    b 4f
+3:  mov x0, x7
+    movz x1, #0x4100, lsl #16
+    mov x8, #215
+    svc #0
+4:
+## rv_p.s
+.option norelax
+.text
+P:
+    lui a1, 0x800
+    addi a1, a1, 16
+    li a6, 64
+    li a4, 1
+1:  amoswap.w.aq a2, a4, (a1)
+    beqz a2, 3f
+    addi a1, a1, 16
+    addi a6, a6, -1
+    bnez a6, 1b
+    li a1, 0
+3:  mv t3, a1
+    beqz t3, 4f
+    ld t2, 8(t3)
+    bnez t2, 6f
+4:  li a0, 0
+    lui a1, 0x41000
+    li a2, 3
+    lui a3, 4
+    addi a3, a3, 0x22
+    li a4, -1
+    li a5, 0
+    li a7, 222
+    ecall
+    bgez a0, 5f
+8:  li a0, 3
+    li a7, 94
+    ecall
+5:  mv t2, a0
+    lui t4, 0x1000
+    addi t4, t4, -1056
+    add a1, t2, t4
+    sd t3, 1032(a1)
+    lui t4, 0x41000
+    add t4, t2, t4
+    sd t4, 1048(a1)
+    addi a4, a1, 1044
+    li a2, 1
+    sw a2, 0(a4)
+    lui a0, 0x2d1
+    addi a0, a0, -256
+    li a2, 0
+    addi a3, a1, 1040
+    li a7, 220
+    ecall
+    bltz a0, 8b
+    beqz a0, WL
+    beqz t3, 6f
+    sd t2, 8(t3)
+6:  lui t4, 0x1000
+    addi t4, t4, -1056
+    add a6, t2, t4
+    sd s2, -48(a6)
+    sd s3, -40(a6)
+    sd s4, -32(a6)
+    sd s5, -24(a6)
+    sd s6, -16(a6)
+    sd s7, -8(a6)
+    mv a2, s0
+    li a5, 128
+7:  ld a0, 0(a2)
+    sd a0, 0(a6)
+    addi a2, a2, 8
+    addi a6, a6, 8
+    addi a5, a5, -1
+    bnez a5, 7b
+AD: auipc a5, 0
+    addi a5, a5, 0
+    sd a5, 0(a6)
+    addi a3, a6, 16
+    li a2, 1
+    fence rw, w
+    sw a2, 0(a3)
+    mv a0, a3
+    li a1, 1
+    li a2, 1
+    li a7, 98
+    ecall
+    addi sp, sp, -16
+    sd t2, 0(sp)
+J1: .skip 4
+WL: lui t4, 0x1000
+    addi t4, t4, -16
+    add a3, t2, t4
+1:  lw a2, 0(a3)
+    fence r, rw
+    li t5, 1
+    beq a2, t5, 2f
+    mv a0, a3
+    li a1, 0
+    mv a4, a3
+    li a3, 0
+    li a7, 98
+    ecall
+    mv a3, a4
+    j 1b
+2:  lui t4, 0x1000
+    addi t4, t4, -1056
+    add a6, t2, t4
+    ld s2, -48(a6)
+    ld s3, -40(a6)
+    ld s4, -32(a6)
+    ld s5, -24(a6)
+    ld s6, -16(a6)
+    ld s7, -8(a6)
+    mv sp, a6
+    mv s0, a6
+    mv s9, t2
+    lui t4, 0x800
+    add s8, t2, t4
+    lui t4, 0x1000
+    add s11, t2, t4
+    ld a5, 1024(a6)
+    jr a5
+E:
+## rv_end.s
+.option norelax
+.text
+    lui t4, 0x1000
+    addi t4, t4, -1056
+    sub t2, s0, t4
+    ld a6, 1032(s0)
+    addi a3, s0, 1040
+    fence rw, w
+    sw zero, 0(a3)
+    mv a0, a3
+    li a1, 1
+    li a2, 1
+    li a7, 98
+    ecall
+    beqz a6, 1f
+JW: .skip 8
+1:  li a0, 0
+    li a7, 93
+    ecall
+## rv_wait.s
+.option norelax
+.text
+    ld t2, 0(sp)
+    addi sp, sp, 16
+    lui t4, 0x1000
+    addi t4, t4, -1056
+    add a6, t2, t4
+    ld t3, 1032(a6)
+    addi a3, a6, 1040
+    bnez t3, 1f
+    addi a3, a6, 1044
+1:  lw a2, 0(a3)
+    fence r, rw
+    beqz a2, 2f
+    mv a0, a3
+    li a1, 0
+    mv a4, a3
+    li a3, 0
+    li a7, 98
+    ecall
+    mv a3, a4
+    j 1b
+2:  beqz t3, 3f
+    fence rw, w
+    sw zero, 0(t3)
+    j 4f
+3:  mv a0, t2
+    lui a1, 0x41000
+    li a7, 215
+    ecall
+4:
+## x_p.s
+.intel_syntax noprefix
+.text
+P:
+    mov ebx, 0x800010
+    mov r9d, 64
+1:  mov ecx, 1
+    xchg [rbx], ecx
+    test ecx, ecx
+    jz 3f
+    add rbx, 16
+    dec r9d
+    jnz 1b
+    xor ebx, ebx
+3:  test rbx, rbx
+    jz 4f
+    mov r12, [rbx+8]
+    test r12, r12
+    jnz 6f
+4:  xor edi, edi
+    mov esi, 0x41000000
+    mov edx, 3
+    mov r10d, 0x4022
+    mov r8, -1
+    xor r9d, r9d
+    mov eax, 9
+    syscall
+    test rax, rax
+    jns 5f
+8:  mov edi, 3
+    mov eax, 231
+    syscall
+5:  mov r12, rax
+    lea rsi, [r12+0xfffbe0]
+    mov [rsi+1032], rbx
+    lea rax, [r12+0x41000000]
+    mov [rsi+1048], rax
+    lea r10, [rsi+1044]
+    mov dword ptr [r10], 1
+    mov edi, 0x2d0f00
+    xor edx, edx
+    lea r8, [rsi+1040]
+    mov eax, 56
+    syscall
+    test rax, rax
+    js 8b
+    jz WL
+    test rbx, rbx
+    jz 6f
+    mov [rbx+8], r12
+6:  lea rdi, [r12+0xfffbe0]
+    mov rsi, rbp
+    mov ecx, 128
+    rep movsq
+    lea rax, [rip+E]
+    mov [rdi], rax
+    add rdi, 16
+    mov dword ptr [rdi], 1
+    mov esi, 1
+    mov edx, 1
+    mov eax, 202
+    syscall
+    sub rsp, 16
+    mov [rsp], r12
+J1: .skip 9
+WL: lea rdi, [r12+0xfffff0]
+1:  mov edx, [rdi]
+    cmp edx, 1
+    je 2f
+    xor esi, esi
+    xor r10d, r10d
+    mov eax, 202
+    syscall
+    jmp 1b
+2:  lea rsp, [r12+0xfffbe0]
+    mov rbp, rsp
+    mov r14, r12
+    lea r13, [r12+0x800000]
+    lea r15, [r12+0x1000000]
+    jmp qword ptr [rsp+1024]
+E:
+## x_end.s
+.intel_syntax noprefix
+.text
+    lea r12, [rbp-0xfffbe0]
+    mov rbx, [rbp+1032]
+    lea rdi, [rbp+1040]
+    mov dword ptr [rdi], 0
+    mov esi, 1
+    mov edx, 1
+    mov eax, 202
+    syscall
+    test rbx, rbx
+    jz 1f
+JW: .skip 5
+1:  xor edi, edi
+    mov eax, 60
+    syscall
+## x_wait.s
+.intel_syntax noprefix
+.text
+    mov r12, [rsp]
+    add rsp, 16
+    mov rbx, [r12+0xffffe8]
+    lea rdi, [r12+0xfffff0]
+    test rbx, rbx
+    jnz 1f
+    lea rdi, [r12+0xfffff4]
+1:  mov edx, [rdi]
+    test edx, edx
+    jz 2f
+    xor esi, esi
+    xor r10d, r10d
+    mov eax, 202
+    syscall
+    jmp 1b
+2:  test rbx, rbx
+    jz 3f
+    mov dword ptr [rbx], 0
+    jmp 4f
+3:  mov rdi, r12
+    mov esi, 0x41000000
+    mov eax, 11
+    syscall
+4:
