@@ -127,6 +127,9 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   library is for one target (kic says so otherwise). The lines of an error are those of `SOURCE`. A session that
   compiles many small programs against the same definitions reads only their heads each time: an operating system
   in Ki that compiles each form typed against a large library (some 250 functions) does it in 0.9 s instead of 2.1.
+  Of the heads only those the source needs are compiled with it: every one that is not a function (a type, an extern,
+  a spec), and each function whose name is a word of the source or of a head kept, and so on (a library or a source
+  with a macro keeps them all). A small program against a library of 250 functions is compiled in 15 ms instead of 36.
   `build-kic.sh` splits each test into a library (every form but `main`) and a program, for each target.
 - **A library on a library.** `kic TARGET SOURCE OUT lib with LIB` compiles `SOURCE` against the heads of `LIB`, as
   `with` does, and writes a library that is both: the code of `LIB` and then that of `SOURCE` (its calls into `LIB`

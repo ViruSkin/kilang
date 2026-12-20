@@ -19382,6 +19382,89 @@ nf)
               (set-at text hl 10) (set-at text (+ hl 1) 59) (set-at text (+ hl 2) 1) (set-at text (+ hl 3) 10)
               (+ hl 4)))))))))
 
+(publish (defn kl-hash
+  :doc "FNV-1a of the bytes of text from a to b, as a place in a table of 4096."
+  :rgn (t) :in ((text (& t (arr u8))) (a u64) (b u64)) :out (r u64) :eff (div)
+  :body (bit-and (loop ((i a) (h (the u64 14695981039346656037))) (if (>= i b) h (recur (+ i 1) (*% (bit-xor h (peek text i)) 1099511628211)))) 4095)))
+
+(publish (defn kl-look
+  :doc "Which form of the heads (hf: 4 words a form: start, end, where its name is, how long) has the name text[a..b), by the table ht (form + 1, 0 empty): the form + 1, or 0."
+  :rgn (t f h) :in ((text (& t (arr u8))) (a u64) (b u64) (hf (& f (arr u64))) (ht (& h (arr u64)))) :out (r u64) :eff (div)
+  :body (loop ((s (kl-hash text a b)) (c (the u64 0)))
+    (if (>= c 4096) 0
+      (let ((v (get ht s)))
+        (if (= v 0) 0
+          (let ((np (get hf (+ (* 4 (- v 1)) 2))) (nl (get hf (+ (* 4 (- v 1)) 3))))
+            (if (and (= nl (- b a)) (loop ((i (the u64 0))) (if (>= i nl) true (if (= (peek text (+ np i)) (peek text (+ a i))) (recur (+ i 1)) false))))
+              v
+              (recur (bit-and (+ s 1) 4095) (+ c 1))))))))))
+
+(publish (defn kl-scan
+  :doc "The words of text from a to b (strings and comments passed over): each that is the name of a function of the heads not kept yet marks it kept (keep) and puts it on the list wl after its first n. Result: how many are on wl."
+  :rgn (t f k h w) :in ((text (& t (arr u8))) (a u64) (b u64) (hf (& f (arr u64))) (keep (&! k (arr u8))) (ht (& h (arr u64))) (wl (&! w (arr u64))) (n u64)) :out (r u64) :eff (div)
+  :body (loop ((i a) (n n))
+    (if (>= i b) n
+      (let ((c (peek text i)))
+        (if (= c 34) (recur (loop ((j (+ i 1))) (if (>= j b) b (let ((d (peek text j))) (if (= d 92) (recur (+ j 2)) (if (= d 34) (+ j 1) (recur (+ j 1))))))) n)
+        (if (= c 59) (recur (loop ((j i)) (if (or (>= j b) (= (peek text j) 10)) j (recur (+ j 1)))) n)
+        (if (or (= c 32) (= c 10) (= c 9) (= c 13) (= c 40) (= c 41)) (recur (+ i 1) n)
+          (let ((e (loop ((j i)) (if (>= j b) b (let ((d (peek text j))) (if (or (= d 32) (= d 10) (= d 9) (= d 13) (= d 40) (= d 41) (= d 34) (= d 59)) j (recur (+ j 1))))))))
+            (let ((v (kl-look text i e hf ht)))
+              (if (or (= v 0) (!= (get keep (- v 1)) 0) (>= n (len wl))) (recur e n)
+                (do (set-at keep (- v 1) 1) (set-at wl n (- v 1)) (recur e (+ n 1))))))))))))))
+
+(publish (defn kl-trim
+  :doc "kic ... with LIB, the source read after the heads of LIB (kl-heads; the line of ; and byte 1 between them) into text[0..end): only the heads the source needs are kept — every one that is not a function (a type, an extern, a spec), and a function whose name is a word of the source or of a head kept — the rest taken out and the source moved after them. Nothing is taken out if the heads or the source have a macro (an expansion may call anything), or more than 2048 forms. Result: where the text now ends."
+  :rgn (t) :in ((text (&! t (arr u8))) (end u64)) :out (r u64) :eff (div io heap (err oom))
+  :body
+  (let ((m (loop ((i (the u64 2))) (if (>= (+ i 1) end) 0 (if (and (= (get text i) 1) (= (get text (- i 1)) 59) (= (get text (- i 2)) 10) (= (get text (+ i 1)) 10)) i (recur (+ i 1)))))))
+    (if (= m 0) end
+      (let ((hl (- m 2)))
+        (region g
+          (let ((hf (new-arr g 8192 (the u64 0))) (keep (new-arr g 2048 (the u8 0))) (ht (new-arr g 4096 (the u64 0))) (wl (new-arr g 2048 (the u64 0))))
+            ; the forms of the heads: a function goes into ht by its name; any other is kept; 4096 if there is a macro or too many
+            (let ((nf (loop ((p (skip-ws text 0)) (k (the u64 0)))
+                        (if (>= p hl) k
+                          (if (>= k 2048) 4096
+                            (let ((e (skip-form text p)))
+                              (let ((d (if (and (= (peek text p) 40) (= (word text (+ p 1) (sym-end text (+ p 1))) 29400294205060464)) (skip-ws text (sym-end text (+ p 1))) p)))
+                                (let ((w (if (= (peek text d) 40) (word text (+ d 1) (sym-end text (+ d 1))) 0)))
+                                  (if (= w 8030590355653420388) 4096
+                                    (do (set-at hf (* 4 k) p) (set-at hf (+ (* 4 k) 1) e)
+                                        (if (= w 1852204388)
+                                          (let ((np (sl-name text d)))
+                                            (let ((ne (sym-end text np)))
+                                              (do (set-at hf (+ (* 4 k) 2) np) (set-at hf (+ (* 4 k) 3) (- ne np))
+                                                  (loop ((s (kl-hash text np ne))) (if (= (get ht s) 0) (set-at ht s (+ k 1)) (recur (bit-and (+ s 1) 4095)))))))
+                                          (set-at keep k 1))
+                                        (if (<= e p) 4096 (recur (skip-ws text e) (+ k 1)))))))))))))
+              (if (or (>= nf 4096) (loop ((i (+ m 2))) (if (>= (+ i 8) end) false (if (and (= (get text i) 100) (= (word text i (+ i 8)) 8030590355653420388)) true (recur (+ i 1))))))
+                end
+                (do
+                  ; the source, then the forms kept from the first (not functions), then each function kept on the way
+                  (let ((n0 (kl-scan text (+ m 2) end hf keep ht wl 0)))
+                    (let ((n1 (loop ((k (the u64 0)) (n n0))
+                                (if (>= k nf) n
+                                  (if (and (!= (get keep k) 0) (= (get hf (+ (* 4 k) 3)) 0))
+                                    (recur (+ k 1) (kl-scan text (get hf (* 4 k)) (get hf (+ (* 4 k) 1)) hf keep ht wl n))
+                                    (recur (+ k 1) n))))))
+                      (loop ((q (the u64 0)) (n n1))
+                        (if (>= q n) ()
+                          (let ((k (get wl q)))
+                            (recur (+ q 1) (kl-scan text (get hf (* 4 k)) (get hf (+ (* 4 k) 1)) hf keep ht wl n)))))))
+                  ; the forms kept, in their order, each on a line, then the line of ; and the source
+                  (let ((o (loop ((k (the u64 0)) (o (the u64 0)))
+                             (if (>= k nf) o
+                               (if (= (get keep k) 0) (recur (+ k 1) o)
+                                 (let ((s (get hf (* 4 k))) (e (get hf (+ (* 4 k) 1))))
+                                   (do (loop ((i s)) (if (>= i e) () (do (set-at text (+ o (- i s)) (get text i)) (recur (+ i 1)))))
+                                       (set-at text (+ o (- e s)) 10)
+                                       (recur (+ k 1) (+ o (+ (- e s) 1))))))))))
+                    (do (loop ((i hl)) (if (>= i end) () (do (set-at text (+ o (- i hl)) (get text i)) (recur (+ i 1)))))
+                        ; the text ends at its first zero byte: what was after the new end is made zero
+                        (loop ((i (+ o (- end hl)))) (if (>= i end) () (do (set-at text i 0) (recur (+ i 1)))))
+                        (+ o (- end hl))))))))))))))
+
 (publish (defn kl-fun
   :doc "Which function of the program (of the first total) has the name that is the bytes of a from p to e, as k + 1; 0 if none."
   :rgn (s a kz) :in ((src (& s (arr u8))) (ks (& kz kstate)) (total u64) (a (& a (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
@@ -19617,7 +19700,7 @@ nf)
                       (if (> fd 1000000)
                         (fail 0)
                         ; a store (a directory with names and objects/): the program of its root (sl-load)
-(let ((end (let ((se (let ((md (get (. ks vbits) 28))) (borrow! text tq (borrow inpath ip (borrow outpath op (sl-load tq ip op md))))))) (if (> se 0) se (loop ((at (if (>= (get (. ks vbits) 12) 2) (let ((tg (if (= (get (. ks vbits) 15) 0) (deref (. ks target)) 3))) (borrow! text q (kl-heads q tg))) 0))) (let ((k (if (< at 2097151) (borrow! text q (os-read fd q at (- 2097151 at))) 0))) (if (or (= k 0) (> k 2097152)) at (recur (+ at k)))))))))
+(let ((end (let ((se (let ((md (get (. ks vbits) 28))) (borrow! text tq (borrow inpath ip (borrow outpath op (sl-load tq ip op md))))))) (if (> se 0) se (let ((e0 (loop ((at (if (>= (get (. ks vbits) 12) 2) (let ((tg (if (= (get (. ks vbits) 15) 0) (deref (. ks target)) 3))) (borrow! text q (kl-heads q tg))) 0))) (let ((k (if (< at 2097151) (borrow! text q (os-read fd q at (- 2097151 at))) 0))) (if (or (= k 0) (> k 2097152)) at (recur (+ at k))))))) (if (>= (get (. ks vbits) 12) 2) (borrow! text q (kl-trim q e0)) e0))))))
 (do
 (os-close fd)
 (if (!= (get (. ks vbits) 12) 0) (set-at (. ks vbits) 28 1) ())
