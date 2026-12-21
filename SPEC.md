@@ -73,6 +73,7 @@ not stop. An abort exits with code 3, an error that `main` raises with code 1.
 (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
 (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
 (extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
+(extern os-size :in ((fd u64)) :out (n u64) :eff (fs))                  ; kic: the size of an open file (fstat), then map-file
 (extern os-exit :in ((code u64)) :out (u unit) :eff (io))
 (extern os-put :in ((c u64)) :out (u unit) :eff (io))                   ; one byte to stderr
 (extern os-sock :in () :out (fd u64) :eff (fs))                         ; a TCP socket (IPv4), SO_REUSEADDR
@@ -293,8 +294,13 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   at most 65536 elements (else an abort), so that it always fits. `(dot a i b j n)` is the same over the `n` elements
   from `a[i]` and from `b[j]` (`i`, `j`, `n` of type `u64`; the lanes of `f32` counted from `a[i]`, as if those `n` were
   arrays of their own); the parts must lie within the arrays (else an abort). It reads shared borrows, so the branches of
-  a `par` can each take blocks of one array of weights: `(dot w (* r cols) x 0 cols)`. Over `i8` and with five operands
-  only in `kic` (the Rust implementation, frozen at 0.7, has `(dot a b)` over `f32`).
+  a `par` can each take blocks of one array of weights: `(dot w (* r cols) x 0 cols)`. With nine operands,
+  `(dot a i sa si b j sb sj n)`, `a` and `b` are arrays of `i8` in blocks of 32, each block with its scale, an `f32`, in
+  `sa` (from `sa[si]`) and in `sb` (from `sb[sj]`), as weights and input quantized as Q8_0 are: from `acc = 0`, for each
+  block `k` in order, `acc = acc + (sa[si + k] * sb[sj + k]) * s`, `s` the exact sum of the 32 products of the block (as an
+  `f32`: it is below 2^24); the `f32` `acc`. `n` must be a multiple of 32 and the `n` elements and `n / 32` scales lie
+  within their arrays (else an abort). Over `i8`, with five and with nine operands only in `kic` (the Rust
+  implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
   not a value (an owned array, a linear value) is used by one branch only, unless both only lend it shared
@@ -598,8 +604,9 @@ thus takes no more room than its own array (`lib/vec.ki`).
 **Field as a value.** `(. c f)` of a unique borrow, taken as a value (in `let`, as an argument where a
 value is asked for), consumes `c`: otherwise one field could be uniquely borrowed twice. Passed to an `&!`
 or an `&` parameter, it is lent as `c` itself would be (see Arrays): `(bytes-copy a p e (. m keys) k)` keeps `m`, unless the
-result may hold the borrow; two fields of one `c` in one call are `E-LIN-BORROWED` (lent twice), for they could be
-the same. `(borrow! c q (f (. q mem)))` does the same explicitly. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
+result may hold the borrow. Two different fields of one `c` lent to one call do not overlap, and both may be lent:
+`(fill (. q a) (. q b))`, also `(. (. q p) x)` with `(. (. q p) y)` (kic; Rust 0.7 refuses them). The same field twice,
+or `c` with a field of it, or a field with a field of that field, is `E-LIN-BORROWED` (lent twice). `(borrow! c q (f (. q mem)))` does the same explicitly. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
 
 **Reborrow.** `borrow`/`borrow!` of a variable that is itself a borrow gives
 a shorter borrow of the same place, not a pointer to a pointer: from `(&! r T)` one gets
@@ -1224,7 +1231,8 @@ scheduler of the OS, not by the language.
    events: `hw-wait` sleeps until one is pending, the program then asks the controller (the timer through
    `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); handlers that interrupt the program are not. A program can run code in user mode and get back each trap of it
    (`hw-user`, riscv64 for now): the start of a kernel that runs programs as processes; and lock memory until
-   reset, for itself too (`hw-pmp`: its code, what it must never write).
+   reset, for itself too (`hw-pmp`: its code, what it must never write); and give user code to the other harts
+   (`hw-start`, `hw-hart`), which wait for it in the start-up.
 2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
    its fixed tables (hence its limits: 1024 functions, 64 function types, 2 MiB of text). A program that grows
    for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it

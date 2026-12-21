@@ -1,0 +1,55 @@
+; Several harts, with no operating system (riscv64-virt, qemu -smp 4): hart 0 runs this program; the others wait in
+; the loop of kic's start-up until hw-start gives one registers to run in user mode, as hw-user does on hart 0, and
+; hw-hart says what it did. The user program counts down from 50 000 000, adds 7 and 35 and makes the system call
+; exit (ecall, a7 = 93). It is run on hart 0 alone (hw-user), then on harts 1, 2 and 3 at once: each must stop at the
+; ecall with a0 = 42; the times are printed (the three at once take about as long as one). hw-hart of hart 5 (not
+; there) and of an idle hart, and hw-start of a hart or ctx that is not, are checked too. Result: 42 if all is so.
+;   kic riscv64-virt examples/virt/harts-riscv64.ki harts
+;   qemu-system-riscv64 -M virt -bios none -m 2G -smp 4 -nographic -kernel harts
+(publish (extern hw-user :rgn (r) :in ((ctx (&! r (arr u64)))) :out (cause u64) :eff (dev)))
+(publish (extern hw-start :rgn (r) :in ((h u64) (ctx (&! r (arr u64))) (i u64)) :out (ok u64) :eff (dev)))
+(publish (extern hw-hart :in ((h u64)) :out (what u64) :eff (dev)))
+(publish (extern hw-time :in () :out (t u64) :eff (dev)))
+
+(publish (defn poke32 :in ((a u64) (v u32)) :out (r unit) :eff (dev) :body (device d (u u32 a) (mmio-store u v))))
+(publish (defn putc :in ((c u64)) :out (r unit) :eff (dev) :body (device d (u u8 268435456) (mmio-store u (cast% u8 c)))))
+(publish (defn say :rgn (a) :in ((s (& a str))) :out (r unit) :eff (dev div)
+  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (putc (cast u64 (get s i))) (recur (+ i 1)))))))
+(publish (defn say-num :in ((n u64)) :out (r unit) :eff (dev div)
+  :body (do (if (< n 10) () (say-num (/ n 10))) (putc (+ 48 (mod n 10))))))
+
+(publish (defn put-code
+  :doc "The user program at the physical address a: li t0, 50000000; 1: addi t0, t0, -1; bnez t0, 1b; li a0, 7; li a1, 35; add a0, a0, a1; li a7, 93; ecall."
+  :in ((a u64)) :out (r unit) :eff (dev)
+  :body (do (poke32 a 50000567) (poke32 (+ a 4) 134382227) (poke32 (+ a 8) 4294083219) (poke32 (+ a 12) 4261584611)
+            (poke32 (+ a 16) 7341331) (poke32 (+ a 20) 36701587) (poke32 (+ a 24) 11863347) (poke32 (+ a 28) 97519763)
+            (poke32 (+ a 32) 115))))
+
+(publish (defn ok-at
+  :doc "Did the registers at i of c stop at the ecall (after 8 instructions) with a0 = 42?"
+  :rgn (r) :in ((c (& r (arr u64))) (i u64)) :out (y bool) :eff ()
+  :body (and (= (get c (+ i 10)) 42) (= (get c (+ i 17)) 93) (= (get c (+ i 32)) (+ 3288334336 32)))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div heap (err oom))
+  :body
+  (region g
+    (let ((ctx (new-arr g 272 (the u64 0))))
+      (do
+        (put-code 3288334336)                                   ; 0xC4000000, no translation (satp 0)
+        (loop ((i (the u64 0))) (if (>= i 4) () (do (set-at ctx (+ (* 68 i) 32) 3288334336) (recur (+ i 1)))))
+        (let ((t0 (hw-time)))
+          (let ((c0 (region h (let ((one (new-arr h 68 (the u64 0)))) (do (set-at one 32 3288334336) (let ((c (hw-user one))) (if (and (= c 8) (ok-at one 0)) (the u64 1) 0)))))))
+            (let ((t1 (hw-time)))
+              (let ((idle (hw-hart 1)) (none (hw-hart 5)) (bad (and (= (hw-start 0 ctx 0) 18446744073709551615) (= (hw-start 1 ctx 205) 18446744073709551615))))
+                (let ((s (+ (+ (hw-start 1 ctx 68) (hw-start 2 ctx 136)) (hw-start 3 ctx 204))))
+                  ; wait for the three
+                  (let ((done (loop ((n (the u64 0)) (got (the u64 0)))
+                                (if (= n 3) got
+                                  (let ((a (hw-hart 1)) (b (hw-hart 2)) (c (hw-hart 3)))
+                                    (recur (+ n (+ (if (< a 18446744073709551613) 1 0) (+ (if (< b 18446744073709551613) 1 0) (if (< c 18446744073709551613) 1 0))))
+                                           (+ got (+ (if (= a 8) 1 0) (+ (if (= b 8) 1 0) (if (= c 8) 1 0))))))))))
+                    (let ((t2 (hw-time)))
+                      (do (say "one on hart 0: ") (say-num (/ (- t1 t0) 10000)) (say " ms; three on harts 1-3 at once: ") (say-num (/ (- t2 t1) 10000)) (say " ms") (putc 10)
+                          (if (and (= c0 1) (= idle 18446744073709551614) (= none 18446744073709551613) bad (= s 0) (= done 3)
+                                   (ok-at ctx 68) (ok-at ctx 136) (ok-at ctx 204))
+                            42 0))))))))))))))

@@ -1,0 +1,13 @@
+; (os-size fd): the size of an open file (fstat), then the whole file mapped with it; 2^64 - 1 for an fd that is
+; not open. The program reads its own source: exit 77 if the size, the mapped bytes and a closed fd are as they should be.
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-size :in ((fd u64)) :out (n u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (defn main :in () :out (code u64) :eff (heap fs)
+  :body (region g
+    (let ((path (arr-of u8 101 120 97 109 112 108 101 115 47 107 105 99 45 116 101 115 116 115 47 102 115 45 115 105 122 101 46 107 105 0)))
+      (let ((fd (os-open path 0 0)))
+        (let ((n (os-size fd)))
+          (let ((m (map-file g fd 0 n)))
+            (do (os-close fd)
+                (if (and (> n 300) (< n 2000) (= (len m) n) (= (get m 0) 59) (= (get m (- n 1)) 10) (= (os-size 999) 18446744073709551615)) 77 1)))))))))

@@ -1,0 +1,32 @@
+; (dot a i sa si b j sb sj n): two arrays of i8 in blocks of 32, each block with its scale (an f32) in sa and in sb,
+; as the weights and the input of a layer quantized as Q8_0 are. Over the blocks in order, from 0:
+; acc = acc + (sa[si + k] * sb[sj + k]) * (the exact sum of the 32 products of block k, as an f32).
+; Against the same with (dot a i b j 32) for each block, bit for bit, for 0 to 40 blocks and offsets; exit 77 if all agree.
+(publish (extern f32-bits :in ((x f32)) :out (r u32) :eff ()))
+(publish (defn fill8 :rgn (r) :in ((a (&! r (arr i8))) (seed u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)) (x seed))
+    (if (>= i (len a)) ()
+      (let ((y (+% (*% x 6364136223846793005) 1442695040888963407)))
+        (do (set-at a i (cast% i8 (shr y 40))) (recur (+ i 1) y)))))))
+(publish (defn fillf :rgn (r) :in ((a (&! r (arr f32))) (seed u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)) (x seed))
+    (if (>= i (len a)) ()
+      (let ((y (+% (*% x 6364136223846793005) 1442695040888963407)))
+        (do (set-at a i (* (cast% f32 (bit-and (shr y 40) 1023)) (if (= (bit-and (shr y 20) 1) 0) 0.00031 -0.0007)))
+          (recur (+ i 1) y)))))))
+(publish (defn slow :rgn (r q s t) :in ((a (& r (arr i8))) (i u64) (sa (& s (arr f32))) (si u64) (b (& q (arr i8))) (j u64) (sb (& t (arr f32))) (sj u64)) :out (x f32) :eff (div)
+  :body (loop ((k (the u64 0)) (acc (the f32 0.0)))
+    (if (>= (* k 32) (- (len a) i)) acc
+      (if (>= k (- (len sa) si)) acc
+        (recur (+ k 1) (+ acc (* (* (get sa (+ si k)) (get sb (+ sj k))) (cast% f32 (dot a (+ i (* 32 k)) b (+ j (* 32 k)) 32))))))))))
+(publish (defn one :in ((nb u64) (i u64) (si u64)) :out (ok bool) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g (+ i (* 32 nb)) (the i8 0))) (b (new-arr g (+ 7 (* 32 nb)) (the i8 0)))
+                        (sa (new-arr g (+ si nb) (the f32 0.0))) (sb (new-arr g (+ 2 nb) (the f32 0.0))))
+    (do (borrow! a aq (fill8 aq (+ nb 1))) (borrow! b bq (fill8 bq (+ nb 77)))
+        (borrow! sa q (fillf q (+ nb 5))) (borrow! sb q (fillf q (+ nb 9)))
+      (borrow a aq (borrow b bq (borrow sa saq (borrow sb sbq
+        (= (f32-bits (dot aq i saq si bq 7 sbq 2 (* 32 nb))) (f32-bits (slow aq i saq si bq 7 sbq 2))))))))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (loop ((nb (the u64 0)))
+    (if (> nb 40) 77
+      (if (not (one nb 0 0)) (+ nb 100) (if (not (one nb 5 3)) (+ nb 150) (recur (+ nb 1))))))))

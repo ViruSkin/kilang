@@ -101,6 +101,7 @@
 4	fs-lines
 102	fs-nofile
 243	fs-write
+77	fs-size
 70	fs-big
 91	val-copy
 53	val-arg
@@ -344,6 +345,8 @@
 79	lend-nest
 2	lend-seq
 3	lend-loop
+9	lend-fields
+42	print
 3	lend-ext
 12	lend-branch
 8	lit-if
@@ -390,6 +393,8 @@
 77	dot-i8
 3	dot-range
 3	dot-i8-long
+77	dot-q8
+3	dot-q8-range
 9	par-tree
 42	split
 3	split-range

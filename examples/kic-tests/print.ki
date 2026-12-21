@@ -1,0 +1,8 @@
+; print-str, print-u64 and print-i64, as SPEC.md section 0 has them: the string or the number and a new line, to stdout.
+; Exit 42 (what it prints is not compared here).
+(publish (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)))
+(publish (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)))
+(publish (extern print-i64 :in ((x i64)) :out (u unit) :eff (io)))
+(publish (defn main :in () :out (code u64) :eff (io)
+  :body (do (print-str "hello") (print-str "") (print-u64 0) (print-u64 42) (print-u64 18446744073709551615)
+            (print-i64 -7) (print-i64 0) (print-i64 9223372036854775807) (print-i64 -9223372036854775808) 42)))

@@ -36,13 +36,15 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints one report in the same form
   as the Rust implementation and stops at the first error.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
-- I/O is sixteen external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
+- I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
+  operating system to the UART), and seventeen external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
   put a byte, a TCP socket (make one, bind and listen, accept), a monotonic clock (`os-clock`), remove a file
   (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
   from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
   arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it
   is below 2^32; the result is its exit code, 128 and the signal that ended it, or 127 if it could not be run; kic only),
-  and read the entries of a directory (`os-dents fd buf at n`, as `os-read`: Linux `getdents64`; kic only); the last five not
+  and read the entries of a directory (`os-dents fd buf at n`, as `os-read`: Linux `getdents64`; kic only), and the size of
+  an open file (`os-size fd`: `fstat`, 2^64 - 1 if `fd` is not open; kic only), so that `map-file` can take all of it; the last six not
   with no operating system. A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
   SPEC §0, Arrays).
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
@@ -88,6 +90,19 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   only, and the data it must never write read only. The lowest entry that matches decides, so these come before the
   entry 8 of `hw-user`. The code of a program for `riscv64-virt` lies from 0x80000000; its arrays begin at
   0x80200000. `examples/virt/pmp-riscv64.ki` locks its code and a page, and a store into that page faults.
+- **Several harts** (riscv64-virt only; qemu `-smp N`, up to 8): the program runs on hart 0; the start-up keeps the
+  others waiting, each at its mailbox (the page at 0xF0000000 + 4096·h, its stack at the top of it), asleep (`wfi`)
+  until its software interrupt. `(extern hw-start :rgn (r) :in ((h u64) (ctx (&! r (arr u64))) (i u64)) :out (ok u64)
+  :eff (dev))` gives hart `h` (1 to 7) the registers at `i` of `ctx` (68 words from there, laid out as for `hw-user`)
+  and wakes it: it runs them in user mode, as `hw-user` does, until a trap; then they hold its registers, and the
+  hart wakes hart 0 (its software interrupt, bit 3 of `mie`: `hw-wait` returns; the program clears `msip` of hart 0,
+  at 0x2000000, before it looks). The result is 0, or 2^64 - 1 with no such hart number or no 68 words from `i`.
+  `(extern hw-hart :in ((h u64)) :out (what u64) :eff (dev))` says what hart `h` is at: the cause of the trap that
+  stopped it (as `hw-user` gives it; the hart is idle again), 2^64 - 1 while it runs, 2^64 - 2 if idle, 2^64 - 3 if
+  there is no such hart. The array must stay where it is while the hart runs (the program does not touch those 68
+  words then), and the program sets the hart's timer (`mtimecmp` at 0x2004000 + 8·h) if it wants it taken back: the
+  hart puts it off when it stops. `examples/virt/harts-riscv64.ki` runs a user program on hart 0, then on harts 1 to 3
+  at once (qemu -smp 4).
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
   (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
@@ -190,5 +205,5 @@ Both refuse the same programs with the same code, except:
   on differences and keeps those checks (`conformance/09-prove-products.ki`: Rust shows them, `kic` and `kis` do
   not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8` and `(dot a i b j n)`, `(split a k l r body)` (`E-SPLIT`). The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them.

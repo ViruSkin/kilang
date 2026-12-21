@@ -1,0 +1,7 @@
+; two fields of one struct lent to one call, each as a unique borrow: they do not overlap, so this is no lending twice
+(publish (deftype st :body (struct (a (arr u64)) (b (arr u64)) (n u64))))
+(publish (defn fill :rgn (r q) :in ((x (&! r (arr u64))) (y (&! q (arr u64)))) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len x)) () (do (set-at x i i) (set-at y i (* 2 i)) (recur (+ i 1)))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((s (new g (st (new-arr g 4 (the u64 0)) (new-arr g 4 (the u64 0)) 4))))
+    (borrow! s sq (do (fill (. sq a) (. sq b)) (+ (get (. sq a) 3) (get (. sq b) 3))))))))

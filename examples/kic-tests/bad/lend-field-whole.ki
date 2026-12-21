@@ -1,0 +1,6 @@
+; a struct and a field of it lent to one call overlap: lent twice
+(publish (deftype st :body (struct (a (arr u64)) (b (arr u64)) (n u64))))
+(publish (defn g2 :rgn (r q) :in ((s (&! r st)) (y (&! q (arr u64)))) :out (u unit) :eff (div) :body (set-at y 0 1)))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((s (new g (st (new-arr g 4 (the u64 0)) (new-arr g 4 (the u64 0)) 4))))
+    (borrow! s sq (do (g2 sq (. sq a)) 0))))))
