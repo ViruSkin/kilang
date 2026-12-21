@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TOTAL
+            :severity error
+            :line 4
+            :column 11
+            :msg "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total")))

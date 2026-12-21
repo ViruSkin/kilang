@@ -1,0 +1,10 @@
+; kic-only
+; kic TARGET SOURCE OUT trust: each admit and device of the program, and how many checks are left out
+(publish (deftype uart :body (struct (thr u8))))
+(publish (defn first
+    :rgn (s) :in ((a (& s (arr u64))) (n u64)) :out (r u64) :eff (admit)
+    :body (do (admit (< n (len a))) (get a n))))
+(publish (defn send :in ((c u8)) :out (r unit) :eff (dev)
+    :body (device d (u uart 268435456) (set! (. u thr) c))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap admit dev (err oom))
+    :body (region g (let ((a (new-arr g 4 (the u64 7)))) (do (send 33) (first a 2))))))

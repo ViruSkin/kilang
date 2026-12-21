@@ -62,10 +62,14 @@ ki check hello.ki             # only check; errors and warnings go to stderr
 A refused definition stops `ki run`/`ki build` with its report (exit code 1); warnings are shown and do
 not stop. An abort exits with code 3, an error that `main` raises with code 1. A program built by `kic` says on the
 error stream where it aborted: `ki: stopped (exit 3) at line N` (the line of the innermost form, as reports count lines;
-` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N`.
+` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N` (memory, or threads that
+cannot be made). A function marked `:total true` has no stop of the first kind (see "Defining a function").
 
 **Input and output** go through these external functions; declare the ones the program uses (with
-`publish`, as above). Failure is a result above `i64::MAX`.
+`publish`, as above). Failure is a result above `i64::MAX`. Each stays within the arrays it is given: `os-read`,
+`os-write` and `os-dents` with `at` and `n` not within the array, and `os-open`, `os-rm` and `os-spawn` whose path or
+strings do not end within it, give 2^64 - 1 and make no system call. What a program takes on trust (`admit`,
+`device`) is listed by `kic check prog.ki trust` (docs/trust.md).
 
 ~~~lisp
 (extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
@@ -159,10 +163,20 @@ ki -s store < prog.ki      # store — the store directory (created automaticall
 ### Defining a function
 
 ~~~lisp
-(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :pre p? :post q? :dec (m)? :body e)
+(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :total true? :pre p? :post q? :dec (m)? :body e)
 ~~~
 
 The order of the fields is fixed. `:out` names the result (`r`); it can be mentioned in `:post`.
+
+`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns.
+`kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
+a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" below; if it calls a function that is
+not `:total`, or one whose `:pre` is not shown at that call; if it calls through a function value; and if it
+declares `div`. What it may still do is run out of memory (`oom` handled or not, memory for struct values, the
+stack, threads that cannot be made): that ends the program with `ki: out of memory`, as without `:total`. A
+`match` with an arm for every value is no check. To bound a sum, bound its parts: `(mod x 1000)` of an unsigned
+`x` lies below 1000, and the result of a call bound by `let` lies where its `:post` says (`(let ((r (f x))) (+ r 1))`,
+not `(+ (f x) 1)`).
 
 ### Types
 
@@ -425,7 +439,7 @@ type-checked (for each hole, the expected type and context are reported), but it
 | `extern` | external function/primitive with a declared (trusted) contract |
 | `slot` | late-binding point for hot swapping (section 9) |
 
-Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :pre? :post? :dec? :body`.
+Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
 Fields of `deftype`: `:doc? :rgn? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
 `(enum (constructor T…)…)`, and `:univ` forces the universe (this is how resources are declared).

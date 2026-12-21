@@ -8,12 +8,13 @@ content-addressed store and are changed by operations on the tree.
 - **[SPEC.md](SPEC.md)** — the language. To start writing programs, section 0 "Quick reference" is enough.
 - **[docs/kic.md](docs/kic.md)** — `kic`, the compiler for Ki written in Ki (AArch64, RISC-V and x86-64, self-hosting).
 - **[docs/kis.md](docs/kis.md)** — `kis`, the store and its operations written in Ki.
+- **[docs/trust.md](docs/trust.md)** — what a program built by `kic` guarantees, what it takes on trust, and the known holes.
 
 Ki is meant both for ordinary programs (a server, a command-line utility on Linux) and for programs on
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.12.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.13.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -45,9 +46,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.12.0/ki-0.12.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.12.0-x86_64-linux/kic ki-0.12.0-x86_64-linux/kis ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.12.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.13.0/ki-0.13.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.13.0-x86_64-linux/kic ki-0.13.0-x86_64-linux/kis ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.13.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -58,6 +59,12 @@ kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (*
 
 `ki build` also needs a C compiler (`cc`) to link. From source (any platform Cranelift supports, with Rust
 installed): `cargo install --git https://github.com/ViruSkin/kilang`.
+
+## For AI agents
+
+`skills/ki/SKILL.md` is a skill in the Agent Skills format: how to write, check, run and prove a Ki program, and the
+rules that cause most rejections. Copy the folder `skills/ki` into your tool's folder of skills (for Claude Code,
+`~/.claude/skills/` or a project's `.claude/skills/`), or give the file to the model.
 
 ## Running
 
@@ -178,6 +185,9 @@ compiler first tries to prove. A proved check does not enter the code; an unprov
 and on violation stops the program (`(aborted :code n :msg "…")`, exit code 3).
 `:pre`/`:post` are not checked at run time: a function with `:pre` called through `run` or from C
 runs in the variant with all checks.
+In `kic`, `:total true` on a function promises that it does not stop: every check in it must be proved, and it
+calls only such functions (it may still run out of memory). `kic check prog.ki trust` lists what a program takes
+on trust — each `admit` and `device` — and docs/trust.md says what a program of `kic` guarantees.
 
 ## Tests
 

@@ -33,7 +33,7 @@ P:
     cmp x0, #0
     b.ge 5f
 8:  mov x0, #3
-    mov x8, #94
+    mov x8, #93
     svc #0
 5:  mov x7, x0
     movz x10, #0xff, lsl #16
@@ -186,7 +186,7 @@ P:
     ecall
     bgez a0, 5f
 8:  li a0, 3
-    li a7, 94
+    li a7, 93
     ecall
 5:  mv t2, a0
     lui t4, 0x1000
@@ -357,7 +357,7 @@ P:
     test rax, rax
     jns 5f
 8:  mov edi, 3
-    mov eax, 231
+    mov eax, 60
     syscall
 5:  mov r12, rax
     lea rsi, [r12+0xfffbe0]

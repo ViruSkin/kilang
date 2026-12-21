@@ -1,0 +1,12 @@
+(trust
+            :kind admit
+            :line 6
+            :column 15
+            :form (admit (< n (len a))))
+(trust
+            :kind device
+            :line 8
+            :column 11
+            :form (device d (u uart 268435456) (set! (. u thr) c)))
+(trust :admits 1 :devices 1 :checks 1 :left-out 1)
+kic: checks 1, left out 1

@@ -55,8 +55,29 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   trap (`brk` / `ebreak` / `int3`) with the line in a register (`emit4`, `xa`, `xstop-raw`), and the start-up
   (`stop-init`, after it: `patch-main`) makes a handler of SIGTRAP that writes the message. Not with no operating
   system: there a stop is the exit with 3 as before. The tests are `examples/kic-tests/stop/`.
+  A stop for want of a resource is said as `out of memory`: memory, a `par` with no threads (no operating system,
+  or `clone` fails), a `split` with no room for the parts or whose `mremap` fails. With no operating system a stop
+  exits with 94 (the handler there knows no 93): memory (`room-chk`) is still not counted against `:total`, but `par`
+  and the room of `split` are.
+- **`:total true`** (a field after `:eff`; SPEC §0, "Defining a function"): the function cannot stop but for want of
+  a resource. As the copy of it that trusts `:pre` is compiled in the last pass (`total-now`, targs 1175), every stop
+  that is not for memory (`stop-seen`, from `emit4`, `xa` and `xstop-raw`) is `E-TOTAL` at the form being compiled; so
+  is a call of a function without `:total` (`fn-total`), a call that goes to the copy that checks `:pre`
+  (`call-target`), a call through a value (`val-call`), and `div` in `:eff`. The stop of a `match` after its last arm
+  cannot be reached and does not count (targs 1176). The tests are `examples/kic-tests/total.ki` and
+  `examples/kic-tests/diag/total-*.ki`. With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
+  `c` written out lies in 0 to c - 1, and the value x + c of an unsigned type, x a node of the facts, does not
+  exceed what the facts bound x by even when nothing bounds it from below (`iv-up`).
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
+- **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
+  and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
+  `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.
+  The tests are `examples/kic-tests/trust/`. What this means for a program: docs/trust.md.
+- **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
+  `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
+  0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it
+  checked them; `kic` did not before). The code is in `examples/os-bounds.s`; the test `os-bounds`.
 - **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
   not loaded, an ELF symbol table with section headers (`sym-write`): each function `f` at its copy that trusts `:pre`,
   and `f.chk` at the copy that trusts nothing where there is one; generic copies and value entries are counted in the

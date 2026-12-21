@@ -1,0 +1,20 @@
+; kic-only
+; :total: a function that cannot stop. Each check in it is shown (an index by :pre, a sum by what is known of its
+; parts: mod by a number written out, :post of a call bound by let), it calls :total functions only, each where
+; its :pre is shown, and a match with an arm for every value needs no stop
+(publish (deftype shape :body (enum (circle u64) (rect u64 u64) (empty))))
+(publish (defn add1
+    :in ((x u64)) :out (r u64) :eff () :total true
+    :pre (< x 1000)
+    :post (<= r 1000)
+    :body (+ x 1)))
+(publish (defn sum3
+    :rgn (s) :in ((a (& s (arr u64)))) :out (r u64) :eff () :total true
+    :pre (>= (len a) 3)
+    :body (let ((r (add1 (mod (get a 2) 1000)))) (+ (mod (get a 0) 1000) r))))
+(publish (defn area
+    :in ((s shape)) :out (r u64) :eff () :total true
+    :body (match s ((shape.circle r) (mod r 100)) ((shape.rect w h) (* (mod w 100) (mod h 100))) (shape.empty 0))))
+(publish (defn kic-main
+    :in () :out (code u64) :eff (heap (err oom))
+    :body (region g (let ((a (new-arr g 3 (the u64 4)))) (+ (sum3 a) (area (shape.rect 30 2)))))))

@@ -1,0 +1,4 @@
+; kic-only
+; nothing taken on trust: every check is kept or shown
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom))
+    :body (region g (let ((a (new-arr g 4 (the u64 7)))) (get a 3)))))

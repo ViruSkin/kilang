@@ -151,6 +151,15 @@ echo "$res" | grep -v '^said$' || true
 echo "reports of asserts: $said as expected, $unsaid not"
 [ "$unsaid" = 0 ]
 
+# what a program takes on trust: kic TARGET SOURCE OUT trust lists each admit and device and counts them (trust/)
+res=$(for f in examples/kic-tests/trust/*.ki; do for c in $compilers; do echo "$c $f"; done; done |
+  par 2 'c=${1%%:*}; t=${1#*:}; msg=$("$out/$c" $t "$2" "$out/t/trust-$c-$(basename "$2")" trust 2>&1); got=$?
+    if [ "$got" = 0 ] && [ "$msg" = "$(cat "${2%.ki}.expected")" ]; then echo said; else echo "TRUST ($out/$c $t): $2 => $got $msg"; fi')
+said=$(echo "$res" | grep -c '^said$' || true); unsaid=$(echo "$res" | grep -c '^TRUST (' || true)
+echo "$res" | grep -v '^said$' || true
+echo "lists of trust: $said as expected, $unsaid not"
+[ "$unsaid" = 0 ]
+
 res=$(awk 'NF == 3 { print "kic1:arm64", $1, $2, $3; print "s3-arm64:arm64", $1, $2, $3; print "s3-riscv64:riscv64", $1, $2, $3; print "s3-x86_64:x86_64", $1, $2, $3 }' examples/kic-tests/proof/expected.txt |
   par 4 'c=${1%%:*}; t=${1#*:}; f=examples/kic-tests/proof/$4.ki; b=$out/t/proof-$c-$4
     got=$("$out/$c" $t "$f" "$b" stats 2>&1)

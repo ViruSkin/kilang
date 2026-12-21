@@ -1,0 +1,42 @@
+; kic-only
+; external functions that take an array do not reach past its end: os-read, os-write, os-dents with at and n
+; outside it, os-open, os-rm with no 0 in the path, os-spawn whose strings do not end within it give 2^64 - 1
+; and make no system call; within it they work as before
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)))
+(publish (extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)))
+(publish (defn put-str
+  :rgn (b s) :in ((buf (&! b (arr u8))) (at u64) (t (& s str))) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 0))) (if (or (>= i (len t)) (>= (+ at i) (len buf))) (+ at i) (do (set-at buf (+ at i) (get t i)) (recur (+ i 1)))))))
+(publish (defn bit :in ((ok bool) (k u64)) :out (r u64) :eff () :body (if ok 0 k)))
+(publish (defn main :in () :out (code u64) :eff (heap div fs (err oom))
+  :body
+  (region h
+    (let ((p (new-arr h 9 (the u8 0))) (q (new-arr h 10 (the u8 0))) (b (new-arr h 16 (the u8 0)))
+          (c (new-arr h 8 (the u8 0))) (d (new-arr h 12 (the u8 0))) (e (new-arr h 2 (the u8 0))))
+      (do
+        (let ((z (borrow! p r (put-str r 0 "/dev/zero")))) ())   ; 9 bytes, no 0
+        (let ((z (borrow! q r (put-str r 0 "/dev/zero")))) ())   ; 0 at its end
+        (let ((z (borrow! c r (put-str r 0 "/bin/tru")))) ())    ; no 0 at all
+        (let ((z (borrow! d r (put-str r 0 "/bin/true")))) ())   ; /bin/true 0 0
+        (let ((m (the u64 18446744073709551615)))
+        (let ((fd (borrow q r (os-open r 0 0))) (bad (borrow p r (os-open r 0 0))))
+          (let ((r1 (borrow! b r (os-read fd r 0 16)))
+                (r2 (borrow! b r (os-read fd r 10 7)))
+                (r3 (borrow! b r (os-read fd r 17 0)))
+                (r4 (borrow! b r (os-read fd r 16 0)))
+                (r5 (borrow b r (os-write 1 r 4 13)))
+                (r6 (borrow b r (os-write 1 r 0 0)))
+                (r7 (borrow! b r (os-dents fd r 8 9)))
+                (r8 (borrow p r (os-rm r)))
+                (r9 (borrow c r (os-spawn r 4294967296)))
+                (ra (borrow d r (os-spawn r 4294967296)))
+                (rb (borrow e r (os-spawn r 4294967296))))
+            (do (os-close fd)
+              (+ (bit (= r1 16) 1) (+ (bit (= r2 m) 2) (+ (bit (= r3 m) 4) (+ (bit (= r4 0) 8) (+ (bit (= r5 m) 16)
+              (+ (bit (= r6 0) 32) (+ (bit (= r7 m) 64) (+ (bit (= r8 m) 128) (+ (bit (= bad m) 256) (+ (bit (= r9 m) 512)
+              (+ (bit (= ra 0) 1024) (bit (= rb 127) 2048)))))))))))))))))))))

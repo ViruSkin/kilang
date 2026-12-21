@@ -1,0 +1,5 @@
+; kic-only
+(publish (defn f
+    :rgn (s) :in ((a (& s (arr u64))) (i u64)) :out (r u64) :eff () :total true
+    :body (get a i)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 3 (the u64 4)))) (f a 1)))))

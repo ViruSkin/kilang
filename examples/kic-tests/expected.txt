@@ -403,3 +403,5 @@
 77	dot-q4
 3	dot-q4-range
 42	split-big
+69	total
+0	os-bounds

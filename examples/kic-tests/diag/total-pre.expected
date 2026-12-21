@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-TOTAL
+            :severity error
+            :line 3
+            :column 71
+            :msg "a :total function calls this function where its :pre is not shown")))

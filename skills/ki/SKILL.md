@@ -1,0 +1,158 @@
+---
+name: ki
+description: Write, check, run and prove programs in Ki, a Lisp-style language for programs written by AI agents (.ki files, compiled by kic to Linux executables for x86-64, AArch64 and RISC-V). Use for any .ki file, for kic and kis, for reports such as E-TYPE-LITERAL or E-EFF-UNDECLARED, and for :pre, :post, :inv and :dec.
+license: Apache-2.0
+---
+
+# Writing Ki
+
+Ki is a Lisp with Rust's discipline: types, effects that a function declares, unique and shared borrows,
+regions for memory, and proofs that remove run-time checks. Every program is a file of `(publish ...)` forms with
+a `main`. `SPEC.md` section 0 is the quick reference: read it once, and search the rest of `SPEC.md` by
+heading rather than reading it whole. This page adds what you would otherwise learn from failed builds.
+
+## The loop
+
+1. Write the file. Each definition is `(publish (defn ...))`, defined before it is used.
+2. `kic check prog.ki` prints nothing and exits with 0 when every definition checks with no warning. Otherwise it
+   prints `(rejected :diags ((diag :code E-... :line L :column C :msg ...)))` or `(report ...)` for warnings.
+   Fix the first error and check again, since later errors may follow from it.
+3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
+4. `kic x86_64 prog.ki out` (or `arm64`, `riscv64`) writes an executable. No other tool is needed.
+5. Where you are unsure what a name or a node is, `kic check prog.ki LINE COL` prints what is in scope there and
+   the type of the node.
+
+`(import NAME)` finds `lib/NAME.ki` next to the program or above it, then `NAME.ki` in the directories of
+`KI_LIB` (installed: `~/.local/lib/ki`). If an import is missing (`E-IMPORT-MISSING`), set `KI_LIB`.
+
+Never make a report go away by changing what the function promises: do not add `admit`, drop a `:post`, or
+declare effects the code does not have. If you cannot meet a contract, say which goal is open and why.
+
+## A whole program
+
+```lisp
+; sum.ki: the sum of the squares of 0..n-1, n from the first argument
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)))
+
+(publish (defn arg-u64 :in ((i u64)) :out (v u64) :eff (io div)
+  :body (loop ((j (the u64 0)) (v (the u64 0)))
+          (let ((c (os-arg i j)))
+            (if (or (< c 48) (> c 57)) v (recur (+ j 1) (+ (* v 10) (cast u64 (- c 48)))))))))
+
+(publish (defn fill :rgn (q) :in ((a (&! q (arr u64)))) :out (u unit) :eff ()
+  :body (loop ((i (the u64 0))) :dec ((- (len a) i))
+          (if (>= i (len a)) () (do (set-at a i (* i i)) (recur (+ i 1)))))))
+
+(publish (defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (s u64) :eff ()
+  :body (loop ((i (the u64 0)) (s (the u64 0))) :dec ((- (len a) i))
+          (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))))
+
+(publish (defn main :in () :out (code u64) :eff (io div heap (err oom))
+  :body (let ((n (if (> (os-argc) 1) (arg-u64 1) 10)))
+          (region g
+            (let ((a (new-arr g n (the u64 0))))
+              (do (borrow! a w (fill w))
+                  (let ((s (borrow a r (sum r))))
+                    (do (print-u64 s) 0))))))))
+```
+
+`kic run sum.ki 5` prints `30`. The library has an output buffer, number formatting, JSON, HTTP and more
+(`lib/README.md`); use it instead of writing these again.
+
+## Rules that cause most rejections
+
+- **Fixed shape.** `(defn NAME :rgn (r...) :gen ((a val)...) :in ((x T)...) :out (r T) :eff (...) :pre p :post q :dec (m) :body e)`:
+  the fields in this order, the optional ones left out. `:in ()` and `:eff ()` are written even when empty.
+  At most 8 parameters. A bare `(defn ...)` without `publish` is "unknown operation defn".
+- **No forward references.** A function is defined before every call to it; there is no mutual recursion.
+- **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
+  `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
+  need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.
+- **No unary minus**: `(- 0 a)`. Negative literals are written `-4`.
+- **`if` always has an else.** In `(do e1 ... en)` every value but the last is `unit`.
+- **Effects are exact.** `E-EFF-UNDECLARED` names the one to add. `W-EFF-UNUSED` means one is declared that
+  never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
+  not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
+  need `heap` and `(err oom)`. Each extern's declaration names its effect: files and sockets (`os-open`,
+  `os-read`, `os-write`, ...) are `fs`; `print-*`, `os-arg`, `os-argc`, `os-clock`, `os-put` are `io`.
+- **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
+  Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
+  lends it for the call). A function that takes one declares the region: `:rgn (q) :in ((a (& q (arr T))))`.
+- **Struct fields only through a borrow**: `(borrow p b (deref (. b x)))` reads, `(borrow! p b (set! (. b x) 1))`
+  writes. `(. p x)` on a value is an error. Values of a struct are taken apart with `match`.
+- **Enums**: `(deftype shape :body (enum (circle u64) (rect u64 u64) (empty)))`; build `(shape.circle 5)`,
+  nullary without parentheses `shape.empty`; `match` lists every variant or has `_`.
+- **No closures.** A function value is the name of a top-level function, with type `(-> (T...) R (effects...))`.
+  There are no type classes: pass the comparison or the addition as a function.
+- **Names share one space.** Words of the language (`dot`, `split`, `par`, type names such as `u8`) cannot name a
+  variable; a module's definitions carry its name in front (`buf-put` in `buf`). Pick another name on a
+  "reserved" or shadowing error.
+- **Strings** are `(& r str)`, read byte by byte with `get`. A literal has no `\u` escape: write the UTF-8 itself.
+- **Externs** are declared with `publish` in the file (or module) that uses them; the list is in `SPEC.md`
+  section 0, "Running". A failed system call returns a value above `i64::MAX`.
+- **Standard input** is descriptor 0: `(os-read 0 buf at n)` into a `(&! g (arr u8))`, in a loop until it
+  returns 0 (the end) or a value above `i64::MAX` (an error). `lib/vec.ki` has `bvec-read` for a whole file, and
+  `lib/buf.ki` an output buffer for many small writes.
+- **Several results**: return a struct, `(deftype pair :body (struct (a u64) (b u64)))`, built `(pair x y)` and
+  taken apart with `(match p ((pair x y) ...))`; or let the function fill an `&!` array of counters.
+
+## When a program stops
+
+Overflow in `+ - *`, division by zero, an index out of an array, a `cast` that does not fit: the program stops
+with exit code 3 and writes `ki: stopped (exit 3) at line N` (the line of the form) to standard error.
+`ki: out of memory (exit 3) at line N` means the memory for struct values or `box` ran out. An error that `main`
+raises and does not catch exits with 1. Use `+%`, `-%`, `*%` and `cast%` where wrapping is meant.
+
+To promise that a function never stops, write `:total true` after `:eff`. kic then refuses it (`E-TOTAL`, with the
+line) until every check in it is proved, and it may only call `:total` functions, each where its `:pre` is proved;
+no calls through function values, no `div`. Running out of memory is still allowed. Bound the parts of a sum:
+`(mod x 1000)`, an `if` on the value, `:pre`, or `:post` of a call whose result is bound with `let`.
+
+## Errors as values
+
+An error is a value of a declared type, raised with `raise` and declared as `(err T)` in `:eff`; `try` with
+`catch` removes the effect. Running out of memory in a region is the error `oom`. A branch of `par`, the body of
+`split` and of `slice` cannot raise: catch inside them.
+
+## Proofs (optional)
+
+A program needs no proofs: whatever is not proved stays a run-time check. Proofs remove checks and make
+promises: `:pre` (callers prove it), `:post` (the function proves it, callers get it), `:dec` (a measure that
+decreases at each `recur`), and `:inv` on a loop (holds at every iteration). Inside, `(assert p)` proves a step
+and keeps it as a fact; `(use lemma a...)`, `(unfold (f a...))`, `(admit p)` (an effect: a hole you must not
+leave) are in `SPEC.md` section 6.
+
+- `kic check prog.ki prove` prints the proof of the last definition: `(proof :obligations N :proved M :checks C
+  :left-out L)`, where `left-out` counts the checks removed because they were proved.
+- `kic check prog.ki trust` lists what the program takes on trust: each `admit` and `device`, with its line. Show
+  it to whoever relies on the program; avoid `admit` where a `:pre`, an `if` or an `:inv` can prove the same
+  (docs/trust.md).
+- The solver is linear arithmetic with equality. A product of two unknowns is mostly opaque: for a matrix row
+  keep the start of the row `ro`, add the row length to it each time, and check once that the row fits,
+  `(<= (+ ro n) (len a))`; then `(get a (+ ro j))` with `j < n` needs no check.
+- A loop counter's bound is not known inside the loop unless the loop's test or an `:inv` says it.
+- A value behind `&!` is unknown at every read; floats are opaque.
+
+## Speed
+
+- `kic` keeps every variable on the stack and checks every index it cannot prove. For hot loops, prove the
+  bounds (above), and prefer the built-in vector forms: `(dot a b)` over `f32` or `i8`, `(dot a i b j n)` over
+  parts, and `(dot a i sa si b j sb sj n)` for Q8_0 (`a` of `i8`) and Q4_0 (`a` of `u8`) blocks of 32 with scales.
+- Threads: `(par a b)` runs both branches together (each `unit`, no memory taken, no errors raised). To give the
+  two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied.
+- `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
+  without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
+
+## Where to look
+
+| Need | Where |
+|---|---|
+| syntax, types, effects, arrays, errors | `SPEC.md` section 0 |
+| every report code and its fix | `SPEC.md` sections 3, 4, 8 and the `:fixes` in the report |
+| proofs, lemmas, `forall`/`exists` | `SPEC.md` section 6, example 10.1 |
+| what `kic` can and cannot do, its limits | `docs/kic.md` |
+| the store of definitions, edits by address | `docs/kis.md`, `SPEC.md` sections 2 and 8 |
+| modules | `lib/README.md`, and the top of each `lib/NAME.ki` |
+| whole programs | `examples/echo.ki`, `examples/kj.ki`, `examples/serve.ki`, `examples/llm-serve.ki` |

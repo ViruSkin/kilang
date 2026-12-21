@@ -1,0 +1,8 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-FIELD
+            :severity error
+            :line 2
+            :column 66
+            :msg "field :total is duplicated or out of order"
+            :expected (:doc :rgn :gen :in :out :eff :pre :post :dec :body))))

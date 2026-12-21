@@ -116,7 +116,11 @@ SZ: movz x5, #0
 13: sub x0, x14, #8
     b 8f
 9:  mov x0, #3
+.ifdef BARE
     mov x8, #94
+.else
+    mov x8, #93
+.endif
     svc #0
 8:
 ## a2.s
@@ -189,7 +193,11 @@ SZ: movz x5, #0
     b 12b
 13: b 8f
 9:  mov x0, #3
+.ifdef BARE
     mov x8, #94
+.else
+    mov x8, #93
+.endif
     svc #0
 8:  ldr x28, [x6, #-16]
     ldr x0, [sp], #16
@@ -316,7 +324,11 @@ SZ: addi a5, zero, 0
 13: addi a0, t5, -8
     j 8f
 9:  li a0, 3
+.ifdef BARE
     li a7, 94
+.else
+    li a7, 93
+.endif
     ecall
 8:
 ## r2.s
@@ -399,7 +411,11 @@ SZ: addi a5, zero, 0
     j 12b
 13: j 8f
 9:  li a0, 3
+.ifdef BARE
     li a7, 94
+.else
+    li a7, 93
+.endif
     ecall
 8:  ld s11, -16(a6)
     ld a0, 0(sp)
@@ -495,7 +511,7 @@ SZ: addi a5, zero, 0
     lea rax, [r12-8]
     jmp 8f
 9:  mov edi, 3
-    mov eax, 231
+    mov eax, 60
     syscall
 8:
 ## x2.s
@@ -559,7 +575,7 @@ SZ: addi a5, zero, 0
     rep movsb
     jmp 8f
 9:  mov edi, 3
-    mov eax, 231
+    mov eax, 60
     syscall
 8:  mov r15, [r12-24]
     mov rax, [rsp]
