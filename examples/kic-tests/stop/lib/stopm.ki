@@ -1,0 +1,4 @@
+; a module for kic-tests/stop/module.ki: it reads past its array
+(publish (defn stopm-get :rgn (r) :in ((a (& r (arr u64))) (i u64)) :out (x u64) :eff ()
+  :body
+    (get a i)))

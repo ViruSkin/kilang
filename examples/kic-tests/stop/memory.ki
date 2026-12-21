@@ -1,0 +1,5 @@
+; values of box take the memory they have (32 MiB with the values of structs): then the program stops so
+(publish (defn main :in () :out (code u64) :eff (heap div)
+  :body (loop ((i (the u64 0)) (s (the u64 0)))
+    (if (>= i 10000000) s
+      (let ((b (box i))) (recur (+ i 1) (+ s (unbox b))))))))

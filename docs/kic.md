@@ -47,6 +47,14 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   an open file (`os-size fd`: `fstat`, 2^64 - 1 if `fd` is not open; kic only), so that `map-file` can take all of it; the last six not
   with no operating system. A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
   SPEC §0, Arrays).
+- **A stop says where:** a program that stops (an overflow, an index out of bounds, a division by zero, a cast out of
+  range, `oom` it does not handle, memory for struct and enum values used up) writes to the error stream
+  `ki: stopped (exit 3) at line N` (or `ki: out of memory (exit 3) at line N`), and ` of a module` after it when the line is
+  in a module's file, and ends with exit code 3. The line is that of the innermost form being compiled where the check
+  is, counted as the reports of errors count it (in the source as written, before macros). How: each check ends in a
+  trap (`brk` / `ebreak` / `int3`) with the line in a register (`emit4`, `xa`, `xstop-raw`), and the start-up
+  (`stop-init`, after it: `patch-main`) makes a handler of SIGTRAP that writes the message. Not with no operating
+  system: there a stop is the exit with 3 as before. The tests are `examples/kic-tests/stop/`.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
@@ -164,6 +172,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 - `examples/kic-tests/*.ki` — programs that must build and run; the exit code is in `expected.txt`.
 - `examples/kic-tests/diag/*.ki` — programs that must be refused; the report is in `*.expected`.
 - `examples/kic-tests/lib/` — modules for the tests of `import`.
+- `examples/kic-tests/stop/*.ki` — programs that stop: the message on the error stream is in `*.expected`.
 - `node examples/kic-fuzz.mjs` — random programs and mutants of `kic.ki`: every mutant must be noticed by a
   test, and on every random program `kic` and the Rust implementation must agree.
 - `node examples/kic-spoil.mjs` — spoiled test programs: the two implementations must refuse them alike.
@@ -183,7 +192,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | parameters of a function | 8 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
-| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the copies of `split` |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the parts `r` of `split` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 
 Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
@@ -205,5 +214,5 @@ Both refuse the same programs with the same code, except:
   on differences and keeps those checks (`conformance/09-prove-products.ki`: Rust shows them, `kic` and `kis` do
   not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0), `(split a k l r body)` (`E-SPLIT`). The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them.

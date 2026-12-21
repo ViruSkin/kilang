@@ -90,10 +90,11 @@
 (publish (defn float-of-f16 :doc "The f32 that the half h (IEEE binary16) stands for." :in ((h u16)) :out (r f32) :eff ()
   :body
   (let ((u (cast u64 h)))
-    (let ((s (shl (shr u 15) 31)) (e (bit-and (shr u 10) 31)) (m (bit-and u 1023)))
-      (if (= e 31) (bits-f32 (cast u32 (bit-or s (bit-or 2139095040 (shl m 13)))))
-        (if (= e 0) (let ((v (* (cast f32 m) (bits-f32 (the u32 864026624))))) (bits-f32 (cast u32 (bit-or s (cast u64 (f32-bits v))))))
-          (bits-f32 (cast u32 (bit-or s (bit-or (shl (+ e 112) 23) (shl m 13)))))))))))
+    (let ((em (bit-and u 32767)) (s (shl (bit-and u 32768) 16)))
+      ; below the least normal half: m 2^-24, exact in an f32; infinity and not a number: the exponent all ones
+      (if (< em 1024) (bits-f32 (cast% u32 (bit-or s (cast u64 (f32-bits (* (cast f32 em) (bits-f32 (the u32 864026624))))))))
+        (if (>= em 31744) (bits-f32 (cast% u32 (bit-or s (bit-or 2139095040 (shl (bit-and em 1023) 13)))))
+          (bits-f32 (cast% u32 (bit-or s (+ (shl em 13) 939524096))))))))))
 (publish (defn float-to-f16 :doc "x as a half (IEEE binary16), rounded to the nearest (ties to even); too large: infinity." :in ((x f32)) :out (r u16) :eff ()
   :body
   (let ((b (cast u64 (f32-bits x))))
@@ -131,8 +132,12 @@
 (publish (defn float-take
   :doc "Fill d with the numbers kept in a from p, each in k bytes: k = 4 f32, k = 2 f16, k = 3 bf16 (2 bytes each). Past the end of a aborts."
   :rgn (s r) :in ((d (&! r (arr f32))) (a (& s (arr u8))) (p u64) (k u64)) :out (u unit) :eff ()
-  :body (loop ((i (the u64 0))) :dec ((- (len d) i))
-    (if (>= i (len d)) ()
-      (do
-        (set-at d i (if (= k 4) (float-f32-at a (+ p (* 4 i))) (if (= k 2) (float-f16-at a (+ p (* 2 i))) (float-bf16-at a (+ p (* 2 i))))))
-        (recur (+ i 1)))))))
+  :body
+  (if (= k 4)
+    (loop ((i (the u64 0))) :dec ((- (len d) i))
+      (if (>= i (len d)) () (do (set-at d i (float-f32-at a (+ p (* 4 i)))) (recur (+ i 1)))))
+    (loop ((i (the u64 0))) :dec ((- (len d) i))
+      (if (>= i (len d)) ()
+        (let ((q (+ p (* 2 i))))
+          (let ((h (cast% u16 (bit-or (cast u64 (get a q)) (shl (cast u64 (get a (+ q 1))) 8)))))
+            (do (set-at d i (if (= k 2) (float-of-f16 h) (float-of-bf16 h))) (recur (+ i 1))))))))))

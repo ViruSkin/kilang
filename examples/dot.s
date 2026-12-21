@@ -1,5 +1,5 @@
-# The code that kic emits for dot over i8 and for (dot a i b j n) (dot-i8, dot-args5 in kic.ki).
-# Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,+m,-c,-relax, and GNU as for x86-64.
+# The code that kic emits for dot over i8, for (dot a i b j n) and for (dot a i sa si b j sb sj n) over i8 and u8 (dot-i8, dot-args5, dot-q8, dot-q4 in kic.ki).
+# Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,+m,+f,-c,-relax, and GNU as for x86-64.
 ## a_p5.s
 .text
     ldr x3, [sp], #16
@@ -379,6 +379,285 @@
     mulss xmm3, xmm5
     addss xmm7, xmm3
     add rdi, 32
+    add r12, 32
+    add rdx, 4
+    add r10, 4
+    dec rsi
+    jmp 2b
+3:  movd eax, xmm7
+## a_q4.s
+.text
+    mov x4, x0
+    ldr x9, [sp], #16
+    ldr x10, [sp], #16
+    ldr x11, [sp], #16
+    ldr x12, [sp], #16
+    ldr x13, [sp], #16
+    ldr x14, [sp], #16
+    ldr x15, [sp], #16
+    ldr x1, [sp], #16
+    tst x4, #31
+    b.ne 9f
+    tst x15, #1
+    b.ne 9f
+    lsr x5, x4, #5
+    lsr x16, x15, #1
+    ldr x6, [x1]
+    cmp x16, x6
+    b.hi 9f
+    sub x6, x6, x16
+    cmp x6, x4, lsr #1
+    b.lo 9f
+    ldr x6, [x12]
+    cmp x4, x6
+    b.hi 9f
+    sub x6, x6, x4
+    cmp x11, x6
+    b.hi 9f
+    ldr x6, [x14]
+    cmp x5, x6
+    b.hi 9f
+    sub x6, x6, x5
+    cmp x13, x6
+    b.hi 9f
+    ldr x6, [x10]
+    cmp x5, x6
+    b.hi 9f
+    sub x6, x6, x5
+    cmp x9, x6
+    b.ls 1f
+9:  mov x0, #3
+    mov x8, #94
+    svc #0
+1:  add x2, x1, #8
+    add x2, x2, x16
+    add x3, x12, #8
+    add x3, x3, x11
+    add x14, x14, #8
+    add x14, x14, x13, lsl #2
+    add x10, x10, #8
+    add x10, x10, x9, lsl #2
+    fmov s7, wzr
+2:  cbz x5, 3f
+    ldr q0, [x2], #16
+    ldp q2, q4, [x3], #32
+    movi v5.16b, #15
+    and v1.16b, v0.16b, v5.16b
+    ushr v0.16b, v0.16b, #4
+    movi v5.16b, #8
+    sub v1.16b, v1.16b, v5.16b
+    sub v0.16b, v0.16b, v5.16b
+    smull v5.8h, v1.8b, v2.8b
+    smull2 v6.8h, v1.16b, v2.16b
+    saddlp v3.4s, v5.8h
+    sadalp v3.4s, v6.8h
+    smull v5.8h, v0.8b, v4.8b
+    smull2 v6.8h, v0.16b, v4.16b
+    sadalp v3.4s, v5.8h
+    sadalp v3.4s, v6.8h
+    addv s3, v3.4s
+    scvtf s3, s3
+    ldr s5, [x14], #4
+    ldr s6, [x10], #4
+    fmul s5, s5, s6
+    fmul s3, s5, s3
+    fadd s7, s7, s3
+    sub x5, x5, #1
+    b 2b
+3:  fmov w0, s7
+## r_q4.s
+.option norelax
+.text
+    mv a4, a0
+    ld t0, 0(sp)
+    ld t1, 16(sp)
+    ld t2, 32(sp)
+    ld t3, 48(sp)
+    ld t4, 64(sp)
+    ld t5, 80(sp)
+    ld t6, 96(sp)
+    ld a1, 112(sp)
+    addi sp, sp, 128
+    andi a5, a4, 31
+    bnez a5, 9f
+    andi a5, t6, 1
+    bnez a5, 9f
+    srli a5, a4, 5
+    srli t6, t6, 1
+    ld a6, 0(a1)
+    bltu a6, t6, 9f
+    sub a6, a6, t6
+    srli a7, a4, 1
+    bltu a6, a7, 9f
+    ld a6, 0(t3)
+    bltu a6, a4, 9f
+    sub a6, a6, a4
+    bltu a6, t2, 9f
+    ld a6, 0(t5)
+    bltu a6, a5, 9f
+    sub a6, a6, a5
+    bltu a6, t4, 9f
+    ld a6, 0(t1)
+    bltu a6, a5, 9f
+    sub a6, a6, a5
+    bgeu a6, t0, 1f
+9:  li a0, 3
+    li a7, 94
+    ecall
+1:  addi a2, a1, 8
+    add a2, a2, t6
+    addi a3, t3, 8
+    add a3, a3, t2
+    slli t4, t4, 2
+    addi t5, t5, 8
+    add t5, t5, t4
+    slli t0, t0, 2
+    addi t1, t1, 8
+    add t1, t1, t0
+    fmv.w.x ft3, zero
+2:  beqz a5, 3f
+    li a6, 16
+    li a0, 0
+4:  lbu a7, 0(a2)
+    andi t0, a7, 15
+    addi t0, t0, -8
+    lb t2, 0(a3)
+    mul t0, t0, t2
+    addw a0, a0, t0
+    srli a7, a7, 4
+    addi a7, a7, -8
+    lb t2, 16(a3)
+    mul a7, a7, t2
+    addw a0, a0, a7
+    addi a2, a2, 1
+    addi a3, a3, 1
+    addi a6, a6, -1
+    bnez a6, 4b
+    addi a3, a3, 16
+    fcvt.s.w ft0, a0
+    flw ft1, 0(t5)
+    flw ft2, 0(t1)
+    fmul.s ft1, ft1, ft2
+    fmul.s ft0, ft1, ft0
+    fadd.s ft3, ft3, ft0
+    addi t5, t5, 4
+    addi t1, t1, 4
+    addi a5, a5, -1
+    j 2b
+3:  fmv.x.w a0, ft3
+    slli a0, a0, 32
+    srli a0, a0, 32
+## x_q4.s
+.intel_syntax noprefix
+.text
+    mov r8, rax
+    mov r9, [rsp]
+    mov r10, [rsp+16]
+    mov r11, [rsp+32]
+    mov r12, [rsp+48]
+    mov rcx, [rsp+64]
+    mov rdx, [rsp+80]
+    mov rbx, [rsp+96]
+    mov rdi, [rsp+112]
+    add rsp, 128
+    test r8, 31
+    jnz 9f
+    test rbx, 1
+    jnz 9f
+    mov rsi, r8
+    shr rsi, 5
+    shr rbx, 1
+    mov rax, [rdi]
+    cmp rbx, rax
+    ja 9f
+    sub rax, rbx
+    add rax, rax
+    cmp r8, rax
+    ja 9f
+    mov rax, [r12]
+    cmp r8, rax
+    ja 9f
+    sub rax, r8
+    cmp r11, rax
+    ja 9f
+    mov rax, [rdx]
+    cmp rsi, rax
+    ja 9f
+    sub rax, rsi
+    cmp rcx, rax
+    ja 9f
+    mov rax, [r10]
+    cmp rsi, rax
+    ja 9f
+    sub rax, rsi
+    cmp r9, rax
+    jbe 1f
+9:  mov edi, 3
+    mov eax, 231
+    syscall
+1:  lea rdi, [rdi+rbx+8]
+    lea r12, [r12+r11+8]
+    lea rdx, [rdx+rcx*4+8]
+    lea r10, [r10+r9*4+8]
+    xorps xmm7, xmm7
+    mov eax, 0x0f0f0f0f
+    movd xmm8, eax
+    pshufd xmm8, xmm8, 0
+    mov eax, 0x08080808
+    movd xmm9, eax
+    pshufd xmm9, xmm9, 0
+2:  test rsi, rsi
+    jz 3f
+    pxor xmm3, xmm3
+    movdqu xmm0, [rdi]
+    movdqa xmm10, xmm0
+    psrlw xmm10, 4
+    pand xmm10, xmm8
+    psubb xmm10, xmm9
+    pand xmm0, xmm8
+    psubb xmm0, xmm9
+    movdqu xmm1, [r12]
+    movdqa xmm2, xmm0
+    punpcklbw xmm2, xmm2
+    psraw xmm2, 8
+    movdqa xmm4, xmm1
+    punpcklbw xmm4, xmm4
+    psraw xmm4, 8
+    pmaddwd xmm2, xmm4
+    paddd xmm3, xmm2
+    punpckhbw xmm0, xmm0
+    psraw xmm0, 8
+    punpckhbw xmm1, xmm1
+    psraw xmm1, 8
+    pmaddwd xmm0, xmm1
+    paddd xmm3, xmm0
+    movdqa xmm0, xmm10
+    movdqu xmm1, [r12+16]
+    movdqa xmm2, xmm0
+    punpcklbw xmm2, xmm2
+    psraw xmm2, 8
+    movdqa xmm4, xmm1
+    punpcklbw xmm4, xmm4
+    psraw xmm4, 8
+    pmaddwd xmm2, xmm4
+    paddd xmm3, xmm2
+    punpckhbw xmm0, xmm0
+    psraw xmm0, 8
+    punpckhbw xmm1, xmm1
+    psraw xmm1, 8
+    pmaddwd xmm0, xmm1
+    paddd xmm3, xmm0
+    pshufd xmm0, xmm3, 0x4e
+    paddd xmm3, xmm0
+    pshufd xmm0, xmm3, 0xb1
+    paddd xmm3, xmm0
+    cvtdq2ps xmm3, xmm3
+    movss xmm5, [rdx]
+    movss xmm6, [r10]
+    mulss xmm5, xmm6
+    mulss xmm3, xmm5
+    addss xmm7, xmm3
+    add rdi, 16
     add r12, 32
     add rdx, 4
     add r10, 4

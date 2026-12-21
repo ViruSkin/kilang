@@ -1,0 +1,3 @@
+; (dot a i b j n) takes arrays of f32 or of i8: an array of u8 is taken only by (dot a i sa si b j sb sj n), as Q4_0
+(publish (defn f :rgn (r q) :in ((a (& r (arr u8))) (b (& q (arr i8)))) :out (x i32) :eff (div)
+  :body (dot a 0 b 0 32)))

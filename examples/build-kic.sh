@@ -133,6 +133,16 @@ echo "reports of errors: $said as expected, $unsaid not"
 [ "$unsaid" = 0 ]
 
 # asserts: which follow, and what is said of those that do not
+# a stop of the program (an index out of bounds, an overflow, memory) says its line on the error stream
+res=$(for f in examples/kic-tests/stop/*.ki; do for c in $compilers; do echo "$c $f"; done; done |
+  par 2 'c=${1%%:*}; t=${1#*:}; b=$out/t/stop-$c-$(basename "$2" .ki)
+    KI_LIB=examples/kic-tests/stop/lib "$out/$c" $t "$2" "$b" >/dev/null 2>&1; msg=$("$b" 2>&1 >/dev/null); got=$?
+    if [ "$got" = 3 ] && [ "$msg" = "$(cat "${2%.ki}.expected")" ]; then echo said; else echo "STOP ($out/$c $t): $2 => $got $msg"; fi')
+said=$(echo "$res" | grep -c '^said$' || true); unsaid=$(echo "$res" | grep -c '^STOP (' || true)
+echo "$res" | grep -v '^said$' || true
+echo "stops of programs: $said as expected, $unsaid not"
+[ "$unsaid" = 0 ]
+
 res=$(for f in examples/kic-tests/prove/*.ki; do for c in $compilers; do echo "$c $f"; done; done |
   par 2 'c=${1%%:*}; t=${1#*:}; msg=$("$out/$c" $t "$2" "$out/t/prove-$c-$(basename "$2")" prove 2>&1); got=$?
     if [ "$got" = 0 ] && [ "$msg" = "$(cat "${2%.ki}.expected")" ]; then echo said; else echo "PROVE ($out/$c $t): $2 => $got $msg"; fi')

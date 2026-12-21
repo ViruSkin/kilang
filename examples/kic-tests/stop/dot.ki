@@ -1,0 +1,6 @@
+; (dot a i sa si b j sb sj n) beyond its arrays stops the program from the code of dot itself (written out apart)
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 31 (the u8 1))) (b (new-arr g 64 (the i8 2))) (sa (new-arr g 2 (the f32 1.0))) (sb (new-arr g 2 (the f32 1.0))))
+    (borrow a aq (borrow b bq (borrow sa saq (borrow sb sbq
+      (cast% u64
+        (dot aq 0 saq 0 bq 0 sbq 0 64))))))))))

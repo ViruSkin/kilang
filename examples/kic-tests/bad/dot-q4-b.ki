@@ -1,0 +1,3 @@
+; (dot a i sa si b j sb sj n) with a of u8 (Q4_0) takes b of i8: here b is of u8 too
+(publish (defn f :rgn (r q s t) :in ((a (& r (arr u8))) (sa (& s (arr f32))) (b (& q (arr u8))) (sb (& t (arr f32)))) :out (x f32) :eff (div)
+  :body (dot a 0 sa 0 b 0 sb 0 32)))

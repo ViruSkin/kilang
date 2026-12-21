@@ -1,0 +1,5 @@
+; an index out of the bounds of an array stops the program: the error stream says the line of the form
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 4 (the u64 7))))
+    (borrow a q
+      (get q 9))))))

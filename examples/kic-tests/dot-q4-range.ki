@@ -1,0 +1,5 @@
+; (dot a i sa si b j sb sj n) with a of u8 (Q4_0) stops the program (3) when i is odd, n is not a multiple of 32, or
+; the bytes, the elements or the scales are not all within their arrays: here 2 blocks from 0 need 32 bytes of a, it has 31
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 31 (the u8 1))) (b (new-arr g 64 (the i8 2))) (sa (new-arr g 2 (the f32 1.0))) (sb (new-arr g 2 (the f32 1.0))))
+    (borrow a aq (borrow b bq (borrow sa saq (borrow sb sbq (cast% u64 (dot aq 0 saq 0 bq 0 sbq 0 64))))))))))

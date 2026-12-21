@@ -1,0 +1,7 @@
+; a stop in a branch of par, in a thread of its own, stops the whole program
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((a (new-arr g 4 (the u64 7))) (b (new-arr g 4 (the u64 7))))
+    (do
+      (par (borrow! a q (set-at q 1 2))
+           (borrow! b q (set-at q 7 2)))
+      0)))))

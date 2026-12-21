@@ -60,7 +60,9 @@ ki check hello.ki             # only check; errors and warnings go to stderr
 ~~~
 
 A refused definition stops `ki run`/`ki build` with its report (exit code 1); warnings are shown and do
-not stop. An abort exits with code 3, an error that `main` raises with code 1.
+not stop. An abort exits with code 3, an error that `main` raises with code 1. A program built by `kic` says on the
+error stream where it aborted: `ki: stopped (exit 3) at line N` (the line of the innermost form, as reports count lines;
+` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N`.
 
 **Input and output** go through these external functions; declare the ones the program uses (with
 `publish`, as above). Failure is a result above `i64::MAX`.
@@ -299,7 +301,10 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `sa` (from `sa[si]`) and in `sb` (from `sb[sj]`), as weights and input quantized as Q8_0 are: from `acc = 0`, for each
   block `k` in order, `acc = acc + (sa[si + k] * sb[sj + k]) * s`, `s` the exact sum of the 32 products of the block (as an
   `f32`: it is below 2^24); the `f32` `acc`. `n` must be a multiple of 32 and the `n` elements and `n / 32` scales lie
-  within their arrays (else an abort). Over `i8`, with five and with nine operands only in `kic` (the Rust
+  within their arrays (else an abort). When `a` is an array of `u8` it holds the weights of Q4_0, two in a byte: `i` (even)
+  and `n` count weights, block `k` is the 16 bytes from `a[i / 2 + 16 k]`, its weight `t` (`t < 16`) the low half of
+  byte `t` less 8, its weight `16 + t` the high half less 8; `b` is of `i8` and the rest is as above (the `n / 2` bytes
+  must lie within `a`). Over `i8` and `u8`, with five and with nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
@@ -311,7 +316,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
-  of 16 MiB and 1 GiB for the copies of `split`, pages given as they are touched): `a` goes to one that is free, which
+  of 16 MiB and 1 GiB for the parts `r` of `split`, pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
   thread is made for that `par` only. Not with no operating system (it stops with 3). In `kic` a `par` written
   inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function.
@@ -320,8 +325,10 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   two branches of a `par`: `(split y h y1 y2 (par (rows w x y1 0) (rows w x y2 h)))`. `k` beyond `(len a)` is an abort.
   `a` is not usable in `body` (`E-LIN-BORROWED`), the parts cannot get out (`E-RGN-ESCAPE`); `body` cannot raise errors
   nor take memory of a region outside it (`E-SPLIT`; a `region` inside it may), and `recur` cannot leave it. In `kic`
-  `l` is `a` itself, its length `k` meanwhile, and `r` a copy of the rest (in the memory for arrays, given back when
-  `body` ends, where it is copied back): it costs as much as copying the `(len a) - k` elements twice. Only in `kic`.
+  `l` is `a` itself, its length `k` meanwhile, and `r` the rest, put in the memory for arrays (given back when `body`
+  ends): its whole pages, when they are 64 KiB or more, are moved there and back (`mremap`), so that only the bytes of
+  the two pages at its ends are copied, and a split costs a few microseconds whatever its size; a smaller `r` (or with
+  no `mremap`) is a copy, copied back at the end. Only in `kic`.
 - A table written out: `(arr-of i8 -127 -104 1 13)` is an array of type `(& static (arr i8))`, kept in the program and never
   changed (no `heap`, no region). Its elements are numbers (or `true`/`false` for `bool`) that fit the type; `f32` and
   `f64` take numbers with a point. A function gives it a name: `(defn grid :in () :out (t (& static (arr i8))) :eff () :body (arr-of i8 …))`.

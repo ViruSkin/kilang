@@ -1,0 +1,5 @@
+; an overflow of + stops the program
+(publish (defn add :in ((a u64) (b u64)) :out (c u64) :eff ()
+  :body (+ a b)))
+(publish (defn main :in () :out (code u64) :eff ()
+  :body (add 18446744073709551615 (the u64 2))))

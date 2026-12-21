@@ -1,0 +1,5 @@
+; a stop in a function of a module: the line is of the module's file
+(import stopm)
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 4 (the u64 7))))
+    (borrow a q (stopm-get q 9))))))
