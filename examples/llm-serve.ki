@@ -1,0 +1,254 @@
+; llm-serve: an HTTP server with the API of OpenAI's chat completions, for a language model written in Ki. Clients
+; of that API (curl, the openai packages, chat interfaces) talk to it at http://127.0.0.1:PORT/v1.
+;   llm-serve [PORT [N]]      PORT 8080; N: stop after N requests (0: never)
+;
+;   POST /v1/chat/completions   {"messages": [{"role": ..., "content": ...}, ...], "max_tokens": n, "stream": bool,
+;                               "temperature": x, "top_p": x, "model": ...}; the content is a string or a list of
+;                               parts {"type": "text", "text": ...}; max_completion_tokens is taken for max_tokens.
+;                               The answer is one JSON object, or with "stream": true events (text/event-stream) of
+;                               chat.completion.chunk, a piece of the text each, and data: [DONE] at the end.
+;   GET /v1/models              the model; GET /health {"status":"ok"}; OPTIONS for browsers (CORS); else 404.
+;
+; The model is the three functions under "the model": model-name, model-start (the messages of a request: their
+; text decoded in mt, and in ms four numbers for each, where its role and its content lie in mt) and model-next
+; (the next piece of the answer, pushed onto out; false at the end). Here they are an echo of the last message,
+; word by word; a real model keeps its weights in main and its state for a request in gen.
+; One connection at a time, one request on it (Connection: close); a line for each request goes to the error
+; stream: the method, the target, the status, the pieces made.
+; Exit: 0 after N requests; 1 the port cannot be listened at; 2 the command line.
+; Build: kic x86_64 examples/llm-serve.ki llm-serve   (KI_LIB=lib, or the modules installed)
+(import net http json buf fmt bytes vec)
+
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+
+; ---- the model: an echo, to be replaced
+
+(publish (deftype gen :doc "The state of one answer: at..end what is left to say; ptok, ntok the tokens of the prompt and of the answer so far; temp, top-p as the request asks (an echo takes no notice of them)."
+  :body (struct (at u64) (end u64) (ptok u64) (ntok u64) (temp f64) (top-p f64))))
+
+(publish (defn model-name :doc "The name of the model, as /v1/models gives it." :in () :out (s (& static str)) :eff () :body "ki-echo"))
+
+(publish (defn model-start
+  :doc "Begin an answer to the messages: their text in mt, and in ms four numbers for each message (where its role begins and ends in mt, where its content begins and ends). The echo says the content of the last message again; its tokens are the words of the contents."
+  :rgn (s t) :in ((mt (& s bvec)) (ms (& t vec)) (temp f64) (top-p f64)) :out (g gen) :eff (div)
+  :body
+  (let ((n (/ (vec-len ms) 4)))
+    (let ((words (loop ((m (the u64 0)) (w (the u64 0)))
+                   (if (>= m n) w
+                     (recur (+ m 1)
+                       (loop ((i (vec-get ms (+ (* 4 m) 2))) (w w) (sp true))
+                         (if (>= i (vec-get ms (+ (* 4 m) 3))) w
+                           (let ((c (bvec-get mt i)))
+                             (if (bytes-is-space c) (recur (+ i 1) w true) (recur (+ i 1) (if sp (+ w 1) w) false))))))))))
+      (gen (vec-get ms (- (* 4 n) 2)) (vec-get ms (- (* 4 n) 1)) words 0 temp top-p)))))
+
+(publish (defn model-next
+  :doc "Push the next piece of the answer onto out (a word, with a space before it after the first); false if there is none: the answer is over."
+  :rgn (r s o) :in ((g (&! r gen)) (mt (& s bvec)) (out (&! o bvec))) :out (more bool) :eff (div (alloc o) (err oom))
+  :body
+  (let ((e (deref (. g end))))
+    (let ((p (loop ((i (deref (. g at)))) (if (and (< i e) (bytes-is-space (bvec-get mt i))) (recur (+ i 1)) i))))
+      (if (>= p e) false
+        (do
+          (if (> (deref (. g ntok)) 0) (bvec-push out 32) ())
+          (let ((q (loop ((i p)) (if (or (>= i e) (bytes-is-space (bvec-get mt i))) i (do (bvec-push out (bvec-get mt i)) (recur (+ i 1)))))))
+            (do (set! (. g at) q) (set! (. g ntok) (+ (deref (. g ntok)) 1)) true))))))))
+
+; ---- answers
+(publish (defn gen-ntok :doc "The tokens of the answer so far." :rgn (r) :in ((g (& r gen))) :out (n u64) :eff () :body (deref (. g ntok))))
+(publish (defn gen-ptok :doc "The tokens of the prompt." :rgn (r) :in ((g (& r gen))) :out (n u64) :eff () :body (deref (. g ptok))))
+
+(publish (defn cors :doc "The headers that let a page of any origin ask." :rgn (o) :in ((out (&! o buf))) :out (u unit) :eff (fs div)
+  :body (do (http-field out "Access-Control-Allow-Origin" "*")
+            (http-field out "Access-Control-Allow-Headers" "Content-Type, Authorization")
+            (http-field out "Access-Control-Allow-Methods" "GET, POST, OPTIONS"))))
+
+(publish (defn finish
+  :doc "Send an answer whose body (JSON) is in bo, not sent yet: the head into out with its length, then both. The status."
+  :rgn (o b) :in ((out (&! o buf)) (bo (&! b buf)) (code u64)) :out (st u64) :eff (fs div)
+  :body
+  (do
+    (http-start out code (if (= code 200) "OK" (if (= code 400) "Bad Request" (if (= code 404) "Not Found" (if (= code 413) "Content Too Large" "Method Not Allowed")))))
+    (http-field out "Content-Type" "application/json")
+    (http-field-num out "Content-Length" (borrow bo q (deref (. q n))))
+    (cors out)
+    (http-field out "Connection" "close")
+    (http-end-head out)
+    (buf-flush out)
+    (buf-flush bo)
+    code)))
+
+(publish (defn err-json
+  :doc "An error as OpenAI's API gives it: {\"error\": {\"message\": msg, \"type\": ...}} with the status code."
+  :rgn (o b m) :in ((out (&! o buf)) (bo (&! b buf)) (code u64) (msg (& m str))) :out (st u64) :eff (fs div)
+  :body (do (buf-str bo "{\"error\":{\"message\":") (json-put-str bo msg)
+            (buf-str bo ",\"type\":") (json-put-str bo (if (= code 404) "not_found_error" "invalid_request_error"))
+            (buf-str bo ",\"code\":null}}")
+            (finish out bo code))))
+
+(publish (defn put-model
+  :doc "The model a request names (the string at mv in a[..e), as it is written), or model-name."
+  :rgn (o r) :in ((out (&! o buf)) (a (& r (arr u8))) (mv u64) (e u64)) :out (u unit) :eff (fs div)
+  :body (if (and (!= mv (json-none)) (= (bytes-at a mv) 34) (!= (json-str-end a mv e) (json-none)))
+          (buf-bytes out a mv (json-str-end a mv e))
+          (json-put-str out (model-name)))))
+
+(publish (defn put-head
+  :doc "The beginning of an answer or of a piece of one: {\"id\":\"chatcmpl-ki-K\",\"object\":obj,\"created\":0,\"model\":...,\"choices\":[{\"index\":0,"
+  :rgn (o r t) :in ((out (&! o buf)) (k u64) (obj (& t str)) (a (& r (arr u8))) (mv u64) (e u64)) :out (u unit) :eff (fs div)
+  :body (do (buf-str out "{\"id\":\"chatcmpl-ki-") (fmt-u64 out k) (buf-str out "\",\"object\":\"") (buf-str out obj)
+            (buf-str out "\",\"created\":0,\"model\":") (put-model out a mv e) (buf-str out ",\"choices\":[{\"index\":0,"))))
+
+(publish (defn take-messages
+  :doc "The messages of the array at msgs in a[..e) into mt (their roles and contents decoded, one after the other) and ms (four numbers for each: where its role begins and ends in mt, where its content begins and ends). A content is a string, a list of parts whose text is taken, or null. Were they all well formed?"
+  :rgn (r h) :in ((a (& r (arr u8))) (msgs u64) (e u64) (mt (&! h bvec)) (ms (&! h vec))) :out (ok bool) :eff (div (alloc h) (err oom))
+  :body
+  (loop ((x (json-first a msgs e)) (ok true))
+    (if (or (= x (json-none)) (not ok)) ok
+      (let ((r0 (bvec-len mt)))
+        (let ((r1 (json-str a (json-key a x e "role") e mt)))
+          (let ((c0 (bvec-len mt)) (cv (json-key a x e "content")))
+            (let ((c1 (if (= cv (json-none)) 0
+                        (if (= (bytes-at a cv) 34) (json-str a cv e mt)
+                          (if (= (bytes-at a cv) 91)
+                            (loop ((y (json-first a cv e)))
+                              (if (= y (json-none)) 0
+                                (let ((tv (json-key a y e "text")))
+                                  (do (if (= tv (json-none)) () (let ((w (json-str a tv e mt))) ())) (recur (json-next a y e))))))
+                            (if (json-is a cv e "null") 0 (json-none)))))))
+              (do (vec-push ms r0) (vec-push ms c0) (vec-push ms c0) (vec-push ms (bvec-len mt))
+                  (recur (json-next a x e) (and (!= r1 (json-none)) (!= c1 (json-none)))))))))))))
+(publish (defn chat
+  :doc "Answer the request of chat completions whose body is a[p..e) (the k-th request): out for the head, bo for the body of an answer that is not streamed. Result: the status, and the pieces made times 1024."
+  :rgn (r o b) :in ((a (& r (arr u8))) (p u64) (e u64) (out (&! o buf)) (bo (&! b buf)) (k u64)) :out (st u64) :eff (fs div heap (err oom))
+  :body
+  (let ((msgs (json-key a p e "messages")))
+    (if (= (json-first a msgs e) (json-none)) (err-json out bo 400 "messages: a list of at least one message is wanted")
+      (region h
+        (let ((mt (new h (bvec (new-arr h 256 (the u8 0)) 0))) (ms (new h (vec (new-arr h 16 (the u64 0)) 0))))
+          (if (not (take-messages a msgs e mt ms)) (err-json out bo 400 "messages: each is {\"role\": a string, \"content\": a string or a list of parts}")
+            (let ((maxt (let ((m1 (json-u64 a (json-key a p e "max_tokens") e)))
+                          (if (!= m1 (json-none)) m1
+                            (let ((m2 (json-u64 a (json-key a p e "max_completion_tokens") e))) (if (!= m2 (json-none)) m2 256)))))
+                  (stream (json-true a (json-key a p e "stream") e))
+                  (mv (json-key a p e "model")))
+              (let ((g (new h (model-start mt ms (json-f64 a (json-key a p e "temperature") e 1.0) (json-f64 a (json-key a p e "top_p") e 1.0))))
+                    (piece (new h (bvec (new-arr h 256 (the u8 0)) 0))))
+                (if stream
+                  (do
+                    (http-start out 200 "OK")
+                    (http-field out "Content-Type" "text/event-stream")
+                    (http-field out "Cache-Control" "no-cache")
+                    (cors out)
+                    (http-field out "Connection" "close")
+                    (http-end-head out)
+                    (buf-str out "data: ") (put-head out k "chat.completion.chunk" a mv e)
+                    (buf-str out "\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}") (buf-put out 10) (buf-put out 10)
+                    (buf-flush out)
+                    (let ((fin (loop ()
+                                 (if (>= (gen-ntok g) maxt) "length"
+                                   (do (bvec-clear piece)
+                                       (if (model-next g mt piece)
+                                         (do (buf-str out "data: ") (put-head out k "chat.completion.chunk" a mv e)
+                                             (buf-str out "\"delta\":{\"content\":") (borrow piece q (json-put out (. q data) 0 (deref (. q n))))
+                                             (buf-str out "},\"finish_reason\":null}]}") (buf-put out 10) (buf-put out 10)
+                                             (buf-flush out)
+                                             (recur))
+                                         "stop"))))))
+                      (do (buf-str out "data: ") (put-head out k "chat.completion.chunk" a mv e)
+                          (buf-str out "\"delta\":{},\"finish_reason\":") (json-put-str out fin) (buf-str out "}]}") (buf-put out 10) (buf-put out 10)
+                          (buf-str out "data: [DONE]") (buf-put out 10) (buf-put out 10)
+                          (buf-flush out)
+                          (+ 200 (* 1024 (gen-ntok g))))))
+                  ; the whole answer, then one object; at most 512 KiB of text
+                  (let ((fin (loop ()
+                               (if (>= (gen-ntok g) maxt) "length"
+                                 (if (> (bvec-len piece) 524288) "length"
+                                   (if (model-next g mt piece) (recur) "stop"))))))
+                    (do
+                      (put-head bo k "chat.completion" a mv e)
+                      (buf-str bo "\"message\":{\"role\":\"assistant\",\"content\":") (borrow piece q (json-put bo (. q data) 0 (deref (. q n))))
+                      (buf-str bo "},\"finish_reason\":") (json-put-str bo fin)
+                      (buf-str bo "}],\"usage\":{\"prompt_tokens\":") (fmt-u64 bo (gen-ptok g))
+                      (buf-str bo ",\"completion_tokens\":") (fmt-u64 bo (gen-ntok g))
+                      (buf-str bo ",\"total_tokens\":") (fmt-u64 bo (+ (gen-ptok g) (gen-ntok g)))
+                      (buf-str bo "}}")
+                      (+ (finish out bo 200) (* 1024 (gen-ntok g)))))))))))))))
+(publish (defn respond
+  :doc "Answer the request in a[0..n), its head a[0..hd) (0: it did not come whole), the k-th. Result: the status, and the pieces made times 1024."
+  :rgn (r o b) :in ((a (& r (arr u8))) (hd u64) (n u64) (out (&! o buf)) (bo (&! b buf)) (k u64)) :out (st u64) :eff (fs div heap (err oom))
+  :body
+  (if (= hd 0) (err-json out bo 400 "the head of the request did not come whole")
+    (let ((me (http-method-end a hd)))
+      (let ((tp (+ me 1)))
+        (let ((te (http-target-end a tp hd)))
+          (let ((pe (let ((q (bytes-find a tp te 63))) q)))
+            (if (bytes-eq-str a 0 me "OPTIONS")
+              (do (http-start out 204 "No Content") (cors out) (http-field out "Content-Length" "0") (http-field out "Connection" "close") (http-end-head out) (buf-flush out) 204)
+              (if (bytes-eq-str a tp pe "/health")
+                (do (buf-str bo "{\"status\":\"ok\"}") (finish out bo 200))
+                (if (bytes-eq-str a tp pe "/v1/models")
+                  (if (not (bytes-eq-str a 0 me "GET")) (err-json out bo 405 "GET /v1/models")
+                    (do (buf-str bo "{\"object\":\"list\",\"data\":[{\"id\":") (json-put-str bo (model-name))
+                        (buf-str bo ",\"object\":\"model\",\"created\":0,\"owned_by\":\"ki\"}]}") (finish out bo 200)))
+                  (if (bytes-eq-str a tp pe "/v1/chat/completions")
+                    (if (not (bytes-eq-str a 0 me "POST")) (err-json out bo 405 "POST /v1/chat/completions")
+                      (chat a hd n out bo k))
+                    (err-json out bo 404 "no such path: /v1/chat/completions, /v1/models and /health are here"))))))))))))
+
+(publish (defn serve-one
+  :doc "Take the next connection on s and answer one request on it (the k-th); a line about it into eb."
+  :rgn (e) :in ((s u64) (k u64) (eb (&! e buf))) :out (u unit) :eff (fs div heap (err oom))
+  :body
+  (let ((c (try (net-accept s) (catch (x net-fail) (the u64 18446744073709551615)))))
+    (if (= c 18446744073709551615) (do (buf-str eb "llm-serve: no connection") (buf-put eb 10) (buf-flush eb))
+      (do
+        (region h
+          (let ((rb (new h (bvec (new-arr h 8192 (the u8 0)) 0))) (out (new h (buf (new-arr h 4096 (the u8 0)) 0 c)))
+                (bo (new h (buf (new-arr h 1048576 (the u8 0)) 0 c))))
+            (let ((hd (http-read c rb 65536)))
+              (let ((cl (if (= hd 0) 0 (borrow rb q (http-length (. q data) hd)))))
+                ; a client that waits to be told to send the body (Expect: 100-continue) is told
+                (let ((st (do
+                            (if (and (> cl 0) (<= cl 4194304) (borrow rb q (!= (http-header (. q data) hd "expect") 0)))
+                              (do (buf-str out "HTTP/1.1 100 Continue") (buf-put out 13) (buf-put out 10) (buf-put out 13) (buf-put out 10) (buf-flush out))
+                              ())
+                            (if (> cl 4194304)
+                            (err-json out bo 413 "the body is larger than 4 MiB")
+                            (if (and (> cl 0) (not (http-read-body c rb hd cl)))
+                              (err-json out bo 400 "the body did not come whole")
+                              (borrow rb q (respond (. q data) hd (+ hd cl) out bo k)))))))
+                  (borrow rb q
+                    (let ((a (. q data)))
+                      (let ((me (if (= hd 0) 0 (http-method-end a hd))))
+                        (let ((te (if (= hd 0) 0 (http-target-end a (+ me 1) hd))))
+                          (do
+                            (buf-bytes eb a 0 me) (buf-put eb 32)
+                            (if (> te me) (buf-bytes eb a (+ me 1) te) ()) (buf-put eb 32)
+                            (fmt-u64 eb (mod st 1024)) (buf-put eb 32) (fmt-u64 eb (/ st 1024)) (buf-put eb 10)
+                            (buf-flush eb)))))))))))
+        (net-close c))))))
+(publish (defn arg-num
+  :doc "Command-line argument i as a number; 2^64 - 1 if it is not all digits, empty, or too large."
+  :in ((i u64)) :out (v u64) :eff (io div)
+  :body (loop ((j (the u64 0)) (v (the u64 0)))
+          (let ((c (cast u64 (os-arg i j))))
+            (if (= c 0) (if (= j 0) 18446744073709551615 v)
+              (if (and (>= c 48) (<= c 57) (< v 100000000)) (recur (+ j 1) (+ (* v 10) (- c 48))) 18446744073709551615))))))
+
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+  :body
+  (region g
+    (let ((eb (new g (buf (new-arr g 4096 (the u8 0)) 0 2))))
+      (let ((port (if (> (os-argc) 1) (arg-num 1) 8080)) (most (if (> (os-argc) 2) (arg-num 2) 0)))
+        (if (or (= port 0) (> port 65535) (= most 18446744073709551615) (> (os-argc) 3))
+          (do (buf-str eb "usage: llm-serve [PORT [N]]") (buf-put eb 10) (buf-flush eb) 2)
+          (let ((s (try (net-listen (net-addr 127 0 0 1 port)) (catch (x net-fail) (the u64 18446744073709551615)))))
+            (if (= s 18446744073709551615)
+              (do (buf-str eb "llm-serve: cannot listen at port ") (fmt-u64 eb port) (buf-put eb 10) (buf-flush eb) 1)
+              (do
+                (buf-str eb "llm-serve: http://127.0.0.1:") (fmt-u64 eb port) (buf-str eb "/v1 (") (buf-str eb (model-name)) (buf-put eb 41) (buf-put eb 10) (buf-flush eb)
+                (loop ((k (the u64 1)))
+                  (if (and (> most 0) (> k most)) 0
+                    (do (serve-one s k eb) (recur (+ k 1))))))))))))))

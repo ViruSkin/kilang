@@ -1,0 +1,207 @@
+; json: JSON read where it lies (no tree is built) and written through a buf (lib/buf.ki).
+;
+; A value is a position in a[..e): json-key finds the value of a key of an object, json-first and json-next walk the
+; elements of an array, json-skip passes over a value; json-str decodes a string (its escapes, \uXXXX into UTF-8)
+; onto a bvec, json-u64, json-f64 and json-true read a number or true. Where something is not there (a key, the
+; next element, a value that is not well formed) the result is json-none, 2^64 - 1.
+; json-put and json-put-str write a string with its quotes and escapes.
+;
+;   (let ((m (json-key a 0 n "messages")))            ; the array of {"messages": [...]}
+;     (loop ((x (json-first a m n))) (if (= x (json-none)) ... (do ... (recur (json-next a x n))))))
+
+(import bytes buf vec)
+
+(publish (defn json-none :doc "Not there: 2^64 - 1." :in () :out (n u64) :eff () :body 18446744073709551615))
+
+(publish (defn json-ws
+  :doc "The first position from p in a[..e) that is not white space; e if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (if (and (< i e) (bytes-is-space (bytes-at a i))) (recur (+ i 1)) i))))
+
+(publish (defn json-str-end
+  :doc "Where the string that begins (with its quote) at p in a[..e) ends, just after its closing quote; json-none if it is not closed."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (loop ((i (+ p 1)))
+          (if (>= i e) (json-none)
+            (let ((c (bytes-at a i)))
+              (if (= c 92) (recur (+ i 2)) (if (= c 34) (+ i 1) (recur (+ i 1)))))))))
+
+(publish (defn json-skip
+  :doc "Where the value that begins at p (after white space) in a[..e) ends: a string, an object or an array (as deep as it is), or a number, true, false, null (up to , } ] or white space); json-none if there is none."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body
+  (let ((p (json-ws a p e)))
+    (if (>= p e) (json-none)
+      (let ((c (bytes-at a p)))
+        (if (= c 34) (json-str-end a p e)
+          (if (or (= c 123) (= c 91))
+            (loop ((i (+ p 1)) (d (the u64 1)))
+              (if (>= i e) (json-none)
+                (let ((c (bytes-at a i)))
+                  (if (= c 34) (let ((q (json-str-end a i e))) (if (= q (json-none)) q (recur q d)))
+                    (if (or (= c 123) (= c 91)) (recur (+ i 1) (+ d 1))
+                      (if (or (= c 125) (= c 93)) (if (= d 1) (+ i 1) (recur (+ i 1) (- d 1)))
+                        (recur (+ i 1) d)))))))
+            (loop ((i p))
+              (if (>= i e) i
+                (let ((c (bytes-at a i)))
+                  (if (or (= c 44) (= c 125) (= c 93) (= c 58) (bytes-is-space c)) (if (= i p) (json-none) i) (recur (+ i 1)))))))))))))
+
+(publish (defn json-key
+  :doc "The value of the key name in the object that begins at p (after white space) in a[..e): where it begins; json-none if the object has no such key (or p is no object). The key is compared as it is written, without its escapes decoded."
+  :rgn (s t) :in ((a (& s (arr u8))) (p u64) (e u64) (name (& t str))) :out (r u64) :eff (div)
+  :body
+  (let ((p (if (= p (json-none)) e (json-ws a p e))))
+    (if (or (>= p e) (!= (bytes-at a p) 123)) (json-none)
+      (loop ((i (json-ws a (+ p 1) e)))
+        (if (or (>= i e) (!= (bytes-at a i) 34)) (json-none)
+          (let ((ke (json-str-end a i e)))
+            (if (= ke (json-none)) ke
+              (let ((col (json-ws a ke e)))
+                (if (or (>= col e) (!= (bytes-at a col) 58)) (json-none)
+                  (let ((v (json-ws a (+ col 1) e)))
+                    (if (and (= (- ke i) (+ (len name) 2)) (bytes-eq-str a (+ i 1) (- ke 1) name)) v
+                      (let ((ve (json-skip a v e)))
+                        (if (= ve (json-none)) ve
+                          (let ((n (json-ws a ve e)))
+                            (if (and (< n e) (= (bytes-at a n) 44)) (recur (json-ws a (+ n 1) e)) (json-none)))))))))))))))))
+
+(publish (defn json-first
+  :doc "The first element of the array that begins at p (after white space) in a[..e): where it begins; json-none if the array is empty (or p is no array)."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body
+  (let ((p (if (= p (json-none)) e (json-ws a p e))))
+    (if (or (>= p e) (!= (bytes-at a p) 91)) (json-none)
+      (let ((x (json-ws a (+ p 1) e)))
+        (if (or (>= x e) (= (bytes-at a x) 93)) (json-none) x))))))
+
+(publish (defn json-next
+  :doc "The element after the one that begins at p in an array in a[..e): where it begins; json-none after the last."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body
+  (let ((ve (if (= p (json-none)) p (json-skip a p e))))
+    (if (= ve (json-none)) ve
+      (let ((n (json-ws a ve e)))
+        (if (and (< n e) (= (bytes-at a n) 44)) (json-ws a (+ n 1) e) (json-none)))))))
+
+(publish (defn json-is
+  :doc "Is the value at p in a[..e) the word w (true, false, null)?"
+  :rgn (s t) :in ((a (& s (arr u8))) (p u64) (e u64) (w (& t str))) :out (b bool) :eff (div)
+  :body (and (!= p (json-none)) (<= (+ p (len w)) e) (bytes-eq-str a p (+ p (len w)) w)
+             (or (= (+ p (len w)) e) (let ((c (bytes-at a (+ p (len w))))) (or (= c 44) (= c 125) (= c 93) (bytes-is-space c)))))))
+
+(publish (defn json-true :doc "Is the value at p in a[..e) true?" :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (b bool) :eff (div)
+  :body (json-is a p e "true")))
+
+(publish (defn json-u64
+  :doc "The whole number at p in a[..e) (digits, no sign; what follows a point or an exponent is not read); json-none if there is none or it is too large."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body
+  (if (or (= p (json-none)) (>= p e) (not (bytes-is-digit (bytes-at a p)))) (json-none)
+    (loop ((i p) (v (the u64 0)))
+      (if (or (>= i e) (not (bytes-is-digit (bytes-at a i)))) v
+        (if (> v 1844674407370955160) (json-none)
+          (recur (+ i 1) (+ (* v 10) (- (bytes-at a i) 48)))))))))
+
+(publish (defn json-f64
+  :doc "The number at p in a[..e): -?digits[.digits][(e|E)[+-]digits], as an f64 (the digits read as a whole number, then scaled by tens: not always the nearest f64); dflt if there is no number there."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64) (dflt f64)) :out (r f64) :eff (div)
+  :body
+  (if (or (= p (json-none)) (>= p e)) dflt
+    (let ((neg (= (bytes-at a p) 45)))
+      (let ((q (if neg (+ p 1) p)))
+        (if (not (bytes-is-digit (bytes-at a q))) dflt
+          ; where the digits and the point end; the digits as a whole number, and how many were after the point
+          (let ((ip (loop ((i q) (pt false))
+                      (if (>= i e) i
+                        (let ((c (bytes-at a i)))
+                          (if (bytes-is-digit c) (recur (+ i 1) pt)
+                            (if (and (= c 46) (not pt)) (recur (+ i 1) true) i)))))))
+            (let ((mant (loop ((i q) (m (the f64 0.0)) (fr (the i64 0)) (pt false))
+                          (if (>= i ip) m
+                            (let ((c (bytes-at a i)))
+                              (if (= c 46) (recur (+ i 1) m fr true)
+                                (recur (+ i 1) (+ (* m 10.0) (cast f64 (- c 48))) (if pt (+ fr 1) fr) pt))))))
+                  (frac (loop ((i q) (fr (the i64 0)) (pt false))
+                          (if (>= i ip) fr (if (= (bytes-at a i) 46) (recur (+ i 1) fr true) (recur (+ i 1) (if pt (+ fr 1) fr) pt))))))
+              (let ((ex (if (and (< ip e) (or (= (bytes-at a ip) 101) (= (bytes-at a ip) 69)))
+                          (let ((sg (bytes-at a (+ ip 1))))
+                            (let ((d0 (if (or (= sg 43) (= sg 45)) (+ ip 2) (+ ip 1))))
+                              (let ((v (loop ((i d0) (v (the i64 0))) (if (or (>= i e) (not (bytes-is-digit (bytes-at a i))) (> v 400)) v (recur (+ i 1) (+ (* v 10) (cast i64 (- (bytes-at a i) 48))))))))
+                                (if (= sg 45) (- 0 v) v))))
+                          (the i64 0))))
+                (let ((p10 (- ex frac)))
+                  (let ((x (if (>= p10 0)
+                             (loop ((k (the i64 0)) (x mant)) (if (>= k p10) x (recur (+ k 1) (* x 10.0))))
+                             (loop ((k (the i64 0)) (x mant)) (if (>= k (- 0 p10)) x (recur (+ k 1) (/ x 10.0)))))))
+                    (if neg (- 0.0 x) x))))))))))))
+
+(publish (defn json-hex :doc "The value of the hex digit c; 16 if it is none." :in ((c u64)) :out (v u64) :eff ()
+  :body (if (and (>= c 48) (<= c 57)) (- c 48) (if (and (>= c 97) (<= c 102)) (- c 87) (if (and (>= c 65) (<= c 70)) (- c 55) 16)))))
+
+(publish (defn json-hex4
+  :doc "The four hex digits at p in a[..e) as a number; json-none if they are not."
+  :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+  :body (if (> (+ p 4) e) (json-none)
+          (loop ((i (the u64 0)) (v (the u64 0)))
+            (if (>= i 4) v (let ((h (json-hex (bytes-at a (+ p i))))) (if (> h 15) (json-none) (recur (+ i 1) (+ (* v 16) h)))))))))
+
+(publish (defn json-utf8
+  :doc "Push the code point u onto b in UTF-8."
+  :rgn (r) :in ((b (&! r bvec)) (u u64)) :out (x unit) :eff ((alloc r) (err oom))
+  :body
+  (if (< u 128) (bvec-push b u)
+    (if (< u 2048) (do (bvec-push b (+ 192 (shr u 6))) (bvec-push b (+ 128 (bit-and u 63))))
+      (if (< u 65536) (do (bvec-push b (+ 224 (shr u 12))) (bvec-push b (+ 128 (bit-and (shr u 6) 63))) (bvec-push b (+ 128 (bit-and u 63))))
+        (do (bvec-push b (+ 240 (shr u 18))) (bvec-push b (+ 128 (bit-and (shr u 12) 63))) (bvec-push b (+ 128 (bit-and (shr u 6) 63))) (bvec-push b (+ 128 (bit-and u 63)))))))))
+
+(publish (defn json-str
+  :doc "Decode the string at p in a[..e) onto the end of b: \\\" \\\\ \\/ \\b \\f \\n \\r \\t, \\uXXXX (a pair of surrogates as one code point) into UTF-8. Where it ends (after its quote); json-none if p is no string or it is not well formed (what was pushed stays)."
+  :rgn (s r) :in ((a (& s (arr u8))) (p u64) (e u64) (b (&! r bvec))) :out (q u64) :eff (div (alloc r) (err oom))
+  :body
+  (if (or (= p (json-none)) (>= p e) (!= (bytes-at a p) 34)) (json-none)
+    (loop ((i (+ p 1)))
+      (if (>= i e) (json-none)
+        (let ((c (bytes-at a i)))
+          (if (= c 34) (+ i 1)
+            (if (!= c 92) (do (bvec-push b c) (recur (+ i 1)))
+              (let ((x (bytes-at a (+ i 1))))
+                (if (= x 117)
+                  (let ((u (json-hex4 a (+ i 2) e)))
+                    (if (= u (json-none)) u
+                      ; a high surrogate with a low one after it: one code point
+                      (if (and (>= u 55296) (< u 56320) (= (bytes-at a (+ i 6)) 92) (= (bytes-at a (+ i 7)) 117))
+                        (let ((l (json-hex4 a (+ i 8) e)))
+                          (if (and (!= l (json-none)) (>= l 56320) (< l 57344))
+                            (do (json-utf8 b (+ 65536 (+ (shl (- u 55296) 10) (- l 56320))) ) (recur (+ i 12)))
+                            (do (json-utf8 b 65533) (recur (+ i 6)))))
+                        (do (json-utf8 b (if (and (>= u 55296) (< u 57344)) 65533 u)) (recur (+ i 6))))))
+                  (let ((d (if (= x 110) 10 (if (= x 116) 9 (if (= x 114) 13 (if (= x 98) 8 (if (= x 102) 12 (if (or (= x 34) (= x 92) (= x 47)) x 256))))))))
+                    (if (= d 256) (json-none) (do (bvec-push b d) (recur (+ i 2)))))))))))))))
+
+(publish (defn json-esc
+  :doc "Write the byte c as it goes inside a JSON string: \\\" \\\\ \\n \\r \\t, \\u00XX for the other bytes below 32, else as it is (UTF-8 passes through)."
+  :rgn (r) :in ((out (&! r buf)) (c u64)) :out (u unit) :eff (fs div)
+  :body
+  (if (= c 34) (buf-str out "\\\"")
+    (if (= c 92) (buf-str out "\\\\")
+      (if (= c 10) (buf-str out "\\n")
+        (if (= c 13) (buf-str out "\\r")
+          (if (= c 9) (buf-str out "\\t")
+            (if (< c 32)
+              (do (buf-str out "\\u00") (buf-put out (+ 48 (shr c 4))) (buf-put out (let ((l (bit-and c 15))) (if (< l 10) (+ 48 l) (+ 87 l)))))
+              (buf-put out c)))))))))
+
+(publish (defn json-put
+  :doc "Write the bytes a[p..e) as a JSON string, with its quotes."
+  :rgn (r s) :in ((out (&! r buf)) (a (& s (arr u8))) (p u64) (e u64)) :out (u unit) :eff (fs div)
+  :body (do (buf-put out 34)
+            (loop ((i p)) (if (>= i e) () (do (json-esc out (bytes-at a i)) (recur (+ i 1)))))
+            (buf-put out 34))))
+
+(publish (defn json-put-str
+  :doc "Write the string s as a JSON string, with its quotes."
+  :rgn (r s) :in ((out (&! r buf)) (s (& s str))) :out (u unit) :eff (fs div)
+  :body (do (buf-put out 34)
+            (loop ((i (the u64 0))) (if (>= i (len s)) () (do (json-esc out (cast u64 (get s i))) (recur (+ i 1)))))
+            (buf-put out 34))))

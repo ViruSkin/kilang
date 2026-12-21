@@ -1,0 +1,29 @@
+; lib/json: the values of keys of an object (a number, a number with a point and an exponent, true, a key that is not
+; there), the elements of an array of objects, strings decoded (escapes, \uXXXX and a pair of surrogates into UTF-8),
+; a content that is a string or a list of parts; then a string written back with its escapes. Exit 42 if all are so.
+(import json bytes buf vec)
+(publish (defn same :rgn (r s) :in ((b (& r bvec)) (w (& s str))) :out (y bool) :eff (div)
+  :body (and (= (bvec-len b) (len w)) (loop ((i (the u64 0))) (if (>= i (len w)) true (if (= (bvec-get b i) (cast u64 (get w i))) (recur (+ i 1)) false))))))
+(publish (defn main :in () :out (code u64) :eff (div heap (err oom))
+  :body (region g
+    (let ((s "{\"model\": \"x\", \"messages\": [{\"role\":\"system\",\"content\":\"be \\\"nice\\\"\\n\"}, {\"role\": \"user\", \"content\": [{\"type\":\"text\",\"text\":\"h\\u00e9llo \\ud83d\\ude00\"}]}], \"max_tokens\": 12, \"temperature\": 0.75e1, \"stream\": true}"))
+      (let ((a (new-arr g (len s) (the u8 0))))
+        (do (loop ((i (the u64 0))) (if (>= i (len s)) () (do (set-at a i (get s i)) (recur (+ i 1)))))
+          (borrow a q
+            (let ((n (len q)) (b (new g (bvec (new-arr g 0 (the u8 0)) 0))) (w (new g (bvec (new-arr g 0 (the u8 0)) 0))))
+              (let ((m (json-key q 0 n "messages")))
+                (do
+                  (loop ((x (json-first q m n)))
+                    (if (= x (json-none)) ()
+                      (do
+                        (let ((c (json-key q x n "content")))
+                          (if (= (bytes-at q c) 34) (let ((r (json-str q c n b))) ())
+                            (loop ((y (json-first q c n))) (if (= y (json-none)) () (do (let ((r (json-str q (json-key q y n "text") n b))) ()) (recur (json-next q y n)))))))
+                        (bvec-push b 124)
+                        (recur (json-next q x n)))))
+                  (let ((t (json-f64 q (json-key q 0 n "temperature") n 1.0)))
+                    (if (and (= (json-u64 q (json-key q 0 n "max_tokens") n) 12) (> t 7.49) (< t 7.51)
+                             (json-true q (json-key q 0 n "stream") n) (not (json-true q (json-key q 0 n "model") n))
+                             (= (json-key q 0 n "nope") (json-none)) (= (json-f64 q (json-key q 0 n "nope") n 2.5) 2.5)
+                             (same b "be \"nice\"\n|héllo 😀|"))
+                      42 1))))))))))))

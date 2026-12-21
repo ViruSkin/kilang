@@ -11,14 +11,15 @@ definition in it is named with the module's name in front.
 | `bytes` | ranges of arrays of bytes — `bytes-eq`, `bytes-eq-str`, `bytes-find`, `bytes-skip-space`, `bytes-hash` (FNV-1a), `bytes-copy`, `bytes-line`, `bytes-line-start`, and the classes `bytes-is-digit`, `bytes-is-space`, `bytes-is-alpha`, `bytes-lower` |
 | `vec` | arrays that grow: `vec` (numbers) and `bvec` (bytes) — `vec-push`, `vec-pop`, `vec-get`, `vec-set`, `vec-reserve`, `bvec-push`, `bvec-str`, `bvec-read` (a whole file), `-len`, `-clear` |
 | `net` | TCP over IPv4 for a server — `net-addr`, `net-listen`, `net-accept` (raise `net-fail`), `net-close` |
-| `http` | HTTP/1.1 for a server — `http-read` (the head of a request), `http-method-end`, `http-target-end`, `http-header`, `http-value-end`, `http-path` (decoded; `..` refused), and the answer: `http-start`, `http-field`, `http-field-num`, `http-type`, `http-end-head` |
+| `http` | HTTP/1.1 for a server — `http-read` (the head of a request), `http-method-end`, `http-target-end`, `http-header`, `http-value-end`, `http-path` (decoded; `..` refused), the body: `http-length` (Content-Length), `http-read-body`; and the answer: `http-start`, `http-field`, `http-field-num`, `http-type`, `http-end-head` |
+| `json` | JSON read where it lies, no tree built — `json-key` (the value of a key of an object), `json-first`, `json-next` (the elements of an array), `json-skip`, `json-str` (a string decoded onto a `bvec`: escapes, `\uXXXX` into UTF-8), `json-u64`, `json-f64`, `json-true`, `json-is`, `json-none` (not there); written into a `buf` — `json-put`, `json-put-str` (with quotes and escapes) |
 | `hash` | BLAKE2b-256 — `hash-blake2b` (32 bytes), `hash-text` (the 52 letters of base32 by which the store names a definition) |
 | `float` | numbers with a point — the externs `f64-bits`, `bits-f64`, `f32-bits`, `bits-f32`, `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma`; `float-exp`, `float-log`, `float-sin`, `float-cos`, `float-pow`, `float-floor`, `float-ceil`, `float-trunc`, `float-round`, `float-abs`, `float-min`, `float-max`, `float-is-nan`, `float-is-inf`, the halves: `float-of-f16`, `float-to-f16`, `float-of-bf16`, `float-to-bf16`; numbers kept as bytes (little-endian): `float-le`, `float-f32-at`, `float-f64-at`, `float-f16-at`, `float-bf16-at`, `float-take` (a whole array of f32 from f32, f16 or bf16 bytes, a copy; f32 bytes can also be seen in place with `(slice-as f32 …)`) |
 | `sort` | heapsort in place — `sort-u64`, `sort-f32` (ascending), `sort-by-f32` (indexes by descending keys, for top-k), `sort-iota` |
 | `map` | `map`: a table from keys (bytes) to numbers — `map-set` (grows), `map-put` (fixed size, raises `map-full`), `map-get`, `map-has`, `map-count`, `map-clear`, `map-grow` |
 
 Tests: `examples/kic-tests/lib-*.ki`, run by `sh examples/build-kic.sh` with `kic` on all three targets and
-checked by the Rust implementation. `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too.
+checked by the Rust implementation. `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too, `examples/llm-serve.ki` (the API of OpenAI's chat completions for a language model) `json` as well.
 
 A `vec` grows: when full, its array becomes twice as large with `grow!` (SPEC.md, "Growing an array field"): in place
 when nothing was allocated after it, else as a copy, and then the old one stays until the region ends. A `map` grows the same way with `map-set`;

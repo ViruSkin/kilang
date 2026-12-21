@@ -3,7 +3,7 @@
 ; http-read reads the head of a request into a bvec; http-method-end, http-target-end and http-header find its
 ; parts; http-path decodes the path of the target and refuses paths that would leave the directory (..). An answer
 ; is written into a buf whose fd is the connection: http-start, http-field, http-field-num, http-end-head, then
-; the body.
+; the body. http-length and http-read-body read the body of a request (as much as Content-Length says).
 
 (import bytes buf fmt vec)
 
@@ -65,6 +65,25 @@
   :rgn (s) :in ((a (& s (arr u8))) (v u64) (h u64)) :out (e u64) :eff (div)
   :body (bytes-find a v h 13)))
 
+(publish (defn http-length
+  :doc "The value of Content-Length in the head a[0..h): 0 if there is none, 2^64 - 1 if it is not a number."
+  :rgn (s) :in ((a (& s (arr u8))) (h u64)) :out (n u64) :eff (div)
+  :body (let ((v (http-header a h "content-length")))
+          (if (= v 0) 0 (try (fmt-parse-u64 a v (http-value-end a v h)) (catch (x fmt-bad) (the u64 18446744073709551615)))))))
+
+(publish (defn http-read-body
+  :doc "Read from the connection c onto the end of b until it holds the n bytes of the body after the head that ends at h (b[h..h + n)): true if they came, false if c ended first."
+  :rgn (r) :in ((c u64) (b (&! r bvec)) (h u64) (n u64)) :out (ok bool) :eff (div fs (alloc r) (err oom))
+  :body
+  (do
+    (if (< (len (. b data)) (+ h n)) (bvec-reserve b (+ h n)) ())
+    (loop ()
+      (let ((have (deref (. b n))))
+        (if (>= have (+ h n)) true
+          (let ((want (- (+ h n) have)))
+            (let ((k (os-read c (. b data) have want)))
+              (if (or (= k 0) (> k want)) false
+                (do (set! (. b n) (+ have k)) (recur)))))))))))
 (publish (defn http-hex :doc "The value of the hex digit c; 16 if it is none." :in ((c u64)) :out (v u64) :eff ()
   :body (if (and (>= c 48) (<= c 57)) (- c 48) (if (and (>= c 97) (<= c 102)) (- c 87) (if (and (>= c 65) (<= c 70)) (- c 55) 16)))))
 

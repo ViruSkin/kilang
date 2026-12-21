@@ -1,4 +1,4 @@
-; lib/http and lib/net: the head of a request, headers, paths that are refused, an address
+; lib/http and lib/net: the head of a request, headers (Content-Length as a number), paths that are refused, an address
 (import http net bytes)
 (publish (defn put :doc "The bytes of s into a from 0; how many." :rgn (r t) :in ((a (&! r (arr u8))) (s (& t str))) :out (n u64) :eff (div)
   :body (loop ((i (the u64 0))) (if (or (>= i (len s)) (>= i (len a))) i (do (set-at a i (get s i)) (recur (+ i 1)))))))
@@ -14,7 +14,7 @@
               (let ((d (new-arr g 64 (the u8 0))))
                 (let ((pe (borrow a q (http-path q (+ me 1) te d 0))))
                   (let ((ok1 (and (= h (- n 4)) (= me 3) (borrow a q (bytes-eq-str q (+ me 1) te "/a%20b/c.txt?x=1")) (= no 0)
-                                  (borrow a q (bytes-eq-str q cl (http-value-end q cl h) "12"))
+                                  (borrow a q (bytes-eq-str q cl (http-value-end q cl h) "12")) (= (borrow a q (http-length q h)) 12)
                                   (borrow d q (bytes-eq-str q 0 pe "/a b/c.txt"))))
                         (ok2 (and (path-ok a "/") (path-ok a "/x/y.z") (path-ok a "/..x/.y") (not (path-ok a "/../etc")) (not (path-ok a "/a/..")) (not (path-ok a "/a/./b"))
                                   (not (path-ok a "/%2e%2E/x")) (not (path-ok a "/a%00")) (not (path-ok a "/a%zz")) (not (path-ok a "x")) (not (path-ok a "/a%2"))))
