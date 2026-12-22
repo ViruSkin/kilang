@@ -1181,11 +1181,12 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | "mmio-load", [p] =>
     let v ← value env p .unk
     let ty := match v.ty with | .ref u => u | _ => .unk
-    return (← other ty [v.a] .every, ty)
+    -- the address of `device` is believed to be that of a device (docs/trust.md): what is read or written there is no memory of the program
+    return (← other ty [v.a], ty)
   | "mmio-store", [p, x] =>
     let v ← value env p .unk
     let x ← value env x (match v.ty with | .ref u => u | _ => .unk)
-    return (← other .unit [v.a, x.a] .every, .unit)
+    return (← other .unit [v.a, x.a], .unit)
   | "raise", _ | "hole", _ =>
     for x in xs do let _ ← value env x .unk
     return (.halt, .never)

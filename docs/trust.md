@@ -37,7 +37,8 @@ These are the only places where a program's author can make `kic` believe someth
   must declare the effect `admit`, and so must each caller up to `main`: a program without `admit` in `main`'s
   effects has none.
 - **`(device d (u T address) body)`** — the address is believed to be that of a device whose registers are a `T`.
-  A wrong address writes over memory. The effect `dev` marks the functions that do this.
+  A wrong address writes over memory. The effect `dev` marks the functions that do this. `kic` and `ki-check` both rely
+  on it: what is read or written there is no memory of the program, so what is known of that memory stays known.
 
 The list ends with `(trust :admits N :devices M :checks C :left-out P)`: how many of each, how many checks the
 program has, and how many of them `kic` proved and left out.
