@@ -249,4 +249,5 @@ Both refuse the same programs with the same code, except:
   not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
 - **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(split a k l r body)` (`E-SPLIT`). The Rust
-  implementation, frozen at 0.7, refuses them.
+  implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call
+  means the last one before it.

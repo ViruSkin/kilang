@@ -491,6 +491,13 @@
       (let ((x (ta s a)) (y (ta s b)) (c (- (tc s a) (tc s b)))) (let ((n (app s 40 x y 2 9)))
         (let ((k (ta s n)) (u (bound s x y)) (l (bound s y x)) (yu (bound s y 0)) (yl (bound s 0 y))) (do
           (edge s k 0 u) (edge s 0 k l) (edge s k x yl) (edge s x k yu) (off s n c))))))))))
+(publish (defn rebound :doc "Formula f has come into force: the bounds of the sums and differences it compares are found again. One first met in a later operand of and or or got its bounds from what the operands before say, and these were put back." :rgn (z) :in ((s (&! z kv)) (f u64)) :out (r unit) :eff (div io fs)
+  :body (loop ((l (let ((z (cell s 0 0 0 0 0))) (nodes-of s f z)))) (if (= l 0) () (do
+    (let ((k (get (. s ca) l))) (if (< k 4) () (loop ((j (deref (. s apps)))) (if (= j 0) ()
+      (if (!= (get (. s cb) j) k) (recur (get (. s cn) j))
+        (let ((t (get (. s ca) j))) (if (and (= (kind s t) 40) (or (= (tc s t) 1) (= (tc s t) 2)))
+          (let ((x (num s (ta s t) 0)) (y (num s (tb s t) 0))) (let ((r (if (= (tc s t) 1) (add s x y) (sub s x y)))) ())) ())))))))
+    (recur (get (. s cn) l)))))))
 (publish (defn mul :doc "The number a b." :rgn (z) :in ((s (&! z kv)) (a u64) (b u64)) :out (r u64) :eff (div io fs)
   :body (if (not (and (is-n s a) (is-n s b))) 0
     (let ((za (= (ta s a) 0)) (zb (= (ta s b) 0)))
@@ -534,12 +541,16 @@
         (if (and (= op 5) (> l 0)) (do
           (if (>= la 0) (do (take-le s z n 0) (take-le s n a 0)) ())
           (if (< u 2305843009213693952) (do (edge s k 0 (- u 1)) (edge s 0 k (- u 1))) ()) (take-le s n b -1)) ())
-        (if (and (= op 4) (> l 0) (>= la 0)) (do (take-le s z n 0) (take-le s n a 0) (if (< ua 2305843009213693952) (edge s k 0 (/ ua l)) ())) ())
+        (if (and (= op 4) (> l 0) (>= la 0)) (do (take-le s z n 0) (take-le s n a 0) (if (< ua 2305843009213693952) (edge s k 0 (/ ua l)) (if (and (= t 7) (> l 15)) (edge s k 0 (cast i64 (/ 18446744073709551615 (cast u64 l)))) ()))) ())
         (if (= op 9) (do (if (>= l 0) (do (take-le s z n 0) (take-le s n b 0)) ()) (if (>= la 0) (do (take-le s z n 0) (take-le s n a 0)) ())) ())
         (if (and (= op 13) (>= la 0)) (do (take-le s z n 0) (take-le s n a 0)
           (if (and kb (< (tc s b) 64)) (do
             (if (and (= t 7) (> (tc s b) 3)) (edge s k 0 (cast i64 (shr 18446744073709551615 (cast u64 (tc s b))))) ())
             (if (< ua 2305843009213693952) (edge s k 0 (shr ua (tc s b))) ())) ())) ())
+        ; shl by a number written out: nothing is cut off as long as the greatest result fits the type
+        (if (and (= op 12) (<= t 8) kb (>= la 0) (< (tc s b) 60)) (if (<= ua (shr (the i64 1152921504606846975) (tc s b)))
+          (let ((m (shl ua (tc s b)))) (if (<= m (if (>= t 7) (the i64 1152921504606846975) (if (= t 1) 255 (if (= t 2) 65535 (if (= t 3) 4294967295 (if (= t 4) 127 (if (= t 5) 32767 2147483647)))))))
+            (do (edge s k 0 m) (take-le s z n 0)) ())) ()) ())
         (if (and (or (= op 10) (= op 11)) (>= la 0) (>= l 0) (< ua 1152921504606846976) (< u 1152921504606846976)) (edge s k 0 (mask-of (if (> ua u) ua u))) ())
         n))))))))))))
 
@@ -784,8 +795,8 @@
     (let ((k (loop ((i (the u64 0))) (let ((c (char s n i))) (if (= c 0) 0 (if (= c 46) i (recur (+ i 1)))))))) (if (= k 0) 0 (let ((m (name-of s (get (. s tpos) n) (+ (get (. s tpos) n) k) 0))) (get (. s ntyp) m)))))))))
 (publish (defn ex-if :rgn (z) :in ((s (&! z kv)) (g walker) (n u64) (env u64) (want u64)) :out (r u64) :eff (div io fs)
   :body (let ((c (let ((v (g s (nth s n 1) env 10))) (frm s v)))) (let ((nc (neg s c)) (m (deref (. s nl))) (mem (deref (. s mem))) (d (deref (. s dead))) (n0 (deref (. s nn))))
-    (let ((a (do (take s c) (g s (nth s n 2) env want))) (ta1 (deref (. s ty)))) (let ((w (if (= (deref (. s dead)) 1) (do (log-back s m) 0) (aside s a m 0))) (da (deref (. s dead))))
-      (let ((b (do (set! (. s mem) mem) (set! (. s dead) d) (take s nc) (g s (nth s n 3) env want))) (tb1 (deref (. s ty))))
+    (let ((a (do (take s c) (rebound s c) (g s (nth s n 2) env want))) (ta1 (deref (. s ty)))) (let ((w (if (= (deref (. s dead)) 1) (do (log-back s m) 0) (aside s a m 0))) (da (deref (. s dead))))
+      (let ((b (do (set! (. s mem) mem) (set! (. s dead) d) (take s nc) (rebound s nc) (g s (nth s n 3) env want))) (tb1 (deref (. s ty))))
         (let ((t (if (or (unsure ta1) (= ta1 15)) (if (= tb1 0) ta1 tb1) ta1)))
           (if (= (deref (. s dead)) 1) (if (or (= da 1) (= w 0)) (gives s t 0) (do (log-back s m) (set! (. s dead) d) (let ((v (join s w 0 mem n0))) (gives s t v))))
             (let ((w (aside s b m w))) (let ((v (join s w nc mem n0))) (gives s t v))))))))))))
@@ -938,7 +949,7 @@
 (publish (defn fn-part :doc "Of a type of functions, node f: what 0 the types (or names and types) of its parameters, 1 its result, 2 its :pre, 3 its :post; 0 if it has none." :rgn (z) :in ((s (& z kv)) (f u64) (what u64)) :out (r u64) :eff (div)
   :body (if (= what 2) (field s f ":pre") (if (= what 3) (field s f ":post")
     (loop ((k (nxt s (kid s f)))) (let ((c (nth s f 0))) (let ((third (nxt s (nxt s (nxt s k))))) (if (or (= third 0) (is s third ":pre") (is s third ":post")) (if (= what 0) k (nxt s k)) (recur (nxt s k))))))))))
-(publish (defn after :doc "The call of function d has returned (e: its parameters): what it could write is forgotten, its :post holds if it was called where its :pre was shown (post). Its result, of type rt." :rgn (z) :in ((s (&! z kv)) (d u64) (e u64) (rt u64) (post bool)) :out (r u64) :eff (div io fs)
+(publish (defn after :doc "The call of function d has returned (e: its parameters): what it could write is forgotten, its :post holds (post: it may be used) as far as it was shown for the copy called: the one that trusts its :pre if that was shown here (ok), else the other. Its result, of type rt." :rgn (z) :in ((s (&! z kv)) (d u64) (e u64) (rt u64) (post bool) (ok bool)) :out (r u64) :eff (div io fs)
   :body (let ((q (if post (field s d ":post") 0)) (out (field s d ":out"))) (do
     (look-old s q e)
     (let ((mem (deref (. s mem))) (refs (or (= rt 0) (and (may-ref s rt 0) (not (and (= (kind s rt) 1) (= (ta s rt) 0) (not (may-ref s (tb s rt) 0))))))))
@@ -950,7 +961,7 @@
           (if refs (let ((any (loop ((c e) (any false)) (if (= c 0) any (do (share s (get (. s cd) c)) (let ((x (may-ref s (get (. s cb) c) 0))) (recur (get (. s cn) c) (or any x)))))))) (if any (share s r) ())) ())
           (if (= q 0) () (let ((om (deref (. s oldmem))) (oe (deref (. s oldenv)))) (do
             (set! (. s oldmem) mem) (set! (. s oldenv) e)
-            (let ((x (cell s (name s (kid s out)) rt 0 r e))) (accept s q x (get (. s pbad) (* 2 d)) (get (. s pbad) (+ 1 (* 2 d)))))
+            (let ((x (cell s (name s (kid s out)) rt 0 r e))) (accept s q x (get (. s pbad) (+ (* 4 d) (if ok 0 2))) (get (. s pbad) (+ (* 4 d) (if ok 1 3)))))
             (set! (. s oldmem) om) (set! (. s oldenv) oe))))
           r))))))))
 (publish (defn ex-call :rgn (z) :in ((s (&! z kv)) (g walker) (n u64) (d u64) (env u64) (want u64)) :out (r u64) :eff (div io fs)
@@ -960,7 +971,7 @@
                (let ((pt (typ s (nth s p 1) sub))) (let ((v (g s x env pt)) (t (deref (. s ty)))) (do (unify s (nth s p 1) t sub)
                  (let ((t2 (typ s (nth s p 1) sub))) (let ((c (var s e (kid s p) (if (= (kind s t) 8) t t2) v))) (recur (nxt s p) (nxt s x) c))))))))))
       (let ((pre (if mine (field s d ":pre") 0))) (let ((ok (if (= pre 0) true (let ((ok (holds s pre e))) (do (check s 112 n ok) ok)))))
-        (let ((rt (let ((t (typ s out sub))) (if (and (= t 0) (!= (name s out) 0)) want t)))) (let ((r (after s d e rt (and mine ok)))) (do
+        (let ((rt (let ((t (typ s out sub))) (if (and (= t 0) (!= (name s out) 0)) want t)))) (let ((r (after s d e rt mine ok))) (do
           (if (= rt 15) (set! (. s dead) 1) ()) (gives s rt r)))))))))))
 (publish (defn ex-call-value :doc "A call through a value of function type (cell c of the variables, or of type ft)." :rgn (z) :in ((s (&! z kv)) (g walker) (n u64) (ft u64) (env u64)) :out (r u64) :eff (div io fs)
   :body (let ((f (if (= (kind s ft) 5) (ta s ft) 0))) (let ((pre (if (= f 0) 0 (fn-part s f 2))) (post (if (= f 0) 0 (fn-part s f 3))) (ps (if (= f 0) 0 (kid s (fn-part s f 0)))) (out (if (= f 0) 0 (fn-part s f 1)))) (let ((named (or (!= pre 0) (!= post 0))))
@@ -981,7 +992,7 @@
     (let ((te (loop ((p (kid s (fn-part s f 0))) (e (the u64 0))) (if (= p 0) e (let ((t (typ s (nth s p 1) 0))) (let ((v (fresh s t))) (let ((c (var s e (kid s p) t v))) (recur (nxt s p) c)))))))) (let ((te-in-order (loop ((c te) (l (the u64 0))) (if (= c 0) l (let ((x (cell s 0 (get (. s cb) c) 0 (get (. s cd) c) l))) (recur (get (. s cn) c) x))))))
       (let ((e (loop ((p (kid s (field s d ":in"))) (c te-in-order) (e (the u64 0))) (if (or (= p 0) (= c 0)) e (let ((x (var s e (kid s p) (get (. s cb) c) (get (. s cd) c)))) (recur (nxt s p) (get (. s cn) c) x))))) (rt (typ s (nth s out 1) 0))) (do
         (if (= pre 0) () (accept s pre te 0 0)) (look-old s post te)
-        (let ((dp (field s d ":pre")) (start (deref (. s mem)))) (let ((ok (if (= dp 0) true (holds s dp e)))) (let ((r (after s d e rt ok))) (do
+        (let ((dp (field s d ":pre")) (start (deref (. s mem)))) (let ((ok (if (= dp 0) true (holds s dp e)))) (let ((r (after s d e rt ok ok))) (do
           (set! (. s oldmem) start) (set! (. s oldenv) te)
           (let ((x (var s te (kid s out) rt r))) (let ((ok (and (holds s post x) (= (deref (. s nl)) (deref (. s nl)))))) (do
             (log-back s m) (set! (. s mem) mem) (set! (. s wr) wr) (set! (. s oldmem) om) (set! (. s oldenv) oe) ok)))))))))))))))
@@ -1159,8 +1170,8 @@
     (set! (. s mem) 0) (set! (. s wr) 0) (set! (. s dead) 0) (set! (. s met) 0) (set! (. s lost) 0) (set! (. s oldmem) 0) (set! (. s oldenv) 0) (set! (. s lv) 0) (set! (. s linv) 0) (set! (. s m0) 0) (set! (. s m1) 0)
     (set! (. s nn) 0) (loop ((i (the u64 0))) (if (>= i 4) () (do (let ((n (node s 9))) ()) (recur (+ i 1)))))
     (perm s 0 2 -2305843009213693952) (perm s 2 1 -2305843009213693952) (perm s 3 0 -2305843009213693952))))
-(publish (defn post-bad :doc "Parts of the :post of d are not shown: if that is new, all is walked again." :rgn (z) :in ((s (&! z kv)) (d u64) (a u64) (b u64)) :out (r unit) :eff ()
-  :body (let ((i (* 2 d))) (let ((x (bit-or (get (. s pbad) i) a)) (y (bit-or (get (. s pbad) (+ i 1)) b))) (if (and (= x (get (. s pbad) i)) (= y (get (. s pbad) (+ i 1)))) () (do (set-at (. s pbad) i x) (set-at (. s pbad) (+ i 1) y) (set! (. s again) 1)))))))
+(publish (defn post-bad :doc "Parts of the :post of d, copy c, are not shown: if that is new, all is walked again." :rgn (z) :in ((s (&! z kv)) (d u64) (c u64) (a u64) (b u64)) :out (r unit) :eff ()
+  :body (let ((i (+ (* 4 d) (* 2 c)))) (let ((x (bit-or (get (. s pbad) i) a)) (y (bit-or (get (. s pbad) (+ i 1)) b))) (if (and (= x (get (. s pbad) i)) (= y (get (. s pbad) (+ i 1)))) () (do (set-at (. s pbad) i x) (set-at (. s pbad) (+ i 1) y) (set! (. s again) 1)))))))
 (publish (defn walk-fn :doc "Function d, copy c: 0 trusts its :pre, 1 does not. The parts of its :post that are not shown go to pbad." :rgn (z) :in ((s (&! z kv)) (d u64) (c u64)) :out (r unit) :eff (div io fs)
   :body (do (reset s) (set! (. s copy) c)
     (let ((mm (says s (field s d ":eff") "mmio")) (out (field s d ":out")) (post (field s d ":post")) (body (field s d ":body")))
@@ -1168,8 +1179,8 @@
         (if (and (= c 0) (!= (field s d ":pre") 0)) (accept s (field s d ":pre") e 0 0) ())
         (look-old s post e) (look-old s body e) (set! (. s oldmem) (deref (. s mem))) (set! (. s oldenv) e)
         (let ((v (ex s body e rt)))
-          (if (or (= post 0) (= c 1) (= (deref (. s dead)) 1)) ()
-            (let ((x (var s e (kid s out) rt v))) (do (set! (. s f0) 0) (set! (. s f1) 0) (let ((k (each s post x 0 2))) ()) (post-bad s d (deref (. s f0)) (deref (. s f1)))))))))))))
+          (if (or (= post 0) (= (deref (. s dead)) 1)) ()
+            (let ((x (var s e (kid s out) rt v))) (do (set! (. s f0) 0) (set! (. s f1) 0) (let ((k (each s post x 0 2))) ()) (post-bad s d c (deref (. s f0)) (deref (. s f1)))))))))))))
 (publish (defn walk-all :rgn (z) :in ((s (&! z kv))) :out (r unit) :eff (div io fs)
   :body (loop ((pass (the u64 0))) (do
     (set! (. s again) 0) (set! (. s unk) 0) (set! (. s nadm) 0)
@@ -1178,7 +1189,7 @@
       ; a function that kic did not compile is not walked, and its :post is not taken; one that runs in kic itself (a macro) is no part of the program
       (if (and (head s d "defn") (not (says s (field s d ":eff") "expand")))
         (let ((p (get (. s tend) (kid s d)))) (do
-          (if (= (claim-at s 70 p 0) 0) (post-bad s d 18446744073709551615 18446744073709551615) (walk-fn s d 0)) (if (= (claim-at s 70 p 1) 0) () (walk-fn s d 1)))) ())
+          (if (= (claim-at s 70 p 0) 0) (post-bad s d 0 18446744073709551615 18446744073709551615) (walk-fn s d 0)) (if (= (claim-at s 70 p 1) 0) (post-bad s d 1 18446744073709551615 18446744073709551615) (walk-fn s d 1)))) ())
       (recur (nxt s k))))))
     (if (= (deref (. s again)) 1) (recur (+ pass 1)) ())))))
 (publish (defn in-macro :doc "Is the place p of the text in a function that runs in kic?" :rgn (z) :in ((s (& z kv)) (p u64)) :out (r bool) :eff (div)
@@ -1215,7 +1226,7 @@
           (let ((q (the u64 (if (< size 131072) 4 0)))) (let ((s (new g (kv text size
               (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 1048576 q) (the u64 0)) 2
               (new-arr g (shr 131072 q) (the u64 0)) (new-arr g (shr 262144 q) (the u64 0)) (new-arr g (shr 131072 q) (the u64 0)) (new-arr g (shr 131072 q) (the u64 0)) (new-arr g (shr 131072 q) (the u64 0)) (new-arr g (shr 131072 q) (the u64 0)) 0
-              (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 2097152 q) (the u64 0)) 0
+              (new-arr g (shr 1048576 q) (the u64 0)) (new-arr g (shr 4194304 q) (the u64 0)) 0
               (new-arr g (shr 1048576 q) (the u64 0)) 6 (new-arr g 65536 (the u64 0)) (the u64 (if (> (os-argc) 3) 1 0))
               (new-arr g (shr 4194304 q) (the u64 0)) (new-arr g (shr 4194304 q) (the u64 0)) (new-arr g (shr 4194304 q) (the u64 0)) (new-arr g (shr 4194304 q) (the i64 0)) (new-arr g (shr 4194304 q) (the u64 0)) (new-arr g (shr 1048576 q) (the u64 0)) 1 1
               (new-arr g (shr 8388608 q) (the u64 0)) (new-arr g (shr 8388608 q) (the u64 0)) (new-arr g (shr 8388608 q) (the i64 0)) (new-arr g (shr 8388608 q) (the u64 0)) (new-arr g (shr 8388608 q) (the u64 0)) 1

@@ -61,7 +61,7 @@ uses its own signature for each, whatever the program declares.
 
 ## A checker apart from kic
 
-`examples/kiv.ki` is a program of 1240 lines that shares no code with `kic`. It takes the program with its macros and
+`examples/kiv.ki` is a program of 1252 lines that shares no code with `kic`. It takes the program with its macros and
 imports written out, and the list of the checks that `kic` left out, and shows each of them again by its own means:
 
 ~~~sh
@@ -73,7 +73,7 @@ kiv prog.txt prog.why                           # exit 0: all confirmed; 1: a li
 It takes no fact from `kic`: which facts hold at a place, what a call or a loop may have written, whether a `:post`
 is kept by its function, it finds by walking the program itself. A check that the list does not name counts as left
 out. What it cannot show it reports; that is no proof of a mistake, but it is worth a look. It confirms every check left
-out in `kic` itself (9852), and in all but six of the test programs (there it does not find the type of a value
+out in `kic` itself (10195), and in all but six of the test programs (there it does not find the type of a value
 that a generic function or a function held in a variable gives, or the proof needs a lemma, which it does not follow).
 
 What a program confirmed by `kiv` still takes on trust:

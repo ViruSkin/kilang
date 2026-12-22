@@ -179,9 +179,11 @@ a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" bel
 not `:total`, or one whose `:pre` is not shown at that call; if it calls through a function value; and if it
 declares `div`. What it may still do is run out of memory (`oom` handled or not, memory for struct values, the
 stack, threads that cannot be made): that ends the program with `ki: out of memory`, as without `:total`. A
-`match` with an arm for every value is no check. To bound a sum, bound its parts: `(mod x 1000)` of an unsigned
-`x` lies below 1000, and the result of a call bound by `let` lies where its `:post` says (`(let ((r (f x))) (+ r 1))`,
-not `(+ (f x) 1)`).
+`match` with an arm for every value is no check. To bound a sum, bound its parts: `(mod x 1000)`,
+`(bit-and x 1023)`, `(shr x 32)` and `(/ x 1000)` of an unsigned `x` have bounds of their own; so have `bit-or`, `bit-xor`
+and `shl` of parts that have. The result of a call bound by `let` lies where its `:post` says (`(let ((r (f x))) (+ r 1))`,
+not `(+ (f x) 1)`). An operand of `or` may rely on those before it being false, one of `and` on their being true:
+`(if (or (>= i (len a)) (= (get a i) 0)) 0 1)` needs no check.
 
 ### Types
 
@@ -242,6 +244,8 @@ value is less than the previous one and not below zero (on loop exit the measure
 computed: a wrong `:dec` without `prove` goes unnoticed.
 
 Names can be shadowed: a loop variable or a pattern variable may have the same name as a parameter or the result.
+Two functions of one name in a program are an error in `kic` (`E-NAME-TWICE`, at the second); a function of a library
+compiled before (`with LIB`) may be defined anew.
 
 ### Structs and enums
 

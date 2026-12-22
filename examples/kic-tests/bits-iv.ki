@@ -1,0 +1,10 @@
+; what kic knows of the results of bit-and, bit-or, bit-xor, shl, shr and /: each function is :total, so no check may be left
+(publish (defn hex :in ((b u64)) :out (r u64) :eff () :total true :post (<= r 220) :body (let ((h (bit-and (shr b 4) 15)) (l (bit-and 15 b))) (+ (+ h 87) (+ l 87)))))
+(publish (defn fold :in ((s u64)) :out (r u64) :eff () :total true :body (loop ((x s)) :dec (x) (if (> x 65535) (recur (+ (bit-and x 65535) (shr x 16))) (- 65535 x)))))
+(publish (defn pair16 :in ((a u8) (b u8)) :out (r u64) :eff () :total true :body (+ 1 (bit-or (shl (cast u64 a) 8) (cast u64 b)))))
+(publish (defn parts :in ((x u64)) :out (r u64) :eff () :total true :body (+ (/ x 1000000) (+ (shl (bit-and x 4095) 3) (bit-xor (mod x 7) (shr x 60))))))
+(publish (defn at :rgn (g) :in ((a (& g (arr u64))) (va u64)) :out (r u64) :eff () :total true :pre (= (len a) 512) :body (get a (bit-and (shr va 12) 511))))
+(publish (defn narrow :in ((a u8) (b i32)) :out (r u64) :eff () :total true :body (let ((x (shl (bit-and a 7) 5)) (y (+ (bit-and b 1023) 2147482000))) (+ (cast u64 x) (cast u64 y)))))
+(publish (defn main :in () :out (c u64) :eff (heap (err oom))
+  :body (region g (let ((a (new-arr g 512 (the u64 3)))) (do (set-at a 5 10)
+    (mod (+ (hex 165) (+ (fold 1234567890123456789) (+ (pair16 200 100) (+ (parts 987654321987654321) (+ (at a 20480) (narrow 255 -1)))))) 251))))))

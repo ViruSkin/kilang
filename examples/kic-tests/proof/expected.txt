@@ -10,7 +10,7 @@
 1 1	div-var
 1 0	div-none
 3 2	div-signed
-4 2	mid
+4 3	mid
 2 1	let-index
 2 1	let-back
 2 2	and-two

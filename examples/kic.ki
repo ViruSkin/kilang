@@ -1637,7 +1637,7 @@
     :body
     (do
       (say "            :code ")
-      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) "E-TOTAL" "E-PROOF-OLD")) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
+      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) "E-TOTAL" (if (= kind 70) "E-PROOF-OLD" "E-NAME-TWICE"))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
       (if (= kind 0) (say "E-COMPILE") 
 (if (= kind 1) (say "E-TYPE") 
 (if (= kind 2) (say "E-EFF") 
@@ -1666,7 +1666,7 @@
       ; a limit is not at a place that the number says
       (if (and (= kind 22) (= pos 0)) () (say-at-up ks pos up))
       (say "            :msg ") (os-put 34)
-      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" "a :total function always terminates: it cannot declare div"))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
+      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" "a :total function always terminates: it cannot declare div")))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
       (if (= kind 0) (if (= a 1) (say "type str has no run-time representation") (if (= a 2) (say "a type could not be inferred here; add an annotation") (if (= a 3) (say "type int has no run-time representation") (if (= a 4) (say "hw-wait, hw-time, hw-freq and hw-alarm are for a program with no operating system (arm64-virt, riscv64-virt)") (if (= a 5) (say "os-clock needs an operating system; with none, hw-time is the clock") (if (= a 6) (say "map-file needs an operating system") (if (= a 7) (say "hw-user and hw-pmp are for riscv64-virt only, for now") (say "the form cannot be compiled")))))))) 
 (if (= kind 1) (say "type error") 
 (if (= kind 2) (say "effect error") 
@@ -9187,6 +9187,18 @@ pt
     :body
     (let ((n (the u64 (if (= isor 0) (deref (. ks nct)) (deref (. ks ncf)))))) (do (set! (. ks nct) 0) (set! (. ks ncf) 0) (loop ((i (the u64 0))) :inv (ok-ks ks) (if (>= i n) () (do (borrow! ks ksq (cs-push ksq (+ (* 40 isor) (* 4 i)))) (recur (+ i 1)))))))))
 
+(publish (defn put-push
+    :doc "The facts put aside from t0 on come into force, and stay aside too."
+    :rgn (kz) :in ((ks (&! kz kstate)) (t0 u64) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((t (deref (. ks nput))))
+      (loop ((i t0)) :inv (ok-ks ks)
+        (if (or (>= i t) (>= i 200)) ()
+          (let ((x (get (. ks fput) (* 4 i))) (y (get (. ks fput) (+ (* 4 i) 1))) (c (get (. ks fput) (+ (* 4 i) 2))) (kind (get (. ks fput) (+ (* 4 i) 3))))
+            (do (borrow! ks ksq (push-fact ksq x y c kind nl)) (recur (+ i 1)))))))))
+
 (publish (defn cond-fin
     :doc "and: when true, all its operands are; or: when false, none is. Of the other case nothing is said."
     :rgn (kz) :in ((ks (&! kz kstate)) (cs0 u64) (isor u64)) :out (r unit) :eff (div)
@@ -10456,15 +10468,53 @@ pt
                                         ())))
                                   (borrow! ks ksq (binop-t ksq w tj)))))))))))))))))))))
 
+(publish (defn mask-of
+    :doc "The least of 0, 1, 3, 7, 15 ... that is not less than v (v below 2^60): neither bit-or nor bit-xor of numbers up to v goes past it."
+    :in ((v u64)) :out (r u64) :eff (div)
+    :body
+    (loop ((m (the u64 0))) (if (or (>= m v) (>= m 1152921504606846975)) m (recur (+ (* 2 m) 1))))))
+
+(publish (defn bits-hi
+    :doc "A number that the result of / shr shl bit-and bit-or bit-xor (w) on two values of integer type ty does not exceed, and the result is not negative; 1152921504606846975 if none is known. The operands are known as s1k to s1c say, or as lying between iv1lo and iv1hi, and as symk to symc, or ivlo and ivhi, say."
+    :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (ty u64) (nl u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (not (and (is-int ty) (or (= w 47) (= w 7497843) (= w 7104627) (= w 28268861324552546) (= w 125821829540194) (= w 32210709294377314))))
+      1152921504606846975
+      (let ((un (is-unsigned ty)) (nb (int-bits ty)) (th (ty-hi ty))
+            (k1 (the u64 (if (= (deref (. ks iv1k)) 1) 99 (deref (. ks s1k))))) (x1 (the u64 (if (= (deref (. ks iv1k)) 1) (deref (. ks iv1lo)) (deref (. ks s1a))))) (c1 (the u64 (if (= (deref (. ks iv1k)) 1) (deref (. ks iv1hi)) (deref (. ks s1c)))))
+            (k2 (the u64 (if (= (deref (. ks ivk)) 1) 99 (deref (. ks symk))))) (x2 (the u64 (if (= (deref (. ks ivk)) 1) (deref (. ks ivlo)) (deref (. ks syma))))) (c2 (the u64 (if (= (deref (. ks ivk)) 1) (deref (. ks ivhi)) (deref (. ks symc))))))
+        (let ((ha (borrow! ks ksq (iv-of ksq k1 x1 c1 nl))))
+        (let ((ua0 (the u64 (if (= ha 1) (deref (. ks fnhi)) (if (and un (= k1 2)) (borrow! ks ksq (iv-up ksq x1 c1 nl)) 1152921504606846975)))))
+        (let ((hb (borrow! ks ksq (iv-of ksq k2 x2 c2 nl))))
+        (let ((lb (the u64 (if (= hb 1) (deref (. ks fnlo)) 0)))
+              (ub0 (the u64 (if (= hb 1) (deref (. ks fnhi)) (if (and un (= k2 2)) (borrow! ks ksq (iv-up ksq x2 c2 nl)) 1152921504606846975)))))
+        ; no value of a narrow type exceeds th
+        (let ((pa (or un (= ha 1))) (pb (or un (= hb 1))) (ua (the u64 (if (< th ua0) th ua0))) (ub (the u64 (if (< th ub0) th ub0))))
+        (let ((c (the u64 (if (and (= hb 1) (= lb ub) (< lb nb)) lb 64)))      ; a number of bits written out
+              (top (the u64 (if (>= ua 1152921504606846975) 18446744073709551615 ua))))
+        (let ((h (the u64
+                (if (= w 28268861324552546) (if (and pa pb) (if (< ua ub) ua ub) (if pa ua (if pb ub 1152921504606846975)))
+                (if (not (and pa pb)) 1152921504606846975
+                (if (= w 47) (if (= lb 0) 1152921504606846975 (/ top lb))
+                (if (= w 7497843) (if (< c 64) (shr top c) ua)
+                (if (= w 7104627) (if (and (< c 60) (<= ua (shr 1152921504606846974 c)) (<= (shl ua c) th)) (shl ua c) 1152921504606846975)
+                (if (or (>= ua 1152921504606846975) (>= ub 1152921504606846975)) 1152921504606846975 (mask-of (if (< ua ub) ub ua)))))))))))
+          (if (< h 1152921504606846975) h 1152921504606846975))))))))))))
+
 (publish (defn arith
     :doc "arith0, and what became of its check is said (why-say)."
     :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (tj u64) (nl u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((p0 (deref (. ks proved))) (c0 (deref (. ks checks))))
+    (let ((p0 (deref (. ks proved))) (c0 (deref (. ks checks))) (hi (borrow! ks ksq (bits-hi ksq w (unlit tj) nl))))
       (do
         (borrow! ks ksq (arith0 ksq w tj nl))
+        (if (< hi 1152921504606846975)
+          (do (set! (. ks ivk) 1) (set! (. ks ivkeep) 1) (set! (. ks ivlo) 0) (set! (. ks ivhi) hi))
+          ())
         (if (= (deref (. ks checks)) c0) () (let ((p1 (deref (. ks proved)))) (borrow ks ksq (why-say ksq (the u64 (if (= w 6582125) 37 w)) (the u64 (if (> p1 p0) 1 0))))))))))
 
 (publish (defn qb-index
@@ -12064,9 +12114,12 @@ r))))))))))))))))
           (set! (. ks lvn) 0)
           (set! (. ks argn) (bit-and (borrow ks ksq (fn-params (. ksq funs) f)) 255))
           (set! (. ks resname) (get (. ks fres) f))
-          (set! (. ks resk) (deref (. ks symk)))
-          (set! (. ks resa) (deref (. ks syma)))
-          (set! (. ks resc) (deref (. ks symc)))
+          ; nothing else known of it, but it lies between two numbers: kind 4, as in save-sym
+          (let ((iv (and (= (deref (. ks symk)) 0) (= (deref (. ks ivk)) 1) (is-int (deref (. ks ty))))))
+            (do
+              (set! (. ks resk) (if iv 4 (deref (. ks symk))))
+              (set! (. ks resa) (if iv (deref (. ks ivlo)) (deref (. ks syma))))
+              (set! (. ks resc) (if iv (deref (. ks ivhi)) (deref (. ks symc))))))
           (let ((ok (let ((t466 (get (. ks fpost) f))) (borrow! ks ksq (spec-walk src ksq t466 nl 0 0)))))
             (do
               (set! (. ks nmode) 0)
@@ -15575,7 +15628,12 @@ r))))))))))))))))
                     (let ((tx (deref (. ks ty))))
                       (do
                         (do (borrow! ks ksq (check ksq x tx 3)) (borrow ks ksq (lit-range ksq x tx 3 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                        (borrow! ks ksq (cond-acc ksq nz))
+                        (let ((t0 (deref (. ks nput))))
+                          (do
+                            (borrow! ks ksq (cond-acc ksq nz))
+                            ; the next operand runs only if this one was true (of or: false): what that says is in force there; the end
+                            ; (cell-seq, step 2) puts the facts back as they were, if it could keep their count
+                            (if (<= (deref (. ks nsnap)) 128) (borrow! ks ksq (put-push ksq t0 nl)) ())))
                         (recur nx (if (> k 0) at prev) (+ k 1))))))))))))))
 
 (publish (defn let-unknown
@@ -18532,6 +18590,17 @@ q)
           (do
             (let ((fv (the u64 np))) (borrow! ks ksq (fn-put (. ksq funs) nf 0 fv)))
             (let ((fv (the u64 (- ne np)))) (borrow! ks ksq (fn-put (. ksq funs) nf 1 fv)))
+            ; two functions of one name: which one a call before the second means is not to be seen in the text. Only a declaration (one of a
+            ; library or of another unit, decl-at) may be followed by a definition of its own name, which takes its place
+            (if (or (!= (deref (. ks copy)) 0) (>= nf 1024)) ()
+              (loop ((i (the u64 0))) :inv (ok-ks ks)
+                (if (>= i nf) ()
+                  (let ((q (borrow ks ksq (fn-name (. ksq funs) i))))
+                    (do
+                      (if (and (= (borrow ks ksq (fn-size (. ksq funs) i)) (- ne np)) (!= q np) (same src q np (- ne np)))
+                        (if (= (decl-at src q) 0) (borrow ks ksq (diag ksq 71 np 0 0)) ())
+                        ())
+                      (recur (+ i 1)))))))
             (if (= (deref (. ks copy)) 0)
               (let ((fv (the u64 (deref (. ks outp))))) (borrow! ks ksq (fn-put (. ksq funs) nf 2 fv)))
               (if (= (deref (. ks copy)) 1)

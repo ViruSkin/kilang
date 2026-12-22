@@ -443,3 +443,6 @@
 3	new-arr-size
 31	match-minus
 5	split-all
+121	bits-iv
+96	or-facts
+3	or-after

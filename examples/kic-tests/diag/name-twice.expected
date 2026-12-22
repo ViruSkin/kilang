@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-TWICE
+            :severity error
+            :line 3
+            :column 16
+            :msg "the program has another function of this name before")))

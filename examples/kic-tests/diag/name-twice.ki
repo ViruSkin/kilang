@@ -1,0 +1,4 @@
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :body (+% x 1)))
+(publish (defn g :in ((x u64)) :out (r u64) :eff () :body (f x)))
+(publish (defn f :in ((x u64)) :out (r u64) :eff () :body (+% x 100)))
+(publish (defn main :in () :out (c u64) :eff () :body (g 1)))

@@ -1,0 +1,4 @@
+; after an or (an and) nothing is known of its operands: the last get stops the program (exit 3)
+(publish (defn f :rgn (g) :in ((a (& g (arr u64))) (i u64)) :out (r u64) :eff ()
+  :body (let ((c (or (>= i (len a)) (= (get a i) 0)))) (let ((d (and (< i (len a)) (= (get a i) 0)))) (if (or c d) (get a i) 1)))))
+(publish (defn main :in () :out (c u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u64 3)))) (+ (f a 2) (f a 4))))))
