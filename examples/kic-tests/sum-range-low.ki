@@ -1,0 +1,4 @@
+; kic-only
+; the same downwards, below the least i64 (exit 3; what admit says is true)
+(publish (defn f :in ((x i64) (y i64)) :out (r i64) :eff (admit) :body (do (admit (and (< x 5) (< (+ x y) 0))) (- (+ (+ x 5) y) 3))))
+(publish (defn kic-main :in () :out (code u64) :eff (admit) :body (if (> (f -9223372036854775808 -5) 100) 9 0)))

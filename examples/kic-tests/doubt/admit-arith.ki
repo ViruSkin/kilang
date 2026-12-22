@@ -1,0 +1,6 @@
+; kic-only
+; the same of a sum
+(publish (defn f :in ((x u8)) :out (r u8) :eff (admit) :body (do (admit (< x 9))
+
+  (+ x 1))))
+(publish (defn kic-main :in () :out (code u64) :eff (admit) :body (cast u64 (f 255))))

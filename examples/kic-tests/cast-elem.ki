@@ -1,0 +1,6 @@
+; kic-only
+; an element of an array of u64 may be more than an i64 holds: the check of the cast stays (exit 3)
+(publish (defn h :rgn (p q) :in ((a (& p (arr u64))) (b (&! q (arr i64))) (x u64)) :out (r unit) :eff () :body (set-at b 0 (cast i64 (get a x)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body
+  (region g (let ((a (new-arr g 4 (the u64 1))) (b (new-arr g 4 (the i64 2))))
+    (do (set-at a 1 18446744073709551615) (borrow a p (borrow! b q (h p q 1))) (if (< (get b 0) 0) 9 0))))))

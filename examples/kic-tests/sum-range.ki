@@ -1,0 +1,4 @@
+; kic-only
+; x + y is a sum of whole numbers and may lie outside the type, though (x - 5) + y does not: what is added to that is checked (exit 3; what admit says is true)
+(publish (defn f :in ((x u64) (y u64)) :out (r u64) :eff (admit) :body (do (admit (and (>= x 5) (>= (+ x y) 5))) (+ (+ (- x 5) y) 3))))
+(publish (defn kic-main :in () :out (code u64) :eff (admit) :body (if (< (f 18446744073709551615 5) 100) 9 0)))

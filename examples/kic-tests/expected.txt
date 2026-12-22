@@ -411,3 +411,6 @@
 3	split-known
 42	old
 42	old-name
+3	cast-elem
+3	sum-range
+3	sum-range-low

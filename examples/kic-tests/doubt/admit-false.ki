@@ -1,0 +1,6 @@
+; kic-only
+; what admit says is false: a check left out because of it is kept with doubt, and fails
+(publish (defn f :rgn (p) :in ((a (& p (arr u64))) (i u64)) :out (r u64) :eff (admit) :body
+  (do (admit (< i (len a)))
+    (get a i))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap admit (err oom)) :body (region g (let ((a (new-arr g 4 (the u64 1)))) (borrow a p (f p 9))))))

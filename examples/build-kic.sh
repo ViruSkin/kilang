@@ -160,6 +160,24 @@ echo "$res" | grep -v '^said$' || true
 echo "lists of trust: $said as expected, $unsaid not"
 [ "$unsaid" = 0 ]
 
+# kic TARGET SOURCE OUT doubt keeps the checks that were shown needless, and one that fails says that the prover was wrong
+# (exit 4): every test built so must end as it does without; so must kic itself, which then compiles itself to the same
+# bytes. In doubt/ what an admit says is false, and that is what the program must say.
+res=$({ for target in arm64 riscv64 x86_64; do awk -v t=$target 'NF == 2 { print t, $1, $2 }' examples/kic-tests/expected.txt; done
+    for f in examples/kic-tests/doubt/*.ki; do for target in arm64 riscv64 x86_64; do echo "$target 4 doubt/$(basename "$f" .ki)"; done; done
+    echo "x86_64 self kic"; } |
+  par 3 'b=$out/t/doubt-$1-$(basename "$3"); c=$out/s3-$1
+    if [ "$2" = self ]; then
+      "$c" $1 examples/kic.ki "$b" doubt >/dev/null 2>&1 && "$b" $1 examples/kic.ki "$b.2" && cmp "$b.2" "$c" && echo ok || echo "DOUBT ($1): kic"
+    else
+      "$c" $1 examples/kic-tests/$3.ki "$b" doubt >/dev/null 2>&1; msg=$("$b" 2>&1 >/dev/null); got=$?; e=examples/kic-tests/$3.expected
+      if [ "$got" = "$2" ] && { [ ! -e "$e" ] || [ "$msg" = "$(cat "$e")" ]; }; then echo ok; else echo "DOUBT ($1): $3 => $got $msg, expected $2"; fi
+    fi')
+ok=$(echo "$res" | grep -c '^ok$' || true); bad=$(echo "$res" | grep -c '^DOUBT (' || true)
+echo "$res" | grep -v '^ok$' || true
+echo "with the checks shown needless kept: $ok as without, $bad not"
+[ "$bad" = 0 ]
+
 res=$(awk 'NF == 3 { print "kic1:arm64", $1, $2, $3; print "s3-arm64:arm64", $1, $2, $3; print "s3-riscv64:riscv64", $1, $2, $3; print "s3-x86_64:x86_64", $1, $2, $3 }' examples/kic-tests/proof/expected.txt |
   par 4 'c=${1%%:*}; t=${1#*:}; f=examples/kic-tests/proof/$4.ki; b=$out/t/proof-$c-$4
     got=$("$out/$c" $t "$f" "$b" stats 2>&1)

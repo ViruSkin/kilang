@@ -130,6 +130,8 @@ leave) are in `SPEC.md` section 6.
 
 - `kic check prog.ki prove` prints the proof of the last definition: `(proof :obligations N :proved M :checks C
   :left-out L)`, where `left-out` counts the checks removed because they were proved.
+- `kic x86_64 prog.ki out doubt` keeps the proved checks in the program: `ki: the prover was wrong (exit 4) at line N`
+  means that an `admit` is false or that kic has a bug (report it). Good for running tests.
 - `kic check prog.ki trust` lists what the program takes on trust: each `admit` and `device`, with its line. Show
   it to whoever relies on the program; avoid `admit` where a `:pre`, an `if` or an `:inv` can prove the same
   (docs/trust.md).

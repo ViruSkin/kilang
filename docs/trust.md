@@ -62,7 +62,10 @@ uses its own signature for each, whatever the program declares.
 ## Known holes
 
 - **The prover is not checked.** Every check it leaves out rests on it. `kic check prog.ki prove` shows what it
-  could not show; what it could show is not shown a second time by anything else.
+  could not show; what it could show is not shown a second time by anything else. But it can be watched:
+  `kic TARGET prog.ki OUT doubt` keeps the checks that were shown needless, and one that fails ends the program with
+  `ki: the prover was wrong (exit 4) at line N` (or an `admit` is false). It sees only what the runs reach. Use it
+  for tests, and where speed matters less than safety.
 - **Contracts can say less than they seem to.** `kic` checks what a contract says, not what its author meant.
 - **Holes found by looking.** The bounds of `os-read`, `os-write`, `os-dents` and the end of the paths of
   `os-open`, `os-rm`, `os-spawn` were not checked by `kic` before 0.13 (the Rust implementation checked them):
@@ -70,4 +73,6 @@ uses its own signature for each, whatever the program declares.
   were needed in three cases: a subtraction of an element of an array of signed numbers was taken not to overflow;
   what `admit` or `assert` said in one arm of `match`, in an operand of `and` or `or`, or in `try` was believed after
   it; and what was known of the elements of an array stayed known after a write through a part of it that `slice` or
-  `split` gave. Expect more of this kind.
+  `split` gave. `doubt`, with random programs, found two more, in 0.13.1 and before: the check of a `cast` of an element
+  of an array of `u64` to `i64` was left out, and a sum `x + y` of 64-bit numbers was taken to lie within its type
+  where only the whole of `x + y + c` did. Expect more of this kind.

@@ -74,6 +74,11 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
   `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.
   The tests are `examples/kic-tests/trust/`. What this means for a program: docs/trust.md.
+- **Doubting the prover:** `kic TARGET prog.ki OUT doubt` keeps every check that was shown needless (`kept`). One that
+  fails when the program runs says `ki: the prover was wrong (exit 4) at line N`: the prover made a mistake, or an
+  `admit` is false (with no operating system only the exit code 4 says it). All else is as without `doubt`: the same
+  checks are shown, calls go to the same copies, and a `:total` function stays one. The build runs every test so
+  (`examples/kic-tests/doubt/` has false `admit`s, which must be caught), and `kic` itself.
 - **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
   `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
   0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it
