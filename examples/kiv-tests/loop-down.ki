@@ -1,0 +1,7 @@
+; kic-only
+; A variable of a loop that goes down is not at least what it began with.
+(publish (defn kic-main :in () :out (code u64) :eff (div) :body
+  (loop ((i (the u64 5)) (s (the u64 0)))
+    (if (= i 0) s
+      (recur (- i 1)
+        (- i 5))))))

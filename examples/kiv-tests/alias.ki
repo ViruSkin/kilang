@@ -1,0 +1,10 @@
+; kic-only
+; What a call gives back may lead to its argument: written through m, read through c.
+(publish (defn id :rgn (p) :in ((c (&! p (arr u64)))) :out (r (&! p (arr u64))) :eff () :body c))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 2))))
+      (do (set-at c 0 1)
+        (borrow! c q (let ((m (id q))) (do (set-at m 0 9))))
+        (get a
+          (get c 0)))))))

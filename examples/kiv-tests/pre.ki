@@ -1,0 +1,11 @@
+; kic-only
+; The :pre of a call does not hold (it is not a stop by itself: the copy that trusts nothing is called), and :post needs it.
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (defn same :in ((x u64)) :out (r u64) :eff ()
+  :pre (< x 4) :post (< r 4) :body x))
+(publish (defn kic-main :in () :out (code u64) :eff (heap io (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (x (+ 9 (os-argc))))
+      (let ((y
+          (same x)))
+        (get a y))))))

@@ -1,0 +1,12 @@
+; the same of an array in a struct, taken out with . and put into an enum (exit 3)
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (deftype hold1 :rgn (p) :body (enum (none) (some (&! p (arr u64))))))
+(publish (deftype tt :body (struct (k u64) (xs (arr u64)) (ys (arr u64)))))
+(publish (defn f :rgn (p q r z y) :in ((t (&! p tt)) (c (&! q (arr u64))) (d (&! r (arr u64))) (u (&! z u64)) (a (& y (arr u64))) (n u64)) :out (r u64) :eff () :body
+  (if (or (= (len c) 0) (= (len (. t xs)) 0) (= (len (. t ys)) 0) (= (len d) 0) (!= (len a) 4)) 0
+      (do (set-at (. t xs) 0 1) (borrow! t q (match (hold1.some (. q xs)) ((hold1.none) ()) ((hold1.some m) (set-at m 0 9))))
+        (get a (get (. t xs) 0))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap io (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 2))) (d (new-arr g 1 (the u64 2))) (u (new g (the u64 1))) (t (new g (tt 1 (new-arr g 1 (the u64 1)) (new-arr g 1 (the u64 1))))))
+      (f t c d u a (os-argc))))))

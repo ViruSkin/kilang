@@ -1318,6 +1318,27 @@
         (say-at ks pos)
         (say "            :form ") (say-form ks pos pos) (os-put 41) (os-put 10))
       ())))
+(publish (defn why-say
+    :doc "kic TARGET SOURCE OUT why (pmode 4), for a checker apart from kic (examples/kiv.ki): what became of a check, once it is decided, in the last pass: a line on the error stream, its kind w (a character: + - * / % an operation, g and s the index of get and set-at, c a cast, p the :pre of a call, v that of a call through a value, F the body of a function begins), the offset of its form in the text (OUT is that text, macros and imports expanded), the copy of the function (0 trusts :pre, 1 does not), 1 in a copy for type arguments, and ok: 1 if the check was shown needless, else 0."
+    :rgn (kz) :in ((ks (& kz kstate)) (w u64) (ok u64)) :out (r unit) :eff (div io)
+    :body
+    (if (and (= (deref (. ks pmode)) 4) (= (deref (. ks strict)) 1) (< (deref (. ks copy)) 2) (< 1178 (len (. ks targs))))
+      (let ((c (get (. ks targs) 1170)))
+        (do
+          (os-put w) (os-put 32) (digits (if (= c 0) 0 (- c 1))) (os-put 32) (digits (deref (. ks copy))) (os-put 32) (digits (deref (. ks incopy))) (os-put 32)
+          (digits ok) (os-put 10)))
+      ())))
+
+(publish (defn why-fn
+    :doc "why-say, F: the body of the function whose head word ends at pos begins."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= (deref (. ks pmode)) 4)
+      (let ((o (get (. ks targs) 1170))) (do (set-at (. ks targs) 1170 (+% pos 1)) (borrow ks ksq (why-say ksq 70 0)) (set-at (. ks targs) 1170 o)))
+      ())))
+
 (publish (defn say-membs
     :doc "Print the names of the fields or the variants of declared type ti as a list."
     :rgn (kz) :in ((ks (& kz kstate)) (ti u64)) :out (r unit) :eff (div io)
@@ -9316,7 +9337,7 @@ pt
                 (do
                   (do
                     (set! (. ks checks) (+ (deref (. ks checks)) 1)))
-                  (if kn
+                  (let ((p0 (deref (. ks proved)))) (do (if kn
                     (let ((ok (borrow! ks ksq (in-range ksq (the u64 (if (= k 2) a 256)) 256 c to nl))))
                       (do
                         (if ok
@@ -9326,7 +9347,7 @@ pt
                         (set! (. ks syma) a)
                         (set! (. ks symc) c)
                         (set! (. ks symnew) 1)))
-                    (borrow! ks ksq (emit-cast ksq from to 1))))))))))))
+                    (borrow! ks ksq (emit-cast ksq from to 1))) (let ((p1 (deref (. ks proved)))) (borrow ks ksq (why-say ksq 99 (the u64 (if (> p1 p0) 1 0))))))))))))))))
 
 (publish (defn mul-ok
     :doc "Is k * (x + c) always a value of the integer type ty? Only for a small k that is not negative and a value known to lie within 2^40 of zero."
@@ -10162,7 +10183,7 @@ pt
         (borrow! ks ksq (binop ksq (the u64 (if (= w 43) 9515 (if (= w 45) 9517 9514))))))
       (do (borrow! ks ksq (binop-t ksq w tj)) (borrow! ks ksq (kept-end ksq))))))
 
-(publish (defn arith
+(publish (defn arith0
     :doc "The operator w on two values of type tj; s1k to s1c say what is known of the first, symk to symc of the second. A check that cannot fail is left out; the value of the result, or what a comparison says, is noted."
     :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (tj u64) (nl u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
@@ -10264,6 +10285,17 @@ pt
                                         (do (set! (. ks ivk) 1) (set! (. ks ivkeep) 1) (set! (. ks ivlo) 0) (set! (. ks ivhi) (- cb 1)))
                                         ())))
                                   (borrow! ks ksq (binop-t ksq w tj)))))))))))))))))))))
+
+(publish (defn arith
+    :doc "arith0, and what became of its check is said (why-say)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (tj u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((p0 (deref (. ks proved))) (c0 (deref (. ks checks))))
+      (do
+        (borrow! ks ksq (arith0 ksq w tj nl))
+        (if (= (deref (. ks checks)) c0) () (let ((p1 (deref (. ks proved)))) (borrow ks ksq (why-say ksq (the u64 (if (= w 6582125) 37 w)) (the u64 (if (> p1 p0) 1 0))))))))))
 
 (publish (defn qb-index
     :doc "Which of the variables bound by the list at bl ((x T)*) is the name at p, n bytes long; 1000000 if none."
@@ -11185,7 +11217,7 @@ r))))))))))))))))
                           (do
                             (set! (. ks nmode) 0)
                             (if (= ok 1) (do (set! (. ks proved) (+ (deref (. ks proved)) 1)) 1) 0))))))))
-              (borrow! ks ksq (call-ind ksq n fall tr)))
+              (do (if (= tp 0) () (borrow ks ksq (why-say ksq 118 (the u64 (if (= tr 1) 1 0))))) (borrow! ks ksq (call-ind ksq n fall tr))))
             (if (= tq 0) () (borrow! ks ksq (old-call src ksq tq ti ab nl)))
             (borrow! ks ksq (fn-forget ksq ci))
             (if (or (= tq 0) (>= ci 64) (!= (bit-and (shr (deref (. ks tpostbad)) ci) 1) 0))
@@ -11808,6 +11840,7 @@ r))))))))))))))))
           (let ((ok (let ((t463 (get (. ks fpre) ci))) (borrow! ks ksq (spec-walk src ksq t463 nl 0 0)))))
             (do
               (set! (. ks nmode) 0)
+              (borrow ks ksq (why-say ksq 112 (the u64 (if (= ok 1) 1 0))))
               (set! (. ks rescopy) 1)
               (if (= ok 1) (do (set! (. ks rescopy) 0) (set! (. ks proved) (+ (deref (. ks proved)) 1)) (borrow ks ksq (fn-code (. ksq funs) ci))) (do
                   ; the copy with all its checks is wanted: it is compiled from the next pass on
@@ -15105,7 +15138,7 @@ r))))))))))))))))
                                     ; a reference put into an array must be of the region of its elements
                                     (do (borrow! ks ksq (check ksq pi tv (elv (elem-of ta)))) (borrow ks ksq (lit-range ksq pi tv (elv (elem-of ta)) (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
                                     (if (and (is-arr2 ta) (!= (deref (. ks rgn)) (rg2 rga))) (borrow ks ksq (diag ksq 23 pi 0 0)) ())
-                                    (let ((s2 (the u64 (if (borrow! ks ksq (kept ksq (= sf 1))) 1 0)))) (borrow! ks ksq (emit-set ksq (the u64 (if (>= ta 40000) 3 (if (or (< ta 12) (= ta 17)) 1 2))) s2))) (borrow! ks ksq (kept-end ksq))
+                                    (borrow ks ksq (why-say ksq 115 (the u64 (if (= sf 1) 1 0)))) (let ((s2 (the u64 (if (borrow! ks ksq (kept ksq (= sf 1))) 1 0)))) (borrow! ks ksq (emit-set ksq (the u64 (if (>= ta 40000) 3 (if (or (< ta 12) (= ta 17)) 1 2))) s2))) (borrow! ks ksq (kept-end ksq))
                                     (if (>= ta 40000)
                                       (do
                                         (borrow! ks ksq (arr-at ksq (elv (elem-of ta)) 1))
@@ -15166,7 +15199,7 @@ r))))))))))))))))
                   (let ((sf (do (borrow! ks ksq (ix-note ksq nl)) (borrow! ks ksq (in-bounds ksq ra nl)))))
                     (do
                       (do (borrow! ks ksq (check ksq pa ti 1)) (borrow ks ksq (lit-range ksq pa ti 1 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                      (let ((s2 (the u64 (if (borrow! ks ksq (kept ksq (= sf 1))) 1 0)))) (borrow! ks ksq (emit-get ksq (the u64 (if (>= ta 40000) 3 (if (or (< ta 12) (= ta 17)) 1 2))) s2))) (borrow! ks ksq (kept-end ksq))
+                      (borrow ks ksq (why-say ksq 103 (the u64 (if (= sf 1) 1 0)))) (let ((s2 (the u64 (if (borrow! ks ksq (kept ksq (= sf 1))) 1 0)))) (borrow! ks ksq (emit-get ksq (the u64 (if (>= ta 40000) 3 (if (or (< ta 12) (= ta 17)) 1 2))) s2))) (borrow! ks ksq (kept-end ksq))
                       ; an element of another type: where it lies, and the value there (a struct is copied out)
                       (if (>= ta 40000)
                         (do
@@ -17586,6 +17619,10 @@ r))))))))))))))))
                                                 (let ((ph (borrow! ks ksq (param-type ksq ck ci n)))) (let ((ah (borrow! ks ksq (subst ksq ph tfr)))) (let ((ah2 (borrow! ks ksq (gs-arg-hint ksq tfr n ah)))) (set! (. ks hint) ah2))))
                                                 ; a unique borrow given where one is asked for is lent, not used up (lend-check)
                                                 (if (!= (borrow! ks ksq (lend-arg src ksq ck ci n x nl)) 1000000) (set! (. ks use) 3) ())
+                                                ; an array that becomes a field of a struct (targs 1181): it is of the region of the struct, so its variable was lent by no borrow! and is used up for good; ref-out leaves what is known of it
+                                                (if (and (= ck 3) (< 1181 (len (. ks targs))))
+                                                  (let ((ft (let ((sh3 (+ (borrow ks ksq (mb-first (. ksq membs) ci)) n))) (borrow ks ksq (ft-at (. ksq ftys) sh3))))) (if (>= ft 60000) (set-at (. ks targs) 1181 1) ()))
+                                                  ())
                                                 (borrow! ks ksq (g src ksq x nl)))))
                                           ; a unique borrow lent where a shared one is asked for is given as a shared one
                                           (let ((ta (let ((t0 (deref (. ks ty)))) (if (and (is-uref t0) (!= (borrow! ks ksq (lend-arg src ksq ck ci n x nl)) 1000000) (is-sref (borrow! ks ksq (param-type ksq ck ci n)))) (shared-of t0) t0))))
@@ -17893,6 +17930,28 @@ r))))))))))))))))
     :rgn (kz) :in ((ks (& kz kstate))) :out (r unit) :eff (div io)
     :body (do (say "(type ") (say-type ks (deref (. ks ty)) 0) (os-put 41) (os-put 10) (os-exit 0))))
 
+(publish (defn ref-out
+    :doc "An expression of type ty is a value here (not an operand that is read, written or lent to a call): a unique reference to the array (k = 3) or the struct (6) of variable a, that may go into a struct, an enum or a variable of a loop and be written through under a name whose origin is not known. So nothing is known of what it leads to from here on; until it comes back nothing can be said of it either, since the variable is used up or borrowed."
+    :rgn (kz) :in ((ks (&! kz kstate)) (ty u64) (k u64) (a u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (not (is-uref ty)) (and (!= k 3) (!= k 6)))
+      ()
+      (do
+        (borrow! ks ksq (cell-kill ksq a 0 4611686018427387904))
+        (if (= k 3)
+          ()
+          (if (borrow! ks ksq (sa-known ksq a))
+            (let ((c (borrow! ks ksq (sa-count ksq ty 1000000))))
+              (loop ((i (the u64 0))) :inv (ok-ks ks)
+                (if (or (>= i c) (>= (+ (+ 1 a) i) 128))
+                  ()
+                  (do
+                    (let ((ar (get (. ks vroot) (+ (+ 1 a) i)))) (borrow! ks ksq (cell-kill ksq ar 0 4611686018427387904)))
+                    (recur (+ i 1))))))
+            (borrow! ks ksq (cell-kill ksq 1000000 0 0))))))))
+
 (publish (defn gen
     :doc "Compile the expression at pos with nl variables in scope; find its type (left in ty) and region (rgn), note its effects and what it does to the variables, and what is known of its value (symk to ncf). Result: the position after the expression. An expression that gives the result of the function (tail on entry) must make :post true."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (nl u64)) :out (r u64) :eff (div io)
@@ -17900,7 +17959,8 @@ r))))))))))))))))
     :post (ok-ks ks)
     :body
     ; the effects of the form (not of the forms in it) first happen here (eff-new)
-    (let ((ge0 (deref (. ks eff))) (gx0 (deref (. ks errs))) (ga0 (deref (. ks allocs))) (pr (and (< 1016 (len (. ks targs))) (= (get (. ks targs) 1015) (+ (skip-ws src pos) 1)))) (af0 (borrow! ks ksq (at-form ksq (skip-ws src pos)))))
+    (let ((ge0 (deref (. ks eff))) (gx0 (deref (. ks errs))) (ga0 (deref (. ks allocs))) (pr (and (< 1016 (len (. ks targs))) (= (get (. ks targs) 1015) (+ (skip-ws src pos) 1)))) (af0 (borrow! ks ksq (at-form ksq (skip-ws src pos))))
+      (fld (if (< 1181 (len (. ks targs))) (let ((x (get (. ks targs) 1181))) (do (set-at (. ks targs) 1181 0) x)) 0)))
     (let ((gres (if (is-hole src (skip-ws src pos)) (borrow! ks ksq (gen-hole src ksq (skip-ws src pos) nl)) (do (if pr (borrow! ks ksq (probe-in ksq nl)) ())
     (let ((tl (let ((t (deref (. ks tail)))) (do (set! (. ks tail) 0) (if (= (bit-and t 1) 1) (set! (. ks tailed) 0) ()) t))))
       (let ((p (skip-ws src pos)))
@@ -18200,6 +18260,7 @@ q)
   (borrow! ks ksq (gen-call src ksq gen p nl hint nrg as))))))))))))))))))))))))))))))))))))))))))))))))))))))))
               (do
                 (borrow! ks ksq (sym-exit ksq))
+                (let ((oty (deref (. ks ty))) (ok (deref (. ks symk))) (oa (deref (. ks syma)))) (do
                 ; between which numbers its value lies is known for one expression more
                 (if (= (deref (. ks ivkeep)) 1)
                   (set! (. ks ivkeep) 0)
@@ -18217,6 +18278,7 @@ q)
                       ())
                     (set! (. ks tailed) 0))
                   ())
+                (if (and (= mode 0) (= fld 0)) (borrow! ks ksq (ref-out ksq oty ok oa)) ())))
                 gr)))))))))))
       (do (borrow! ks ksq (eff-new ksq ge0 gx0 ga0 (skip-ws src pos))) (if (and pr (= (get (. ks targs) 1016) 1)) (borrow ks ksq (probe-out ksq)) ()) (borrow! ks ksq (at-back ksq af0)) gres)))))
 
@@ -18282,6 +18344,7 @@ q)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (do (borrow! ks ksq (why-fn ksq pos))
     (let ((np (skip-ws src pos)))
       (let ((ne (sym-end src np)))
         (if (>= nf 1280)
@@ -18452,7 +18515,7 @@ q)
                 (let ((ot (borrow ks ksq (fn-result (. ksq funs) nf)))) (borrow! ks ksq (fn-end ksq ot)))
                 ; the regions of this function are no longer in scope
                 (set! (. ks nrgn) 0)
-                after))))))))
+                after)))))))))
 
 (publish (defn defn-whole
     :doc "A definition: compile it. A function with :pre has two copies: the first trusts :pre and has no checks that follow from it, the second trusts nothing and is compiled only if a call needs it; a call goes to the first only where :pre is shown to hold."
@@ -22398,6 +22461,8 @@ nf)
 (if (or (and (= (get (. ks vbits) 15) 2) (= (os-argc) 4) (= (cast u64 (os-arg 3 0)) 116)) (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 116))) (set! (. ks pmode) 2) ())
 ; kic TARGET SOURCE OUT doubt: the checks shown needless are kept, and one that fails says that the prover was wrong (kept)
 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 100)) (set! (. ks pmode) 3) ())
+; kic TARGET SOURCE OUT why: OUT is the text, what became of each check goes to the error stream (why-say)
+(if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 119)) (set! (. ks pmode) 4) ())
 ; one more argument, unit, link or order: kic TARGET STORE HASH unit compiles one function of a store (sl-load, un-write), kic TARGET STORE OUT link puts their code together (ln-link), kic TARGET STORE LIST order writes the hashes of those to compile, in order
 (set-at (. ks vbits) 28 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5)) (let ((c (cast u64 (os-arg 4 0)))) (if (= c 117) 1 (if (= c 108) (if (= (cast u64 (os-arg 4 2)) 98) 0 2) (if (= c 111) 3 0)))) 0))
 ; kic TARGET LIB OUT lib: vbits 12 is 1; kic TARGET SOURCE OUT with LIB, kic check SOURCE with LIB: 2 (kl-write, kl-link); either is compiled as a unit once the text is read
@@ -22446,7 +22511,7 @@ nf)
                                 (if (> out 1000000)
                                   (fail 0)
                                   (do
-                                    (loop ((at (the u64 0))) (if (>= at fsize) () (let ((k (borrow ks ksq (os-write out (. ksq buf) at (- fsize at))))) (if (or (= k 0) (> k 4194304)) (fail 0) (recur (+ at k))))))
+                                    (let ((fsize (if (= (deref (. ks pmode)) 4) (loop ((i (the u64 0))) (if (or (>= i (len (. ks text))) (= (get (. ks text) i) 0)) i (recur (+ i 1)))) fsize))) (loop ((at (the u64 0))) (if (>= at fsize) () (let ((k (borrow ks ksq (if (= (deref (. ksq pmode)) 4) (os-write out (. ksq text) at (- fsize at)) (os-write out (. ksq buf) at (- fsize at)))))) (if (or (= k 0) (> k 4194304)) (fail 0) (recur (+ at k)))))))
                                     (os-close out)
                                     (if (= (get (. ks vbits) 15) 1) (borrow outpath q (run-exec q)) ())))))
 ; with one more argument (not names): how many checks there were, and how many could not fail

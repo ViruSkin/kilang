@@ -414,3 +414,8 @@
 3	cast-elem
 3	sum-range
 3	sum-range-low
+3	escape-call
+3	escape-do
+3	escape-field
+3	escape-loop
+3	escape-struct

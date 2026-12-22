@@ -1,0 +1,13 @@
+; kic-only
+; A variable of a loop that goes up is not at most what it began with, and an array the loop writes holds something else.
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 0))))
+      (do (set-at c 0 0)
+        (loop ((i (the u64 0)))
+          (if (> i 9) 0
+            (do
+              (if (= (get a
+                (get c 0)) 7) () ())
+              (set-at c 0 (+ i 1))
+              (recur (+ i 1))))))))))

@@ -79,6 +79,14 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   `admit` is false (with no operating system only the exit code 4 says it). All else is as without `doubt`: the same
   checks are shown, calls go to the same copies, and a `:total` function stays one. The build runs every test so
   (`examples/kic-tests/doubt/` has false `admit`s, which must be caught), and `kic` itself.
+- **Showing it a second time:** `kic TARGET prog.ki OUT why` writes no program: OUT is the text with macros and imports
+  written out, and the error stream gets a line for each check of the last pass (`why-say`), `W PLACE COPY INST OK`: its
+  kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
+  function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 1 in a copy
+  for type arguments, and 1 if the check was left out. `examples/kiv.ki` shows each of these again from the text alone.
+  What it is worth: docs/trust.md; how it works: the top of the file. Its tests are `examples/kiv-tests/`: all checks are
+  given as left out, and the `.expected` file says which it must not confirm; `unconfirmed.txt` names the tests of `kic`
+  that it cannot confirm.
 - **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
   `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
   0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it

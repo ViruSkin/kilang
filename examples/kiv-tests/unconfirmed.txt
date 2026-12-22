@@ -1,0 +1,6 @@
+examples/kic-tests/ct-gen-fn-calls.ki
+examples/kic-tests/ct-gen-fn-late.ki
+examples/kic-tests/ct-gen-fn-rgn-late.ki
+examples/kic-tests/fv-float.ki
+examples/kic-tests/prove/uf-cbyte-bad.ki
+examples/kic-tests/prove/uf-cbyte.ki

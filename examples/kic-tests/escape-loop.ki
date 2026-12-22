@@ -1,0 +1,7 @@
+; a unique reference that goes into a value (loop) is another name for the array: what was known of its elements is not known after it, the check stays (exit 3)
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 2))) (d (new-arr g 1 (the u64 2))) (n (new g (the u64 1))))
+      (do (set-at c 0 1) (set! n 1)
+        (borrow! c q (loop ((m q) (i (the u64 0))) (if (> i 0) () (do (set-at m 0 9) (recur m (+ i 1))))))
+        (get a (get c 0)))))))

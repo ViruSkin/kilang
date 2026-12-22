@@ -70,7 +70,8 @@ cannot be made). A function marked `:total true` has no stop of the first kind (
 `os-write` and `os-dents` with `at` and `n` not within the array, and `os-open`, `os-rm` and `os-spawn` whose path or
 strings do not end within it, give 2^64 - 1 and make no system call. What a program takes on trust (`admit`,
 `device`) is listed by `kic check prog.ki trust` (docs/trust.md). `kic TARGET prog.ki OUT doubt` builds the program with
-the proved checks kept: one that fails says that the prover was wrong (exit 4).
+the proved checks kept: one that fails says that the prover was wrong (exit 4). `examples/kiv.ki` shows every check that
+was left out a second time, apart from `kic` (docs/trust.md).
 
 ~~~lisp
 (extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included

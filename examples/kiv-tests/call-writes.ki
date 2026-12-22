@@ -1,0 +1,9 @@
+; kic-only
+; A call writes through &!: what was known of the array is gone.
+(publish (defn put :rgn (p) :in ((c (&! p (arr u64))) (x u64)) :out (r unit) :eff () :body (set-at c 0 x)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 2))))
+      (do (set-at c 0 1) (put c 9)
+        (get a
+          (get c 0)))))))

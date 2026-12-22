@@ -132,6 +132,21 @@ echo "$res" | grep -v '^said$' || true
 echo "reports of errors: $said as expected, $unsaid not"
 [ "$unsaid" = 0 ]
 
+# kiv, the checker apart from kic: it shows again every check that kic left out, in kic itself, in kiv and in every test;
+# what it cannot show is in kiv-tests/unconfirmed.txt. kiv-tests/*.ki: what it must not show, all checks taken as left out
+"$out/s3-x86_64" x86_64 examples/kiv.ki "$out/kiv"
+kivs=$({ echo examples/kic.ki; echo examples/kiv.ki; ls examples/kic-tests/*.ki examples/kic-tests/proof/*.ki examples/kic-tests/prove/*.ki examples/kic-tests/stop/*.ki; } |
+  KI_LIB=examples/kic-tests/stop/lib par 1 'b=$out/t/kiv-$(echo "$1" | tr / _); "$out/s3-x86_64" x86_64 "$1" "$b" why >/dev/null 2>"$b.why" || exit 0
+    "$out/kiv" "$b" "$b.why" >"$b.out" 2>&1; got=$?; sum=$(tail -1 "$b.out"); case "$got:$sum" in 0:confirmed*) echo "$sum";; *) echo "UNCONFIRMED $1";; esac; rm -f "$b" "$b.why" "$b.out"')
+echo "$kivs" | sed -n 's/^UNCONFIRMED //p' | LC_ALL=C sort > "$out/kiv.txt"
+diff examples/kiv-tests/unconfirmed.txt "$out/kiv.txt"
+for f in examples/kiv-tests/*.ki; do
+  "$out/s3-x86_64" x86_64 "$f" "$out/kivt" why >/dev/null 2>"$out/kivt.why"
+  set +e; "$out/kiv" "$out/kivt" "$out/kivt.why" all > "$out/kivt.out" 2>&1; set -e
+  diff "${f%.ki}.expected" "$out/kivt.out"
+done
+echo "kiv: $(echo "$kivs" | awk '/^confirmed/ { n += $2 } END { print n }') checks left out shown again in $(echo "$kivs" | grep -c '^confirmed') programs, kic and kiv among them; $(wc -l < "$out/kiv.txt") programs with one it cannot show, as expected"
+
 # asserts: which follow, and what is said of those that do not
 # a stop of the program (an index out of bounds, an overflow, memory) says its line on the error stream
 res=$(for f in examples/kic-tests/stop/*.ki; do for c in $compilers; do echo "$c $f"; done; done |

@@ -1,0 +1,9 @@
+; a unique reference that goes into a value (call) is another name for the array: what was known of its elements is not known after it, the check stays (exit 3)
+(publish (deftype hold1 :rgn (p) :body (enum (none) (some (&! p (arr u64))))))
+(publish (defn wr :rgn (p) :in ((v (hold1 p))) :out (r unit) :eff () :body (match v ((hold1.none) ()) ((hold1.some m) (set-at m 0 9)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body
+  (region g
+    (let ((a (new-arr g 4 (the u64 1))) (c (new-arr g 1 (the u64 2))) (d (new-arr g 1 (the u64 2))) (n (new g (the u64 1))))
+      (do (set-at c 0 1) (set! n 1)
+        (borrow! c q (wr (hold1.some q)))
+        (get a (get c 0)))))))
