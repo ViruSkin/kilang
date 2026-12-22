@@ -115,3 +115,12 @@ What a program confirmed by `kiv` still takes on trust:
   held a unique borrow could be copied, which made two of them. Random programs that move, lend and store references with
   little regard for the rules, compared with the Rust implementation and with an interpreter that follows every
   reference, found it. The region of what a value holds is now one notion for every form that hands a value on.
+- **The size of an array made around another**, in 0.13.4 and before. In `(new-arr g 2 e)` where `e` itself makes an array, the
+  prover took the size of the outer array to be that of the inner one, so an index past its end could go unchecked.
+  `kiv` does not confirm such a program.
+- **Numbers**, in 0.13.4 and before. A number with a minus as a pattern, `(match x (-3 a) (_ b))`, was taken for a name and fitted
+  every value: the program did the wrong thing without a word. `0x10`, `1_000` and `1e3` were read as some other number,
+  and a number of 2^64 or more as its rest modulo 2^64, in conditions too. All are refused now, or do what they say.
+
+These were found with random programs of all types and forms, each computed a second time by an interpreter written from the
+text of SPEC.md, and run on the three targets.

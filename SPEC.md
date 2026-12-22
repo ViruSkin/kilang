@@ -111,6 +111,9 @@ with no effect; `lib/float.ki` declares them and builds on them `exp`, `log`, `s
 (extern f64-fma :in ((a f64) (b f64) (c f64)) :out (r f64) :eff ())     ; a b + c, rounded once; and f32-fma
 ~~~
 
+Operands are computed from left to right. The bits of a NaN that an operation makes are those the processor gives and differ
+between targets (`0/0` is `0xfff8…` on x86-64, `0x7ff8…` on arm64 and riscv64); every other result is the same on all three.
+
 On x86-64 `f64-fma` is `vfmadd213sd`, which needs a processor with FMA3 (from 2013 on).
 
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
@@ -200,6 +203,8 @@ A number without an annotation takes its type from the place where it stands: `(
 when `:out` is known, a function argument, the other branch of an `if` when that one is of an integer type:
 `(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`. Where nothing tells the type — in `let`, in the initial
 value of `loop` — an annotation is needed: `(let ((n (the u64 5))) …)`, `(loop ((i (the u64 0))) …)`. Otherwise `E-TYPE-LITERAL`.
+An integer is digits only, with `-` before them or without: `0x10`, `1_000`, `1e3` are unknown names (`E-NAME-UNBOUND`), and
+a number that does not fit its type, or is 2^64 or more, is `E-TYPE-LITERAL-RANGE` (in conditions too).
 Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(- a)`.
 
 ### Built-in operations
@@ -208,11 +213,11 @@ Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(
 |---|---|---|
 | `+ - * /` | two numbers of the same type | overflow and division by zero are an abort |
 | `mod`, `+% -% *%` | two integers | `+%` and the others are modular (wrapping), with no abort |
-| `bit-and bit-or bit-xor shl shr` | two integers | |
+| `bit-and bit-or bit-xor shl shr` | two integers | a shift is by the count modulo the width of the type (`(shl x 8)` of a `u8` is `x`); what `shl` moves out is lost, with no abort; `shr` of a signed number keeps the sign |
 | `< <= > >=` | two numbers | `bool`, `unit`, strings, structs cannot be compared this way |
 | `= !=` | numbers, `bool`, `unit` | not strings or structs |
 | `and or` (any number of operands), `not` | `bool` | |
-| `(cast T e)` | number → another numeric type | does not fit — abort; `cast%` wraps |
+| `(cast T e)` | number → another numeric type | an integer that does not fit an integer type — abort; `cast%` wraps. From a number with a point to an integer both cut toward zero, give the nearest number of the type when it does not fit, and 0 for NaN; there is no abort |
 
 Operations work only on concrete numeric types. On a type parameter (`:gen ((a val))`)
 `<`, `+` and the others do not apply (`E-TYPE-MISMATCH` "operator < needs numbers"): there are no type
@@ -249,6 +254,8 @@ Names can be shadowed: a loop variable or a pattern variable may have the same n
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
+- `kic` builds a struct by value from at most 8 fields, and a `loop` has at most 8 variables (else `E-LIMIT`).
+- A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
 - A **struct field** is read like this: by value — `(match p ((point x y) x))`; through a borrow —

@@ -1,0 +1,7 @@
+; An array made on the way to the first element of another: the size known of the outer one was that of the inner one,
+; and the check of an index was left out.
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap io (err oom))
+  :body (region g
+    (let ((n (os-argc)) (a (new-arr g 2 (region h (let ((b (new-arr h 900000 (+ n 6)))) (get b 899999))))))
+      (do (set-at a 899999 5) (get a 0))))))

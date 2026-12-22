@@ -1,0 +1,1 @@
+(publish (defn kic-main :in () :out (code u64) :eff () :body (match (the u8 44) (300 1) (_ 2))))

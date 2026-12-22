@@ -1,0 +1,14 @@
+; split of byte arrays of every length to 40 at every place: both parts hold their elements, and what is written to them is in the array after
+(publish (defn elt :in ((i u64) (n u64)) :out (r u8) :eff () :body (cast% u8 (+% (*% i 37) (*% n 11)))))
+(publish (defn part :rgn (q) :in ((x (&! q (arr u8))) (from u64) (n u64) (add u8)) :out (bad u64) :eff (div) :body
+  (loop ((i (the u64 0)) (bad (the u64 0))) (if (>= i (len x)) bad
+    (let ((v (get x i))) (do (set-at x i (+% v add)) (recur (+ i 1) (if (= v (elt (+% from i) n)) bad 1))))))))
+(publish (defn once :in ((n u64) (k u64)) :out (bad u64) :eff (heap div (err oom)) :body (region g
+  (let ((a (new-arr g n (the u8 0))) (z (new-arr g 3 (the u8 77)))) (do
+    (loop ((i (the u64 0))) (if (>= i n) () (do (set-at a i (elt i n)) (recur (+ i 1)))))
+    (let ((b1 (split a k l r (let ((w (if (and (= (len l) k) (= (len r) (- n k))) (the u64 0) 1))) (bit-or w (bit-or (part l 0 n 1) (part r k n 2)))))))
+      (loop ((i (the u64 0)) (bad b1)) (if (>= i n) (if (and (= (get z 0) 77) (= (get z 2) 77) (= (len a) n)) bad 1)
+        (recur (+ i 1) (if (= (get a i) (+% (elt i n) (if (< i k) (the u8 1) 2))) bad 1))))))))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom)) :body
+  (loop ((n (the u64 0)) (bad (the u64 0))) (if (> n 40) (+ 5 bad)
+    (recur (+ n 1) (loop ((k (the u64 0)) (b bad)) (if (> k n) b (recur (+ k 1) (+ b (once n k))))))))))

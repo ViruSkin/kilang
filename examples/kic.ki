@@ -2562,6 +2562,25 @@ h))))))
     :body
     (loop ((i p) (acc (the u64 0))) (if (>= i e) acc (recur (+ i 1) (+% (*% acc 10) (-% (peek src i) 48)))))))
 
+(publish (defn digits-only
+    :doc "Are the bytes from p to e digits, all of them? A word that starts as a number and is none (0x3, 1_000, 1e3) is an unknown name, as Rust says."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
+    :body
+    (loop ((i p)) (if (>= i e) true (let ((c (peek src i))) (if (and (>= c 48) (<= c 57)) (recur (+ i 1)) false))))))
+
+(publish (defn num-seen
+    :doc "A word from pos to e that starts as an integer, its digits from p on: all of it must be digits (else an unknown name), and the number must be less than 2^64; ty is the integer type asked for."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (& kz kstate)) (pos u64) (p u64) (e u64) (ty u64)) :out (r unit) :eff (div io)
+    :body
+    (if (digits-only src p e)
+      (if (loop ((i p) (v (the u64 0)))
+            (if (>= i e) true
+              (let ((d (-% (peek src i) 48)))
+                (if (or (> v 1844674407370955161) (and (= v 1844674407370955161) (> d 5))) false (recur (+ i 1) (+% (*% v 10) d))))))
+        ()
+        (diag ks 4 pos (the u64 (if (is-int ty) ty 1)) 6))
+      (diag ks 17 pos 0 0))))
+
 (publish (defn big-set
     :doc "A long number (64 words of 32 bits each at b, the least first) becomes v."
     :rgn (kz) :in ((ks (&! kz kstate)) (b u64) (v u64)) :out (r unit) :eff (div)
@@ -8669,7 +8688,7 @@ pt
           (do (borrow ks ksq (diag ksq 32 p 2 0)) 0))
         (if (or (and (>= c 48) (<= c 57)) (and (= c 45) (>= (peek src (+ p 1)) 48) (<= (peek src (+ p 1)) 57)))
           (let ((neg (the u64 (if (= c 45) 1 0))))
-            (let ((v (number src (+ p neg) e)))
+            (let ((v (do (borrow ks ksq (num-seen src ksq p (+ p neg) e t)) (number src (+ p neg) e))))
               (if (is-int t)
                 (do (borrow ks ksq (lit-range ksq p 6 t 1 v neg)) (if (= neg 1) (-% 0 v) v))
                 ; a whole number where a number with a point is asked for: a mismatch, as Rust says
@@ -12231,16 +12250,17 @@ r))))))))))))))))
                                                 (let ((after (do (set-at (. ks vrgn) n (let ((ps (get (. ks vrgn) s))) (if (>= ft 60000) ps (let ((hp (borrow! ks ksq (holds ksq ty)))) (borrow! ks ksq (rg-full ksq ft (the u64 (if hp (rg1 ps) 999)))))))) (borrow! ks ksq (pat src ksq z n ft (+ n 1))))))
                                                   (let ((c (deref (. ks pattakes))))
                                                     (recur after (+ i 1) (if (= c 1) total 0))))))))))))))))))))))))
-        (if ; a number
-          (and (>= ch 48) (<= ch 57))
-          (let ((e (sym-end src pos)))
+        (if ; a number, maybe with a minus
+          (or (and (>= ch 48) (<= ch 57)) (and (= ch 45) (>= (peek src (+ pos 1)) 48) (<= (peek src (+ pos 1)) 57)))
+          (let ((e (sym-end src pos)) (neg (the u64 (if (= ch 45) 1 0))))
             (do
+              (if (is-flit src pos) () (borrow ks ksq (num-seen src ksq pos (+ pos neg) e ty)))
               (if (is-num ty)
-                ()
+                (borrow ks ksq (lit-range ksq pos 6 ty 1 (number src (+ pos neg) e) neg))
                 (borrow ks ksq (diag ksq 3 pos ty 6)))
               (borrow! ks ksq (load ksq s))
               (borrow! ks ksq (push ksq))
-              (borrow! ks ksq (num ksq (number src pos e)))
+              (borrow! ks ksq (num ksq (let ((v (number src (+ pos neg) e))) (if (= neg 1) (-% 0 v) v))))
               (borrow! ks ksq (binop ksq 61))
               (borrow! ks ksq (pat-test ksq))
               (set! (. ks patfree) nl)
@@ -12279,6 +12299,8 @@ r))))))))))))))))
                         (if ; a name: the variable that holds the value gets it
                           (= d 0)
                           (do
+                            ; +3 is no number here, as in an expression, nor a name
+                            (if (and (= ch 43) (>= (peek src (+ pos 1)) 48) (<= (peek src (+ pos 1)) 57)) (borrow ks ksq (diag ksq 17 pos 0 0)) ())
                             (borrow! ks ksq (add-local ksq s pos (- e pos) ty))
                             (set! (. ks patfree) nl)
                             (set! (. ks pattakes) 1)
@@ -12733,7 +12755,7 @@ r))))))))))))))))
             (let ((ch (peek src p)))
               (if (!= ch 40)
                 (if (or (and (>= ch 48) (<= ch 57)) (and (= ch 45) (>= (peek src (+ p 1)) 48) (<= (peek src (+ p 1)) 57)))
-                  (if (is-flit src p) (if (or (= want 18) (= want 19)) want (do (borrow ks ksq (diag ksq 32 p 2 0)) (the u64 0))) (the u64 999998))
+                  (if (is-flit src p) (if (or (= want 18) (= want 19)) want (do (borrow ks ksq (diag ksq 32 p 2 0)) (the u64 0))) (do (borrow ks ksq (num-seen src ksq p (+ p (the u64 (if (= ch 45) 1 0))) (sym-end src p) 0)) (the u64 999998)))
                   (if (= ch 34)
                     (the u64 999997)
                     (let ((e (sym-end src p)))
@@ -16062,10 +16084,14 @@ r))))))))))))))))
                 (set! (. ks sza) (deref (. ks syma)))
                 (set! (. ks szc) (deref (. ks symc)))
                 (borrow! ks ksq (push ksq))
-                (let ((ip (skip-ws src pn)))
+                (let ((ip (skip-ws src pn)) (zk (deref (. ks szk))) (za (deref (. ks sza))) (zc (deref (. ks szc))))
                   (let ((pe (borrow! ks ksq (g src ksq ip nl))))
                     (let ((ti (deref (. ks ty))) (rgi (deref (. ks rgn))))
                       (do
+                        ; an array made on the way to the element has left its own size there
+                        (set! (. ks szk) zk)
+                        (set! (. ks sza) za)
+                        (set! (. ks szc) zc)
                         ; a number written out as the element: Rust asks for its type
                         (if (= ti 6) (borrow ks ksq (diag ksq 32 ip 1 0)) ())
                         ; the elements: numbers, truth values, structs and enums that can be copied and whose type is known in full, or shared references
@@ -18132,6 +18158,7 @@ e))
                     (let ((e (sym-end src p)))
                       (let ((v (number src p e)))
                         (do
+                          (borrow ks ksq (num-seen src ksq p p e hint))
                           (borrow! ks ksq (num ksq v))
 ; a number takes the type its place asks for, and must fit it
 (set! (. ks ty) (the u64 (if (is-int hint) (do (borrow ks ksq (lit-range ksq p 6 hint 1 v 0)) hint) 6)))
@@ -18147,6 +18174,7 @@ e))
                       (let ((e (sym-end src p)))
                         (let ((v (number src (+ p 1) e)))
                           (do
+                            (borrow ks ksq (num-seen src ksq p (+ p 1) e hint))
                             (borrow! ks ksq (num ksq (-% 0 v)))
 (set! (. ks ty) (the u64 (if (is-int hint) (do (borrow ks ksq (lit-range ksq p 6 hint 1 v 1)) hint) 6)))
                             (set! (. ks litv) v)
@@ -20292,6 +20320,9 @@ nf)
                 ne
                 (if (or (= w 1702195828) (= w 435728179558))
                   (if (and (!= v 1) (!= v 5)) (+ 4611686018427387904 2) (if (= (= v 5) (= w 1702195828)) ne 4611686018427387903))
+                  (if (and (= c0 45) (>= (peek orig (+ p 1)) 48) (<= (peek orig (+ p 1)) 57))
+                    ; numbers there are not below zero
+                    (+ 4611686018427387904 7)
                   (if (and (>= c0 48) (<= c0 57))
                     (let ((n (borrow ag aq (mac-atom orig p aq mt 0))))
                       (if (>= n 4611686018427387904) n (if (!= (mod v 4) 0) (+ 4611686018427387904 2) (if (= v n) ne 4611686018427387903))))
@@ -20304,7 +20335,7 @@ nf)
                         (do
                           (set-at ag (+ 1162 (* 2 ne)) p)
                           (set-at ag (+ 1163 (* 2 ne)) v)
-                          (+ ne 1))))))))))))))
+                          (+ ne 1)))))))))))))))
 
 (publish (defn field-index
     :doc "Which field of the struct whose name is at c in orig (where its deftype names it, see ctor-find) is named by the word of orig at f: its number, or 99."
