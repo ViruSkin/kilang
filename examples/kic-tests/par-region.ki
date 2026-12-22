@@ -1,0 +1,30 @@
+; kic-only
+; branches of par that take memory in regions of their own, and catch oom: each sums an array it makes, 40 times, in 8
+; threads; the memory of a branch is given back when it ends (more is taken in all than there is). Exit 88.
+(publish (deftype acc :body (struct (n u64) (bad u64))))
+(publish (defn sum-to :in ((n u64)) :out (s u64) :eff (heap div (err oom))
+  :body (region r (let ((a (new-arr r n (the u64 1))))
+    (loop ((i (the u64 0)) (s (the u64 0))) (if (>= i (len a)) s (do (set-at a i (+% (get a i) i)) (recur (+ i 1) (+% s (get a i))))))))))
+(publish (defn work :rgn (q) :in ((o (&! q acc)) (k u64)) :out (u unit) :eff (heap div)
+  :body (loop ((i (the u64 0)))
+    (if (>= i 40) ()
+      (let ((s (try (sum-to (+ 100000 k)) (catch (e oom) 0))))
+        (do (if (= s (/ (*% (+ 100000 k) (+ 100001 k)) 2)) (set! (. o n) (+% (deref (. o n)) 1)) (set! (. o bad) 1))
+            (recur (+ i 1))))))))
+(publish (defn fork :rgn (q) :in ((o (&! q acc)) (d u64) (k u64)) :out (u unit) :eff (heap div)
+  :body (if (= d 0) (work o k)
+    (region r
+      (try
+        (let ((x (new r (acc 0 0))) (y (new r (acc 0 0))))
+          (do (borrow! x xq (borrow! y yq (par (fork xq (- d 1) (+% (* k 2) 1)) (fork yq (- d 1) (* k 2)))))
+              (set! (. o n) (+% (deref (. x n)) (deref (. y n))))
+              (set! (. o bad) (+% (deref (. x bad)) (deref (. y bad))))))
+        (catch (e oom) ()))))))
+; too much for a branch: its own oom, caught in it
+(publish (defn greedy :rgn (q) :in ((o (&! q acc))) :out (u unit) :eff (heap)
+  :body (set! (. o n) (try (region r (let ((a (new-arr r 1000000000 (the u64 0)))) (len a))) (catch (e oom) 8)))))
+(publish (defn main :in () :out (code u64) :eff (heap div (err oom))
+  :body (region g (let ((t (new g (acc 0 0))) (w (new g (acc 0 0))))
+    (do (borrow! t tq (fork tq 3 0))
+        (borrow! w wq (par (greedy wq) ()))
+        (if (and (= (deref (. t bad)) 0) (= (deref (. t n)) 320)) (+ 80 (deref (. w n))) 1))))))

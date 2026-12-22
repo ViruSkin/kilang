@@ -1696,7 +1696,7 @@
 (if (= kind 20) (say "match is not exhaustive") 
 (if (= kind 21) (say "no field ") 
 (if (= kind 22) (say "the program is too large for a limit of kic") (if (= kind 23) (if (= a 2) (say "branches of if have different types") (say "type mismatch")) (if (= kind 25) (say "expected a fresh name (not reserved, no dot)")
-(if (>= kind 26) (if (= kind 50) (say-shape ks pos a b 1) (if (= kind 58) (if (= a 2) (say "a defspec function exists only in specifications and proofs") (if (= a 1) (say "executable functions cannot be called in specifications; use a defspec") (do (say-word (. ks text) (+ pos 1)) (say " is not allowed in specifications and proofs")))) (if (= kind 59) (if (= a 1) (say "unfold needs a call of a defspec function") (if (= a 2) (say "a lemma is applied with (use lemma args...)") (say "use needs a lemma"))) (if (= kind 60) (do (say "region name ") (say-word (. ks text) pos) (say " shadows another name")) (if (= kind 61) (say "cannot allocate in the registers of a device") (if (= kind 62) (say "the body of slice cannot raise errors; catch them in it with try") (if (= kind 63) (say "a branch of par cannot take memory or raise errors (catch them in it with try)") (say-mac ks kind a b)))))))) (let ((fi (if (< a 100) a (if (< a 200) 0 (- a (if (>= a 300) 300 200))))))
+(if (>= kind 26) (if (= kind 50) (say-shape ks pos a b 1) (if (= kind 58) (if (= a 2) (say "a defspec function exists only in specifications and proofs") (if (= a 1) (say "executable functions cannot be called in specifications; use a defspec") (do (say-word (. ks text) (+ pos 1)) (say " is not allowed in specifications and proofs")))) (if (= kind 59) (if (= a 1) (say "unfold needs a call of a defspec function") (if (= a 2) (say "a lemma is applied with (use lemma args...)") (say "use needs a lemma"))) (if (= kind 60) (do (say "region name ") (say-word (. ks text) pos) (say " shadows another name")) (if (= kind 61) (say "cannot allocate in the registers of a device") (if (= kind 62) (say "the body of slice cannot raise errors; catch them in it with try") (if (= kind 63) (say "a branch of par cannot take memory of a region outside it or raise errors (catch them in it with try)") (say-mac ks kind a b)))))))) (let ((fi (if (< a 100) a (if (< a 200) 0 (- a (if (>= a 300) 300 200))))))
   (do
     (if (< a 100) (say "missing field ") (if (= a 100) (say "unknown field") (if (= a 101) (say "expected a field keyword") (say "field "))))
     (if (or (= a 100) (= a 101)) () (say-field fi))
@@ -5214,7 +5214,7 @@ h))))))
     (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ()))))
 
 (publish (defn oom-check
-    :doc "Before an array (or a value of new) of a count of elements of size s each is taken from the free memory for arrays (x28 / s11, up to the limit kept at 0x800008 by startup; with no operating system up to where the bytes of struct and enum values begin): if the count, in register cr (1 or 4; 3 is set to 1 here when cr is 0), and the length word and the rounding do not fit, the error oom is raised. movz x2, #0x80, lsl 16; ldr x2, [x2, #8]; sub x2, x2, x28; sub x2, x2, #16; movz x5, #s; udiv x2, x2, x5; cmp xcr, x2; b.hi +8; b ok / lui a2, 0x800; ld a2, 8(a2); sub a2, a2, s11; addi a2, a2, -16; addi a5, zero, s; divu a2, a2, a5; bltu a2, acr, +8; jal zero, ok; then the error: two words from x26 / s9, the first the number of oom (1000001), and an error jump."
+    :doc "Before an array (or a value of new) of a count of elements of size s each is taken from the free memory for arrays (x28 / s11, up to the limit of the thread, the word 8 bytes after the thread register: startup puts it at 0x800008, a worker of par has its own; with no operating system up to where the bytes of struct and enum values begin): if the count, in register cr (1 or 4; 3 is set to 1 here when cr is 0), and the length word and the rounding do not fit, the error oom is raised. mrs x2, tpidr_el0; ldr x2, [x2, #8] (x86-64: mov rsi, fs:[8]); sub x2, x2, x28; sub x2, x2, #16; movz x5, #s; udiv x2, x2, x5; cmp xcr, x2; b.hi +8; b ok / addi a2, tp, 0; ld a2, 8(a2); sub a2, a2, s11; addi a2, a2, -16; addi a5, zero, s; divu a2, a2, a5; bltu a2, acr, +8; jal zero, ok; then the error: two words from x26 / s9, the first the number of oom (1000001), and an error jump."
     :rgn (kz) :in ((ks (&! kz kstate)) (cr u64) (s u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -5226,7 +5226,9 @@ h))))))
           (if (= cr 0) (if arm (borrow! ks ksq (emit4 ksq 3531604003)) (borrow! ks ksq (emit4 ksq 1050259))) ())
           (if arm
             (do
-              (if (bare ks) (borrow! ks ksq (emit4 ksq 3534748674)) (do (borrow! ks ksq (emit4 ksq 3533705218)) (borrow! ks ksq (emit4 ksq 4181722178))))
+              (if (bare ks) (borrow! ks ksq (emit4 ksq 3534748674))
+                (if (= (deref (. ks target)) 2) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 8955888355428 8)) (borrow! ks ksq (xb ksq 0)))
+                  (do (borrow! ks ksq (emit4 ksq 3577466946)) (borrow! ks ksq (emit4 ksq 4181722178)))))
               (borrow! ks ksq (emit4 ksq 3407609922))
               (borrow! ks ksq (emit4 ksq 3506454594))
               (borrow! ks ksq (emit4 ksq (bit-or 3531603973 (shl s 5))))
@@ -5235,7 +5237,7 @@ h))))))
               (borrow! ks ksq (emit4 ksq 1409286216)))
             (do
               ; with no operating system the limit is above 2^31: lui a2, limit / 2; slli a2, a2, 1
-              (if (bare ks) (do (borrow! ks ksq (emit4 ksq 1608517175)) (borrow! ks ksq (emit4 ksq 1447443))) (do (borrow! ks ksq (emit4 ksq 8390199)) (borrow! ks ksq (emit4 ksq 8795651))))
+              (if (bare ks) (do (borrow! ks ksq (emit4 ksq 1608517175)) (borrow! ks ksq (emit4 ksq 1447443))) (do (borrow! ks ksq (emit4 ksq 132627)) (borrow! ks ksq (emit4 ksq 8795651))))
               (borrow! ks ksq (emit4 ksq 1102448179))
               (borrow! ks ksq (emit4 ksq 4278584851))
               (borrow! ks ksq (emit4 ksq (bit-or 1939 (shl s 20))))
@@ -15367,7 +15369,7 @@ r))))))))))))))))
           (borrow! ks ksq (emit4 ksq 115)))))))
 
 (publish (defn gen-par
-    :doc "(par a b), from e on: a and b (unit) at the same time. a runs in a worker thread (par-go: one kept in a pool, or made), b here, then this thread waits for a (par-wait); a ends with par-end. Neither branch takes memory or raises errors (E-PAR); a unique borrow or a value that is not one is used by one branch only (par-mark). One par inside another of the same function is beyond kic (E-LIMIT); call a function that has one."
+    :doc "(par a b), from e on: a and b (unit) at the same time. a runs in a worker thread (par-go: one kept in a pool, or made), b here, then this thread waits for a (par-wait); a ends with par-end. A branch takes memory in regions of its own only and raises no errors (E-PAR): a has the worker's memory, which is used again after the par, and nothing can be left there for outside (no reference to a region of a gets out of it, and a box cannot be put in the place of another, E-LIN-DEREF); a unique borrow or a value that is not one is used by one branch only (par-mark). One par inside another of the same function is beyond kic (E-LIMIT); call a function that has one."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -15397,7 +15399,7 @@ r))))))))))))))))
                         (set-at (. ks vbits) 31 0)
                         (set! (. ks tailed) 0)
                         (borrow! ks ksq (par-wait ksq))
-                        (if (or (!= (bit-and (deref (. ks eff)) 8) 0) (!= (deref (. ks errs)) 0) (!= (deref (. ks allocs)) 0))
+                        (if (or (!= (deref (. ks errs)) 0) (!= (deref (. ks allocs)) 0))
                           (borrow ks ksq (diag ksq 63 e 0 0))
                           ())
                         (set! (. ks eff) (bit-or e0 (deref (. ks eff))))

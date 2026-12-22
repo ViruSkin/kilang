@@ -386,6 +386,7 @@
 36 rgn-type
 186 dot
 200 par
+88 par-region
 221 par-deep
 3 par-abort
 0	spawn

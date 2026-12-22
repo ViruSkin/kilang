@@ -338,12 +338,12 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   not a value (an owned array, a linear value) is used by one branch only, unless both only lend it shared
   (`E-LIN-REUSE`); a shared borrow (`&`) and numbers are read by both. Results come back through `&!` arrays given to
   them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`, or through the two parts of one array (`split`, below).
-  A branch cannot take memory (`heap`, `(alloc r)`) or
-  raise errors (`E-PAR`; catch them in it with `try`), and `recur` cannot leave it; `io` from both comes in no fixed
-  order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
+  A branch takes memory in regions of its own, opened in it or in what it calls (since 0.18, in `kic`); not in a region
+  of outside (`(alloc r)`), and it cannot raise errors (`E-PAR`; catch them in it with `try`, `oom` too), and `recur`
+  cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
-  of 16 MiB and 1 GiB for the parts `r` of `split`, pages given as they are touched): `a` goes to one that is free, which
+  of 16 MiB and 1 GiB for its regions and the parts `r` of `split`, pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
   thread is made for that `par` only. Not with no operating system (it stops with 3). In `kic` a `par` written
   inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function.

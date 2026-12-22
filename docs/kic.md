@@ -235,7 +235,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | parameters of a function | 8 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
-| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the parts `r` of `split` |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 
 Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
