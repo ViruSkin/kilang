@@ -1,0 +1,6 @@
+; kic-only: the place of an error after what the invariant of the type wrote into the text
+(publish (deftype c :body (struct (n u64))))
+(publish (defspec ok-c :in ((k c)) :out (r bool) :inv true :body (<= (deref (. k n)) 9)))
+(publish (defn f :rgn (q) :in ((k (&! q c)) (x u64)) :out (r unit) :eff (div)
+  :body (loop ((i x)) (if (= i 0) () (do (set! (. k n) 3) (loop ((j i)) (if (= j 0) (set! (. k n) true) (recur (- j 1)))) (recur (- i 1)))))))
+(publish (defn main :in () :out (r u64) :eff () :body 0))

@@ -1,0 +1,36 @@
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 7
+            :column 128
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 7
+            :column 77
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 8
+            :column 113
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 9
+            :column 127
+            :msg "cannot prove: the assertion"
+            :kind assert)
+(diag
+            :code W-PROOF-UNPROVED
+            :severity warning
+            :line 9
+            :column 76
+            :msg "cannot prove: the postcondition"
+            :kind post)
+(proof :obligations 11 :proved 6 :checks 8 :left-out 6)

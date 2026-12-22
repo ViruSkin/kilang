@@ -473,8 +473,14 @@ a `(&! r T)` in its `:post` too, beside what is written there. It means exactly 
 is not shown goes to the copy of the function with all its checks (in a `:total` function it is `E-TOTAL`), and a `:post` that is
 not shown gives nothing to the callers (`kic check FILE prove` names it). So nothing is taken on trust, and inside a function the
 value may break the invariant as long as it holds again at the end and at each call that is given it. Where it is written out
-already it is not added again. Not covered: a parameter of type `T` itself, a value inside another one, a result, and a loop, whose
-`:inv` has to say `(ok-counter c)` if the body writes to `c`. The type is compared as written, so `(pair u64)` and `(pair u8)` are
+already it is not added again.
+
+The loops of such a function have the condition too, for the same parameters: `kic` shows that it holds for the first values and at
+each `recur`, as an `:inv` of its own beside the one that is written. Where that cannot be shown (the loop breaks it for a while) it
+is left out without a word, and what `:inv` says stays in force; the parameter's name bound anew in between also leaves it out. In
+the text that `kic … why` writes it is the field `:tinv` of the loop.
+
+Not covered: a parameter of type `T` itself, a value inside another one, a result. The type is compared as written, so `(pair u64)` and `(pair u8)` are
 two. In a store only definitions loaded together with the `defspec` (`load`) get it; one published by itself writes it out.
 `E-INV`: another value than `true`, or a `defspec` that has not one parameter.
 

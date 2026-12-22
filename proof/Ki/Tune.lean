@@ -79,6 +79,8 @@ partial def tune (P : Prog) (n : Nat) (F : List Cond) (post : Option Goal) (loop
     let says := match x with
       | .load t k a => told F n (.mem t k a (.lit 0)) says
       | .get (some t) k _ a i => told F n (.mem t k a i.num) says
+      -- a length taken is what is known of the length: one step less for the search
+      | .len a => told F n a.len says
       | _ => says
     let g ← if says == .tt then pure g else goal n 0 says
     let x ← tune P n F (some (if hard then g else { g with work := 3 })) none x

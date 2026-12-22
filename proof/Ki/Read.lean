@@ -1046,7 +1046,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     let b := r.getLastD default
     let new : Vars := vs.zipIdx.map fun ((n, v), i) => (n, { a := .var (base + i), ty := v.ty, loose := !v.ty.fixed && lent n b v.ty })
     let e := new.reverse ++ env
-    let said := match S.field s ":inv" with
+    -- `:tinv`: what the types of its references say, written there by kic; both are only guesses, shown again by the checker
+    let said := [":inv", ":tinv"].flatMap fun f => match S.field s f with
       | some c => (t.parts (Vars.sp e) c).filterMap id
       | none => []
     let near := mentioned t env b

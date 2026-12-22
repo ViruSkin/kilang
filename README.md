@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.16.1 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.17.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.16.1/ki-0.16.1-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.16.1-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.16.1-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.17.0/ki-0.17.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.17.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.17.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -200,7 +200,7 @@ In `kic`, `(old t)` in `:post`, `:inv` or `assert` is what `t` was when the func
 writes through `&!` can say what it did: `:post (= (deref (. c n)) (+ (old (deref (. c n))) 1))`.
 
 In `kic`, a `defspec` marked `:inv true` is the invariant of a type: written once, it stands in the `:pre` of every function that
-is given a borrow of such a value, and in the `:post` of those that may write to it.
+is given a borrow of such a value, and in the `:post` of those that may write to it, and holds in their loops where it can be shown.
 
 In `kic`, `:total true` on a function promises that it does not stop: every check in it must be proved, and it
 calls only such functions (it may still run out of memory). `kic check prog.ki trust` lists what a program takes

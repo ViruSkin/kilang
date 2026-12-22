@@ -72,7 +72,12 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   macros (`inv-pass`, before the runtime is added) writes `(f p)` into `:pre` and `:post` of the functions it concerns, and
   notes what it wrote in the map of the state as an expansion, so places in reports are those of the source. All that comes
   after — the prover, `why` and so `ki-check`, libraries, units, `kic hash` — sees conditions like any others.
-  The tests are `examples/kic-tests/inv.ki` and `examples/kic-tests/diag/inv-*.ki`.
+  The loops of these functions get it as `:tinv (and true (f p)…)` (`inv-loops`), a second invariant beside `:inv`: not shown, it is
+  dropped alone and without a report (`tinv-fail`), and not used where `p` names something else (`tinv-seen`).
+  The tests are `examples/kic-tests/inv.ki`, `inv-loop.ki` and `examples/kic-tests/diag/inv-*.ki`.
+- **Two fields together:** what is known of one field against another (`n <= m`) is kept after an `if` of which one branch writes,
+  and after a loop where the loop shows it at its end (`cells-note`, `cells-cond`, `cells-merge`; `examples/kic-tests/prove/inv-fields.ki`).
+  A function has room for 32 such values; past that only bounds by numbers are kept.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`

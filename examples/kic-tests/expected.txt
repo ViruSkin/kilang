@@ -447,3 +447,4 @@
 96	or-facts
 3	or-after
 56	inv
+84	inv-loop

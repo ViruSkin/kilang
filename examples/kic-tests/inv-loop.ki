@@ -1,0 +1,15 @@
+; kic-only: a loop has the invariants of the types of the references it names, without :inv
+(publish (deftype c :body (struct (a (arr u64)) (n u64))))
+(publish (defspec ok-c :in ((k c)) :out (r bool) :inv true :body (and (= (len (. k a)) 9) (<= (deref (. k n)) 9))))
+(publish (defn put :rgn (q) :in ((k (&! q c)) (a u64)) :out (r unit) :eff () :total true :body (let ((n (deref (. k n)))) (if (< n 9) (do (set-at (. k a) n a) (set! (. k n) (+ n 1))) ()))))
+(publish (defn f :rgn (q) :in ((k (&! q c)) (x u64)) :out (r unit) :eff () :total true
+  :body (loop ((i x)) :dec (i) (if (= i 0) () (do (put k i) (recur (- i 1)))))))
+(publish (defn g :rgn (q) :in ((k (&! q c)) (x u64)) :out (r u64) :eff () :total true
+  :body (loop ((i (the u64 0)) (s (the u64 0))) :inv (<= i 100) :dec ((- 100 i)) (if (>= i 100) s (do (loop ((j (the u64 0))) :dec ((- 5 j)) (if (>= j 5) () (do (put k j) (recur (+ j 1))))) (recur (+ i 1) (+% s (get (. k a) 3))))))))
+; the invariant is broken in the loop: the :inv of the author stays
+(publish (defn h :rgn (q) :in ((k (&! q c))) :out (r u64) :eff ()
+  :body (let ((r (loop ((i (the u64 0))) :inv (<= i 20) :dec ((- 20 i)) (if (>= i 20) i (do (set! (. k n) 77) (recur (+ i 1))))))) (do (set! (. k n) 0) r))))
+; another k: the name is that of a number here
+(publish (defn sh :rgn (q) :in ((k (&! q c))) :out (r u64) :eff ()
+  :body (do (put k 1) (loop ((k (the u64 0))) :dec ((- 20 k)) (if (>= k 20) k (recur (+ k 1)))))))
+(publish (defn main :in () :out (r u64) :eff ((err oom) heap) :body (region m (let ((k (new m (c (new-arr m 9 (the u64 0)) 0)))) (do (borrow! k kq (f kq 5)) (let ((a (borrow! k kq (sh kq))) (b (borrow! k kq (h kq)))) (+% (+% a b) (borrow! k kq (g kq 7)))))))))
