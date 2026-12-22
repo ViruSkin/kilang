@@ -118,7 +118,11 @@
 ;                 or a defspec before it, and where it applies itself its :pre follows for the new terms and
 ;                 the term of its :dec is less and not negative, under the conditions of the ifs around.
 ;                 Two applications of the same defspec are the same number also where the facts say their
-;                 terms are equal. (get a t), t a variable plus a number, is such a number too (the element)
+;                 terms are equal.
+;                 (defspec ok-t :in ((x T)) :out (r bool) :inv true :body c), the invariant of the type T: every
+;                 defn after it with a parameter p of type (& r T) or (&! r T) has (ok-t p) in its :pre, and for a
+;                 &! in its :post, as if it were written there (inv-pass, on the text after the expansion of macros).
+;                 (get a t), t a variable plus a number, is such a number too (the element)
 ;                 in conditions and in the program: the same while neither a nor what t is made from changes.
 ;                 (not (= t u)) is kept as it is said, beside what it tells of bounds. Where a value of a recur
 ;                 is (if c t e), the invariant is shown twice: with c and t, and with its opposite and e, the
@@ -1328,10 +1332,10 @@
         (say ", which ends here")))))
 
 (publish (defn say-field
-    :doc "Print the keyword of field fi of a definition: 0 :doc to 11 :body, 13 :total (between :eff and :pre)."
+    :doc "Print the keyword of field fi of a definition: 0 :doc to 11 :body, 13 :total (between :eff and :pre), 14 :inv of a defspec (between :out and :pre)."
     :in ((fi u64)) :out (r unit) :eff (div io)
     :body
-    (if (= fi 0) (say ":doc") (if (= fi 1) (say ":rgn") (if (= fi 2) (say ":gen") (if (= fi 3) (say ":tag") (if (= fi 4) (say ":univ") (if (= fi 5) (say ":in") (if (= fi 6) (say ":out") (if (= fi 7) (say ":eff") (if (= fi 8) (say ":pre") (if (= fi 9) (say ":post") (if (= fi 10) (say ":dec") (if (= fi 13) (say ":total") (say ":body")))))))))))))))
+    (if (= fi 0) (say ":doc") (if (= fi 1) (say ":rgn") (if (= fi 2) (say ":gen") (if (= fi 3) (say ":tag") (if (= fi 4) (say ":univ") (if (= fi 5) (say ":in") (if (= fi 6) (say ":out") (if (= fi 7) (say ":eff") (if (= fi 8) (say ":pre") (if (= fi 9) (say ":post") (if (= fi 10) (say ":dec") (if (= fi 13) (say ":total") (if (= fi 14) (say ":inv") (say ":body"))))))))))))))))
 (publish (defn say-form
     :doc "Print the form at p of the text a report at pos is about (see rep-ch) as the Rust implementation writes a tree: one space between its parts."
     :rgn (kz) :in ((ks (& kz kstate)) (pos u64) (p u64)) :out (r unit) :eff (div io)
@@ -1637,7 +1641,7 @@
     :body
     (do
       (say "            :code ")
-      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) "E-TOTAL" (if (= kind 70) "E-PROOF-OLD" "E-NAME-TWICE"))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
+      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) (if (or (= a 6) (= a 7)) "E-INV" "E-TOTAL") (if (= kind 70) "E-PROOF-OLD" "E-NAME-TWICE"))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
       (if (= kind 0) (say "E-COMPILE") 
 (if (= kind 1) (say "E-TYPE") 
 (if (= kind 2) (say "E-EFF") 
@@ -1666,7 +1670,7 @@
       ; a limit is not at a place that the number says
       (if (and (= kind 22) (= pos 0)) () (say-at-up ks pos up))
       (say "            :msg ") (os-put 34)
-      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" "a :total function always terminates: it cannot declare div")))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
+      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" "a :total function always terminates: it cannot declare div")))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
       (if (= kind 0) (if (= a 1) (say "type str has no run-time representation") (if (= a 2) (say "a type could not be inferred here; add an annotation") (if (= a 3) (say "type int has no run-time representation") (if (= a 4) (say "hw-wait, hw-time, hw-freq and hw-alarm are for a program with no operating system (arm64-virt, riscv64-virt)") (if (= a 5) (say "os-clock needs an operating system; with none, hw-time is the clock") (if (= a 6) (say "map-file needs an operating system") (if (= a 7) (say "hw-user and hw-pmp are for riscv64-virt only, for now") (say "the form cannot be compiled")))))))) 
 (if (= kind 1) (say "type error") 
 (if (= kind 2) (say "effect error") 
@@ -19338,7 +19342,7 @@ nf)))
                             (do
                             ; its name: not one the language keeps for itself
                             (if (or (bad-name src nm (sym-end src nm)) (= (peek src nm) 58)) (borrow ks ksq (diag ksq 25 nm 0 0)) ())
-                            (let ((al (the u64 (if (= hk 1) 12263 (if (= hk 2) 3941 (if (= hk 3) 3877 (if (= hk 4) 999 2079))))))
+                            (let ((al (the u64 (if (= hk 1) 12263 (if (= hk 2) 20325 (if (= hk 3) 3877 (if (= hk 4) 999 2079))))))
                                   (rq (the u64 (if (= hk 1) 2272 (if (= hk 2) 2144 (if (= hk 3) 2592 (if (= hk 4) 224 2048)))))))
                               (loop ((q (skip-form src (skip-ws src e))) (last (the u64 0)) (seen (the u64 0))) :inv (ok-ks ks)
                                 (let ((x (skip-ws src q)))
@@ -19350,15 +19354,15 @@ nf)))
                                           (borrow ks ksq (diag ksq 24 p b al)))))
                                     (let ((xe (sym-end src x)))
                                       (let ((fw (word src x xe)))
-                                        (let ((fi (the u64 (if (= fw 1668244538) 0 (if (= fw 1852273210) 1 (if (= fw 1852139322) 2 (if (= fw 1734439994) 3 (if (= fw 508574987578) 4 (if (= fw 7235898) 5 (if (= fw 1953853242) 6 (if (= fw 1717986618) 7 (if (= fw 1701998650) 8 (if (= fw 500152889402) 9 (if (= fw 1667589178) 10 (if (= fw 521376064058) 11 (if (= fw 119165821088826) 13 12))))))))))))))))
+                                        (let ((fi (the u64 (if (= fw 1668244538) 0 (if (= fw 1852273210) 1 (if (= fw 1852139322) 2 (if (= fw 1734439994) 3 (if (= fw 508574987578) 4 (if (= fw 7235898) 5 (if (= fw 1953853242) 6 (if (= fw 1717986618) 7 (if (= fw 1701998650) 8 (if (= fw 500152889402) 9 (if (= fw 1667589178) 10 (if (= fw 521376064058) 11 (if (= fw 119165821088826) 13 (if (= fw 1986947386) 14 12)))))))))))))))))
                                           (if (or (= fi 12) (= (bit-and (shr al fi) 1) 0))
                                             (borrow ks ksq (diag ksq 24 x (the u64 (if (= (peek src x) 58) 100 101)) al))
                                             (let ((v (skip-ws src xe)))
                                               (if (or (= (peek src v) 41) (= (peek src v) 0))
                                                 (borrow ks ksq (diag ksq 24 x (+ 200 fi) 0))
-                                                (if (and (!= seen 0) (<= (the u64 (if (= fi 13) 15 (* 2 fi))) (the u64 (if (= last 13) 15 (* 2 last)))))
+                                                (if (and (!= seen 0) (<= (the u64 (if (>= fi 13) (- 41 (* 2 fi)) (* 2 fi))) (the u64 (if (>= last 13) (- 41 (* 2 last)) (* 2 last)))))
                                                   (borrow ks ksq (diag ksq 24 x (+ 300 fi) al))
-                                                  (do (if (and (= fi 13) (!= (word src v (sym-end src v)) 1702195828)) (borrow ks ksq (diag ksq 69 v 0 0)) ()) (borrow ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) (if (= strict 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi))))))))))))))))))))
+                                                  (do (if (and (>= fi 13) (!= (word src v (sym-end src v)) 1702195828)) (borrow ks ksq (diag ksq 69 v (the u64 (if (= fi 13) 0 6)) 0)) ()) (borrow ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) (if (= strict 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi))))))))))))))))))))
                         (if ; (publish X): X is compiled, the closing parenthesis is skipped later
                           (= w 29400294205060464)
                           (do
@@ -21099,6 +21103,121 @@ nf)
                         (loop ((i n)) (if (or (>= i (len text)) (= (get text i) (the u8 0))) () (do (set-at text i (the u8 0)) (recur (+ i 1)))))
                         n))))))))))))
 
+; ---- invariants of types: (defspec ok-t :in ((x T)) :out (r bool) :inv true :body c) ----
+
+(publish (defn inv-has
+    :doc "Is (f x), f the word at fp and x the word at xp, written in src between a and b?"
+    :rgn (s) :in ((src (& s (arr u8))) (a u64) (b u64) (fp u64) (xp u64)) :out (r bool) :eff (div)
+    :body
+    (let ((fl (- (sym-end src fp) fp)) (xl (- (sym-end src xp) xp)))
+      (loop ((i a))
+        (if (>= i b) false
+          (let ((f (skip-ws src (+ i 1))))
+            (if (and (= (peek src i) 40) (= (sym-end src f) (+ f fl)) (same src f fp fl)
+                     (let ((x (skip-ws src (+ f fl)))) (and (= (sym-end src x) (+ x xl)) (same src x xp xl) (= (peek src (skip-ws src (+ x xl))) 41))))
+              true
+              (recur (+ i 1)))))))))
+
+(publish (defn inv-put
+    :doc "Write into out from o, a blank before each, the invariants (f x) of the parameters of the defn at d that are borrows of a type that has one (it: how many invariants at 0, then where the name and the type of each are) and that are not written between a and b already; post: only of &!, and not of one with the name of the result. Result: where they end."
+    :rgn (s o i) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (o u64) (it (& i (arr u64))) (d u64) (a u64) (b u64) (post bool)) :out (r u64) :eff (div io)
+    :body
+    (let ((ins (fn-field src d 7235898)) (rn (let ((q (fn-field src d 1953853242))) (if (= q 0) 0 (skip-ws src (+ q 1))))))
+      (if (or (= ins 0) (!= (peek src ins) 40)) o
+        (loop ((q (skip-ws src (+ ins 1))) (o o))
+          (if (!= (peek src q) 40) o
+            (let ((x (skip-ws src (+ q 1))))
+              (let ((ty (skip-ws src (sym-end src x))) (nx (skip-ws src (skip-form src q))))
+                (let ((bh (kid-at src ty 0)))
+                  (let ((bw (if (or (!= (peek src ty) 40) (= bh 0)) 0 (word src bh (sym-end src bh)))))
+                    (if (or (and (!= bw 8486) (or post (!= bw 38)))
+                            (and post (= (- (sym-end src rn) rn) (- (sym-end src x) x)) (same src rn x (- (sym-end src x) x)))) (recur nx o)
+                      (let ((tt (kid-at src ty 2)))
+                        (if (= tt 0) (recur nx o)
+                          (let ((tl (- (skip-form src tt) tt)))
+                            (recur nx
+                              (loop ((k (the u64 0)) (o o))
+                                (if (>= k (get it 0)) o
+                                  (let ((f (get it (+ 1 (* 2 k)))) (it2 (get it (+ 2 (* 2 k)))))
+                                    (if (or (!= (- (skip-form src it2) it2) tl) (not (same src it2 tt tl)) (inv-has src a b f x)) (recur (+ k 1) o)
+                                      (recur (+ k 1)
+                                        (borrow! out oq (put1 oq (copy-into oq (put1 oq (copy-into oq (put1 oq (put1 oq o 32) 40) src f (sym-end src f)) 32) src x (sym-end src x)) 41))))))))))))))))))))))
+
+(publish (defn inv-note
+    :doc "Note in the map of the state (xmap: see mac-pass) that what pass k wrote into its text from o to o2 stands for nothing at i of the text before it."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (i u64) (o u64) (o2 u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((x (+ 2 (* 5 (get (. ks xmap) 0)))))
+      (do
+        (if (>= (+ x 5) (len (. ks xmap))) (borrow ks kq (diag kq 22 0 0 0)) ())
+        (set-at (. ks xmap) x k) (set-at (. ks xmap) (+ x 1) i) (set-at (. ks xmap) (+ x 2) i) (set-at (. ks xmap) (+ x 3) o) (set-at (. ks xmap) (+ x 4) o2)
+        (set-at (. ks xmap) 0 (+ (get (. ks xmap) 0) 1))))))
+
+(publish (defn inv-def
+    :doc "The defn at d in src, written into out with the invariants it has in :pre (post: in :post): src is copied from c, out ends at o (co: c * 2^32 + o); the field the condition goes before if there is none is at kp. Result: co after it."
+    :rgn (s o i kz) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (it (& i (arr u64))) (ks (&! kz kstate)) (d u64) (kp u64) (co u64) (post bool)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((v (fn-field src d (if post 500152889402 1701998650))) (c (shr co 32)) (o (bit-and co 4294967295)) (k (+ (get (. ks xmap) 1) 1)))
+      (let ((at (if (= v 0) kp v)))
+        (let ((s (borrow! out oq (copy-into oq o src c at))) (e (if (= v 0) at (skip-form src v))))
+          (let ((s1 (borrow! out oq (put-str oq s (if (= v 0) (if post ":post (and true" ":pre (and true") "(and")))))
+            (let ((s2 (borrow! out oq (inv-put src oq s1 it d at e post))))
+              (if (= s2 s1) co
+                (if (= v 0)
+                  (let ((s3 (borrow! out oq (put-str oq s2 ") "))))
+                    (do (borrow! ks kq (inv-note kq k at s s3)) (+ (shl at 32) s3)))
+                  (let ((s3 (borrow! out oq (put1 oq s2 32))))
+                    (let ((s4 (borrow! out oq (copy-into oq s3 src v e))))
+                      (let ((s5 (borrow! out oq (put1 oq s4 41))))
+                        (do (borrow! ks kq (inv-note kq k v s s3)) (borrow! ks kq (inv-note kq k e s4 s5))
+                            (+ (shl e 32) s5))))))))))))))
+
+(publish (defn inv-pass
+    :doc "The invariants of types: in the text after the expansion of macros (up to end), every defn after a (defspec f :in ((x T)) :out (r bool) :inv true ...) that has a parameter p of type (& r T) or (&! r T) gets (f p) in its :pre, and for a &! in its :post, unless it is there already (so text that went through this once stays as it is: a library, a store). A pass like those of macros: it is noted in the map of the state, and the source as written is in orig. Result: where the text ends."
+    :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (div io heap (err oom))
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (not (borrow text s (loop ((q (skip-ws s 0)))
+               (if (or (>= q end) (!= (peek s q) 40)) false
+                 (let ((d (kid-at s q 1)))
+                   (if (and (!= d 0) (= (peek s d) 40) (= (word s (skip-ws s (+ d 1)) (sym-end s (skip-ws s (+ d 1)))) 27977556341187940) (!= (fn-field s d 1986947386) 0)) true
+                     (recur (skip-ws s (skip-form s q)))))))))
+      end
+      (region h
+        (let ((xb (new-arr h 2097152 (the u8 0))) (it (new-arr h 129 (the u64 0))) (k (+ (get (. ks xmap) 1) 1)))
+          (do
+            (if (= k 1) (borrow text s (loop ((i (the u64 0))) (if (or (>= i end) (>= i (len (. ks orig)))) () (do (set-at (. ks orig) i (get s i)) (recur (+ i 1)))))) ())
+            (let ((n (borrow text s
+                       (loop ((q (skip-ws s 0)) (c (the u64 0)) (o (the u64 0))) :inv (ok-ks ks)
+                         (if (or (>= q end) (!= (peek s q) 40)) (borrow! xb xq (copy-into xq o s c end))
+                           (let ((d (kid-at s q 1)) (nx (skip-ws s (skip-form s q))))
+                             (let ((hw (if (or (= d 0) (!= (peek s d) 40)) 0 (word s (skip-ws s (+ d 1)) (sym-end s (skip-ws s (+ d 1)))))))
+                               (if (and (= hw 27977556341187940) (= (word s (fn-field s d 1986947386) (sym-end s (fn-field s d 1986947386))) 1702195828))
+                                 (let ((ins (fn-field s d 7235898)) (m (get it 0)))
+                                   (do
+                                     (if (or (= ins 0) (!= (peek s ins) 40) (!= (count-forms s (+ ins 1)) 1) (!= (peek s (kid-at s ins 0)) 40)) (borrow ks kq (diag kq 69 (fn-field s d 1986947386) 7 0))
+                                       (if (>= m 64) (borrow ks kq (diag kq 22 0 0 0))
+                                         (do (set-at it (+ 1 (* 2 m)) (kid-at s d 1)) (set-at it (+ 2 (* 2 m)) (kid-at s (kid-at s ins 0) 1)) (set-at it 0 (+ m 1)))))
+                                     (recur nx c o)))
+                                 (if (or (!= hw 1852204388) (= (get it 0) 0) (fn-fx s d)) (recur nx c o)
+                                   ; where the first of :post, :dec and :body is; of :dec and :body
+                                   (let ((k2 (loop ((x (kid-at s d 2))) (if (or (= x 0) (= (peek s x) 41) (= (peek s x) 0)) 0 (let ((w (word s x (sym-end s x)))) (if (or (= w 1667589178) (= w 521376064058)) x (recur (skip-ws s (skip-form s x)))))))))
+                                     (if (= k2 0) (recur nx c o)
+                                       (let ((k1 (loop ((x (kid-at s d 2))) (if (or (= (word s x (sym-end s x)) 500152889402) (>= x k2)) x (recur (skip-ws s (skip-form s x)))))))
+                                         (let ((r1 (borrow! xb xq (borrow it iq (borrow! ks kq (inv-def s xq iq kq d k1 (+ (shl c 32) o) false))))))
+                                           (let ((r2 (borrow! xb xq (borrow it iq (borrow! ks kq (inv-def s xq iq kq d k2 r1 true))))))
+                                             (recur nx (shr r2 32) (bit-and r2 4294967295))))))))))))))))
+              (do
+                (if (>= n 2097151) (borrow ks kq (diag kq 22 0 0 0)) ())
+                (set-at (. ks xmap) 1 k)
+                (borrow xb s (loop ((i (the u64 0))) (if (or (>= i (len text)) (and (>= i n) (= (get text i) (the u8 0)))) () (do (set-at text i (if (< i n) (get s i) (the u8 0))) (recur (+ i 1))))))
+                n))))))))
+
 (publish (defn add-runtime
     :doc "The externs fs-open, fs-read-all, fs-close and fs-write are functions written in Ki on top of the system calls: where the program (the source up to end) declares one, its text is added after the program, with the types file and io-error they use; it is compiled before the program. What lies after end (srcend) is not held to its declared effects."
     :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r unit) :eff (div io)
@@ -22737,7 +22856,7 @@ nf)
 (if (= (get (. ks vbits) 28) 3) (do (if (borrow text tq (borrow outpath op (wr-file op tq end 420))) () (fail 0)) (os-exit 0)) ())
 (if (= (get (. ks vbits) 28) 2) (do (borrow text tq (borrow inpath ip (borrow outpath op (borrow! ks ksq (ln-link ksq tq end ip op))))) (os-exit 0)) ())
 ; the functions of the runtime that the program asks for
-(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((end2 (borrow! text tq (borrow! ks ksq (mac-expand tq ksq end1))))) (do
+(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((end2 (borrow! text tq (borrow! ks ksq (inv-pass tq ksq (mac-expand tq ksq end1)))))) (do
 ; kic1 hash: the names of the definitions in the store, and no more
 (if (cn-mode) (do (borrow text tq (borrow outpath op (cn-run tq end2 op (+ (get (. ks targs) 1161) (get (. ks targs) 1162))))) (os-exit 0)) ())
 (borrow! text tq (borrow! ks ksq (add-runtime tq ksq end2))))))))))

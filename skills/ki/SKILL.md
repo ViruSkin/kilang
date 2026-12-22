@@ -124,6 +124,9 @@ decreases at each `recur`), and `:inv` on a loop (holds at every iteration). Ins
 and keeps it as a fact; `(use lemma a...)`, `(unfold (f a...))`, `(admit p)` (an effect: a hole you must not
 leave) are in `SPEC.md` section 6.
 
+- What holds of every value of a type is written once, after the type: `(defspec ok-t :in ((x T)) :out (r bool) :inv true
+  :body p)`. Each function after it with a parameter of type `(& r T)` or `(&! r T)` has `(ok-t x)` in `:pre`, and for `&!` in
+  `:post`. A loop that writes to `x` still needs `:inv (ok-t x)`.
 - A function that writes through `&!` says what it did with `old`: `:post (= (deref (. c n)) (+ (old (deref (. c n))) 1))`.
   `(old t)` is what `t` was when the function was called; it stands in `:post`, `:inv` and `assert`. Callers know only
   what `:post` says, so name the fields that stay as well: `(= (deref (. c k)) (old (deref (. c k))))`.

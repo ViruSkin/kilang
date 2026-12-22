@@ -68,6 +68,11 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   `examples/kic-tests/diag/total-*.ki`. With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
   `c` written out lies in 0 to c - 1, and the value x + c of an unsigned type, x a node of the facts, does not
   exceed what the facts bound x by even when nothing bounds it from below (`iv-up`).
+- **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
+  macros (`inv-pass`, before the runtime is added) writes `(f p)` into `:pre` and `:post` of the functions it concerns, and
+  notes what it wrote in the map of the state as an expansion, so places in reports are those of the source. All that comes
+  after — the prover, `why` and so `ki-check`, libraries, units, `kic hash` — sees conditions like any others.
+  The tests are `examples/kic-tests/inv.ki` and `examples/kic-tests/diag/inv-*.ki`.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`

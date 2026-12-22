@@ -454,8 +454,29 @@ type-checked (for each hole, the expected type and context are reported), but it
 
 Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
+Fields of `defspec`: `:doc? :gen? :in :out :inv? :pre? :post? :dec? :body` (`:inv`: `kic` only, see below).
 Fields of `deftype`: `:doc? :rgn? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
 `(enum (constructor T…)…)`, and `:univ` forces the universe (this is how resources are declared).
+
+**Invariants of types** (`kic` only). `:inv true` on a `defspec` of one parameter, of type `T`, says that what it states holds of
+every `T` that is given to a function. It is written once, after the type:
+
+~~~lisp
+(deftype counter :body (struct (n u64) (a (arr u64))))
+(defspec ok-counter :in ((c counter)) :out (r bool) :inv true
+  :body (and (= (len (. c a)) 4) (<= (deref (. c n)) 9)))
+(defn at4 :rgn (q) :in ((c (& q counter)) (i u64)) :out (r u64) :eff () :total true :pre (< i 4) :body (get (. c a) i))
+~~~
+
+Every `defn` after it in the text with a parameter `p` of type `(& r T)` or `(&! r T)` has `(ok-counter p)` in its `:pre`, and for
+a `(&! r T)` in its `:post` too, beside what is written there. It means exactly what it would mean written by hand: a call where it
+is not shown goes to the copy of the function with all its checks (in a `:total` function it is `E-TOTAL`), and a `:post` that is
+not shown gives nothing to the callers (`kic check FILE prove` names it). So nothing is taken on trust, and inside a function the
+value may break the invariant as long as it holds again at the end and at each call that is given it. Where it is written out
+already it is not added again. Not covered: a parameter of type `T` itself, a value inside another one, a result, and a loop, whose
+`:inv` has to say `(ok-counter c)` if the body writes to `c`. The type is compared as written, so `(pair u64)` and `(pair u8)` are
+two. In a store only definitions loaded together with the `defspec` (`load`) get it; one published by itself writes it out.
+`E-INV`: another value than `true`, or a `defspec` that has not one parameter.
 
 **Types with region parameters.** `:rgn (r…)` lets the fields name regions: a struct of borrows of a region
 other than its own. An application gives the regions first, then the type arguments: `(view q)`, `(pair q u64)`.

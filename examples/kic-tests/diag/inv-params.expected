@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-INV
+            :severity error
+            :line 3
+            :column 75
+            :msg "a defspec with :inv true has one parameter, of the type it is the invariant of")))

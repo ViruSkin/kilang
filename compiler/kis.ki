@@ -1675,7 +1675,7 @@
               (kid st n k)))))))))
 
 (publish (defn field-order
-  :doc "The place of the field keyword at k among the fields of a definition whose head is at h (as DEF_FIELDS in old/rust/src/schema.rs has them), or 99 if it is not one of them."
+  :doc "The place of the field keyword at k among the fields of a definition whose head is at h (as say-field in kic.ki has them), or 99 if it is not one of them."
   :rgn (r) :in ((st (& r kis)) (h u64) (k u64)) :out (i u64) :eff (div)
   :body (let ((d (is-sym st h "defn")) (s (is-sym st h "defspec")) (l (is-sym st h "deflemma")) (e (is-sym st h "extern")) (t (is-sym st h "deftype")))
     (the u64
@@ -1686,11 +1686,13 @@
     (if (atom-is st k 2 ":univ") (if t 4 99)
     (if (atom-is st k 2 ":in") (if (or d s l e) 5 99)
     (if (atom-is st k 2 ":out") (if (or d s e) 6 99)
-    (if (atom-is st k 2 ":eff") (if (or d e) 7 99)
-    (if (atom-is st k 2 ":pre") (if (or d s l e) 8 99)
-    (if (atom-is st k 2 ":post") (if (or d s l e) 9 99)
-    (if (atom-is st k 2 ":dec") (if (or d s l) 10 99)
-    (if (atom-is st k 2 ":body") (if (or d s l t) 11 99) 99))))))))))))))))
+    (if (atom-is st k 2 ":inv") (if s 7 99)
+    (if (atom-is st k 2 ":eff") (if (or d e) 8 99)
+    (if (atom-is st k 2 ":total") (if d 9 99)
+    (if (atom-is st k 2 ":pre") (if (or d s l e) 10 99)
+    (if (atom-is st k 2 ":post") (if (or d s l e) 11 99)
+    (if (atom-is st k 2 ":dec") (if (or d s l) 12 99)
+    (if (atom-is st k 2 ":body") (if (or d s l t) 13 99) 99))))))))))))))))))
 
 (publish (defn b-field-list
   :doc "The fields of a definition whose head is at h, as keywords in a list (for the report of set-field)."
@@ -1703,7 +1705,9 @@
               (if t (let ((z (b-kw st ":tag")) (y (b-kw st ":univ"))) ()) ())
               (if (or d s l e) (let ((z (b-kw st ":in"))) ()) ())
               (if (or d s e) (let ((z (b-kw st ":out"))) ()) ())
+              (if s (let ((z (b-kw st ":inv"))) ()) ())
               (if (or d e) (let ((z (b-kw st ":eff"))) ()) ())
+              (if d (let ((z (b-kw st ":total"))) ()) ())
               (if (or d s l e) (let ((z (b-kw st ":pre")) (y (b-kw st ":post"))) ()) ())
               (if (or d s l) (let ((z (b-kw st ":dec"))) ()) ())
               (if (or d s l t) (let ((z (b-kw st ":body"))) ()) ())))

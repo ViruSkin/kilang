@@ -1,0 +1,6 @@
+; kic-only
+; the place of a mistake after conditions that were put in
+(publish (deftype counter :body (struct (n u64))))
+(publish (defspec ok-counter :in ((c counter)) :out (r bool) :inv true :body (<= (deref (. c n)) 9)))
+(publish (defn look :rgn (q) :in ((c (&! q counter)) (i u64)) :out (r u64) :eff () :pre (< i 4) :body (+ (deref (. c m)) i)))
+(publish (defn main :in () :out (r u64) :eff () :body 0))

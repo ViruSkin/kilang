@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-NAME-FIELD
+            :severity error
+            :line 5
+            :column 118
+            :msg "no field m"
+            :expected (n)
+            :found m)))

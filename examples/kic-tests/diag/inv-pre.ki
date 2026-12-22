@@ -1,0 +1,7 @@
+; kic-only
+; the invariant is not shown where the function is called: a :total function may not make that call
+(publish (deftype counter :body (struct (n u64))))
+(publish (defspec ok-counter :in ((c counter)) :out (r bool) :inv true :body (<= (deref (. c n)) 9)))
+(publish (defn look :rgn (q) :in ((c (& q counter))) :out (r u64) :eff () :total true :body (+ (deref (. c n)) 1)))
+(publish (defn main :rgn (q) :in ((c (&! q counter)) (x u64)) :out (r u64) :eff () :total true
+    :body (do (set! (. c n) x) (borrow c d (look d)))))

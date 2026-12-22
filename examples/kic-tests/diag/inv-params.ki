@@ -1,0 +1,4 @@
+; kic-only
+(publish (deftype counter :body (struct (n u64))))
+(publish (defspec ok-counter :in ((c counter) (m u64)) :out (r bool) :inv true :body (<= (deref (. c n)) m)))
+(publish (defn main :in () :out (r u64) :eff () :body 0))

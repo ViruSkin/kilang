@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-INV
+            :severity error
+            :line 3
+            :column 67
+            :msg "the value of :inv is true")))

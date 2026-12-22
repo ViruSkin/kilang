@@ -1,0 +1,31 @@
+; kic-only
+; :inv true of a defspec: what holds of every value of a type, written once. Each function with a parameter of type
+; (& r counter) or (&! r counter) has it in its :pre, and for a &! in its :post, so nothing here needs a check
+(publish (deftype counter :body (struct (n u64) (a (arr u64)))))
+(publish (defspec ok-counter :in ((c counter)) :out (r bool) :inv true :body (and (= (len (. c a)) 4) (<= (deref (. c n)) 9))))
+; beside a :pre of its own
+(publish (defn at4
+    :rgn (q) :in ((c (& q counter)) (i u64)) :out (r u64) :eff () :total true
+    :pre (< i 4)
+    :body (get (. c a) i)))
+; no field after it but :body; and one that is written out already
+(publish (defn tick
+    :rgn (q) :in ((c (&! q counter))) :out (r u64) :eff () :total true
+    :body (do (if (< (deref (. c n)) 9) (set! (. c n) (+ (deref (. c n)) 1)) (set! (. c n) 0)) (deref (. c n)))))
+(publish (defn twice
+    :rgn (q) :in ((c (&! q counter))) :out (r u64) :eff () :total true
+    :pre (ok-counter c)
+    :post (<= (deref (. c n)) 9)
+    :body (let ((a (borrow! c d (tick d)))) (let ((b (borrow! c d (tick d)))) b))))
+; two parameters, one of another type
+(publish (defn move-to
+    :rgn (p q) :in ((c (& p counter)) (x u64) (d (&! q counter))) :out (r unit) :eff () :total true
+    :body (do (set! (. d n) (deref (. c n))) (set-at (. d a) (/ (deref (. d n)) 3) x))))
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+    :body
+    (region g
+      (let ((c (new g (counter 7 (new-arr g 4 (the u64 7))))) (d (new g (counter 0 (new-arr g 4 (the u64 1))))))
+        (do
+          (borrow c cq (borrow! d dq (move-to cq 40 dq)))
+          (let ((t (borrow! d dq (twice dq))))
+            (+ (+ t (borrow d dq (at4 dq 2))) (borrow c cq (at4 cq 3)))))))))
