@@ -1,3 +1,3 @@
 unconfirmed s copy 0 line 3  (set-at c 0 x)))
 unconfirmed g copy 0 line 8  (get a
-confirmed 2 of 4, admits 0, unknown forms 0
+confirmed 2 of 4, not reached 0, functions not read 0 of 2

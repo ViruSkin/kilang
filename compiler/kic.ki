@@ -1364,7 +1364,7 @@
         (say "            :form ") (say-form ks pos pos) (os-put 41) (os-put 10))
       ())))
 (publish (defn why-say
-    :doc "kic TARGET SOURCE OUT why (pmode 4), for a checker apart from kic (examples/kiv.ki): what became of a check, once it is decided, in the last pass: a line on the error stream, its kind w (a character: + - * / % an operation, g and s the index of get and set-at, c a cast, p the :pre of a call, v that of a call through a value, F the body of a function begins), the offset of its form in the text (OUT is that text, macros and imports expanded), the copy of the function (0 trusts :pre, 1 does not), 1 in a copy for type arguments, and ok: 1 if the check was shown needless, else 0."
+    :doc "kic TARGET SOURCE OUT why (pmode 4), for a checker apart from kic (ki-check, proof/): what became of a check, once it is decided, in the last pass: a line on the error stream, its kind w (a character: + - * / % an operation, g and s the index of get and set-at, c a cast, p the :pre of a call, v that of a call through a value, F the body of a function begins), the offset of its form in the text (OUT is that text, macros and imports expanded), the copy of the function (0 trusts :pre, 1 does not), 1 in a copy for type arguments, and ok: 1 if the check was shown needless, else 0."
     :rgn (kz) :in ((ks (& kz kstate)) (w u64) (ok u64)) :out (r unit) :eff (div io)
     :body
     (if (and (= (deref (. ks pmode)) 4) (= (deref (. ks strict)) 1) (< (deref (. ks copy)) 2) (< 1178 (len (. ks targs))))
@@ -21329,7 +21329,7 @@ nf)
 
 ; ---- the names of definitions in the store (SPEC.md, section 2): kic1 hash SOURCE NAMES -------------------------
 ; Each definition of the program gets the hash the Rust implementation gives it when it is published into a store,
-; in order (src/store.rs, canon; src/scope.rs, analyse): BLAKE2b-256 of its canonical text, in which binders are _,
+; in order (old/rust/src/store.rs, canon; old/rust/src/scope.rs, analyse): BLAKE2b-256 of its canonical text, in which binders are _,
 ; a name bound in the definition is %i (i: the order in which its binder was met; %self the definition itself), a
 ; name of a definition before it is #hash, :doc is left out, an integer and a float are written as Rust writes them,
 ; a string with the escapes of JSON, every byte past 127 as \u. The walk over the definition binds as analyse does;
@@ -21460,7 +21460,7 @@ nf)
 (publish (defn cn-find :doc "Where the first byte c or d is from p to e; e if none." :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64) (c u64) (d u64)) :out (r u64) :eff (div)
   :body (loop ((i p)) (if (>= i e) e (if (or (= (peek src i) c) (= (peek src i) d)) i (recur (+ i 1)))))))
 
-(publish (defn cn-is-float :doc "Is the word from p to e a float as Rust reads one (is_float in src/tree.rs)?" :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
+(publish (defn cn-is-float :doc "Is the word from p to e a float as Rust reads one (is_float in old/rust/src/tree.rs)?" :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
   :body
   (let ((d (cn-sign src p e)))
     (let ((x (cn-find src d e 101 69)))
@@ -21482,7 +21482,7 @@ nf)
   :body (loop ((i top)) (if (or (= i 0) (> i (len env))) 0 (let ((q (get env (- i 1)))) (if (cn-same src p e q (sym-end src q)) q (recur (- i 1))))))))
 
 (publish (defn cn-use
-  :doc "A use of the name at p (usage in src/scope.rs): bound below top, it is marked with its binder; not bound and not in a place for a local name only (local), it is marked as maybe a definition. A word the language keeps, or not a symbol, is nothing."
+  :doc "A use of the name at p (usage in old/rust/src/scope.rs): bound below top, it is marked with its binder; not bound and not in a place for a local name only (local), it is marked as maybe a definition. A word the language keeps, or not a symbol, is nothing."
   :rgn (s m v) :in ((src (& s (arr u8))) (mark (&! m (arr u64))) (env (&! v (arr u64))) (top u64) (p u64) (local bool)) :out (u unit) :eff (div io)
   :body
   (if (or (= p 0) (>= p (len mark)) (!= (cn-kind src p) 5)) ()
@@ -21501,7 +21501,7 @@ nf)
   :body (loop ((q (cn-from src l 0)) (tp top)) (if (= q 0) tp (recur (cn-next src q) (cn-bind mark env st tp (if (= sub 0) q (cn-from src q 0))))))))
 
 (publish (defn cn-walk
-  :doc "Walk the form at p as analyse does (src/scope.rs), as mode says: 0 an expression, 1 a type, 2 a pattern, 3 an effect, 4 a template of quasi, 5 the binders of intro (a list of (x T)), 6 to 10 each child of the list at p as 0 to 4, 11 to 15 the same from the second child on. top: how many binders of env are in scope. A pattern and mode 5 leave the new top in st at 2."
+  :doc "Walk the form at p as analyse does (old/rust/src/scope.rs), as mode says: 0 an expression, 1 a type, 2 a pattern, 3 an effect, 4 a template of quasi, 5 the binders of intro (a list of (x T)), 6 to 10 each child of the list at p as 0 to 4, 11 to 15 the same from the second child on. top: how many binders of env are in scope. A pattern and mode 5 leave the new top in st at 2."
   :rgn (s m v t) :in ((src (& s (arr u8))) (mark (&! m (arr u64))) (env (&! v (arr u64))) (st (&! t (arr u64))) (p u64) (mode u64) (top u64)) :out (u unit) :eff (div io)
   :body
   (if (= p 0) (set-at st 2 top)
@@ -21626,7 +21626,7 @@ nf)
   :body (loop ((q (cn-from src d 2))) (if (= q 0) 0 (let ((v (cn-next src q))) (if (= v 0) 0 (if (and (= (cn-kind src q) 2) (= (cn-wd src q) w)) v (recur (cn-next src v)))))))))
 
 (publish (defn cn-def
-  :doc "Walk the definition at d as analyse does (definition in src/scope.rs)."
+  :doc "Walk the definition at d as analyse does (definition in old/rust/src/scope.rs)."
   :rgn (s m v t) :in ((src (& s (arr u8))) (mark (&! m (arr u64))) (env (&! v (arr u64))) (st (&! t (arr u64))) (d u64)) :out (u unit) :eff (div io)
   :body
   (let ((ef (cn-field src d 1717986618)))
@@ -21669,7 +21669,7 @@ nf)
   :body (do (cn-put out st 92) (cn-put out st 117)
             (loop ((k (the u64 4))) (if (= k 0) () (let ((h (bit-and (shr c (* 4 (- k 1))) 15))) (do (cn-put out st (if (< h 10) (+ h 48) (+ h 87))) (recur (- k 1)))))))))
 
-(publish (defn cn-char :doc "Put the character c as json_encode does with ascii (src/tree.rs)." :rgn (o t) :in ((out (&! o (arr u8))) (st (&! t (arr u64))) (c u64)) :out (u unit) :eff (div)
+(publish (defn cn-char :doc "Put the character c as json_encode does with ascii (old/rust/src/tree.rs)." :rgn (o t) :in ((out (&! o (arr u8))) (st (&! t (arr u64))) (c u64)) :out (u unit) :eff (div)
   :body
   (if (= c 34) (do (cn-put out st 92) (cn-put out st 34))
   (if (= c 92) (do (cn-put out st 92) (cn-put out st 92))
@@ -21751,7 +21751,7 @@ nf)
   :body (loop ((j k)) (if (or (= j 0) (> j (len dps))) 0 (let ((q (get dps (- j 1)))) (if (cn-same src p e q (sym-end src q)) j (recur (- j 1))))))))
 
 (publish (defn cn-ser
-  :doc "Put the canonical text of the form at p (canon in src/store.rs); top: p is the definition itself."
+  :doc "Put the canonical text of the form at p (canon in old/rust/src/store.rs); top: p is the definition itself."
   :rgn (s m d h o t) :in ((src (& s (arr u8))) (mark (& m (arr u64))) (dps (& d (arr u64))) (hh (& h (arr u8))) (out (&! o (arr u8))) (st (&! t (arr u64))) (p u64) (top bool)) :out (u unit) :eff (div io)
   :body
   (let ((c (peek src p)))

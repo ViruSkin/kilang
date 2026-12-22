@@ -1,4 +1,4 @@
-/* The C side of the first kic: the one that the Rust implementation builds from examples/kic.ki.
+/* The C side of the first kic: the one that the Rust implementation builds from compiler/kic.ki.
  * It only hands over the command line; see examples/build-kic.sh.
  *
  * Ki:  (defn kic-main :in () :out (code u64) :eff (heap fs div io (err oom)) ...)

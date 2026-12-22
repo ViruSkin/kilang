@@ -49,8 +49,8 @@ uses its own signature for each, whatever the program declares.
 
 - **`kic` itself.** Its checks of types, effects, linearity and regions; its prover, which decides which checks
   to leave out; its code for AArch64, RISC-V and x86-64; the code of its external functions. None of it is proved.
-  A wrong step of the prover leaves out a check that was needed; for this part there is a second opinion, `kiv`
-  (below). A program that `kiv` confirms does not rest on the prover for its checks, but on `kiv`.
+  A wrong step of the prover leaves out a check that was needed; for this part there is `ki-check`
+  (below), which is proved. A program that it confirms does not rest on the prover for its checks.
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
   same byte for byte, which shows that the seed compiles `kic` as `kic` does, not that the seed is honest.
 - **The machine and Linux.** The processor runs the instructions as its manual says, and Linux behaves as it
@@ -59,38 +59,39 @@ uses its own signature for each, whatever the program declares.
   shortens makes the program end with a signal.
 - **With no operating system**, the machine `virt` of qemu: the start-up code of `kic` and its handler of traps.
 
-## A checker apart from kic
+## A checker that is proved
 
-`examples/kiv.ki` is a program of 1252 lines that shares no code with `kic`. It takes the program with its macros and
-imports written out, and the list of the checks that `kic` left out, and shows each of them again by its own means:
+`ki-check` (`proof/`, written in Lean) shares no code with `kic`. It takes the program with its macros and imports written out, and the
+list of the checks that `kic` left out, and shows each of them again by its own means:
 
 ~~~sh
-kic x86_64 examples/kiv.ki kiv
+(cd proof && lake build)                        # needs Lean 4; the release holds ki-check built
 kic x86_64 prog.ki prog.txt why 2> prog.why     # the text, and a line for each check: what became of it
-kiv prog.txt prog.why                           # exit 0: all confirmed; 1: a line for each that is not
+ki-check prog.txt prog.why                      # exit 0: all confirmed; 1: a line for each that is not
 ~~~
 
-It takes no fact from `kic`: which facts hold at a place, what a call or a loop may have written, whether a `:post`
-is kept by its function, it finds by walking the program itself. A check that the list does not name counts as left
-out. What it cannot show it reports; that is no proof of a mistake, but it is worth a look. It confirms every check left
-out in `kic` itself (10195), and in all but six of the test programs (there it does not find the type of a value
-that a generic function or a function held in a variable gives, or the proof needs a lemma, which it does not follow).
+What a core of Ki means is written down in `proof/Ki/Core.lean`. The theorem `checked_never_wrong` says: if the checker says yes to a
+program of the core, no check that was left out would have failed, for any arguments, any memory and any number of steps.
+So its search and its rules need no trust, and neither does the prover of `kic`: a program that `ki-check` confirms does not rest on it.
 
-What a program confirmed by `kiv` still takes on trust:
+It takes no fact from `kic`. A check that the list does not name counts as left out; a function that it cannot read, or that is called
+and not in the list, is a refusal. What it cannot show it reports; that is no proof of a mistake, but it is worth a look.
+It confirms every check left out in `kic` itself (10195), in `kis`, and in all the test programs but one (`proof/tests/unconfirmed.txt`: it does not use that arrays of
+different types are different arrays).
 
-- that `kic` was right about types, effects, linearity and regions: `kiv` believes that a unique reference is unique;
+What a program confirmed by `ki-check` still takes on trust:
+
+- Lean; `Core.lean` (328 lines), that it says what Ki means; `Read.lean` (about 1400), that it turns the text into the core rightly;
+- that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique;
 - that `kic` writes the code for what the text says, and keeps the checks it says it keeps. The bounds of `slice`,
-  `split` and `dot` and a `cast` of a number with a point are always kept, and are not in the list;
-- each `admit`, whose number `kiv` says;
-- that a function without `div` ends (`:dec`): `kiv` does not look at it. Nor does it say which `:post` hold; it uses only
-  those it has shown;
-- `kiv` itself. It was tried with random programs, all of whose checks it was told were left out: of 100 thousand runs
-  that a check stopped, it had confirmed none of the checks. The build runs it on `kic`,
-  on itself, on every test, and on programs with checks that it must not confirm (`examples/kiv-tests/`).
+  `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
+  `:pre`, are always checked, and are not in the list;
+- each `admit`;
+- that a function without `div` ends (`:dec`): `ki-check` does not look at it.
 
 ## Known holes
 
-- **The prover is not proved.** Every check it leaves out rests on it, unless `kiv` confirms the program. It can also
+- **The prover is not proved.** Every check it leaves out rests on it, unless `ki-check` confirms the program. It can also
   be watched: `kic TARGET prog.ki OUT doubt` keeps the checks that were shown needless, and one that fails ends the program with
   `ki: the prover was wrong (exit 4) at line N` (or an `admit` is false). It sees only what the runs reach. Use it
   for tests, and where speed matters less than safety.
@@ -103,7 +104,7 @@ What a program confirmed by `kiv` still takes on trust:
   it; and what was known of the elements of an array stayed known after a write through a part of it that `slice` or
   `split` gave. `doubt`, with random programs, found two more, in 0.13.1 and before: the check of a `cast` of an element
   of an array of `u64` to `i64` was left out, and a sum `x + y` of 64-bit numbers was taken to lie within its type
-  where only the whole of `x + y + c` did. `kiv` found one more on its first day, in 0.13.2 and before: a unique
+  where only the whole of `x + y + c` did. An earlier checker, `kiv`, found one more on its first day, in 0.13.2 and before: a unique
   reference that went into a struct, an enum or a variable of a loop, or came out of a `do`, and was written through
   under its new name, left what was known of the array itself. Expect more of this kind.
 - `os-arg` past the last argument, or past the end of one, read memory that is not an argument, or ended the program
@@ -117,7 +118,7 @@ What a program confirmed by `kiv` still takes on trust:
   reference, found it. The region of what a value holds is now one notion for every form that hands a value on.
 - **The size of an array made around another**, in 0.13.4 and before. In `(new-arr g 2 e)` where `e` itself makes an array, the
   prover took the size of the outer array to be that of the inner one, so an index past its end could go unchecked.
-  `kiv` does not confirm such a program.
+  `kiv` did not confirm such a program.
 - **Numbers**, in 0.13.4 and before. A number with a minus as a pattern, `(match x (-3 a) (_ b))`, was taken for a name and fitted
   every value: the program did the wrong thing without a word. `0x10`, `1_000` and `1e3` were read as some other number,
   and a number of 2^64 or more as its rest modulo 2^64, in conditions too. All are refused now, or do what they say.

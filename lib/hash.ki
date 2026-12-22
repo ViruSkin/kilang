@@ -1,5 +1,5 @@
 ; hash: BLAKE2b-256 (RFC 7693, a digest of 32 bytes) and its text in base32 (52 small letters and digits 2-7,
-; no padding), as the store of definitions names them (SPEC.md, section 2; src/store.rs).
+; no padding), as the store of definitions names them (SPEC.md, section 2; old/rust/src/store.rs).
 ;   (hash-text a p e out)   the 52 bytes of the name of a[p..e) into out[0..52)
 ;   (hash-blake2b a p e d)  the 32 bytes of the digest of a[p..e) into d[0..32)
 ; The work is done in an array w of 40 numbers: the state h in w[0..8), v in w[8..24), the block m in w[24..40).

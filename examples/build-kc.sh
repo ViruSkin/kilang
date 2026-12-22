@@ -9,7 +9,7 @@ set -e
 cd "$(dirname "$0")/.."
 out=target/kc
 rm -rf "$out" && mkdir -p "$out"
-cargo build --quiet
+cargo build --quiet --manifest-path old/rust/Cargo.toml --target-dir target
 { cat examples/kc.ki; echo "(build compile \"$out/kc.o\")"; } | target/debug/ki -s "$out/store" | tail -1
 cc -O2 -Wall -o "$out/kc" examples/kc-main.c runtime/ki_rt.c "$out/kc.o"
 ok=0; bad=0

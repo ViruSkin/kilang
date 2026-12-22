@@ -3,7 +3,7 @@
 ;   kis [-s STORE] [OP...]      the operations: given as arguments (one each), or else read from the standard input
 ; Each result is printed as the Rust implementation prints it (pretty, 100 columns, names for hashes). Exit 1 if one
 ; was rejected.
-; Build: kic x86_64 examples/kis.ki kis
+; Build: kic x86_64 compiler/kis.ki kis
 ;
 ; Trees are kept on a tape (like kj): one u64 a node, kind | a << 3 | b << 34. Kinds: 0 a hash that is printed as a
 ; hash (a result's :hash), 1 a symbol, 2 a keyword, 3 a string (its bytes, decoded), 4 an integer, 5 a float (as
@@ -1675,7 +1675,7 @@
               (kid st n k)))))))))
 
 (publish (defn field-order
-  :doc "The place of the field keyword at k among the fields of a definition whose head is at h (as DEF_FIELDS in src/schema.rs has them), or 99 if it is not one of them."
+  :doc "The place of the field keyword at k among the fields of a definition whose head is at h (as DEF_FIELDS in old/rust/src/schema.rs has them), or 99 if it is not one of them."
   :rgn (r) :in ((st (& r kis)) (h u64) (k u64)) :out (i u64) :eff (div)
   :body (let ((d (is-sym st h "defn")) (s (is-sym st h "defspec")) (l (is-sym st h "deflemma")) (e (is-sym st h "extern")) (t (is-sym st h "deftype")))
     (the u64

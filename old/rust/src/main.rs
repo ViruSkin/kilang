@@ -238,7 +238,7 @@ fn program(args: &[String]) -> i32 {
     );
     let _ = errw;
     let (stub_c, rt_c) = (dir.join("main.c"), dir.join("ki_rt.c"));
-    let wrote = std::fs::write(&stub_c, stub).and_then(|_| std::fs::write(&rt_c, include_str!("../runtime/ki_rt.c")));
+    let wrote = std::fs::write(&stub_c, stub).and_then(|_| std::fs::write(&rt_c, include_str!("../../../runtime/ki_rt.c")));
     if let Err(e) = wrote {
         eprintln!("ki: {}", e);
         return 2;

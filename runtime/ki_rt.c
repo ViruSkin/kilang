@@ -1,5 +1,5 @@
 /* Run-time support for Ki programs compiled to object files (hosted targets).
- * The JIT uses the same functions, implemented in src/compile.rs (mod rt).
+ * The JIT uses the same functions, implemented in old/rust/src/compile.rs (mod rt).
  * On bare metal only ki_abort is needed, unless regions are used. */
 #include <fcntl.h>
 #include <errno.h>
@@ -145,7 +145,7 @@ int32_t ki_fs_write(region *p, region *b, const fat *path, const fat *data, uint
     return 0;
 }
 
-/* Thin operating-system externs (see mod rt in src/compile.rs). The program's main sets ki_argc, ki_argv. */
+/* Thin operating-system externs (see mod rt in old/rust/src/compile.rs). The program's main sets ki_argc, ki_argv. */
 int ki_argc;
 char **ki_argv;
 uint64_t ki_os_argc(void) { return (uint64_t)ki_argc; }
@@ -188,7 +188,7 @@ uint64_t ki_os_exec(uint64_t fd, uint64_t from) {
 void ki_os_exit(uint64_t code) { exit((int)code); }
 void ki_os_put(uint64_t c) { uint8_t b = (uint8_t)c; if (write(2, &b, 1) < 0) return; }
 
-/* printing externs (as in mod rt of src/compile.rs):
+/* printing externs (as in mod rt of old/rust/src/compile.rs):
  *   (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)), print-i64 the same with i64,
  *   (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)); each prints a newline after */
 static void ki_out(const void *p, size_t n) { /* unbuffered, so it keeps its order with os-write */
@@ -219,7 +219,7 @@ uint64_t ki_os_take(uint64_t fd) {
     return c < 0 ? UINT64_MAX : (uint64_t)c;
 }
 
-/* Numbers with a point (see src/compile.rs): the bits, sqrt and fma as one instruction each, so that no libm is needed;
+/* Numbers with a point (see old/rust/src/compile.rs): the bits, sqrt and fma as one instruction each, so that no libm is needed;
    on x86-64 fma needs FMA3 */
 uint64_t ki_f64_bits(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 double ki_bits_f64(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }

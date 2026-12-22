@@ -1,7 +1,7 @@
 # Ki — a Lisp for machine authors
 
 Ki is a programming language whose code is written by AI agents and read by people, who set the tasks.
-Status: draft v0.1. There is an implementation in Rust (`src/`, see README.md): a content-addressed store,
+Status: draft v0.1. There is an implementation in Rust (`old/rust/`, see README.md): a content-addressed store,
 operations on the tree, and checking of types, effects, linearity and regions; it also checks proofs and
 compiles to machine code. There is also `kic`, a compiler for Ki written in Ki, which compiles itself.
 
@@ -70,8 +70,8 @@ cannot be made). A function marked `:total true` has no stop of the first kind (
 `os-write` and `os-dents` with `at` and `n` not within the array, and `os-open`, `os-rm` and `os-spawn` whose path or
 strings do not end within it, give 2^64 - 1 and make no system call. What a program takes on trust (`admit`,
 `device`) is listed by `kic check prog.ki trust` (docs/trust.md). `kic TARGET prog.ki OUT doubt` builds the program with
-the proved checks kept: one that fails says that the prover was wrong (exit 4). `examples/kiv.ki` shows every check that
-was left out a second time, apart from `kic` (docs/trust.md).
+the proved checks kept: one that fails says that the prover was wrong (exit 4). `ki-check` (`proof/`) shows every check that
+was left out a second time, apart from `kic`, and is itself proved (docs/trust.md).
 
 ~~~lisp
 (extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
@@ -717,7 +717,7 @@ Quantifiers are never instantiated automatically, definitions are never unfolded
 The cost is verbosity; the gain is that the check is deterministic and fast, and its failure is always local
 and explainable (section 8).
 
-**What is implemented (`src/verify.rs`, operation `(prove root)`).** The proof obligation generator walks
+**What is implemented (`old/rust/src/verify.rs`, operation `(prove root)`).** The proof obligation generator walks
 the body once, accumulating path hypotheses; a loop is treated as one arbitrary iteration under
 `:inv`. Kinds of proof obligations: `overflow`, `bounds`, `div`, `cast` (the same checks that otherwise
 stay in the code), `pre`, `post`, `inv-init`, `inv-step`, `dec`, `assert`, `unfold-pre`, `lemma-pre`,
@@ -1262,14 +1262,14 @@ scheduler of the OS, not by the language.
 
 ### What there is
 
-- **The Rust implementation** (`src/`, see README.md) was the first: the content-addressed store, tree
+- **The Rust implementation** (`old/rust/`, see README.md) was the first: the content-addressed store, tree
   edits, checking of types, effects, linearity and regions, proofs, and compilation (Cranelift) for the machine
   it runs on. It is frozen at 0.7; what it answered is kept as the expected answers of the tests.
-- **`kic`** (`examples/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
+- **`kic`** (`compiler/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
   recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
   AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
   byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eleven system calls `os-*` (files, arguments, TCP sockets).
-- **`kis`** (`examples/kis.ki`, [docs/kis.md](docs/kis.md)) keeps the store and runs its operations — the edits,
+- **`kis`** (`compiler/kis.ki`, [docs/kis.md](docs/kis.md)) keeps the store and runs its operations — the edits,
   the queries, `prove`, macros — in Ki, calling `kic` to check and hash. The build needs no Rust.
 - The language already has device access (`device`, `mmio-load`, `mmio-store`, the effects `dev` and `(mmio r)`; example 10.3
   sends a byte to a UART without an OS), function values, macros, errors and regions.

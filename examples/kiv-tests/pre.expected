@@ -1,4 +1,0 @@
-unconfirmed + copy 0 line 8  (+ 9 (os-argc))))
-unconfirmed p copy 0 line 10  (same x)))
-unconfirmed g copy 0 line 11  (get a y))))))
-confirmed 0 of 3, admits 0, unknown forms 0

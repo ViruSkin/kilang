@@ -1,7 +1,7 @@
 # kis — the store and its operations, in Ki
 
-`examples/kis.ki` does what the Rust implementation does with `ki -s STORE`: it keeps the store of definitions
-(SPEC.md, sections 2 and 3) and runs operations on it. It is built by `kic` (`kic x86_64 examples/kis.ki kis`) and
+`compiler/kis.ki` does what the Rust implementation does with `ki -s STORE`: it keeps the store of definitions
+(SPEC.md, sections 2 and 3) and runs operations on it. It is built by `kic` (`kic x86_64 compiler/kis.ki kis`) and
 is meant to take over from the Rust implementation, which is frozen; checking and hashes stay `kic`'s, which `kis`
 runs as another process (`os-spawn`).
 

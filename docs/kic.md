@@ -1,8 +1,8 @@
 # kic — the Ki compiler written in Ki
 
-`examples/kic.ki` is a compiler for Ki written in Ki, and the language grows here: new forms are made in `kic`
+`compiler/kic.ki` is a compiler for Ki written in Ki, and the language grows here: new forms are made in `kic`
 only. The first `kic` of a build is `kic.ki` compiled by a `kic` built before, the seed `bin/kic-seed-x86_64.xz`
-(or the file `KIC_SEED` names; `KIC_RUST=1` has the Rust implementation, `src/`, build it as it did at first);
+(or the file `KIC_SEED` names; `KIC_RUST=1` has the Rust implementation, `old/rust/`, build it as it did at first);
 from then on `kic` compiles itself. When `kic.ki` takes up something the seed does not know, build once with the
 old seed, then make the new stage 3 the seed (`xz -9e -c target/kic/s3-x86_64 > bin/kic-seed-x86_64.xz`).
 The Rust implementation stays as it was at 0.7, and the build needs no Rust: `kis` (docs/kis.md), built by `kic`,
@@ -83,10 +83,9 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   written out, and the error stream gets a line for each check of the last pass (`why-say`), `W PLACE COPY INST OK`: its
   kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
   function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 1 in a copy
-  for type arguments, and 1 if the check was left out. `examples/kiv.ki` shows each of these again from the text alone.
-  What it is worth: docs/trust.md; how it works: the top of the file. Its tests are `examples/kiv-tests/`: all checks are
-  given as left out, and the `.expected` file says which it must not confirm; `unconfirmed.txt` names the tests of `kic`
-  that it cannot confirm.
+  for type arguments, and 1 if the check was left out. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
+  What it is worth: docs/trust.md. Its tests are `proof/tests/`: all checks are given as left out, and the `.expected`
+  file says which it must not confirm.
 - **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
   `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
   0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it
@@ -147,8 +146,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   at once (qemu -smp 4).
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
-  (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `src/store.rs` (`cn-walk` binds
-  as `analyse` in `src/scope.rs`, `cn-ser` writes); the hash is BLAKE2b-256 in base32, as in `lib/hash.ki`.
+  (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds
+  as `analyse` in `old/rust/src/scope.rs`, `cn-ser` writes); the hash is BLAKE2b-256 in base32, as in `lib/hash.ki`.
   `kic1 hash prog.ki out text` writes the canonical texts instead. A float with more than 15 significant digits,
   or below 1e-307 or from 1e308 on, is refused: Rust writes the shortest text of the nearest f64, which kic does
   not compute yet.

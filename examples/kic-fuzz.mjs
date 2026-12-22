@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Random programs against the prover of kic (examples/kic.ki).
+// Random programs against the prover of kic (compiler/kic.ki).
 //
 //   node examples/kic-fuzz.mjs [N] [--seed S]     N programs from each generator (default 40)
 //   node examples/kic-fuzz.mjs --mutants [N]      spoil the prover in known ways; each must be noticed
@@ -4369,7 +4369,7 @@ const MUTANTS = [
  ]
 ];
 
-const buildMutant = async (m, n) => { const [fnName, a, b] = m; const src = fs.readFileSync("examples/kic.ki", "utf8");
+const buildMutant = async (m, n) => { const [fnName, a, b] = m; const src = fs.readFileSync("compiler/kic.ki", "utf8");
   const i = src.indexOf("(publish (defn " + fnName + "\n"); if (i < 0) return "no function " + fnName;
   let j = src.indexOf("\n(publish ", i + 10); if (j < 0) j = src.length;
   const body = src.slice(i, j); if (body.split(a).length !== 2) return "the text to replace is found " + (body.split(a).length - 1) + " times in " + fnName;

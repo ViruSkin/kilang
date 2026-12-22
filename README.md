@@ -14,21 +14,32 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.14.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.15.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
 
-Ki is written in Ki: **`examples/kic.ki`** is the compiler (it checks, proves, hashes and writes machine code
-and ELF files by itself) and **`examples/kis.ki`** keeps the store and runs the operations on it, calling `kic` to
+| Directory | What is in it |
+|---|---|
+| `compiler/` | `kic.ki` and `kis.ki`: the compiler and the store, in Ki |
+| `lib/` | the library modules |
+| `examples/` | example programs; also the build script and the tests of the compiler |
+| `conformance/` | tests of the language, for `ki` and for `kic` with `kis` |
+| `docs/` | how `kic` and `kis` work, and what is taken on trust |
+| `proof/` | in Lean: what a core of Ki means, a checker of it, and the proof that a check it lets be left out never fails; `ki-check` reads a program and the list of the checks `kic` left out, and confirms all of those in `kic` itself (building it needs Lean 4) |
+| `bin/` | the seed `kic` is first built from |
+| `old/rust/` | the first implementation, in Rust, frozen at 0.7 |
+
+Ki is written in Ki: **`compiler/kic.ki`** is the compiler (it checks, proves, hashes and writes machine code
+and ELF files by itself) and **`compiler/kis.ki`** keeps the store and runs the operations on it, calling `kic` to
 check and hash. The language grows there. `kic` is built from a seed (`bin/kic-seed-x86_64.xz`, `kic` as it built
 itself) and then rebuilds itself; `sh examples/build-kic.sh` builds and tests both with no other compiler.
 
-The first implementation is in **`src/`, in Rust** (the `ki` command): the store, tree editing, type checking,
+The first implementation is in **`old/rust/`, in Rust** (the `ki` command): the store, tree editing, type checking,
 proof checking and a compiler on Cranelift (JIT and object files). It is frozen at 0.7: what is new since then is
 in `kic` only. The answers it gave are kept as the expected answers of the tests.
 
-| Module (`src/*.rs`) | What it does |
+| Module (`old/rust/src/*.rs`) | What it does |
 |---|---|
 | `tree` | S-expressions: reading, printing, paths to nodes |
 | `schema` | form schemas; a tree that violates a schema does not enter the store |
@@ -46,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.14.0/ki-0.14.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.14.0-x86_64-linux/{kic,kis,kiv} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.14.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.15.0/ki-0.15.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.15.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.15.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -107,7 +118,7 @@ operation is rejected; 3 if compiled code aborted.
 From the source tree:
 
 ~~~sh
-cargo build
+cargo build --manifest-path old/rust/Cargo.toml --target-dir target   # the Rust implementation (0.7)
 sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
 target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
 sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V, x86-64), tests and self-compilation of its version in the small language
@@ -192,7 +203,7 @@ In `kic`, `:total true` on a function promises that it does not stop: every chec
 calls only such functions (it may still run out of memory). `kic check prog.ki trust` lists what a program takes
 on trust — each `admit` and `device` — and docs/trust.md says what a program of `kic` guarantees.
 `kic TARGET prog.ki OUT doubt` keeps the proved checks in the program: one that fails says that the prover was wrong.
-`examples/kiv.ki` (`kiv` in the release) is a small checker apart from `kic`: it shows again every check that `kic` left out (docs/trust.md).
+`ki-check` (`proof/`, in Lean; in the release) shows again every check that `kic` left out, and is proved to be right about it (docs/trust.md).
 
 ## Tests
 

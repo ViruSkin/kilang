@@ -10,7 +10,7 @@ kic=${1:-target/kic/kic1}
 bless=${2:-}
 export KIC="$(realpath "$kic")"   # kis runs kic to check and hash
 out=target/kis; rm -rf "$out"; mkdir -p "$out"
-"$kic" x86_64 examples/kis.ki "$out/kis"
+"$kic" x86_64 compiler/kis.ki "$out/kis"
 bad=0; n=0
 for t in examples/kis-tests/*.ki; do
   case $t in *-setup.ki) continue;; esac

@@ -1,0 +1,9 @@
+name = "ki"
+defaultTargets = ["Ki", "ki-check"]
+
+[[lean_lib]]
+name = "Ki"
+
+[[lean_exe]]
+name = "ki-check"
+root = "Main"

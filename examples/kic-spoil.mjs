@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Spoiled programs: kic (examples/kic.ki) against the Rust implementation on what it refuses.
+// Spoiled programs: kic (compiler/kic.ki) against the Rust implementation on what it refuses.
 //
 //   node examples/kic-spoil.mjs [N] [--seed S] [--keep]   N spoiled programs (default 400)
 //
