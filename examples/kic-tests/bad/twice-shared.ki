@@ -1,0 +1,7 @@
+(publish (deftype hu :rgn (p) :body (struct (a (&! p (arr u64))))))
+(publish (deftype ou :rgn (p) :body (enum (none) (some (&! p (arr u64))))))
+(publish (deftype oh :rgn (p) :body (enum (none) (some (hu p)))))
+(publish (deftype pr :gen ((T val)) :body (struct (a T) (n u64))))
+(publish (deftype opt :gen ((T val)) :body (enum (nil) (one T))))
+(publish (defn uu :rgn (p) :in ((x (ou p)) (y (ou p))) :out (r u64) :eff () :body 1))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body (region g (let ((a (new-arr g 4 (the u64 1)))) (let ((z (ou.some a))) (borrow z y (match (deref y) ((ou.none) 1) ((ou.some m) (do (set-at m 0 1) 1)))))))))

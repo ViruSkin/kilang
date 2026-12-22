@@ -75,7 +75,7 @@ was left out a second time, apart from `kic` (docs/trust.md).
 
 ~~~lisp
 (extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
-(extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io))             ; byte j of argument i, 0 at its end
+(extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io))             ; byte j of argument i, 0 at its end and past it, and past the last argument
 (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs))
                                                                         ; path ends with a 0 byte; flags 0 = read, else create
 (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
@@ -449,8 +449,11 @@ Fields of `deftype`: `:doc? :rgn? :gen? :tag? :univ? :body`, where `:body` is `(
 **Types with region parameters.** `:rgn (r…)` lets the fields name regions: a struct of borrows of a region
 other than its own. An application gives the regions first, then the type arguments: `(view q)`, `(pair q u64)`.
 A value of such a type holds the borrows it was made of: it must not outlive them (`E-RGN-ESCAPE`), and what a
-struct with one region parameter is made of is of one region. A field of `(&! r T)` makes the struct one that is used
-at most once (universe `aff`). Read through a borrow of the struct, a field keeps the region the type names, which may
+struct or an enum is made of is of one region. The same holds for an `own`, a struct or a type with type arguments that such
+a value is put into. Where two paths meet (`if`, `match`, `try`, `recur`) and where a value is stored (`set!`, `set-at`),
+the regions must be the same (`E-TYPE-MISMATCH`); a value that holds no borrow, such as `option.none`, fits any. A field of a
+type without region parameters takes only borrows of `static`. A value that holds a borrow cannot be raised.
+A field of `(&! r T)` makes the struct or the enum one that is used at most once (universe `aff`). Read through a borrow of the struct, a field keeps the region the type names, which may
 outlive the struct:
 
 ~~~

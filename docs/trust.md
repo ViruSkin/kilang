@@ -106,5 +106,12 @@ What a program confirmed by `kiv` still takes on trust:
   where only the whole of `x + y + c` did. `kiv` found one more on its first day, in 0.13.2 and before: a unique
   reference that went into a struct, an enum or a variable of a loop, or came out of a `do`, and was written through
   under its new name, left what was known of the array itself. Expect more of this kind.
-- **`os-arg` past the last argument** reads memory that is not an argument, or ends the program with a signal:
-  `(os-arg i j)` needs `i < (os-argc)` and `j` not past the 0 that ends the argument, and `kic` does not check it.
+- `os-arg` past the last argument, or past the end of one, read memory that is not an argument, or ended the program
+  with a signal, in 0.13.3 and before. It gives 0 now.
+- **References held by values**, in 0.13.3 and before. The checks of regions and of uniqueness were made for references
+  and arrays, and in part for structs that hold them. So a struct or an enum with a borrow inside could leave the
+  region of the borrow (through a branch of `if`, `match` or `try`, a `recur`, `set!`, `set-at`, `box`, a type
+  with type parameters), and the program read memory that was given back; and an enum, or a type with type parameters, that
+  held a unique borrow could be copied, which made two of them. Random programs that move, lend and store references with
+  little regard for the rules, compared with the Rust implementation and with an interpreter that follows every
+  reference, found it. The region of what a value holds is now one notion for every form that hands a value on.

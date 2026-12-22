@@ -828,7 +828,7 @@
                             (recur (+ v 1)))))))))))))))))
 
 (publish (defn is-aff
-    :doc "Can a value of t be used at most once, not copied: one that must be used exactly once (is-lin), or a struct with a field that is a unique borrow or such a value itself (a field of (&! r T) in a type with region parameters)?"
+    :doc "Can a value of t be used at most once, not copied: one that must be used exactly once (is-lin), or a struct or an enum with a field that is a unique borrow or such a value itself (a type parameter counts as what stands for it)? Such a value may be dropped."
     :rgn (kz) :in ((ks (&! kz kstate)) (t u64)) :out (r bool) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -836,12 +836,19 @@
     (if (borrow! ks ksq (is-lin ksq t)) true
       (if (or (< t 100) (>= t 10000)) false
         (let ((ti (borrow! ks ksq (type-ix ksq t))))
-          (if (or (>= ti 64) (!= (borrow ks ksq (td-kind (. ksq types) ti)) 1)) false
-            (let ((fb (borrow ks ksq (mb-first (. ksq membs) (borrow ks ksq (td-first (. ksq types) ti))))) (count (borrow ks ksq (td-count (. ksq types) ti))))
-              (loop ((j (the u64 0))) :inv (ok-ks ks)
-                (if (>= j count) false
-                  (let ((ft (borrow ks ksq (ft-at (. ksq ftys) (+ fb j)))))
-                    (if (or (is-uref ft) (and (!= ft t) (borrow! ks ksq (is-aff ksq ft)))) true (recur (+ j 1)))))))))))))
+          (if (>= ti 64) false
+            (let ((first (borrow ks ksq (td-first (. ksq types) ti))) (count (borrow ks ksq (td-count (. ksq types) ti))) (st (= (borrow ks ksq (td-kind (. ksq types) ti)) 1)))
+              ; a struct is as one variant with all the fields
+              (loop ((v (the u64 0))) :inv (ok-ks ks)
+                (if (>= v (if st 1 count)) false
+                  (let ((fb (borrow ks ksq (mb-first (. ksq membs) (+ first v)))) (n (the u64 (if st count (borrow ks ksq (mb-count (. ksq membs) (+ first v)))))))
+                    (if (loop ((j (the u64 0))) :inv (ok-ks ks)
+                          (if (>= j n) false
+                            (let ((ft0 (borrow ks ksq (ft-at (. ksq ftys) (+ fb j)))))
+                              (let ((ft (the u64 (if (and (>= ft0 40) (< ft0 44)) (borrow! ks ksq (targ ksq t (- ft0 39))) ft0))))
+                                (if (or (is-uref ft) (and (!= ft t) (borrow! ks ksq (is-aff ksq ft)))) true (recur (+ j 1)))))))
+                      true
+                      (recur (+ v 1)))))))))))))
 
 (publish (defn ctx-prep
     :doc "For say-ctx: the universe of each of the nl variables in scope (at most 128) in targs 1020 + k: 0 val, 1 lin, 2 aff."
@@ -864,6 +871,44 @@
     (if (or (< t 100) (>= t 10000)) false
       (let ((ti (borrow! ks ksq (type-ix ksq t))))
         (and (< ti 64) (> (borrow ks ksq (td-nrgn (. ksq types) ti)) 0))))))
+
+(publish (defn holds
+    :doc "Does a value of type t belong to a region or hold borrows of one: a reference, an array, a type with region parameters, or an own or an application of a declared type made from such a type? Then rgn and vrgn say which region: of a reference to such a value, or an array of such, its own and that of what it holds (rg-pack); of any other value that of the borrows it holds, 999 if they are static or it holds none (T.none)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (t u64)) :out (r bool) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (is-arr t) true
+      (if (and (>= t 30000) (< t 40000)) (borrow! ks ksq (holds ksq (- t 30000)))
+        (if (or (< t 100) (>= t 10000)) false
+          (if (borrow! ks ksq (rs-type ksq t)) true
+            (loop ((j (the u64 1))) :inv (ok-ks ks)
+              (if (> j 3) false
+                (let ((a (borrow! ks ksq (targ ksq t j))))
+                  (if (and (< a 60000) (borrow! ks ksq (holds ksq a))) true (recur (+ j 1))))))))))))
+
+(publish (defn behind
+    :doc "The type a reference of type t refers to, or that of the elements of an array t is a borrow of; 0 if these are numbers of the types 10 to 13, or t is something else."
+    :in ((t u64)) :out (r u64) :eff ()
+    :body
+    (if (and (>= t 40000) (< t 60000)) (elv (elem-of t)) (if (and (>= t 20000) (< t 30000)) (- t 20000) (if (and (>= t 10000) (< t 20000)) (- t 10000) 0)))))
+
+(publish (defn rg-full
+    :doc "The region of a value of type t all whose borrows are of the region r, as rgn holds it."
+    :rgn (kz) :in ((ks (&! kz kstate)) (t u64) (r u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (borrow! ks ksq (holds ksq (behind t))) (rg-pack r r) r)))
+
+(publish (defn rg-fit
+    :doc "May a value of type t, of region rv, be where one of region rw is asked for? They are the same, or the value holds none but static borrows (and is no reference itself: through that another could be put there)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (t u64) (rv u64) (rw u64)) :out (r bool) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (= rv rw) (not (borrow! ks ksq (holds ksq t)))) true
+      (and (not (is-arr t)) (= rv 999)))))
 
 (publish (defn say-where
     :doc "Print in which line and column of the text the offset pos is, as two fields of a report. A module imported by the program begins with a line ; then byte 1 and its name (imports): lines are counted from there, and the name is a third field."
@@ -1814,10 +1859,10 @@
                     (let ((t (the u64 (if (< k np) (borrow ks ksq (sg-par (. ksq sigs) j k)) 0))))
                       (do
                         (set-at (. ks fnty) (+ (+ b 1) k) t)
-                        (set-at (. ks fnty) (+ (+ b 13) k) (the u64 (if (is-arr t) (get (. ks fsigr) (+ (+ 1 k) (* 9 j))) 1000000)))
+                        (set-at (. ks fnty) (+ (+ b 13) k) (the u64 (if (borrow! ks ksq (holds ksq t)) (get (. ks fsigr) (+ (+ 1 k) (* 9 j))) 1000000)))
                         (recur (+ k 1))))))
                 (set-at (. ks fnty) (+ b 9) rt)
-                (set-at (. ks fnty) (+ b 12) (the u64 (if (is-arr rt) (get (. ks fsigr) (* 9 j)) 1000000)))
+                (set-at (. ks fnty) (+ b 12) (the u64 (if (borrow! ks ksq (holds ksq rt)) (get (. ks fsigr) (* 9 j)) 1000000)))
                 (set-at (. ks fnty) (+ b 10) (get (. ks feff) (* 3 j)))
                 (set-at (. ks fnty) (+ b 11) (get (. ks feff) (+ 1 (* 3 j))))))))))))
 
@@ -4588,23 +4633,41 @@ h))))))
         (if (!= (deref (. ks target)) 1)
           (borrow! ks ksq (emit4 ksq 4181721952))
           (borrow! ks ksq (emit4 ksq 865539))))
-      (if ; os-arg: x1 = argv[i]; ldrb w0, [x1, x0]
+      (if ; os-arg: byte j of argument i; 0 at its end and past it, and past the last argument (as Rust did; examples/os-bounds.s)
         (= w 113740954301295)
         (do
           (borrow! ks ksq (pop-arg ksq 0))
           (borrow! ks ksq (pop-arg ksq 1))
           (if (!= (deref (. ks target)) 1)
             (do
+              (borrow! ks ksq (emit4 ksq 4181721956))
+              (borrow! ks ksq (emit4 ksq 3942907967))
+              (borrow! ks ksq (emit4 ksq 1409286434))
               (borrow! ks ksq (emit4 ksq 2432697377))
-              (borrow! ks ksq (emit4 ksq 4167138145))
-              (borrow! ks ksq (emit4 ksq 945842208)))
+              (borrow! ks ksq (emit4 ksq 4167138149))
+              (borrow! ks ksq (emit4 ksq 960495783))
+              (borrow! ks ksq (emit4 ksq 2432697509))
+              (borrow! ks ksq (emit4 ksq 872415367))
+              (borrow! ks ksq (emit4 ksq 3019899008))
+              (borrow! ks ksq (emit4 ksq 3506439168))
+              (borrow! ks ksq (emit4 ksq 402653179))
+              (borrow! ks ksq (emit4 ksq 3531603975))
+              (borrow! ks ksq (emit4 ksq 2852586464)))
             (do
+              (borrow! ks ksq (emit4 ksq 864899))
+              (borrow! ks ksq (emit4 ksq 39188067))
               (borrow! ks ksq (emit4 ksq 1410451))
               (borrow! ks ksq (emit4 ksq 3511699))
               (borrow! ks ksq (emit4 ksq 12387763))
-              (borrow! ks ksq (emit4 ksq 374147))
-              (borrow! ks ksq (emit4 ksq 10847539))
-              (borrow! ks ksq (emit4 ksq 345347)))))
+              (borrow! ks ksq (emit4 ksq 373507))
+              (borrow! ks ksq (emit4 ksq 213891))
+              (borrow! ks ksq (emit4 ksq 1245971))
+              (borrow! ks ksq (emit4 ksq 231523))
+              (borrow! ks ksq (emit4 ksq 329827))
+              (borrow! ks ksq (emit4 ksq 4294247699))
+              (borrow! ks ksq (emit4 ksq 4276088943))
+              (borrow! ks ksq (emit4 ksq 915))
+              (borrow! ks ksq (emit4 ksq 230675)))))
         (if ; os-open: openat(-100, path + 8, flags, mode)
           (= w 31073781014164335)
           (do
@@ -6339,7 +6402,7 @@ h))))))
 (do (if (!= (peek src (skip-ws src (skip-form src ep))) 41) (borrow ks ksq (diag ksq 39 ip 1000015 0)) (if (= (get (. ks targs) 466) 0) (borrow ks ksq (diag ksq 1 ip 0 0)) ())) 0)
 (do
 ; an array of references: the region of the elements is kept beside that of the array
-(set! (. ks tyrgn) (the u64 (if (ref-el et) (rg-pack ri (deref (. ks tyrgn))) ri)))
+(let ((er (deref (. ks tyrgn)))) (do (if (and (borrow! ks ksq (holds ksq (behind et))) (>= er 2048) (!= (rg1 er) (rg2 er))) (borrow ks ksq (diag ksq 1 ip 0 0)) ()) (set! (. ks tyrgn) (the u64 (if (borrow! ks ksq (holds ksq et)) (rg-pack ri er) ri)))))
 (mk-arr (elc et) excl))))))
                                 ; a reference to a value of a type with arguments
                                 (let ((it (borrow! ks ksq (parse-type src ksq ip))))
@@ -6347,7 +6410,7 @@ h))))))
                                     (do (borrow ks ksq (diag ksq 1 ip 0 0)) 0)
                                     (do
                                       ; of a type with region parameters: the region of what it refers to beside its own
-                                      (set! (. ks tyrgn) (the u64 (if (borrow! ks ksq (rs-type ksq it)) (rg-pack ri (deref (. ks tyrgn))) ri)))
+                                      (set! (. ks tyrgn) (the u64 (if (borrow! ks ksq (holds ksq it)) (rg-pack ri (deref (. ks tyrgn))) ri)))
                                       (+ it (the u64 (if (= excl 1) 20000 10000)))))))))
                           (if (= (word src ip (sym-end src ip)) 7500915)
                             ; a string: only a shared reference
@@ -6360,7 +6423,7 @@ h))))))
                               (if (or (is-arr it) (>= it 10000))
                                 (do (borrow ks ksq (diag ksq 1 ip 0 0)) 0)
                                 (do
-                                  (set! (. ks tyrgn) ri)
+                                  (set! (. ks tyrgn) (the u64 (if (borrow! ks ksq (holds ksq it)) (rg-pack ri (deref (. ks tyrgn))) ri)))
                                   (+ it (the u64 (if (= excl 1) 20000 10000))))))))))))))
                         (if (= (word src p1 e1) 15917)
               ; (-> (T ...) T eff) or (-> (r ...) (T ...) T eff): a function. It is read into a place of its own, for a parameter may be a function type too
@@ -6394,11 +6457,11 @@ h))))))
 ; a parameter of unit too, as Rust has it
 (if (or (= t 0) (and (>= t 5) (<= t 6)) (>= t 60000)) (borrow ks ksq (diag ksq 1 q 0 0)) ())
                                           (set-at (. ks fnty) (+ (+ b 1) n) t)
-                                          (set-at (. ks fnty) (+ (+ b 13) n) (the u64 (if (is-arr t) (deref (. ks tyrgn)) 1000000)))
+                                          (set-at (. ks fnty) (+ (+ b 13) n) (the u64 (if (borrow! ks ksq (holds ksq t)) (deref (. ks tyrgn)) 1000000)))
                                           (recur (skip-form src q) (+ n 1))))))))))
                           (let ((rq (skip-ws src rp)))
                             (let ((rt (do (if (and (= ctr 1) (!= (peek src rq) 40)) (borrow ks ksq (diag ksq 1 rq 0 0)) ()) (borrow! ks ksq (parse-type src ksq (the u64 (if (= ctr 1) (skip-ws src (sym-end src (skip-ws src (+ rq 1)))) rq)))))))
-(let ((rr (the u64 (if (is-arr rt) (deref (. ks tyrgn)) 1000000))))
+(let ((rr (the u64 (if (borrow! ks ksq (holds ksq rt)) (deref (. ks tyrgn)) 1000000))))
                                 (let ((eq (skip-ws src (skip-form src rq))))
                                   (do
                                     (if (or (= rt 0) (= rt 6) (>= rt 60000)) (borrow ks ksq (diag ksq 1 rq 0 0)) ())
@@ -6471,19 +6534,23 @@ ft)))))))))))))))))))
                           (if (or (>= k nr) (= (peek src q) 41)) z
                             (do (if (or (= (peek src q) 40) (and (!= (word src q (sym-end src q)) 109304575259763) (= (borrow! ks ksq (find-region src ksq q (- (sym-end src q) q))) 1000000))) (borrow ks ksq (diag ksq 15 q 0 0)) ())
                               (recur (skip-form src q) (+ k 1))))))))
-                (loop ((z z0) (n (the u64 0)) (a1 (the u64 0)) (a2 (the u64 0)) (a3 (the u64 0))) :inv (ok-ks ks)
+                (loop ((z z0) (n (the u64 0)) (a1 (the u64 0)) (a2 (the u64 0)) (a3 (the u64 0)) (tg (the u64 (if (= nr 0) 999 (let ((q (skip-ws src e1))) (if (= (word src q (sym-end src q)) 109304575259763) 999 (borrow! ks ksq (find-region src ksq q (- (sym-end src q) q))))))))) :inv (ok-ks ks)
                   (let ((q (skip-ws src z)))
                     (if (= (peek src q) 41)
                       (let ((ng (borrow ks ksq (td-gens (. ksq types) ti))))
                         (if (or (and (= n 0) (= nr 0)) (!= n ng) (< (count-forms src e1) nr)) (do (borrow ks ksq (diag ksq 37 pos (+ ng nr) (if (< (count-forms src e1) nr) (count-forms src e1) (+ n nr)))) 0)
                           (do
-                            ; a value of it holds borrows of the region given first
-                            (if (> nr 0) (let ((q (skip-ws src e1))) (set! (. ks tyrgn) (the u64 (if (= (word src q (sym-end src q)) 109304575259763) 999 (borrow! ks ksq (find-region src ksq q (- (sym-end src q) q))))))) ())
+                            ; a value of it holds borrows of the region given first, or of that of its arguments
+                            (set! (. ks tyrgn) tg)
                             (if (= n 0) (if (= (borrow ks ksq (td-kind (. ksq types) ti)) 3) (borrow ks ksq (td-first (. ksq types) ti)) (+ 100 ti)) (borrow! ks ksq (mk-type ksq ti a1 a2 a3))))))
                       (if (>= n 3) (do (borrow ks ksq (diag ksq 1 q 0 0)) 0)
                         (let ((t (borrow! ks ksq (parse-type src ksq q))))
                           (if (is-arr t) (do (borrow ks ksq (diag ksq 1 q 0 0)) 0)
-                            (recur (skip-form src q) (+ n 1) (if (= n 0) t a1) (if (= n 1) t a2) (if (= n 2) t a3))))))))))))))))))
+                            (let ((ar (the u64 (if (borrow! ks ksq (holds ksq t)) (rg1 (deref (. ks tyrgn))) 999))))
+                              (do
+                                ; its arguments may hold borrows of one region only
+                                (if (or (= ar 999) (= tg 999) (= ar tg)) () (borrow ks ksq (diag ksq 1 q 0 0)))
+                                (recur (skip-form src q) (+ n 1) (if (= n 0) t a1) (if (= n 1) t a2) (if (= n 2) t a3) (if (= tg 999) ar tg))))))))))))))))))))
       (let ((e1 (sym-end src pos)))
         (let ((w (word src pos e1)))
           (if (= w 3421813)
@@ -6512,7 +6579,8 @@ ft)))))))))))))))))))
                                 (let ((gj (borrow! ks ksq (find-gen src ksq pos (- e1 pos)))))
                                   (if (!= gj 1000000)
                                     ; a type parameter: itself, or the type it stands for in the copy being compiled
-(if (= (deref (. ks incopy)) 1) (get (. ks targs) (+ 4 gj)) (+ 40 gj))
+; the borrows it holds are of one region that the function does not know (998)
+(if (= (deref (. ks incopy)) 1) (do (set! (. ks tyrgn) 998) (get (. ks targs) (+ 4 gj))) (+ 40 gj))
                                     (let ((ti (let ((t0 (borrow! ks ksq (find-type src ksq pos (- e1 pos))))) (if (and (!= t0 1000000) (!= (borrow! ks ksq (fn-later src ksq pos (- e1 pos) t0)) 1000000)) (the u64 1000000) t0))))
                                       (if (= ti 1000000)
                                         ; a function is no type (E-TYPE-NOT-A-TYPE), as Rust says, if it is published before this place and does not hold it; else the name is unknown
@@ -7047,13 +7115,14 @@ ft)))))))))))))))))))
     (if (= j 999)
 ; the parameter is of the region static: so must the argument be
 (if (!= actual 999) (borrow ks ksq (diag ksq 23 pos 1 0)) ())
+(let ((j (the u64 (if (= j 998) 7 j))))
 (let ((cur (get (. ks frs) (+ fr j))))
       (if (= cur 1000000)
         (set-at (. ks frs) (+ fr j) actual)
         ; one region parameter given two regions: Rust finds the types of the arguments differ
         (if (!= cur actual)
           (borrow ks ksq (diag ksq 23 pos 1 0))
-          ()))))))
+          ())))))))
 
 
 (publish (defn fn-arg1
@@ -7242,8 +7311,8 @@ pt
               (recur (+ j 1)))))))))
 
 (publish (defn join-rg
-    :doc "Two paths meet: the first gave type t1 in region r1, the second t2 in the current region. Arrays must be of one region: else the branches of if have different types, as Rust says."
-    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (t1 u64) (r1 u64) (t2 u64)) :out (r unit) :eff (div io)
+    :doc "Two paths meet: the first gave type t1 in region r1, the second t2 in the current region. What belongs to a region or holds borrows must be of one region (a value that holds none but static ones is of any): else what they give has two types, as Rust says (what: 2 the branches of an if, 0 others)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (t1 u64) (r1 u64) (t2 u64) (what u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
@@ -7251,9 +7320,91 @@ pt
       ()
       (if (= t2 5)
         (set! (. ks rgn) r1)
-        (if (and (is-arr t1) (is-arr t2) (!= r1 (deref (. ks rgn))))
-          (borrow ks ksq (diag ksq 23 pos 2 0))
-          ())))))
+        (let ((r2 (deref (. ks rgn))))
+          (if (or (= r1 r2) (not (or (borrow! ks ksq (holds ksq t1)) (borrow! ks ksq (holds ksq t2)))))
+            ()
+            (if (or (is-arr t1) (is-arr t2))
+              (borrow ks ksq (diag ksq 23 pos what 0))
+              (if (= r2 999)
+                (set! (. ks rgn) r1)
+                (if (= r1 999) () (borrow ks ksq (diag ksq 23 pos what 0)))))))))))
+
+(publish (defn rg-one
+    :doc "A reference of region r goes into an array: only one region is kept for the elements, so what it refers to must hold borrows of its own region, if any."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (r u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (and (>= r 2048) (!= (rg1 r) (rg2 r))) (borrow ks ksq (diag ksq 1 pos 0 0)) ())))
+
+(publish (defn rg-slot
+    :doc "The region that the region j of a signature stands for in the call whose regions are at fr: static itself; that of what the type parameters hold (998) is kept as the last of the 8; 1000000 if nothing told it."
+    :rgn (kz) :in ((ks (&! kz kstate)) (fr u64) (j u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= j 999) 999 (get (. ks frs) (+ fr (the u64 (if (= j 998) 7 j)))))))
+
+(publish (defn call-rgn
+    :doc "The region of what function ci gives, of type rt in its signature and rf in this call, whose regions are at fr."
+    :rgn (kz) :in ((ks (&! kz kstate)) (ci u64) (fr u64) (rt u64) (rf u64) (pos u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (not (borrow! ks ksq (holds ksq rf)))
+      ()
+      (let ((j (get (. ks fsigr) (* 9 ci))) (sg (borrow! ks ksq (holds ksq rt))))
+        (let ((g (borrow! ks ksq (rg-slot ksq fr 998))) (a (the u64 (if sg (borrow! ks ksq (rg-slot ksq fr (rg1 j))) 1000000))))
+          (if (is-arr rf)
+            (let ((r2 (the u64 (if (not (borrow! ks ksq (holds ksq (behind rf)))) 0 (if (>= j 2048) (borrow! ks ksq (rg-slot ksq fr (rg2 j))) g)))))
+              (if (or (= a 1000000) (= r2 1000000))
+                (borrow ks ksq (diag ksq 1 pos 0 0))
+                (set! (. ks rgn) (the u64 (if (borrow! ks ksq (holds ksq (behind rf))) (rg-pack a r2) a)))))
+            ; a value: what its regions and its type parameters hold must be of one region
+            (let ((g2 (the u64 (if (or (not sg) (borrow! ks ksq (loose ksq rt))) g 1000000))))
+              (if (and (!= a 1000000) (!= g2 1000000) (!= a g2))
+                (borrow ks ksq (diag ksq 23 pos 0 0))
+                (set! (. ks rgn) (the u64 (if (!= a 1000000) a (if (!= g2 1000000) g2 999))))))))))))
+
+(publish (defn ctor-rgn
+    :doc "The region of a struct or an enum of type t made from values whose borrows are of the region kept first at fr (1000000: none but static ones). A type that takes no region can hold only static ones."
+    :rgn (kz) :in ((ks (&! kz kstate)) (fr u64) (t u64) (pos u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((a (get (. ks frs) fr)))
+      (do
+        (if (and (!= a 1000000) (not (borrow! ks ksq (holds ksq t)))) (borrow ks ksq (diag ksq 23 pos 0 0)) ())
+        (set! (. ks rgn) (the u64 (if (= a 1000000) 999 a)))))))
+
+(publish (defn arg-rgn
+    :doc "Argument n of a call of function ci, of type ta and region arg, says which regions the region parameters of its signature stand for, and of which region the borrows are that the type parameters hold (998: rg-slot)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (ci u64) (n u64) (fr u64) (pt u64) (ta u64) (arg u64) (x u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (not (borrow! ks ksq (holds ksq ta)))
+      ()
+      (let ((j (get (. ks fsigr) (+ (+ n 1) (* 9 ci)))) (sg (borrow! ks ksq (holds ksq pt))))
+        (do
+          (if (or (not sg) (borrow! ks ksq (loose ksq pt)))
+            (if (>= (get (. ks fnrgn) ci) 8) (borrow ks ksq (diag ksq 22 x 0 0)) ())
+            ())
+          (if (is-arr ta)
+            (do
+              (borrow! ks ksq (bind-region ksq fr (the u64 (if sg (rg1 j) 998)) (rg1 arg) x))
+              ; the region of the elements, or of what the value referred to holds
+              (if (borrow! ks ksq (holds ksq (behind ta)))
+                (if (>= arg 2048)
+                  (borrow! ks ksq (bind-region ksq fr (the u64 (if (>= j 2048) (rg2 j) 998)) (rg2 arg) x))
+                  (borrow ks ksq (diag ksq 1 x 0 0)))
+                ()))
+            ; a value that holds none but static borrows fits any region
+            (if (= arg 999)
+              ()
+              (do
+                (if sg (borrow! ks ksq (bind-region ksq fr (rg1 j) (rg1 arg) x)) ())
+                (if (or (not sg) (borrow! ks ksq (loose ksq pt))) (borrow! ks ksq (bind-region ksq fr 998 (rg1 arg) x)) ())))))))))
 
 (publish (defn find-field
     :doc "The number of the field of struct ti named at p (n bytes)."
@@ -12076,8 +12227,8 @@ r))))))))))))))))
 (borrow! ks ksq (ld-ty ksq ft)))))
                                                 (borrow! ks ksq (add-local ksq n 0 0 ft))
                                                 (borrow! ks ksq (store ksq n))
-                                                ; a part that is a borrow or a string: a struct holds only static ones (kic has no generic types of borrows); an array is in the region of the value matched
-                                                (let ((after (do (set-at (. ks vrgn) n (the u64 (if (and (is-arr ft) (< ft 40000)) 999 (get (. ks vrgn) s)))) (borrow! ks ksq (pat src ksq z n ft (+ n 1))))))
+                                                ; a part that is a borrow or a string: of the region the value holds borrows of, static if its type takes none; an array is in the region of the value matched
+                                                (let ((after (do (set-at (. ks vrgn) n (let ((ps (get (. ks vrgn) s))) (if (>= ft 60000) ps (let ((hp (borrow! ks ksq (holds ksq ty)))) (borrow! ks ksq (rg-full ksq ft (the u64 (if hp (rg1 ps) 999)))))))) (borrow! ks ksq (pat src ksq z n ft (+ n 1))))))
                                                   (let ((c (deref (. ks pattakes))))
                                                     (recur after (+ i 1) (if (= c 1) total 0))))))))))))))))))))))))
         (if ; a number
@@ -15086,7 +15237,7 @@ r))))))))))))))))
           (borrow! ks ksq (lin-escape ksq nl (let ((q (loop ((q e)) (if (or (= q 0) (= (get src q) (the u8 40))) q (recur (- q 1)))))) q) (the u64 (if (and (>= ta 100) (< ta 163)) (shl 1 (- ta 100)) (if (= ta 97) (shl 1 63) (if (!= (err-bit ta) 1000000) (shl 1 (err-bit ta)) 0))))))
           ; only values of declared types are raised, and oom (97)
           ; and values of the types of the language that may be errors (err-bit); a number written out needs its type, as Rust says
-          (if (or (>= ta 100) (= ta 5) (= ta 0) (= ta 97) (!= (err-bit ta) 1000000))
+          (if (and (or (>= ta 100) (= ta 5) (= ta 0) (= ta 97) (!= (err-bit ta) 1000000)) (not (borrow! ks ksq (holds ksq ta))))
             ()
             (if (= ta 6) (borrow ks ksq (diag ksq 32 e 1 0)) (borrow ks ksq (diag ksq 1 e 0 0))))
           (if (>= ta 100)
@@ -15137,7 +15288,7 @@ r))))))))))))))))
                                   (do
                                     ; a reference put into an array must be of the region of its elements
                                     (do (borrow! ks ksq (check ksq pi tv (elv (elem-of ta)))) (borrow ks ksq (lit-range ksq pi tv (elv (elem-of ta)) (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                                    (if (and (is-arr2 ta) (!= (deref (. ks rgn)) (rg2 rga))) (borrow ks ksq (diag ksq 23 pi 0 0)) ())
+                                    (let ((vr (deref (. ks rgn))) (wr (borrow! ks ksq (rg-full ksq (behind ta) (the u64 (if (>= rga 2048) (rg2 rga) 999)))))) (if (borrow! ks ksq (rg-fit ksq tv vr wr)) () (borrow ks ksq (diag ksq 23 pi 0 0))))
                                     (borrow ks ksq (why-say ksq 115 (the u64 (if (= sf 1) 1 0)))) (let ((s2 (the u64 (if (borrow! ks ksq (kept ksq (= sf 1))) 1 0)))) (borrow! ks ksq (emit-set ksq (the u64 (if (>= ta 40000) 3 (if (or (< ta 12) (= ta 17)) 1 2))) s2))) (borrow! ks ksq (kept-end ksq))
                                     (if (>= ta 40000)
                                       (do
@@ -15162,13 +15313,13 @@ r))))))))))))))))
                 (let ((er (deref (. ks rgn))))
                   (do
                     (do (borrow! ks ksq (check ksq x te t)) (borrow ks ksq (lit-range ksq x te t (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                    (if (and (or (is-arr t) (borrow! ks ksq (rs-type ksq t))) (or (is-arr te) (borrow! ks ksq (rs-type ksq te))) (!= er tr))
+                    (if (and (borrow! ks ksq (holds ksq t)) (not (borrow! ks ksq (rg-fit ksq te er tr))))
                       (borrow ks ksq (diag ksq 23 x 0 0))
                       ())
                     (set! (. ks ty) t)
                     ; between which numbers the value lies stays known
                     (if (= (deref (. ks ivk)) 1) (set! (. ks ivkeep) 1) ())
-                    (if (or (is-arr t) (borrow! ks ksq (rs-type ksq t)))
+                    (if (borrow! ks ksq (holds ksq t))
                       (set! (. ks rgn) tr)
                       ())
                     (if (!= (deref (. ks symk)) 0) (set! (. ks symnew) 1) ())
@@ -15209,7 +15360,7 @@ r))))))))))))))))
                         ())
                       (set! (. ks ty) (the u64 (if (or (= ta 10098) (= ta 20098)) 2 (elv (elem-of ta)))))
                       ; an element that is a reference is of the region of the elements
-                      (if (is-arr2 ta) (if (= (rg2 rga) 1000000) (borrow ks ksq (diag ksq 1 e 0 0)) (set! (. ks rgn) (rg2 rga))) ())
+                      (if (borrow! ks ksq (holds ksq (behind ta))) (if (= (rg2 rga) 1000000) (borrow ks ksq (diag ksq 1 e 0 0)) (let ((er (borrow! ks ksq (rg-full ksq (behind ta) (rg2 rga))))) (set! (. ks rgn) er))) ())
                       (borrow! ks ksq (cell-read ksq ra))
                       (if (and (!= ra 1000000) (= sk 1) (is-int (elv (elem-of ta)))) (borrow! ks ksq (cell-now ksq ra sc)) ())
                       ; at an index that is a node plus a number, a number element is a node of its own (as in spec-term)
@@ -15273,7 +15424,7 @@ r))))))))))))))))
                       ; mov x0, x1 / addi a0, a1, 0
                       (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 2852193248)) (borrow! ks ksq (emit4 ksq 361747))))))
                 (set! (. ks ty) (+ 20000 tv))
-                (set! (. ks rgn) (the u64 (if (and (!= ri 1000000) (borrow! ks ksq (rs-type ksq tv))) (rg-pack ri vr) ri)))
+                (set! (. ks rgn) (the u64 (if (and (!= ri 1000000) (borrow! ks ksq (holds ksq tv))) (rg-pack ri vr) ri)))
                 (expect src pe))))))))))
 
 (publish (defn gen-box
@@ -15672,7 +15823,7 @@ r))))))))))))))))
                           (let ((rga (deref (. ks rgn))))
                             (do
                               (do (let ((t479 (let ((sh7 (+ (deref (. ks lpvar)) n))) (borrow ks ksq (var-type (. ksq vars) sh7))))) (borrow! ks ksq (check ksq x ta t479))) (borrow ks ksq (lit-range ksq x ta (let ((sh8 (+ (deref (. ksq lpvar)) n))) (borrow ks ksq (var-type (. ksq vars) sh8))) (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                              (if (and (is-arr ta) (!= rga (get (. ks vrgn) (+ (deref (. ks lpvar)) n))))
+                              (if (let ((vr (get (. ks vrgn) (+ (deref (. ks lpvar)) n)))) (not (borrow! ks ksq (rg-fit ksq ta rga vr))))
                                 (borrow ks ksq (diag ksq 23 x 0 0))
                                 ())
                               (borrow! ks ksq (save-sym ksq (+ 1700 (+ rb (* 3 n)))))
@@ -15756,7 +15907,7 @@ r))))))))))))))))
                                                       (if (and (= hint 0) (= t1 6)) (if (is-int t2) (borrow ks ksq (lit-range ksq (skip-ws src pc) 6 t2 l1 v1 n1)) (borrow ks ksq (diag ksq 32 (skip-ws src pc) 1 0))) ())
                                                       (borrow! ks ksq (trim-moved ksq nl))
                                                       (let ((ip (loop ((q e)) (if (or (= q 0) (= (get src q) (the u8 40))) q (recur (- q 1)))))) (borrow! ks ksq (merge-moved ksq ip t1 m1a m1b t2)))
-                                                      (borrow! ks ksq (join-rg ksq pt t1 r1 t2))
+                                                      (borrow! ks ksq (join-rg ksq pt t1 r1 t2 2))
                                                       (let ((t481 (deref (. ks outp)))) (borrow! ks ksq (patch-jmp ksq at2 t481)))
                                                       (let ((mb (borrow! ks ksq (cnode-mask ksq))) (cn2 (the u64 (if (= t2 5) 0 (borrow! ks ksq (cells-note ksq na0 (+ cs0 cn1) nl))))))
                                                       (do
@@ -15882,7 +16033,7 @@ r))))))))))))))))
                           (set! (. ks nrgn) ri)
                           (set! (. ks allocs) (bit-or am0 (bit-xor am (bit-and am (shl 1 ri)))))
                           (borrow! ks ksq (add-eff ksq 8))
-                          (if (and (or (is-arr tr) (borrow! ks ksq (rs-type ksq tr))) (rg-has rgv ri)) (borrow ks ksq (diag ksq 12 (skip-ws src xe) (skip-ws src e) (bit-or 1 (shl tr 8)))) ())
+                          (if (and (borrow! ks ksq (holds ksq tr)) (rg-has rgv ri)) (borrow ks ksq (diag ksq 12 (skip-ws src xe) (skip-ws src e) (bit-or 1 (shl tr 8)))) ())
                           (expect src pe))))))))))))))
 
 (publish (defn gen-new-arr
@@ -15918,7 +16069,7 @@ r))))))))))))))))
                         ; a number written out as the element: Rust asks for its type
                         (if (= ti 6) (borrow ks ksq (diag ksq 32 ip 1 0)) ())
                         ; the elements: numbers, truth values, structs and enums that can be copied and whose type is known in full, or shared references
-                        (let ((el-once (borrow! ks ksq (is-lin ksq ti))))
+                        (let ((el-once (or (is-uref ti) (borrow! ks ksq (is-aff ksq ti)))))
                           (let ((el-open (borrow! ks ksq (loose ksq ti))))
                             (if (and (or (is-int ti) (is-float ti) (= ti 3) (= ti 4) (is-fn ti) (and (>= ti 100) (< ti 10000)) (ref-el ti)) (not el-once) (not el-open)) ()
   ; elements of unit: kic has no representation for an array of them (as for the type (arr unit))
@@ -15927,7 +16078,8 @@ r))))))))))))))))
                           (borrow! ks ksq (emit-new ksq (the u64 (if (= ti 2) 1 2))))
                           (borrow! ks ksq (emit-new-t ksq ti)))
                         (set! (. ks ty) (mk-arr (elc ti) 1))
-                        (set! (. ks rgn) (the u64 (if (ref-el ti) (rg-pack ri rgi) ri)))
+                        (if (borrow! ks ksq (holds ksq (behind ti))) (borrow! ks ksq (rg-one ksq ip rgi)) ())
+                        (set! (. ks rgn) (the u64 (if (borrow! ks ksq (holds ksq ti)) (rg-pack ri rgi) ri)))
                         (set! (. ks szlast) 1)
                         (set! (. ks resfn) 0)
                         (set! (. ks reskeep) 1)
@@ -16249,10 +16401,9 @@ r))))))))))))))))
                                                                         (borrow! ks ksq (emit4 ksq 0))
                                                                         (borrow! ks ksq (patch-jmp ksq prev ej2))
                                                                         (let ((t483 (deref (. ks outp)))) (borrow! ks ksq (patch-jump-if ksq at 0 t483)))
-                                                                        (if (and (is-arr rt) (is-arr th2) (!= hr rr))
-                                                                          (borrow ks ksq (diag ksq 23 tn 0 0))
-                                                                          ())
-                                                                        (recur ph ej2 jt (if (= rt 5) hr rr))))))))))))))))))))))))))))))))))))))))
+                                                                        (set! (. ks rgn) hr)
+                                                                        (borrow! ks ksq (join-rg ksq tn rt rr th2 0))
+                                                                        (recur ph ej2 jt (deref (. ks rgn)))))))))))))))))))))))))))))))))))))))))
 
 (publish (defn gen-match
     :doc "The form (match e (pattern body) ...), from just after its first word (e); g is gen."
@@ -16269,6 +16420,8 @@ r))))))))))))))))
           ; an array: a pattern says what is wrong with it (pat); a name or _ takes it, which kic cannot do (E-TYPE)
           ()
           (borrow! ks ksq (add-local ksq nl 0 0 ts))
+          ; the parts of it hold borrows of the same region
+          (set-at (. ks vrgn) nl (deref (. ks rgn)))
           (borrow! ks ksq (store ksq nl))
           ; each arm: the pattern, with jumps to the next arm where it does not fit; the body; a jump to the end (through the jumps of the later arms)
           (let ((m0a (do (borrow! ks ksq (cell-match ksq 0 nl)) (get (. ks vbits) 2))))
@@ -16358,7 +16511,7 @@ r))))))))))))))))
                                                       (if (and (= have 1) (or (!= (bit-and ca m0) (bit-and ra m0)) (!= (bit-and cb m1) (bit-and rb m1))))
                                                         (borrow! ks ksq (diag-soft ksq 11 x (+ 1 (bit-diff (bit-and ca m0) (bit-and cb m1) (bit-and ra m0) (bit-and rb m1))) 0))
                                                         ()))
-                                                    (let ((cr (deref (. ks rgn)))) (do (if (and (= have 1) (is-arr tb) (is-arr rt) (!= cr rr)) (borrow ks ksq (diag ksq 23 x 0 0)) ()) (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) 1 (the u64 (if (= have 1) (bit-or ca ra) ca)) (the u64 (if (= have 1) (bit-or cb rb) cb)) (bit-or seen cov) cr)))))))))))))))))))))))))))))
+                                                    (let ((cr (do (if (= have 1) (borrow! ks ksq (join-rg ksq x rt rr tb 0)) ()) (deref (. ks rgn))))) (do (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) 1 (the u64 (if (= have 1) (bit-or ca ra) ca)) (the u64 (if (= have 1) (bit-or cb rb) cb)) (bit-or seen cov) cr)))))))))))))))))))))))))))))
 
 (publish (defn gen-borrow
     :doc "The form (borrow x y body) or (borrow! x y body), from just after its first word (e); g is gen."
@@ -16398,7 +16551,7 @@ r))))))))))))))))
                             (set-at (. ks rgns) (+ 2 (* 2 ri)) 0)
                             (set-at (. ks rgns) (+ 3 (* 2 ri)) 0)
                             (set! (. ks nrgn) (+ ri 1))
-                            (set-at (. ks vrgn) nl (bit-or ri (shl (shr (get (. ks vrgn) k) 11) 11)))
+                            (let ((hx (and (not (is-arr tx)) (borrow! ks ksq (holds ksq tx))))) (set-at (. ks vrgn) nl (the u64 (if hx (rg-pack ri (get (. ks vrgn) k)) (bit-or ri (shl (shr (get (. ks vrgn) k) 11) 11))))))
                             (let ((prev (bit-and (shr (get (. ks vbits) (+ base (shr k 6))) (bit-and k 63)) 1)))
                               (do
                                 ; borrowed for as long as the body runs
@@ -16415,7 +16568,7 @@ r))))))))))))))))
                                         (borrow! ks ksq (set-flag ksq base k prev))
                                         (set! (. ks nrgn) ri)
                                         ; the borrow must not get out
-                                        (if (and (or (is-arr tr) (borrow! ks ksq (rs-type ksq tr))) (rg-has rgv ri)) (do (borrow! ks ksq (diag-soft ksq 12 (skip-ws src qe) (skip-ws src e) (bit-or 2 (shl tr 8)))) (if (!= hint 0) (set! (. ks ty) hint) ())) ())
+                                        (if (and (borrow! ks ksq (holds ksq tr)) (rg-has rgv ri)) (do (borrow! ks ksq (diag-soft ksq 12 (skip-ws src qe) (skip-ws src e) (bit-or 2 (shl tr 8)))) (if (!= hint 0) (set! (. ks ty) hint) ())) ())
                                         (expect src pe)))))))))))))))))))))
 
 (publish (defn gen-slice
@@ -16525,7 +16678,7 @@ r))))))))))))))))
                                             (let ((ar (get (. ks vroot) k))) (borrow! ks ksq (cell-kill ksq ar 0 4611686018427387904)))
                                             (set! (. ks nrgn) ri)
                                             ; the part must not get out
-                                            (if (and (or (is-arr tr) (borrow! ks ksq (rs-type ksq tr))) (rg-has rgv ri)) (borrow! ks ksq (diag-soft ksq 12 x (skip-ws src e) 2)) ())
+                                            (if (and (borrow! ks ksq (holds ksq tr)) (rg-has rgv ri)) (borrow! ks ksq (diag-soft ksq 12 x (skip-ws src e) 2)) ())
                                             (expect src pe)))))))))))))))))))))))))
 
 (publish (defn split-start
@@ -17077,7 +17230,7 @@ r))))))))))))))))
                                                 (set! (. ks nrgn) ri)
                                                 (set! (. ks ty) tr)
                                                 ; the parts must not get out
-                                                (if (and (or (is-arr tr) (borrow! ks ksq (rs-type ksq tr))) (or (rg-has rgv ri) (rg-has rgv (+ ri 1)))) (borrow! ks ksq (diag-soft ksq 12 x (skip-ws src e) 2)) ())
+                                                (if (and (borrow! ks ksq (holds ksq tr)) (or (rg-has rgv ri) (rg-has rgv (+ ri 1)))) (borrow! ks ksq (diag-soft ksq 12 x (skip-ws src e) 2)) ())
                                                 (expect src pb)))))))))))))))))))))))))
 
 (publish (defn gen-dot
@@ -17139,13 +17292,15 @@ r))))))))))))))))
                                   ; a reference to an (own T) cannot be made
                                   (if (>= fty 10000) (borrow ks ksq (diag ksq 13 fp fty 0)) ())
                                   (set! (. ks ty) (+ kd fty))
-                                  ; a borrow or a value with region parameters held by a struct with region parameters: of the region the struct holds borrows of
-                                  (let ((rg0 (deref (. ks rgn)))) (if (and (>= rg0 2048) (borrow! ks ksq (rs-type ksq bt)) (or (is-arr fty) (borrow! ks ksq (rs-type ksq fty)))) (set! (. ks rgn) (rg2 rg0)) ()))
                                   ; a field that holds a number, of a struct that is followed: which one it is (kind 7)
                                   (if (and (is-int fty) (= (deref (. ks symk)) 6))
                                     (let ((sr (deref (. ks syma))))
                                       (if (borrow! ks ksq (sa-known ksq sr)) (borrow! ks ksq (sym-set ksq 7 sr k)) ()))
                                     ()))))
+                            ; the region of the struct, and beside it that of the borrows the field holds: the one the struct holds borrows of
+                            (let ((tf (deref (. ks ty))) (rg0 (deref (. ks rgn))) (hb (borrow! ks ksq (holds ksq bt))))
+                              (let ((hf (borrow! ks ksq (holds ksq (behind tf)))))
+                                (set! (. ks rgn) (the u64 (if hf (rg-pack (rg1 rg0) (the u64 (if (and hb (>= rg0 2048)) (rg2 rg0) 999))) (rg1 rg0))))))
                             (expect src fe)))))))))))))))
 
 (publish (defn emit-grow
@@ -17217,8 +17372,9 @@ r))))))))))))))))
                         (let ((tv (deref (. ks ty))))
                           (do
                             (do (borrow! ks ksq (check ksq xp tv el)) (borrow ks ksq (lit-range ksq xp tv el (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
+                            (let ((vr (deref (. ks rgn))) (wr (borrow! ks ksq (rg-full ksq el (the u64 (if (>= prg 2048) (rg2 prg) 999)))))) (if (borrow! ks ksq (rg-fit ksq tv vr wr)) () (borrow ks ksq (diag ksq 23 xp 0 0))))
                             ; the new elements are copies
-                            (if (borrow! ks ksq (is-lin ksq el)) (borrow ks ksq (diag ksq 13 xp el 0)) ())
+                            (if (borrow! ks ksq (is-aff ksq el)) (borrow ks ksq (diag ksq 13 xp el 0)) ())
                             (if (or (= el 1) (= el 2))
                               (borrow! ks ksq (emit-new ksq (the u64 (if (= el 2) 1 2))))
                               (borrow! ks ksq (emit-new-t ksq el)))
@@ -17262,6 +17418,8 @@ r))))))))))))))))
                         (do (borrow! ks ksq (check ksq vp tv tt)) (borrow ks ksq (lit-range ksq vp tv tt (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
                         ; an array of another region than the struct's
                         (if (and af (!= (deref (. ks rgn)) prg)) (borrow ks ksq (diag ksq 23 vp 0 0)) ())
+                        ; the value may hold only borrows of the region of those that lie there
+                        (if af () (let ((vr (deref (. ks rgn))) (wr (borrow! ks ksq (rg-full ksq tt (the u64 (if (>= prg 2048) (rg2 prg) 999)))))) (if (borrow! ks ksq (rg-fit ksq tv vr wr)) () (borrow ks ksq (diag ksq 23 vp 0 0)))))
                         (borrow! ks ksq (pop-arg ksq 1))
                         ; as wide as the type: str x0, [x1] / sd a0, 0(a1), or the bytes of a struct
                         (borrow! ks ksq (st-ty ksq (the u64 (if af 1 tt))))
@@ -17292,8 +17450,13 @@ r))))))))))))))))
                   (borrow! ks ksq (copy-val ksq dt))))
               (if (and (= ex 0) (= (- e p1) 9) (= (word src p1 (+ p1 8)) 7020949286492401005) (= (peek src (+ p1 8)) 100)) (borrow! ks ksq (mmio-eff ksq e)) ())
               (set! (. ks ty) (- ta (the u64 (if (>= ta 20000) 20000 10000))))
-              ; a value that must be used exactly once cannot be copied out
-              (if (let ((t489 (deref (. ks ty)))) (borrow! ks ksq (is-lin ksq t489))) (borrow ks ksq (diag ksq 13 e (deref (. ks ty)) 0)) ())
+              ; what it holds is of the region noted beside that of the reference
+              (let ((dt (deref (. ks ty))) (dr (deref (. ks rgn))))
+                (if (borrow! ks ksq (holds ksq dt))
+                  (if (< dr 2048) (borrow ks ksq (diag ksq 1 e 0 0)) (let ((er (borrow! ks ksq (rg-full ksq dt (rg2 dr))))) (set! (. ks rgn) er)))
+                  ()))
+              ; a value that must be used exactly once cannot be copied out, nor one that holds a unique borrow
+              (if (let ((t489 (deref (. ks ty)))) (or (is-uref t489) (borrow! ks ksq (is-aff ksq t489)))) (borrow ks ksq (diag ksq 13 e (deref (. ks ty)) 0)) ())
               ; a number field of a struct that is followed: what is known of it
               (if (and (= rfk 7) (!= (peek src p1) 109))
                 (do
@@ -17542,10 +17705,10 @@ r))))))))))))))))
                       (do
                         (let ((pu (the u64 (if (is-sref (borrow! ks ksq (param-type ksq ck ci n))) 0 1)))) (borrow! ks ksq (par-mark ksq k ty pu x)))
                         (borrow! ks ksq (use-var ksq k ty 4 x 0))
-                        (if (and (= ck 4) (or (is-arr rt) (= rt 17) (and (>= rt 10000) (< rt 30000)) (borrow! ks ksq (rs-type ksq rt))))
+                        (if (and (= ck 4) (borrow! ks ksq (holds ksq rt)))
                           (let ((j (get (. ks fsigr) (* 9 ci))))
-                            (let ((rr (the u64 (if (= (rg1 j) 999) 999 (get (. ks frs) (+ fr (rg1 j)))))))
-                              (if (= rr (rg1 (get (. ks vrgn) k))) (borrow! ks ksq (use-var ksq k ty 0 x 0)) ())))
+                            (let ((rr (borrow! ks ksq (rg-slot ksq fr (rg1 j)))) (r2 (the u64 (if (< j 2048) 1000000 (borrow! ks ksq (rg-slot ksq fr (rg2 j)))))))
+                              (if (or (= rr (rg1 (get (. ks vrgn) k))) (= r2 (rg1 (get (. ks vrgn) k)))) (borrow! ks ksq (use-var ksq k ty 0 x 0)) ())))
                           ()))))))
               (recur (skip-form src x) (+ n 1)))))))))
 
@@ -17645,30 +17808,22 @@ r))))))))))))))))
                                           (if (and (is-arr pp) (not (is-arr ta))) (borrow ks ksq (diag ksq 3 x pp ta)) (let ((w (borrow! ks ksq (fn-gen-bind ksq pp ta tfr x)))) ()))))))
                                     (let ((want (borrow! ks ksq (bind-type ksq pt0 ta tfr x))))
                                                     (do (borrow! ks ksq (check ksq x ta want)) (borrow ks ksq (lit-range ksq x ta want (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg))))))))
-                                                ; a struct with region parameters: what it is made of is of one region (static aside), kept as region 0 of the call
-                                                (if (and (= ck 3) (or (is-arr ta) (borrow! ks ksq (rs-type ksq ta))) (> (borrow ks ksq (td-nrgn (. ksq types) (- rt 100))) 0))
-                                                  (do (if (= (rg1 arg) 999) () (borrow! ks ksq (bind-region ksq fr 0 (rg1 arg) x))) (if (and (>= arg 2048) (!= (rg2 arg) 999)) (borrow! ks ksq (bind-region ksq fr 0 (rg2 arg) x)) ()))
+                                                ; a struct or an enum: the borrows it is made of are of one region (static aside), kept as region 0 of the call (ctor-rgn); an array field is in the region of the struct itself
+                                                (if (and (or (= ck 2) (= ck 3)) (borrow! ks ksq (holds ksq ta)))
+                                                  (do (if (or (= (rg1 arg) 999) (and (= ck 3) (>= (let ((sh15 (+ (borrow ks ksq (mb-first (. ksq membs) ci)) n))) (borrow ks ksq (ft-at (. ksq ftys) sh15))) 60000))) () (borrow! ks ksq (bind-region ksq fr 0 (rg1 arg) x))) (if (and (>= arg 2048) (!= (rg2 arg) 999)) (borrow! ks ksq (bind-region ksq fr 0 (rg2 arg) x)) ()))
                                                   ())
                                                 ; an array that becomes a field of a struct: the struct is being made by new, in the region of the array
                                                 (if (and (= ck 3) (>= (let ((sh14 (+ (borrow ks ksq (mb-first (. ksq membs) ci)) n))) (borrow ks ksq (ft-at (. ksq ftys) sh14))) 60000))
-                                                  (if (or (= nrg 0) (!= arg (- nrg 1))) (borrow ks ksq (diag ksq (the u64 (if (= nrg 0) 48 23)) x 0 0)) ())
+                                                  (if (or (= nrg 0) (!= (rg1 arg) (- nrg 1))) (borrow ks ksq (diag ksq (the u64 (if (= nrg 0) 48 23)) x 0 0)) ())
                                                   ())
                                                 ; an array tells which region the parameter of the function stands for
-                                                (if (and (= ck 4) (or (is-arr ta) (borrow! ks ksq (rs-type ksq ta))))
-                                                  (let ((j (get (. ks fsigr) (+ (+ n 1) (* 9 ci)))))
-                                                    (do
-                                                      (borrow! ks ksq (bind-region ksq fr (rg1 j) (rg1 arg) x))
-                                                      ; an array of references tells the region of its elements too
-                                                      (if (>= j 2048)
-                                                        (if (>= arg 2048) (borrow! ks ksq (bind-region ksq fr (rg2 j) (rg2 arg) x)) (borrow ks ksq (diag ksq 1 x 0 0)))
-                                                        ())))
-                                                  ())
+                                                (if (= ck 4) (let ((q0 (borrow! ks ksq (param-type ksq ck ci n)))) (borrow! ks ksq (arg-rgn ksq ci n fr q0 ta arg x))) ())
                                                 ; a value that is a function takes an array of the very region its type names, or of any region where the type has a region parameter of its own
-                                                (if (and (= ck 5) (< ci 64) (< n 8) (is-arr ta))
+                                                (if (and (= ck 5) (< ci 64) (< n 8) (borrow! ks ksq (holds ksq ta)) (or (is-arr ta) (!= arg 999)))
                                                   (let ((c (get (. ks fnty) (+ (+ (* 24 ci) 13) n))))
                                                     (do
-                                                      (borrow! ks ksq (fn-rgn-arg ksq fr (rg1 c) (rg1 arg) x))
-                                                      (if (is-arr2 ta)
+                                                      (if (= c 1000000) (borrow ks ksq (diag ksq 1 x 0 0)) (borrow! ks ksq (fn-rgn-arg ksq fr (rg1 c) (rg1 arg) x)))
+                                                      (if (borrow! ks ksq (holds ksq (behind ta)))
                                                         (if (and (>= c 2048) (>= arg 2048)) (borrow! ks ksq (fn-rgn-arg ksq fr (rg2 c) (rg2 arg) x)) (borrow ks ksq (diag ksq 1 x 0 0)))
                                                         ())))
                                                   ())
@@ -17694,7 +17849,8 @@ r))))))))))))))))
                                             (do
                                               ; where the fields lie depends on the whole type
                                               (if (and lo (= (deref (. ks strict)) 1) (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) (borrow ks ksq (diag ksq 1 p1 0 0)) ())
-                                              (borrow! ks ksq (construct ksq n rtc cfb cst 1)))))))
+                                              (borrow! ks ksq (construct ksq n rtc cfb cst 1))
+                                              (borrow! ks ksq (ctor-rgn ksq fr rtc p1)))))))
                                     (if (= ck 3)
                                       (let ((rtc (let ((mt (borrow! ks ksq (mk-type ksq (- rt 100) 40 41 42)))) (borrow! ks ksq (subst ksq mt tfr)))))
                                         (let ((cfb (borrow ks ksq (mb-first (. ksq membs) ci))))
@@ -17705,7 +17861,7 @@ r))))))))))))))))
                                               ; a let that takes this struct (through new) finds what its fields were made from here
                                               (set! (. ks sfab) (the u64 (if (and (!= nrg 0) (= (deref (. ks sfown)) p)) 2040 0)))
                                               (set! (. ks sfpos) (+ p 1))
-                                              (if (> (borrow ks ksq (td-nrgn (. ksq types) (- rt 100))) 0) (let ((a (get (. ks frs) fr))) (set! (. ks rgn) (the u64 (if (= a 1000000) 999 a)))) ())))))
+                                              (borrow! ks ksq (ctor-rgn ksq fr rtc p1))))))
                                       (if (= ck 4)
                                         (do
                                           ; the caller has the effects of the function called; calling itself without :dec may never end
@@ -17725,14 +17881,7 @@ r))))))))))))))))
                                             (do (borrow! ks ksq (eff-at ksq 163 p1)) (borrow! ks ksq (add-eff ksq 1)))
                                             ())
                                           ; an array that comes back is of the region found for the region its :out names
-                                          (if (or (is-arr rt) (borrow! ks ksq (rs-type ksq rt)))
-                                            (let ((j (get (. ks fsigr) (+ 0 (* 9 ci)))))
-                                              (let ((rr (the u64 (if (= (rg1 j) 999) 999 (get (. ks frs) (+ fr (rg1 j)))))))
-                                                (let ((r2 (the u64 (if (< j 2048) 0 (if (= (rg2 j) 999) 999 (get (. ks frs) (+ fr (rg2 j))))))))
-                                                  (if (or (= rr 1000000) (= r2 1000000))
-                                                    (borrow ks ksq (diag ksq 1 p1 0 0))
-                                                    (set! (. ks rgn) (the u64 (if (< j 2048) rr (rg-pack rr r2))))))))
-                                            ())
+                                          (let ((rf (borrow! ks ksq (subst ksq rt tfr)))) (borrow! ks ksq (call-rgn ksq ci fr rt rf p1)))
                                           (let ((tgt (let ((ci2 (borrow! ks ksq (inst-of ksq ci tfr p1)))) (do (if (and (= ci (deref (. ks curfn))) (!= (deref (. ks fdec)) 0)) (let ((dp (deref (. ks fdec))) (bd (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 255))) (borrow! ks ksq (dec-at src ksq dp nl bd 1 (+ 64 (* 6 (- tfr 16))) p1))) ()) (borrow! ks ksq (call-target src ksq ci2 (+ 64 (* 6 (- tfr 16))) nl)))))) (do
                                               ; a let that takes this result takes what :post says of it
                                               (set! (. ks resfn) (+ ci 1))
@@ -17753,7 +17902,7 @@ r))))))))))))))))
                                                 (do
                                                   (let ((ce (get (. ks fnty) (+ (* 24 ci) 10)))) (borrow! ks ksq (add-eff ksq ce)))
                                                   (set! (. ks errs) (bit-or (deref (. ks errs)) (get (. ks fnty) (+ (* 24 ci) 11))))
-                                                  (if (is-arr rt)
+                                                  (if (borrow! ks ksq (holds ksq rt))
                                                     (let ((rc (get (. ks fnty) (+ (* 24 ci) 12))))
                                                       (if (< rc 2048)
                                                         (let ((a (borrow! ks ksq (fn-rgn-res ksq fr rc p1)))) (set! (. ks rgn) a))
@@ -18039,6 +18188,7 @@ e))
 (let ((lo (borrow! ks ksq (loose ksq vt))))
 (do
 (let ((t471 (the u64 (if (and lo (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) 3 1)))) (borrow! ks ksq (construct ksq 0 vt 0 0 t471)))
+(set! (. ks rgn) 999)
 (set! (. ks ty) it))))))))
                                         (vres.none (let ((k (borrow! ks ksq (has-local src ksq nl p (- e p)))))
                                           ; not a variable: a function, used as a value
@@ -18497,7 +18647,7 @@ q)
 (if (!= tb 5) (let ((t493 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (borrow! ks ksq (lin-close ksq 0 t493 fst 0))) ())
                                                         (do (let ((t495 (the u64 (if ; a function of the runtime may give out as shared the array it has just made
 (and (>= np (deref (. ks srcend))) (or (= tb 11) (= tb 13)) (= (- tb 1) (borrow ks ksq (fn-result (. ksq funs) nf)))) (- tb 1) tb))) (t494 (borrow ks ksq (fn-result (. ksq funs) nf)))) (borrow! ks ksq (check ksq fst t495 t494))) (borrow ks ksq (lit-range ksq fst tb (borrow ks ksq (fn-result (. ksq funs) nf)) (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                                                        (if (and (or (is-arr tb) (borrow! ks ksq (rs-type ksq tb))) (let ((fr0 (borrow ks ksq (fn-result (. ksq funs) nf)))) (or (is-arr fr0) (borrow! ks ksq (rs-type ksq fr0)))) (!= br (get (. ks fsigr) (+ 0 (* 9 nf)))))
+                                                        (if (let ((fr0 (borrow ks ksq (fn-result (. ksq funs) nf))) (fw (get (. ks fsigr) (* 9 nf)))) (and (borrow! ks ksq (holds ksq fr0)) (not (borrow! ks ksq (rg-fit ksq tb br fw)))))
                                                           (borrow ks ksq (diag ksq 23 fst 0 0))
                                                           ())
                                                         (let ((a (deref (. ks eff))))

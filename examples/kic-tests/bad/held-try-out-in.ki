@@ -1,0 +1,7 @@
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (deftype hs :rgn (p) :body (struct (a (& p (arr u64))))))
+(publish (deftype os :rgn (p) :body (enum (none) (some (& p (arr u64))))))
+(publish (deftype hu :rgn (p) :body (struct (a (&! p (arr u64))))))
+(publish (defn gs :rgn (p) :in ((h (hs p))) :out (r u64) :eff () :body (match h ((hs m) (get m 0)))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div io (err oom)) :body (region o (let ((a (new-arr o 4 (the u64 1))) (n (+ (os-argc) 1)))
+ (borrow a xq (let ((r (region g (let ((t (new-arr g 100000 (the u64 7)))) (borrow t tq (try (if (= n 9) (raise (the u64 1)) (hs xq)) (catch (e u64) (hs tq)))))))) (match r ((hs m) (get m 0)))))))))

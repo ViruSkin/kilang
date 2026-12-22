@@ -1,0 +1,10 @@
+; os-arg past the last argument and past the end of one gives 0 and reads nothing else (it did not in 0.13.3 and before)
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(publish (defn end :doc "The length of argument i." :in ((i u64)) :out (n u64) :eff (io div) :body (loop ((j (the u64 0))) (if (= (os-arg i j) 0) j (recur (+ j 1))))))
+(publish (defn kic-main :in () :out (code u64) :eff (io div) :body
+  (let ((n (os-argc)) (e (end 0)))
+    (if (or (= e 0) (= (os-arg 0 (- e 1)) 0)) 1
+      (if (!= (+ (+ (cast u64 (os-arg 0 (+ e 1))) (cast u64 (os-arg 0 (+ e 9)))) (cast u64 (os-arg 0 18446744073709551615))) 0) 2
+        (if (!= (+ (+ (cast u64 (os-arg n 0)) (cast u64 (os-arg (+ n 1) 0))) (cast u64 (os-arg 2305843009213693951 0))) 0) 3
+          (if (!= (+ (cast u64 (os-arg 18446744073709551615 0)) (cast u64 (os-arg 1000000000 5))) 0) 4 77)))))))
