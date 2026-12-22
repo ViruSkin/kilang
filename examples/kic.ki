@@ -316,6 +316,12 @@
 ;         1 while the application still means the same number (0: something it is made from has changed), the number
 ;         of the defspec, then what is known of each of four arguments, 3 words each. Application i is node 257+i of
 ;         the facts: what is said of it is said as of a variable
+;         an application of number 2000 is (get a t), 2001 what a cell holds (cnode: its root and its place; a write gives the
+;         cell a new one and leaves the old alone), 3000 a sum, 1000 and on a quantifier. After the applications, from word
+;         448 on: the table of quantifiers; 512 counts of facts (fs-keep); 704 the element type of application i (at 704 + i);
+;         736 and 768 what (old t) is for the function called and the one compiled (old-fill), 4 words each: the place in
+;         the text + 1, then the term; 864 which nodes stand for cells, for each copy of csnap; 992 an old was read in
+;         this comparison; 1024 the notes of the arms of match (cell-match), 4 words for each level
 ;   dsx   for each defspec 3 words: where its :pre and the term of its :dec are (0: none), 1 if it may be unfolded
 ;   rgk, rgb, rglo, rghi what spec-range found: 1 if known, then the value is node rgb plus a number from rglo to rghi
 ;   nwrite writes to followed elements so far; cwr: for each element, the count at its last write   nsnap copies of what
@@ -1560,7 +1566,7 @@
     :body
     (do
       (say "            :code ")
-      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (= kind 69) (say "E-TOTAL") (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
+      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) "E-TOTAL" "E-PROOF-OLD")) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
       (if (= kind 0) (say "E-COMPILE") 
 (if (= kind 1) (say "E-TYPE") 
 (if (= kind 2) (say "E-EFF") 
@@ -1589,7 +1595,7 @@
       ; a limit is not at a place that the number says
       (if (and (= kind 22) (= pos 0)) () (say-at-up ks pos up))
       (say "            :msg ") (os-put 34)
-      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (= kind 69) (say (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" "a :total function always terminates: it cannot declare div")))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
+      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" "a :total function always terminates: it cannot declare div"))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
       (if (= kind 0) (if (= a 1) (say "type str has no run-time representation") (if (= a 2) (say "a type could not be inferred here; add an annotation") (if (= a 3) (say "type int has no run-time representation") (if (= a 4) (say "hw-wait, hw-time, hw-freq and hw-alarm are for a program with no operating system (arm64-virt, riscv64-virt)") (if (= a 5) (say "os-clock needs an operating system; with none, hw-time is the clock") (if (= a 6) (say "map-file needs an operating system") (if (= a 7) (say "hw-user and hw-pmp are for riscv64-virt only, for now") (say "the form cannot be compiled")))))))) 
 (if (= kind 1) (say "type error") 
 (if (= kind 2) (say "effect error") 
@@ -5542,13 +5548,97 @@ h))))))
                              h
                              (let ((k (get (. ks apps) (+ (+ b 2) (* 3 j)))))
                                (let ((x (get (. ks apps) (+ (+ b 3) (* 3 j)))))
-                                 (recur (+ j 1) (the u64 (if (or (and (= k 3) (or (= mode 2) (= x v)))
+                                 (recur (+ j 1) (the u64 (if (or (and (= k 3) (or (= mode 2) (and (= x v) (or (!= mode 1) (!= (get (. ks apps) (+ b 1)) 2001)))))
                                                                  (and (= k 2) (= mode 0) (or (= x v) (= x (+ 128 v))))
-                                                                 (and (= k 2) (>= x 257) (< x 289) (= (get (. ks apps) (* 14 (- x 257))) 0)))
+                                                                 (and (= k 2) (>= x 257) (< x 289) (= (get (. ks apps) (* 14 (- x 257))) 0) (!= (get (. ks apps) (+ 1 (* 14 (- x 257)))) 2001)))
                                                            1 h)))))))))
                 (if (= hit 1) (set-at (. ks apps) b 0) ()))
               ())
             (recur (+ i 1))))))))
+
+; ---- the values of cells as nodes ----
+; A cell (a number field of a struct that is followed, an element of an array at a number written out) can have a node of
+; its own, as (get a i) has: an application (d 2001) of the array or struct (3 root 0) and the number of the cell (1 0 k),
+; alive while nothing writes to the cell. The number stays what it was when the cell is written to: so what the cell held
+; before (old) can be spoken of after. A cell has a node only if a condition speaks of it so that intervals do not do:
+; compared with something that is no number written out, in a sum, in (old t). From then on (cnode-find with any = 1) code
+; that reads the cell gives the node too, and a write makes a new one, equal to the value written.
+
+(publish (defn cnode-find
+    :doc "The node that stands for what cell k of root holds now; any = 1: whichever node it has had. 1000000 if there is none."
+    :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (k u64) (any u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((n (deref (. ks napp))))
+      (loop ((i (the u64 0))) :inv (ok-ks ks)
+        (if (or (>= i n) (>= i 32))
+          1000000
+          (let ((b (* 14 i)))
+            (if (and (= (get (. ks apps) (+ b 1)) 2001) (= (get (. ks apps) (+ b 3)) root) (= (get (. ks apps) (+ b 7)) k) (or (= any 1) (= (get (. ks apps) b) 1)))
+              (+ 257 i)
+              (recur (+ i 1)))))))))
+
+(publish (defn cnode-kill
+    :doc "The cells lo to hi of root may have been written to: their nodes stand for what they held before."
+    :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (lo u64) (hi u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (if (or (>= i (deref (. ks napp))) (>= i 32))
+        ()
+        (let ((b (* 14 i)))
+          (do
+            (if (and (= (get (. ks apps) (+ b 1)) 2001) (= (get (. ks apps) (+ b 3)) root) (>= (get (. ks apps) (+ b 7)) lo) (<= (get (. ks apps) (+ b 7)) hi))
+              (set-at (. ks apps) b 0)
+              ())
+            (recur (+ i 1))))))))
+
+(publish (defn cnode-mask
+    :doc "Which nodes of cells stand for what the cells hold now: a bit for each application."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((n (deref (. ks napp))))
+      (loop ((i (the u64 0)) (m (the u64 0))) :inv (ok-ks ks)
+        (if (or (>= i n) (>= i 32))
+          m
+          (recur (+ i 1) (if (and (= (get (. ks apps) (+ 1 (* 14 i))) 2001) (= (get (. ks apps) (* 14 i)) 1)) (bit-or m (shl 1 i)) m)))))))
+
+(publish (defn cnode-set
+    :doc "Only the nodes of cells whose bits are in m stand for what the cells hold now."
+    :rgn (kz) :in ((ks (&! kz kstate)) (m u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (if (or (>= i (deref (. ks napp))) (>= i 32))
+        ()
+        (do
+          (if (= (get (. ks apps) (+ 1 (* 14 i))) 2001) (set-at (. ks apps) (* 14 i) (bit-and (shr m i) 1)) ())
+          (recur (+ i 1)))))))
+
+(publish (defn cell-ty
+    :doc "The type of cell k of root: of the elements of the array, or of field k of the struct, that variable root is a reference to; 0 if it is neither."
+    :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (k u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((t (borrow ks ksq (var-type (. ksq vars) root))))
+      (if (is-arr t)
+        (elv (elem-of t))
+        (if (or (< t 10100) (>= t 30000))
+          0
+          (let ((bt (the u64 (if (>= t 20000) (- t 20000) (- t 10000)))))
+            (if (< bt 100)
+              0
+              (let ((ti (borrow! ks ksq (type-ix ksq bt))))
+                (if (or (>= ti 64) (!= (borrow ks ksq (td-kind (. ksq types) ti)) 1) (>= k (borrow ks ksq (td-count (. ksq types) ti))))
+                  0
+                  (let ((ft (let ((sh4 (borrow ks ksq (td-first (. ksq types) ti)))) (let ((fb (borrow ks ksq (mb-first (. ksq membs) sh4)))) (borrow ks ksq (ft-at (. ksq ftys) (+ fb k)))))))
+                    (borrow! ks ksq (field-type ksq ft bt))))))))))))
 
 (publish (defn cell-kill
     :doc "Nothing is known any more of the cells lo to hi of the array of variable root; root = 1000000: of any cell."
@@ -5558,6 +5648,7 @@ h))))))
     :body
 (do
 (borrow! ks ksq (app-kill ksq (the u64 (if (= root 1000000) 2 1)) root))
+(if (= root 1000000) () (borrow! ks ksq (cnode-kill ksq root lo hi)))
 (let ((n (deref (. ks ncell))))
       (loop ((i (the u64 0))) :inv (ok-ks ks)
         (if (>= i n)
@@ -5782,6 +5873,12 @@ h))))))
     :body
     (let ((o (loop ((i p)) (if (or (= i 0) (= (peek src i) 40)) i (recur (- i 1))))))
       (and (> q p) (< q (skip-form src o))))))
+
+(publish (defn def-end
+    :doc "Where the definition whose name is at p ends."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r u64) :eff (div io)
+    :body
+    (skip-form src (loop ((i p)) (if (or (= i 0) (= (peek src i) 40)) i (recur (- i 1)))))))
 
 (publish (defn extern-named
     :doc "Does the source, up to end, declare (extern x ...) for the n bytes x at p? Comments and strings are passed over."
@@ -8492,6 +8589,18 @@ pt
     :body
     (let ((da (get (. ks dist) x))) (if (= da 4611686018427387904) 0 (let ((nd (sadd da c))) (if (slt nd (get (. ks dist) y)) (do (set-at (. ks dist) y nd) 1) 0))))))
 
+(publish (defn node-edges
+    :doc "Node x holds a number of the integer type t: it lies within the type. Result: how many bounds improved."
+    :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (t u64)) :out (r u64) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((h (ty-hi t)))
+      (let ((nlo (ty-nlo t)))
+        (let ((d1 (the u64 (if (!= h 4611686018427387904) (borrow! ks ksq (relax ksq x 256 h)) 0))))
+          (let ((d2 (the u64 (if (!= nlo 4611686018427387904) (borrow! ks ksq (relax ksq 256 x nlo)) 0))))
+            (+ d1 d2)))))))
+
 (publish (defn slot-edges
     :doc "What the type of variable k says: an integer lies within its type, a length between 0 and 2^48. Result: how many bounds improved."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r u64) :eff ()
@@ -8527,7 +8636,8 @@ pt
                     (let ((d (the u64 (if (= (get (. ks facts) (+ 3 (* 4 i))) 0) (let ((t442 (get (. ks facts) (* 4 i))) (t441 (get (. ks facts) (+ 1 (* 4 i)))) (t440 (get (. ks facts) (+ 2 (* 4 i))))) (borrow! ks ksq (relax ksq t442 t441 t440))) 0))))
                       (recur (+ i 1) (+ ch d)))))))
             (let ((ch2 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (>= k nl) ch (let ((d (borrow! ks ksq (slot-edges ksq k)))) (recur (+ k 1) (+ ch d)))))))
-              (if (= (+ ch1 ch2) 0) () (recur (+ round 1))))))))))
+            (let ((ch3 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (or (>= k (deref (. ks napp))) (>= k 32)) ch (let ((d (the u64 (if (= (get (. ks apps) (+ 1 (* 14 k))) 2001) (borrow! ks ksq (node-edges ksq (+ 257 k) (get (. ksq apps) (+ 704 k)))) 0)))) (recur (+ k 1) (+ ch d)))))))
+              (if (= (+ (+ ch1 ch2) ch3) 0) () (recur (+ round 1)))))))))))
 
 (publish (defn bound
     :doc "The least c known with x - y <= c; 2^62 if none."
@@ -8566,6 +8676,234 @@ pt
             (if (= b2 (sneg c))
               (borrow! ks ksq (push-edge ksq y x (sadd (sneg c) 18446744073709551615)))
               ())))))))
+
+(publish (defn sym-put
+    :doc "As sym-set."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (a u64) (c u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do (set! (. ks symk) k) (set! (. ks syma) a) (set! (. ks symc) c) (set! (. ks symnew) 1))))
+
+(publish (defn cnode
+    :doc "The node that stands for what cell k of root holds now, made if there is none: it lies between the numbers known of the cell. 1000000 if the cell holds no whole number or there is no room."
+    :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (k u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((f (borrow! ks ksq (cnode-find ksq root k 0))))
+      (if (!= f 1000000)
+        f
+        (let ((n (deref (. ks napp))) (t (borrow! ks ksq (cell-ty ksq root k))))
+          (if (or (>= n 32) (not (is-int t)))
+            1000000
+            (let ((b (* 14 n)))
+              (do
+                (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 14) () (do (set-at (. ks apps) (+ b j) 0) (recur (+ j 1)))))
+                (set-at (. ks apps) b 1)
+                (set-at (. ks apps) (+ b 1) 2001)
+                (set-at (. ks apps) (+ b 2) 3)
+                (set-at (. ks apps) (+ b 3) root)
+                (set-at (. ks apps) (+ b 5) 1)
+                (set-at (. ks apps) (+ b 7) k)
+                (set-at (. ks apps) (+ 704 n) t)
+                (set! (. ks napp) (+ n 1))
+                (let ((id (borrow! ks ksq (cell-id ksq root k 0))))
+                  (if (= id 1000000)
+                    ()
+                    (let ((lo (get (. ks civ) (* 2 id))) (hi (get (. ks civ) (+ 1 (* 2 id)))))
+                      (if (> lo hi)
+                        ()
+                        (do
+                          (borrow! ks ksq (push-edge ksq 256 (+ 257 n) (sneg lo)))
+                          (if (< hi 1152921504606846975) (borrow! ks ksq (push-edge ksq (+ 257 n) 256 hi)) ()))))))
+                (+ 257 n)))))))))
+
+(publish (defn cell-prom
+    :doc "The term of a condition just read, if it is a cell (kind 5), becomes the node of the cell (kind 2). 1 if it did."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (deref (. ks trk)) 5)
+      0
+      (let ((x (deref (. ks tra))) (c (deref (. ks trc))))
+        (let ((nd (borrow! ks ksq (cnode ksq x c))))
+          (if (= nd 1000000)
+            0
+            (do
+              (set! (. ks trk) 2)
+              (set! (. ks tra) nd)
+              (set! (. ks trc) 0)
+              1)))))))
+
+(publish (defn cell-now
+    :doc "Cell k of root has just been read: if it has had a node, the value is the node it has now."
+    :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (k u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= (borrow! ks ksq (cnode-find ksq root k 1)) 1000000)
+      ()
+      (let ((nd (borrow! ks ksq (cnode ksq root k))))
+        (if (= nd 1000000) () (borrow! ks ksq (sym-put ksq 2 nd 0)))))))
+
+; Where parts of the program meet (after an if or a match) and where a let ends, the facts of the parts go. What they say of
+; the nodes of cells made in the part is noted first, 4 words each in fput: a node x, a node j older than the part (or 256)
+; and the two bounds, x - j <= u and j - x <= l; of two parts the weaker bound of each holds after them, for a new node.
+
+(publish (defn cells-note
+    :doc "A part that began when there were na0 applications ends: what the facts say of the nodes made since for what cells hold now, noted from base (nl variables). Result: how many."
+    :rgn (kz) :in ((ks (&! kz kstate)) (na0 u64) (base u64) (nl u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i na0) (n (the u64 0))) :inv (ok-ks ks)
+      (if (or (>= i (deref (. ks napp))) (>= i 32))
+        n
+        (if (or (!= (get (. ks apps) (* 14 i)) 1) (!= (get (. ks apps) (+ 1 (* 14 i))) 2001))
+          (recur (+ i 1) n)
+          (recur (+ i 1)
+            (loop ((j (the u64 0)) (m n)) :inv (ok-ks ks)
+              (if (or (> j na0) (> j 32) (>= (+ base m) 200))
+                m
+                (if (and (> j 0) (!= (get (. ks apps) (- (* 14 j) 13)) 2001))
+                  (recur (+ j 1) m)
+                  (let ((y (+ 256 j)))
+                    (let ((u (borrow! ks ksq (bound ksq (+ 257 i) y nl))))
+                      (let ((l (borrow! ks ksq (bound ksq y (+ 257 i) nl))) (b (* 4 (+ base m))))
+                        (if (and (= u 4611686018427387904) (= l 4611686018427387904))
+                          (recur (+ j 1) m)
+                          (do
+                            (set-at (. ks fput) b (+ 257 i))
+                            (set-at (. ks fput) (+ b 1) y)
+                            (set-at (. ks fput) (+ b 2) u)
+                            (set-at (. ks fput) (+ b 3) l)
+                            (recur (+ j 1) (+ m 1))))))))))))))))
+
+(publish (defn cell-same
+    :doc "Do the nodes x and y stand for what the same cell held, now or before?"
+    :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (y u64)) :out (r bool) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (< x 257) (< y 257) (>= x 289) (>= y 289))
+      false
+      (let ((a (* 14 (- x 257))) (b (* 14 (- y 257))))
+        (and (= (get (. ks apps) (+ a 3)) (get (. ks apps) (+ b 3))) (= (get (. ks apps) (+ a 7)) (get (. ks apps) (+ b 7))))))))
+
+(publish (defn cells-merge
+    :doc "Two parts of which one was run have met, and the facts in force are those from before them. n1 notes of the first lie from base on, n2 of the second after them. What holds of a cell whichever part ran is noted from base on; result: how many. A cell of which one part notes nothing holds what it held before if its node of then (mp: the bits of those) is still in the bits of that part (ma, mb)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (base u64) (n1 u64) (n2 u64) (mp u64) (ma u64) (mb u64) (nl u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((nt (+ n1 n2)))
+      (do
+        (loop ((i (the u64 0))) :inv (ok-ks ks)
+          (if (>= i nt)
+            ()
+            (let ((b (* 4 (+ base i))) (f (< i n1)))
+              (let ((x (get (. ks fput) b)) (y (get (. ks fput) (+ b 1))))
+                ; among the notes of the other part: 0 nothing of this cell, 1 something, else the place of the note for y, plus 2
+                (let ((w (loop ((q (the u64 (if f n1 0))) (h (the u64 0))) :inv (ok-ks ks)
+                           (if (or (>= h 2) (>= q (the u64 (if f nt n1))))
+                             h
+                             (let ((c (* 4 (+ base q))))
+                               (if (let ((z (get (. ks fput) c))) (borrow! ks ksq (cell-same ksq x z)))
+                                 (recur (+ q 1) (the u64 (if (= (get (. ks fput) (+ c 1)) y) (+ c 2) 1)))
+                                 (recur (+ q 1) h)))))))
+                  (let ((s (the u64 (if (!= w 0) 1000000
+                             (loop ((k (the u64 0))) :inv (ok-ks ks)
+                               (if (>= k 32) (the u64 1000000)
+                                 (if (and (= (bit-and (shr (bit-and mp (the u64 (if f mb ma))) k) 1) 1) (borrow! ks ksq (cell-same ksq x (+ 257 k)))) (+ 257 k) (recur (+ k 1)))))))))
+                    (let ((u2 (the u64 (if (and f (>= w 2)) (get (. ks fput) w) (if (= s 1000000) 4611686018427387904 (borrow! ks ksq (bound ksq s y nl)))))))
+                      (let ((l2 (the u64 (if (and f (>= w 2)) (get (. ks fput) (+ w 1)) (if (= s 1000000) 4611686018427387904 (borrow! ks ksq (bound ksq y s nl)))))))
+                        (do
+                          (if (slt (get (. ks fput) (+ b 2)) u2) (set-at (. ks fput) (+ b 2) u2) ())
+                          (if (slt (get (. ks fput) (+ b 3)) l2) (set-at (. ks fput) (+ b 3) l2) ())
+                          (recur (+ i 1)))))))))))
+        ; those that say something move up
+        (loop ((i (the u64 0)) (n (the u64 0))) :inv (ok-ks ks)
+          (if (>= i nt)
+            n
+            (let ((b (* 4 (+ base i))) (o (* 4 (+ base n))))
+              (if (and (= (get (. ks fput) (+ b 2)) 4611686018427387904) (= (get (. ks fput) (+ b 3)) 4611686018427387904))
+                (recur (+ i 1) n)
+                (do
+                  (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 4) () (do (set-at (. ks fput) (+ o j) (get (. ks fput) (+ b j))) (recur (+ j 1)))))
+                  (recur (+ i 1) (+ n 1)))))))))))
+
+(publish (defn cells-fresh
+    :doc "The n notes from base on hold of what the cells hold now: they come into force of the nodes of the cells, new ones where there are none."
+    :rgn (kz) :in ((ks (&! kz kstate)) (base u64) (n u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (if (>= i n)
+        ()
+        (let ((b (* 4 (+ base i))))
+          (let ((x (get (. ks fput) b)) (y (get (. ks fput) (+ b 1))) (u (get (. ks fput) (+ b 2))) (l (get (. ks fput) (+ b 3))))
+            (let ((a (* 14 (-% x 257))))
+              (let ((nd (let ((root (get (. ks apps) (+ a 3))) (k (get (. ks apps) (+ a 7)))) (borrow! ks ksq (cnode ksq root k)))))
+                (do
+                  (if (= nd 1000000)
+                    ()
+                    (do
+                      (borrow! ks ksq (push-edge ksq nd y u))
+                      (borrow! ks ksq (push-edge ksq y nd l))))
+                  (recur (+ i 1)))))))))))
+
+(publish (defn cells-meet
+    :doc "The two branches of an if have met (cells-merge): n1 notes of the first branch lie from nput on, n2 of the second after them; one: only one of them comes back, and the notes are its."
+    :rgn (kz) :in ((ks (&! kz kstate)) (n1 u64) (n2 u64) (mp u64) (ma u64) (mb u64) (one bool) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= (+ n1 n2) 0)
+      ()
+      (let ((base (deref (. ks nput))))
+        (let ((n (the u64 (if one (+ n1 n2) (borrow! ks ksq (cells-merge ksq base n1 n2 mp ma mb nl))))))
+          (borrow! ks ksq (cells-fresh ksq base n)))))))
+
+(publish (defn facts-keep
+    :doc "A let of variables from nl on ends: of the facts since fs0 those stay that say something of a node of a cell and nothing of the variables that go."
+    :rgn (kz) :in ((ks (&! kz kstate)) (fs0 u64) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (<= fs0 400) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((e (deref (. ks nfact))))
+      (do
+        (set! (. ks nfact) fs0)
+        (if (= (deref (. ks napp)) 0)
+          ()
+          (loop ((i fs0)) :inv (ok-ks ks)
+            (if (>= i e)
+              ()
+              (let ((x (get (. ks facts) (* 4 i))) (y (get (. ks facts) (+ 1 (* 4 i)))))
+                (do
+                  (if (and (or (< x nl) (>= x 256) (and (>= x 128) (< x (+ 128 nl)))) (or (< y nl) (>= y 256) (and (>= y 128) (< y (+ 128 nl))))
+                           (or (and (>= x 257) (= (get (. ks apps) (+ 1 (* 14 (- x 257)))) 2001)) (and (>= y 257) (= (get (. ks apps) (+ 1 (* 14 (- y 257)))) 2001)))
+                           (< (deref (. ks nfact)) 400))
+                    (let ((o (* 4 (deref (. ks nfact)))))
+                      (do
+                        (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 4) () (do (set-at (. ks facts) (+ o j) (get (. ks facts) (+ (* 4 i) j))) (recur (+ j 1)))))
+                        (let ((v (deref (. ks nfact)))) (if (< v 400) (set! (. ks nfact) (+ v 1)) ()))))
+                    ())
+                  (recur (+ i 1)))))))))))
+
+(publish (defn cells-let
+    :doc "The body of a let that began when there were fs0 facts and na0 applications has ended, with n2 variables (nl before it), and comes back: what was found of cells in it stays known."
+    :rgn (kz) :in ((ks (&! kz kstate)) (fs0 u64) (na0 u64) (nl u64) (n2 u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (<= fs0 400) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((base (deref (. ks nput))))
+      (let ((n (borrow! ks ksq (cells-note ksq na0 base n2))))
+        (do
+          (borrow! ks ksq (facts-keep ksq fs0 nl))
+          (borrow! ks ksq (cells-fresh ksq base n)))))))
 
 (publish (defn reg-add
     :doc "Add a fact to what the condition just compiled says when true (f = 0) or when false (f = 1)."
@@ -8696,14 +9034,23 @@ pt
           ())))))
 
 (publish (defn nonneg
-    :doc "Is node y never negative: zero, a length, a variable of an unsigned type?"
-    :rgn (kz) :in ((ks (&! kz kstate)) (y u64)) :out (r bool) :eff ()
+    :doc "Is node y never negative: zero, a length, a variable of an unsigned type, an element of an array of an unsigned type, a sum of two such? Of any other application of a defspec that is not known."
+    :rgn (kz) :in ((ks (&! kz kstate)) (y u64)) :out (r bool) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (>= y 128)
-      true
-      (is-unsigned (borrow ks ksq (var-type (. ksq vars) y))))))
+    (if (< y 128)
+      (is-unsigned (borrow ks ksq (var-type (. ksq vars) y)))
+      (if (or (< y 257) (>= y 289))
+        (<= y 256)
+        (let ((b (* 14 (- y 257))))
+          (let ((d (get (. ks apps) (+ b 1))) (x (get (. ks apps) (+ b 3))))
+            (if (= d 2000)
+              (is-unsigned (get (. ks apps) (+ 447 y)))
+              (if (= d 2001) (is-unsigned (get (. ks apps) (+ 447 y))) (if (= d 3000)
+                (let ((x2 (get (. ks apps) (+ b 6))))
+                  (and (< x y) (< x2 y) (borrow! ks ksq (nonneg ksq x)) (borrow! ks ksq (nonneg ksq x2))))
+                false)))))))))
 
 (publish (defn max-ok
     :doc "Is node x never above the greatest value of the 64-bit type ty?"
@@ -9036,7 +9383,7 @@ pt
         (if (= step 0)
           (do
             (if (< d 128)
-              (loop ((i (the u64 0))) :inv (ok-ks ks)
+              (loop ((i (do (let ((cm (borrow! ks ksq (cnode-mask ksq)))) (set-at (. ks apps) (+ 864 d) cm)) (the u64 0)))) :inv (ok-ks ks)
                 (if (>= i 32)
                   ()
                   (do
@@ -9049,8 +9396,13 @@ pt
             (do
               (borrow! ks ksq (cell-kill ksq 1000000 0 0))
               (if (and (>= step 2) (> d 0)) (set! (. ks nsnap) (- d 1)) ()))
-            (let ((b (* 64 (- d 1))))
+            (let ((b (* 64 (- d 1))) (cm (borrow! ks ksq (cnode-mask ksq))))
               (do
+                ; the nodes of cells: the second branch has those of before; after, those that both have, or the one that comes back
+                (let ((om (get (. ks apps) (+ 863 d))))
+                  (if (= step 1)
+                    (do (borrow! ks ksq (cnode-set ksq om)) (set-at (. ks apps) (+ 863 d) cm))
+                    (if (= step 3) () (borrow! ks ksq (cnode-set ksq (the u64 (if (= step 4) om (bit-and om cm))))))))
                 (loop ((i (the u64 0))) :inv (ok-ks ks)
                   (if (>= i 32)
                     ()
@@ -9088,8 +9440,8 @@ pt
     :post (ok-ks ks)
     :body
     (let ((n (deref (. ks ncell))))
-      (let ((b (* 64 d)))
-        (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (let ((b (* 64 d)) (cm (borrow! ks ksq (cnode-mask ksq))))
+        (loop ((i (do (if (< d 128) (set-at (. ks apps) (+ 864 d) cm) ()) (the u64 0)))) :inv (ok-ks ks)
           (if (>= i 32)
             ()
             (do
@@ -9104,7 +9456,7 @@ pt
     :post (ok-ks ks)
     :body
     (let ((b (* 64 d)))
-      (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (loop ((i (do (let ((m (the u64 (if (< d 128) (get (. ks apps) (+ 864 d)) 0)))) (borrow! ks ksq (cnode-set ksq m))) (the u64 0)))) :inv (ok-ks ks)
         (if (>= i 32)
           ()
           (do
@@ -9119,8 +9471,8 @@ pt
     :post (ok-ks ks)
     :body
     (let ((n (deref (. ks ncell))))
-      (let ((b (* 64 d)))
-        (loop ((i (the u64 0))) :inv (ok-ks ks)
+      (let ((b (* 64 d)) (cm (bit-and (borrow! ks ksq (cnode-mask ksq)) (the u64 (if (< d 128) (get (. ks apps) (+ 864 d)) 0)))))
+        (loop ((i (do (if (= into 1) (if (< d 128) (set-at (. ks apps) (+ 864 d) cm) ()) (borrow! ks ksq (cnode-set ksq cm))) (the u64 0)))) :inv (ok-ks ks)
           (if (>= i 32)
             ()
             (let ((sl (the u64 (if (< i n) (get (. ks civ) (* 2 i)) 1))))
@@ -9140,9 +9492,46 @@ pt
                                 (set-at (. ks civ) (+ 1 (* 2 i)) jh)))
                             (recur (+ i 1))))))))))))))))
 
+(publish (defn fs-keep
+    :doc "Parts of which not all are run begin (the arms of a match, the operands of and and or, a try and its handlers): how many facts are in force is noted at level d (words 512 to 703 of apps; from level 128 on: the levels of try)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (d u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (< d 192) (set-at (. ks apps) (+ 512 d) (deref (. ks nfact))) ())))
+
+(publish (defn fs-back
+    :doc "The facts that came into force since fs-keep at level d hold only where the part ran that said them: they go."
+    :rgn (kz) :in ((ks (&! kz kstate)) (d u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (< d 192)
+      (let ((f (get (. ks apps) (+ 512 d))))
+        (if (< f (deref (. ks nfact))) (set! (. ks nfact) f) ()))
+      ())))
+
+(publish (defn arm-note
+    :doc "An arm of the match at level d has ended (mk 1: the first): what it says of the nodes of cells, merged with what the arms before say; the facts of the arm go."
+    :rgn (kz) :in ((ks (&! kz kstate)) (d u64) (mk u64) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((a (+ 1024 (* 4 d))))
+      (let ((base (get (. ks apps) a)) (n1 (get (. ks apps) (+ a 1))) (na0 (get (. ks apps) (+ a 2))) (mp (get (. ks apps) (+ a 3))) (mb (borrow! ks ksq (cnode-mask ksq))))
+        (if (or (> base 200) (> n1 200))
+          ()
+          (let ((n2 (borrow! ks ksq (cells-note ksq na0 (+ base n1) nl))))
+            (do
+              (borrow! ks ksq (fs-back ksq d))
+              (let ((n (the u64 (if (or (= mk 1) (= (+ n1 n2) 0)) n2 (let ((ma (get (. ks apps) (+ 865 d)))) (borrow! ks ksq (cells-merge ksq base n1 n2 mp ma mb nl)))))))
+                (do
+                  (set-at (. ks apps) (+ a 1) n)
+                  (let ((v (+ base n))) (if (<= v 200) (set! (. ks nput) v) ())))))))))))
+
 (publish (defn cell-match
-    :doc "What is known of the cells around the arms of a match: every arm starts from what was known before the first (copy d), and after the last only what all arms say is known (gathered in copy d + 1; mprog at d: 0 no arm yet, 1 one arm running, 2 more). step 0: the beginning; step 1: an arm begins; step 2: the end."
-    :rgn (kz) :in ((ks (&! kz kstate)) (step u64)) :out (r unit) :eff (div)
+    :doc "What is known of the cells around the arms of a match: every arm starts from what was known before the first (copy d), and after the last only what all arms say is known (gathered in copy d + 1; mprog at d: 0 no arm yet, 1 one arm running, 2 more). step 0: the beginning; step 1: an arm begins; step 2: the end. What an arm says of the nodes of cells is noted where it ends and merged with what the arms before say (cells-merge); 4 words at 1024 + 4 d of apps: where the notes lie, how many, how many applications there were and which nodes stood for cells at the beginning."
+    :rgn (kz) :in ((ks (&! kz kstate)) (step u64) (nl u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
@@ -9152,6 +9541,13 @@ pt
           (if (<= (+ dd 2) 128)
             (do
               (borrow! ks ksq (snap-copy ksq dd))
+              (borrow! ks ksq (fs-keep ksq dd))
+              (let ((a (+ 1024 (* 4 dd))) (mp (borrow! ks ksq (cnode-mask ksq))))
+                (do
+                  (set-at (. ks apps) a (deref (. ks nput)))
+                  (set-at (. ks apps) (+ a 1) 0)
+                  (set-at (. ks apps) (+ a 2) (deref (. ks napp)))
+                  (set-at (. ks apps) (+ a 3) mp)))
               (set-at (. ks mprog) dd 0))
             ())
           (set! (. ks nsnap) (+ dd 2)))
@@ -9161,6 +9557,9 @@ pt
             (if (and (= step 2) (>= dd 2)) (set! (. ks nsnap) (- dd 2)) ()))
           (let ((d (- dd 2)))
             (let ((mk (get (. ks mprog) d)))
+              (do
+              (if (> mk 0) (borrow! ks ksq (arm-note ksq d mk nl)) ())
+              (borrow! ks ksq (fs-back ksq d))
               (if (= step 1)
                 (if (= mk 0)
                   (set-at (. ks mprog) d 1)
@@ -9174,7 +9573,11 @@ pt
                   (if (= mk 2)
                     (borrow! ks ksq (snap-join ksq (+ d 1) 0))
                     ())
-                  (set! (. ks nsnap) d))))))))))
+                  (let ((base (get (. ks apps) (+ 1024 (* 4 d)))) (n (get (. ks apps) (+ 1025 (* 4 d)))))
+                    (do
+                      (if (<= base 200) (set! (. ks nput) base) ())
+                      (borrow! ks ksq (cells-fresh ksq base n))))
+                  (set! (. ks nsnap) d)))))))))))
 
 (publish (defn cell-seq
     :doc "What is known of the cells around the operands of and and or: each operand starts from what the one before left, and after the last only what holds after every one of them is known (gathered in copy d; mprog at d: 0 before the first operand, 1 after it, 2 later). step 0: the beginning; step 1: an operand begins; step 2: the end."
@@ -9185,7 +9588,7 @@ pt
     (let ((dd (deref (. ks nsnap))))
       (if (= step 0)
         (do
-          (if (< dd 128) (set-at (. ks mprog) dd 0) ())
+          (if (< dd 128) (do (borrow! ks ksq (fs-keep ksq dd)) (set-at (. ks mprog) dd 0)) ())
           (set! (. ks nsnap) (+ dd 1)))
         (if (or (< dd 1) (> dd 128))
           (do
@@ -9205,6 +9608,8 @@ pt
                   (if (= mk 2)
                     (borrow! ks ksq (snap-join ksq d 0))
                     ())
+                  ; an operand after the first may not run
+                  (borrow! ks ksq (fs-back ksq d))
                   (set! (. ks nsnap) d))))))))))
 
 (publish (defn cell-alt
@@ -9216,12 +9621,12 @@ pt
     (let ((d (deref (. ks ntry))))
       (if (= step 0)
         (do
-          (if (< d 64) (set-at (. ks tryw) (+ 2 d) (deref (. ks nwrite))) ())
+          (if (< d 64) (do (set-at (. ks tryw) (+ 2 d) (deref (. ks nwrite))) (borrow! ks ksq (fs-keep ksq (+ 128 d)))) ())
           (set! (. ks ntry) (+ d 1)))
         (do
           (if (or (= d 0) (> d 64))
             (borrow! ks ksq (cell-kill ksq 1000000 0 0))
-            (let ((mc0 (get (. ks tryw) (+ 1 d))))
+            (let ((mc0 (do (borrow! ks ksq (cnode-set ksq 0)) (borrow! ks ksq (fs-back ksq (+ 127 d))) (get (. ks tryw) (+ 1 d)))))
               (let ((n (deref (. ks ncell))))
                 (loop ((i (the u64 0))) :inv (ok-ks ks)
                   (if (>= i n)
@@ -9329,15 +9734,17 @@ pt
 
 (publish (defn cell-store
     :doc "The value just compiled goes into the array of variable ra at an index between ixl and ixu (ixh = 0: anywhere): what was known of those cells is not known any more; if it is one cell, it now holds what the value is known to be."
-    :rgn (kz) :in ((ks (&! kz kstate)) (ra u64) (ixh u64) (ixl u64) (ixu u64) (nl u64)) :out (r u64) :eff (div)
+    :rgn (kz) :in ((ks (&! kz kstate)) (ra u64) (ixh u64) (ixl u64) (ixu u64) (nl u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (let ((vk (deref (. ks symk))) (va (deref (. ks syma))) (vc (deref (. ks symc))))
     (let ((vh (borrow! ks ksq (iv-here ksq nl))))
       (let ((vl (deref (. ks fnlo))))
         (let ((vu (deref (. ks fnhi))))
           (do
 (if (= ra 1000000) () (borrow! ks ksq (app-kill ksq 1 ra)))
+(if (and (!= ra 1000000) (= ixh 1) (= ixl ixu)) (borrow! ks ksq (cnode-kill ksq ra ixl ixl)) ())
 (if (= ra 1000000)
 (borrow! ks ksq (cell-kill ksq 1000000 0 0))
               (if (= ixh 0)
@@ -9350,7 +9757,16 @@ pt
                         (borrow! ks ksq (cell-set ksq id vl vu))
                         (borrow! ks ksq (cell-set ksq id 1 0)))))
                   (borrow! ks ksq (cell-kill ksq ra ixl ixu)))))
-            0))))))
+            ; a cell that has had a node: the new one is equal to the value written
+            (if (and (!= ra 1000000) (= ixh 1) (= ixl ixu) (or (= vk 1) (= vk 2)) (!= (borrow! ks ksq (cnode-find ksq ra ixl 1)) 1000000))
+              (let ((nd (borrow! ks ksq (cnode ksq ra ixl))) (o (the u64 (if (= vk 1) 256 va))))
+                (if (= nd 1000000)
+                  ()
+                  (do
+                    (borrow! ks ksq (push-edge ksq nd o vc))
+                    (borrow! ks ksq (push-edge ksq o nd (sneg vc))))))
+              ())
+            0)))))))
 
 (publish (defn cell-prim
     :doc "An operation of the system has been given n arguments, known as the words at ab say: an array among them may have been written to."
@@ -9525,7 +9941,21 @@ pt
  :post (ok-ks ks)
     :body
  (let ((v (let ((ty (borrow ks ksq (var-type (. ksq vars) k)))) (borrow! ks ksq (sa-look src ksq ty p n)))))
-   (if (or (= v 4611686018427387904) (!= (shr v 48) 2) (= (bit-and (shr v 32) 65535) 0)) 1000000 (bit-and v 65535)))))
+   (if (or (= v 4611686018427387904) (!= (shr v 48) 2)) 1000000 (bit-and v 65535)))))
+
+(publish (defn sa-plain
+ :doc "Is ty a reference to a struct without arrays in it? Its number fields are followed (sa-known) where it is a parameter or made here by new: no other name leads to it."
+ :rgn (kz) :in ((ks (&! kz kstate)) (ty u64)) :out (r bool) :eff (div)
+ :pre (and (ok-st ks) (ok-ks ks))
+ :post (ok-ks ks)
+ :body
+ (if (or (< ty 10100) (>= ty 30000))
+   false
+   (let ((bt (the u64 (if (>= ty 20000) (- ty 20000) (- ty 10000)))))
+     (if (< bt 100)
+       false
+       (let ((ti (borrow! ks ksq (type-ix ksq bt))))
+         (and (< ti 64) (= (borrow ks ksq (td-kind (. ksq types) ti)) 1) (= (borrow! ks ksq (sa-count ksq ty 1000000)) 0))))))))
 
 (publish (defn sa-hide
  :doc "Variable n holds a reference of type ty to a struct with arrays in it, and its arrays are known apart from all others: they become the variables after n, without names. ab: where what is known of the values the struct was made from lies, 3 words a field (0: nothing is known of them). Result: how many variables were added."
@@ -9564,7 +9994,7 @@ pt
    (do
      (set! (. ks sfpos) 0)
      (if (= (borrow! ks ksq (sa-count ksq ty 1000000)) 0)
-       0
+       (do (if (and (= pend (+ x 1)) (borrow! ks ksq (sa-plain ksq ty))) (borrow! ks ksq (sa-mark ksq n 1)) ()) 0)
        (if (= (deref (. ks symk)) 6)
          (do
            (set-at (. ks vroot) n (deref (. ks syma)))
@@ -9644,6 +10074,8 @@ pt
             (do
               (set-at (. ks apps) (* 14 n) 1)
               (set-at (. ks apps) (+ 1 (* 14 n)) d)
+              ; the type of an element of an array (d 2000), for nonneg: 704 on
+              (set-at (. ks apps) (+ 704 n) (if (= d 2000) (let ((r (get (. ks syms) 2201))) (let ((t (borrow ks ksq (var-type (. ksq vars) r)))) (if (is-arr t) (elv (elem-of t)) 0))) 0))
               (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 12) () (do (set-at (. ks apps) (+ (+ (* 14 n) 2) j) (get (. ks syms) (+ 2200 j))) (recur (+ j 1)))))
               (set! (. ks napp) (+ n 1))
               ; one entered before for arguments that the facts in force say are equal is the same number: the new one goes
@@ -9979,6 +10411,23 @@ pt
  (set! (. ks trk) 3)
  (set! (. ks tra) (get (. ks vroot) (+ (+ 1 rq) od)))
  (set! (. ks trc) 0))))))))
+(if ; (old t): what t was when the function was called (nmode 1: before the call just made); found by its place in the text (old-fill). The word is not reserved: a defspec named old is that
+(and (= w 6581359) (= (borrow! ks ksq (find-spec src ksq p1 (- e1 p1))) 1000000))
+(let ((ob (the u64 (if (= (deref (. ks nmode)) 1) 736 768))) (on (the u64 (if (= (deref (. ks nmode)) 1) 8 24))))
+(loop ((j (the u64 0))) :inv (ok-ks ks)
+(if (>= j on)
+(do
+ (set! (. ks trk) 0)
+ (set! (. ks tra) 0)
+ (set! (. ks trc) 0))
+(let ((b (+ ob (* 4 j))))
+(if (= (get (. ks apps) b) (+ pos 1))
+(do
+ (set-at (. ks apps) 992 1)
+ (set! (. ks trk) (get (. ks apps) (+ b 1)))
+ (set! (. ks tra) (get (. ks apps) (+ b 2)))
+ (set! (. ks trc) (get (. ks apps) (+ b 3))))
+(recur (+ j 1)))))))
 (if ; (deref (. c f)): a number field of a struct is followed as a cell of the struct
 (= w 439788660068)
 (do
@@ -10034,12 +10483,14 @@ pt
                         (if (or (= w 43) (= w 45))
                           (do
                             (borrow! ks ksq (spec-term src ksq a1 nl))
+                            (let ((pr1 (borrow! ks ksq (cell-prom ksq)))) ())
                             (let ((ka (deref (. ks trk))))
                               (let ((xa (deref (. ks tra))))
                                 (let ((ca (deref (. ks trc))))
                                   (let ((a2 (skip-ws src (skip-form src a1))))
                                     (do
                                       (borrow! ks ksq (spec-term src ksq a2 nl))
+                                      (let ((pr2 (borrow! ks ksq (cell-prom ksq)))) ())
                                       (let ((kb (deref (. ks trk))))
                                         (let ((xb (deref (. ks tra))))
                                           (let ((cb (deref (. ks trc))))
@@ -10096,7 +10547,7 @@ pt
 (let ((nd (borrow! ks ksq (app-intern ksq sd nl))))
 (if (= nd 1000000)
 (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0))
-(do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) 0)))))))))))))))))))))))))))))))))))))))))))))
+(do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) 0))))))))))))))))))))))))))))))))))))))))))))))
 
 (publish (defn neg-cmp
     :doc "The comparison that holds when w does not."
@@ -10328,6 +10779,56 @@ pt
             (set! (. ks condnew) 0)
             res))))))
 
+(publish (defn cmp-nodes
+    :doc "The comparison op of two terms, each a number (kind 1) or a node plus a number (2), the first as ka, xa, ca say, the second as trk to trc. mode 0: 1 if it follows from the facts in force; else it comes into force."
+    :rgn (kz) :in ((ks (&! kz kstate)) (op u64) (ka u64) (xa u64) (ca u64) (nl u64) (mode u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((kb (deref (. ks trk))) (xb (deref (. ks tra))) (cb (deref (. ks trc))))
+    (if (and (= ka 1) (= kb 1))
+                                          ; two numbers
+                                          (if (= op 60)
+                                            (if (slt ca cb) 1 0)
+                                            (if (= op 15676)
+                                              (if (sle ca cb) 1 0)
+                                              (if (= op 62)
+                                                (if (slt cb ca) 1 0)
+                                                (if (= op 15678)
+                                                  (if (sle cb ca) 1 0)
+                                                  (if (= op 61)
+                                                    (if (= ca cb) 1 0)
+                                                    (if (!= ca cb) 1 0))))))
+                                          (do
+                                            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 256)) ca (the u64 (if (= kb 2) xb 256)) cb))
+                                            (let ((n (deref (. ks nct))))
+                                              (let ((res (loop ((i (the u64 0)) (acc (the u64 (if (= n 0) 0 1)))) :inv (ok-ks ks) (if (>= i n) acc (let ((b (* 4 i))) (if (!= mode 0) (do (let ((t460 (get (. ks cfacts) b)) (t459 (get (. ks cfacts) (+ b 1))) (t458 (get (. ks cfacts) (+ b 2))) (t457 (get (. ks cfacts) (+ b 3)))) (borrow! ks ksq (push-fact ksq t460 t459 t458 t457 nl))) (recur (+ i 1) acc)) (let ((h (borrow! ks ksq (fact-holds ksq b nl)))) (recur (+ i 1) (bit-and acc h)))))))))
+                                                (do
+                                                  (do
+                                                    (set! (. ks nct) 0)
+                                                    (set! (. ks ncf) 0)
+                                                    (set! (. ks condnew) 0))
+                                                  res))))))))
+
+(publish (defn cmp-cells
+    :doc "The comparison op of two terms, one of them at least a cell (kind 5), the first as ka, xa, ca say, the second as trk to trc. First by the numbers the cell lies between; then, if the other is not a number written out or the cell has had a node, by the nodes of the cells."
+    :rgn (kz) :in ((ks (&! kz kstate)) (op u64) (ka u64) (xa u64) (ca u64) (nl u64) (mode u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((kb (deref (. ks trk))) (xb (deref (. ks tra))) (cb (deref (. ks trc))))
+      (let ((r1 (the u64 (if (= mode 0) (borrow! ks ksq (iv-cmp ksq op ka xa ca nl)) (do (borrow! ks ksq (cell-assume ksq op ka xa ca nl)) 0)))))
+        (if (or (= r1 1) (not (or (= ka 5) (= kb 5))) (not (or (= ka 1) (= ka 2) (= ka 5))) (not (or (= kb 1) (= kb 2) (= kb 5)))
+                (and (= kb 1) (= (borrow! ks ksq (cnode-find ksq xa ca 1)) 1000000)) (and (= ka 1) (= (borrow! ks ksq (cnode-find ksq xb cb 1)) 1000000)))
+          r1
+          (do
+            (set! (. ks trk) kb) (set! (. ks tra) xb) (set! (. ks trc) cb)
+            (let ((p2 (borrow! ks ksq (cell-prom ksq))) (k2 (deref (. ks trk))) (x2 (deref (. ks tra))) (c2 (deref (. ks trc))))
+              (do
+                (set! (. ks trk) ka) (set! (. ks tra) xa) (set! (. ks trc) ca)
+                (let ((p1 (borrow! ks ksq (cell-prom ksq))) (k1 (deref (. ks trk))) (x1 (deref (. ks tra))) (c1 (deref (. ks trc))))
+                  (if (or (= k1 5) (= k2 5)) 0 (do (set! (. ks trk) k2) (set! (. ks tra) x2) (set! (. ks trc) c2) (borrow! ks ksq (cmp-nodes ksq op k1 x1 c1 nl mode)))))))))))))
+
 (publish (defn spec-walk
     :doc "The condition written at pos (comparisons of terms under and, or, not), or its opposite if neg = 1. mode 0: 1 if it follows from the facts in force. mode 1: it comes into force (what cannot be said as facts is left out)."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (nl u64) (neg u64) (mode u64)) :out (r u64) :eff (div io)
@@ -10397,6 +10898,7 @@ pt
                                       (recur (skip-form src q) h)))))))))))))
                   (if (is-cmp w)
                     (do
+                      (set-at (. ks apps) 992 0)
                       (borrow! ks ksq (spec-term src ksq a1 nl))
                       (let ((ka (deref (. ks trk))))
                         (let ((xa (deref (. ks tra))))
@@ -10409,33 +10911,11 @@ pt
                                     (let ((op (the u64 (if (= neg 1) (neg-cmp w) w))))
                                       (if (not (and (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2))))
                                         ; a term known only to lie between two numbers can still settle it
-                                        (the u64 (if (= mode 0) (borrow! ks ksq (iv-cmp ksq op ka xa ca nl)) (do (borrow! ks ksq (cell-assume ksq op ka xa ca nl)) 0)))
-                                        (if ; only what is said of cells is wanted
-(= mode 2)
+                                        (borrow! ks ksq (cmp-cells ksq op ka xa ca nl mode))
+                                        (if ; only what is said of cells and by old is wanted
+(and (= mode 2) (= (get (. ks apps) 992) 0))
 0
-(if (and (= ka 1) (= kb 1))
-                                          ; two numbers
-                                          (if (= op 60)
-                                            (if (slt ca cb) 1 0)
-                                            (if (= op 15676)
-                                              (if (sle ca cb) 1 0)
-                                              (if (= op 62)
-                                                (if (slt cb ca) 1 0)
-                                                (if (= op 15678)
-                                                  (if (sle cb ca) 1 0)
-                                                  (if (= op 61)
-                                                    (if (= ca cb) 1 0)
-                                                    (if (!= ca cb) 1 0))))))
-                                          (do
-                                            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 256)) ca (the u64 (if (= kb 2) xb 256)) cb))
-                                            (let ((n (deref (. ks nct))))
-                                              (let ((res (loop ((i (the u64 0)) (acc (the u64 (if (= n 0) 0 1)))) :inv (ok-ks ks) (if (>= i n) acc (let ((b (* 4 i))) (if (= mode 1) (do (let ((t460 (get (. ks cfacts) b)) (t459 (get (. ks cfacts) (+ b 1))) (t458 (get (. ks cfacts) (+ b 2))) (t457 (get (. ks cfacts) (+ b 3)))) (borrow! ks ksq (push-fact ksq t460 t459 t458 t457 nl))) (recur (+ i 1) acc)) (let ((h (borrow! ks ksq (fact-holds ksq b nl)))) (recur (+ i 1) (bit-and acc h)))))))))
-                                                (do
-                                                  (do
-                                                    (set! (. ks nct) 0)
-                                                    (set! (. ks ncf) 0)
-                                                    (set! (. ks condnew) 0))
-                                                  res))))))))))))))))
+(borrow! ks ksq (cmp-nodes ksq op ka xa ca nl mode)))))))))))))
 (if ; a quantified formula: a node that is 1 where it holds (quant-node)
 (or (= w 119212747157350) (= w 126943989692517))
 (if (= mode 2)
@@ -10487,6 +10967,82 @@ r))))))))))))))))
               (if (borrow! ks ksq (sa-known ksq rt)) (borrow! ks ksq (cell-set ksq i 1 0)) ()))
             (recur (+ i 1)))))))))
 
+(publish (defn old-fill
+    :doc "The terms (old t) written between p and end: what each t is known to be now is kept with its place in the text (tn entries of 4 words from tb of apps on: 736 for the function called, 768 for the one compiled); spec-term finds it there. A place not in the table is not known."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (end u64) (tb u64) (tn u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j tn) () (do (set-at (. ks apps) (+ tb (* 4 j)) 0) (recur (+ j 1)))))
+      (loop ((i p) (j (the u64 0))) :inv (ok-ks ks)
+        (if (or (>= i end) (>= j tn))
+          ()
+          (if (!= (peek src i) 40)
+            (recur (+ i 1) j)
+            (let ((hp (skip-ws src (+ i 1))))
+              (if (or (!= (peek src hp) 111) (!= (word src hp (sym-end src hp)) 6581359))
+                (recur (+ i 1) j)
+                (do
+                  (borrow! ks ksq (spec-term src ksq (skip-ws src (sym-end src hp)) nl))
+                  (let ((pr (borrow! ks ksq (cell-prom ksq))) (b (+ tb (* 4 j))))
+                    (do
+                      (set-at (. ks apps) (+ b 1) (deref (. ks trk)))
+                      (set-at (. ks apps) (+ b 2) (deref (. ks tra)))
+                      (set-at (. ks apps) (+ b 3) (deref (. ks trc)))
+                      (set-at (. ks apps) b (+ i 1))))
+                  (recur (+ i 1) (+ j 1)))))))))))
+
+(publish (defn cell-touch
+    :doc "The comparisons in the condition at p, up to end, neither side of which is a number written out: a cell in them gets its node, so that what is written to it is followed from here on (cell-store)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (end u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i p)) :inv (ok-ks ks)
+      (if (>= i end)
+        ()
+        (do
+          (if (!= (peek src i) 40)
+            ()
+            (let ((hp (skip-ws src (+ i 1))))
+              (if (not (is-cmp (word src hp (sym-end src hp))))
+                ()
+                (let ((a (skip-ws src (sym-end src hp))))
+                  (let ((b (skip-ws src (skip-form src a))))
+                    (if (and (or (= (peek src a) 40) (> (peek src a) 57)) (or (= (peek src b) 40) (> (peek src b) 57)))
+                      ; the cells within: (deref ...) and (get a N), nothing else: a term given a node here, before the facts that say what it equals, would not be found equal
+                      (let ((e2 (skip-form src b)))
+                        (loop ((j a)) :inv (ok-ks ks)
+                          (if (>= j e2)
+                            ()
+                            (do
+                              (if (!= (peek src j) 40)
+                                ()
+                                (let ((h (skip-ws src (+ j 1))))
+                                  (let ((he (sym-end src h)))
+                                    (let ((w (word src h he)))
+                                      (if (or (= w 439788660068) (and (= w 7628135) (let ((x (skip-ws src (skip-form src (skip-ws src he))))) (and (>= (peek src x) 48) (<= (peek src x) 57)))))
+                                        (do (borrow! ks ksq (spec-term src ksq j nl)) (let ((z (borrow! ks ksq (cell-prom ksq)))) ()))
+                                        ())))))
+                              (recur (+ j 1))))))
+                      ()))))))
+          (recur (+ i 1)))))))
+
+(publish (defn old-call
+    :doc "A call is about to be noted, with the arguments known as the words at ab say and the parameters written at ins: the terms (old t) of its :post at q, as they are before it (old-fill)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (q u64) (ins u64) (ab u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (set! (. ks nmode) 1)
+      (set! (. ks cins) ins)
+      (set! (. ks argp) ab)
+      (set! (. ks resname) 0)
+      (borrow! ks ksq (old-fill src ksq q (skip-form src q) 736 8 nl))
+      (set! (. ks nmode) 0))))
+
 (publish (defn cell-call
     :doc "Function ci has been called with the arguments known as the words at ab say. An array it may write to: nothing is known of its cells any more. Then what :post says of cells is in force, if :post was shown for the copy called."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (ci u64) (ab u64) (nl u64)) :out (r unit) :eff (div io)
@@ -10494,6 +11050,7 @@ r))))))))))))))))
     :post (ok-ks ks)
     :body
     (do
+      (let ((q (get (. ks fpost) ci)) (ins (get (. ks fins) ci))) (if (= q 0) () (borrow! ks ksq (old-call src ksq q ins ab nl))))
       (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 255)))
         (loop ((j (the u64 0))) :inv (ok-ks ks)
           (if (or (>= j np) (>= j 8))
@@ -10512,7 +11069,9 @@ r))))))))))))))))
               (let ((rt (get (. ks syms) (+ (+ ab 1) (* 3 j)))))
                 (if (= c 0)
                   ; a reference to something else it may write to: any number field of a struct may be that
-                  (borrow! ks ksq (cell-kill-refs ksq))
+                  (if (and (= (get (. ks syms) (+ ab (* 3 j))) 6) (borrow! ks ksq (sa-plain ksq pt)) (borrow! ks ksq (sa-known ksq rt)))
+                    (borrow! ks ksq (cell-kill ksq rt 0 4611686018427387904))
+                    (borrow! ks ksq (cell-kill-refs ksq)))
                   (if (and (= (get (. ks syms) (+ ab (* 3 j))) 6) (borrow! ks ksq (sa-known ksq rt)))
                     (do (borrow! ks ksq (cell-kill ksq rt 0 4611686018427387904))
                     (loop ((i (the u64 0))) :inv (ok-ks ks)
@@ -10575,6 +11134,7 @@ r))))))))))))))))
                             (set! (. ks nmode) 0)
                             (if (= ok 1) (do (set! (. ks proved) (+ (deref (. ks proved)) 1)) 1) 0))))))))
               (borrow! ks ksq (call-ind ksq n fall tr)))
+            (if (= tq 0) () (borrow! ks ksq (old-call src ksq tq ti ab nl)))
             (borrow! ks ksq (fn-forget ksq ci))
             (if (or (= tq 0) (>= ci 64) (!= (bit-and (shr (deref (. ks tpostbad)) ci) 1) 0))
               ()
@@ -11833,6 +12393,15 @@ r))))))))))))))))
                     (let ((y (skip-ws src z)))
                       (if (or (= (peek src y) 41) (= (peek src y) 0)) () (do (borrow! ks ksq (spec-names src ksq y np rn)) (recur (skip-form src y))))))
                   ())
+                (if (and (= w 6581359) (= (borrow! ks ksq (find-spec src ksq hp (- he hp))) 1000000))
+                  ; (old t): only where a function speaks of what it was called with, and t of its parameters
+                  (let ((x (skip-ws src he)) (cf (deref (. ks curfn))) (n (count-forms src he)))
+                    (let ((fnm (borrow ks ksq (fn-name (. ksq funs) cf))) (pn (bit-and (borrow ks ksq (fn-params (. ksq funs) cf)) 255)))
+                      (if (!= n 1) (borrow ks ksq (diag ksq 56 p 1 n))
+                        (if (or (not (in-def src fnm p)) (in-pre src fnm p)) (borrow ks ksq (diag ksq 70 p 0 0))
+                          (do
+                            (borrow! ks ksq (spec-val src ksq x (the u64 (if (< pn np) pn np)) 0))
+                            (borrow! ks ksq (spec-names src ksq x (the u64 (if (< pn np) pn np)) 0)))))))
                 (if (= w 46)
                   ; (. x f): x, and f a field of what x refers to if x is a parameter
                   (let ((x (skip-ws src he)))
@@ -11889,7 +12458,7 @@ r))))))))))))))))
                         (do
                           (if (or (= w 6645876) (= w 1953718627) (= w 1701605224)) () (borrow! ks ksq (spec-val src ksq q np rn)))
                           (borrow! ks ksq (spec-names src ksq q np rn))
-                          (recur (skip-ws src (skip-form src q)))))))))))))))))))
+                          (recur (skip-ws src (skip-form src q))))))))))))))))))))
 
 
 (publish (defn spec-out
@@ -12078,7 +12647,7 @@ r))))))))))))))))
                                       (let ((g (borrow! ks ksq (spec-ty src ksq (skip-ws src (skip-form src a1)) np rn rt 999998))))
                                         (the u64 (if (= ta 0) 0 (if (= ta 999995) 3 (if (= ta 999994) 18 (if (= ta 999993) 19 (if (= ta 999992) 999997 (if (= ta 999991) 99 (if (= ta 999990) 4 (if (= ta 999979) 97 (if (= ta 999989) 999988 (if (= ta 999988) 0 (if (and (>= ta 999980) (<= ta 999986)) (+ ta 10) 999998))))))))))))))))
                                 ; (deref x): a borrow is what it refers to, as a condition sees it
-                                (if (= w 439788660068) (borrow! ks ksq (spec-ty src ksq a1 np rn rt 0))
+                                (if (or (= w 439788660068) (= w 6581359)) (borrow! ks ksq (spec-ty src ksq a1 np rn rt 0))
                                 ; (. (form) f): the form is looked at; what its field is is not followed
                                 (if (and (= w 46) (= (peek src a1) 40)) (let ((g (borrow! ks ksq (spec-ty src ksq a1 np rn rt 0)))) (the u64 0))
                                 (if (and (= w 46) (!= (peek src a1) 40))
@@ -14557,6 +15126,7 @@ r))))))))))))))))
                       ; an element that is a reference is of the region of the elements
                       (if (is-arr2 ta) (if (= (rg2 rga) 1000000) (borrow ks ksq (diag ksq 1 e 0 0)) (set! (. ks rgn) (rg2 rga))) ())
                       (borrow! ks ksq (cell-read ksq ra))
+                      (if (and (!= ra 1000000) (= sk 1) (is-int (elv (elem-of ta)))) (borrow! ks ksq (cell-now ksq ra sc)) ())
                       ; at an index that is a node plus a number, a number element is a node of its own (as in spec-term)
                       (if (and (!= ra 1000000) (= sk 2) (is-int (elv (elem-of ta))))
                         (do
@@ -14770,7 +15340,7 @@ r))))))))))))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((fs0 (deref (. ks nfact))))
+    (let ((fs0 (deref (. ks nfact))) (na0 (deref (. ks napp))))
       (let ((x (skip-ws src e)))
         (let ((xe (sym-end src x)))
           (if (!= (peek src x) 40)
@@ -14816,7 +15386,7 @@ r))))))))))))))))
                         (let ((tg (borrow! ks ksq (g src ksq after n2))))
                           (do
                             (set! (. ks tailed) (bit-and tl 1))
-                            tg))))) (do (borrow! ks ksq (let-unknown ksq nl n2)) (if (!= (deref (. ks ty)) 5) (borrow! ks ksq (lin-close ksq nl n2 x 0)) ()) (set! (. ks nfact) fs0) (expect src pb)))))))))))
+                            tg))))) (do (borrow! ks ksq (let-unknown ksq nl n2)) (if (!= (deref (. ks ty)) 5) (borrow! ks ksq (lin-close ksq nl n2 x 0)) ()) (if (= (deref (. ks ty)) 5) (set! (. ks nfact) fs0) (borrow! ks ksq (cells-let ksq fs0 na0 nl n2))) (expect src pb)))))))))))
 
 (publish (defn gen-loop
     :doc "The form (loop ((x e) ...) :inv I body), from just after its first word (e); g is gen. tl, what tail was on entry to gen: 1 the expression gives the result of the function, 2 it is the last thing the body of a loop does (there recur may stand). The body is the last thing of this loop; let, do, if, match, borrow and the pass 2 on to their last part, nothing else does."
@@ -15039,7 +15609,7 @@ r))))))))))))))))
         (let ((at1 (deref (. ks outp))))
           (let ((m0a (get (. ks vbits) 2)))
             (let ((m0b (get (. ks vbits) 3)))
-              (let ((fs0 (deref (. ks nfact))))
+              (let ((fs0 (deref (. ks nfact))) (na0 (deref (. ks napp))) (mp (borrow! ks ksq (cnode-mask ksq))))
                 (let ((cs0 (deref (. ks nput))))
                   (do
                     (do (borrow! ks ksq (check ksq e tc 3)) (borrow ks ksq (lit-range ksq e tc 3 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
@@ -15069,7 +15639,13 @@ r))))))))))))))))
                                     (let ((m1b (get (. ks vbits) 3)))
                                       (let ((r1 (deref (. ks rgn))))
                                         (do
+                                          ; what the first branch says of cells is noted, and kept while the second is compiled
+                                          (let ((bn (deref (. ks nput))) (ma (borrow! ks ksq (cnode-mask ksq))))
+                                          (let ((cn1 (the u64 (if (= t1 5) 0 (borrow! ks ksq (cells-note ksq na0 bn nl))))))
+                                          (do
                                           (borrow! ks ksq (cond-else ksq fs0 cs0 nl))
+                                          (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j (* 4 cn1)) () (do (set-at (. ks fput) (+ (* 4 cs0) j) (get (. ks fput) (+ (* 4 bn) j))) (recur (+ j 1)))))
+                                          (let ((v (+ cs0 cn1))) (if (<= v 200) (set! (. ks nput) v) ()))
                                           (borrow! ks ksq (cell-if ksq 1))
                                           (borrow! ks ksq (cell-cond ksq (skip-ws src e) 1))
                                           ; the other branch starts from the same state
@@ -15097,12 +15673,16 @@ r))))))))))))))))
                                                       (let ((ip (loop ((q e)) (if (or (= q 0) (= (get src q) (the u8 40))) q (recur (- q 1)))))) (borrow! ks ksq (merge-moved ksq ip t1 m1a m1b t2)))
                                                       (borrow! ks ksq (join-rg ksq pt t1 r1 t2))
                                                       (let ((t481 (deref (. ks outp)))) (borrow! ks ksq (patch-jmp ksq at2 t481)))
+                                                      (let ((mb (borrow! ks ksq (cnode-mask ksq))) (cn2 (the u64 (if (= t2 5) 0 (borrow! ks ksq (cells-note ksq na0 (+ cs0 cn1) nl))))))
+                                                      (do
                                                       (set! (. ks nfact) fs0)
+                                                      (set! (. ks nput) cs0)
                                                       ; a branch of type never does not come back: what the other ended with is known
                                                       (borrow! ks ksq (cell-if ksq (the u64 (if (= t1 5) 3 (if (= t2 5) 4 2)))))
+                                                      (borrow! ks ksq (cells-meet ksq cn1 cn2 mp ma mb (or (= t1 5) (= t2 5)) nl))))
                                                       (set! (. ks ty) (unlit (borrow! ks ksq (join ksq pt t1 t2 1))))
                                                       (borrow! ks ksq (iv-join ksq ivah ival ivau ivbh ivbl ivbu))
-                                                      (expect src pf))))))))))))))))))))))))))))
+                                                      (expect src pf)))))))))))))))))))))))))))))))
 
 (publish (defn gen-device
     :doc "The form (device d (u T address) body), from just after its first word (e); g is gen. In body, u is the address as a unique reference of the new region d to a T, a number or a struct of numbers: the registers of a device, read and written with mmio-load and mmio-store. (mmio d) does not leave the form, nor may the result refer to d; nothing is allocated in d (dev-rgn); the form has the effect dev (128)."
@@ -15606,7 +16186,7 @@ r))))))))))))))))
           (borrow! ks ksq (add-local ksq nl 0 0 ts))
           (borrow! ks ksq (store ksq nl))
           ; each arm: the pattern, with jumps to the next arm where it does not fit; the body; a jump to the end (through the jumps of the later arms)
-          (let ((m0a (do (borrow! ks ksq (cell-match ksq 0)) (get (. ks vbits) 2))))
+          (let ((m0a (do (borrow! ks ksq (cell-match ksq 0 nl)) (get (. ks vbits) 2))))
             (let ((m0b (get (. ks vbits) 3)))
               (loop ((ap ps) (prev (the u64 18446744073709551615)) (rt (the u64 5)) (have (the u64 0)) (ra (the u64 0)) (rb (the u64 0)) (seen (the u64 0)) (rr (the u64 0))) :inv (ok-ks ks)
                 (let ((x (skip-ws src ap)))
@@ -15641,12 +16221,12 @@ r))))))))))))))))
                           (set-at (. ks vbits) 3 rb)
                           (set! (. ks rgn) rr))
                         ())
-                      (borrow! ks ksq (cell-match ksq 2))
+                      (borrow! ks ksq (cell-match ksq 2 nl))
                       (set! (. ks ty) (unlit rt))
                       (+ x 1))
                     (do
                       ; every arm starts from the same state, and the names of the arm before are gone
-                      (borrow! ks ksq (cell-match ksq 1))
+                      (borrow! ks ksq (cell-match ksq 1 nl))
                       (set-at (. ks vbits) 2 m0a)
                       (set-at (. ks vbits) 3 m0b)
                       (borrow! ks ksq (add-local ksq nl 0 0 ts))
@@ -15856,6 +16436,8 @@ r))))))))))))))))
                                                 (borrow! ks ksq (emit4 ksq (bit-or 275971 (shl (+ nl 2) 23))))
                                                 (borrow! ks ksq (emit4 ksq 12955683))))
                                             (borrow! ks ksq (set-flag ksq 4 k prev))
+                                            ; the parts were parts of a: nothing is known any more of what a holds
+                                            (let ((ar (get (. ks vroot) k))) (borrow! ks ksq (cell-kill ksq ar 0 4611686018427387904)))
                                             (set! (. ks nrgn) ri)
                                             ; the part must not get out
                                             (if (and (or (is-arr tr) (borrow! ks ksq (rs-type ksq tr))) (rg-has rgv ri)) (borrow! ks ksq (diag-soft ksq 12 x (skip-ws src e) 2)) ())
@@ -16405,6 +16987,8 @@ r))))))))))))))))
                                                 (borrow! ks ksq (load ksq nl))
                                                 (borrow! ks ksq (split-end ksq sz))
                                                 (borrow! ks ksq (set-flag ksq 4 k prev))
+                                            ; the parts were parts of a: nothing is known any more of what a holds
+                                            (let ((ar (get (. ks vroot) k))) (borrow! ks ksq (cell-kill ksq ar 0 4611686018427387904)))
                                                 (set! (. ks nrgn) ri)
                                                 (set! (. ks ty) tr)
                                                 ; the parts must not get out
@@ -16587,7 +17171,7 @@ r))))))))))))))))
               (let ((vp (skip-ws src pa)))
                 (let ((pe (do (set! (. ks hint) tt) (borrow! ks ksq (g src ksq vp nl)))))
                   ; a number field of a struct that is followed now holds what the value is known to be; a write through any other reference may have changed any such field
-                  (let ((cst (the u64 (if (= wfk 7) (borrow! ks ksq (cell-store ksq wfr 1 wfi wfi nl)) (do (borrow! ks ksq (cell-kill-refs ksq)) 0)))))
+                  (let ((cst (the u64 (if (and (= wfk 7) (!= (peek src p1) 109)) (borrow! ks ksq (cell-store ksq wfr 1 wfi wfi nl)) (do (borrow! ks ksq (cell-kill-refs ksq)) 0)))))
                     (let ((tv (deref (. ks ty))))
                       (do
                         (do (borrow! ks ksq (check ksq vp tv tt)) (borrow ks ksq (lit-range ksq vp tv tt (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
@@ -16626,12 +17210,13 @@ r))))))))))))))))
               ; a value that must be used exactly once cannot be copied out
               (if (let ((t489 (deref (. ks ty)))) (borrow! ks ksq (is-lin ksq t489))) (borrow ks ksq (diag ksq 13 e (deref (. ks ty)) 0)) ())
               ; a number field of a struct that is followed: what is known of it
-              (if (= rfk 7)
+              (if (and (= rfk 7) (!= (peek src p1) 109))
                 (do
                   (set! (. ks ixk) 1)
                   (set! (. ks ixlo) rfi)
                   (set! (. ks ixhi) rfi)
                   (borrow! ks ksq (cell-read ksq rfr))
+                  (borrow! ks ksq (cell-now ksq rfr rfi))
                   (if (< rfi 256)
                     (do
                       (set! (. ks rdpos) p)
@@ -17600,7 +18185,7 @@ q)
                          h
                          (let ((ty (borrow ks ksq (var-type (. ksq vars) k))))
                            (if (= (borrow! ks ksq (sa-count ksq ty 1000000)) 0)
-                             (recur (+ k 1) h)
+                             (do (if (borrow! ks ksq (sa-plain ksq ty)) (borrow! ks ksq (sa-mark ksq k 1)) ()) (recur (+ k 1) h))
                              (let ((vp (borrow ks ksq (var-name (. ksq vars) k))))
                                (do
                                  (borrow! ks ksq (add-local ksq h vp 0 ty))
@@ -17786,6 +18371,8 @@ q)
                                                               (if (!= t501 0) (do (if (= (peek src t501) 40) (loop ((q (skip-ws src (+ t501 1)))) :inv (ok-ks ks) (if (or (= (peek src q) 41) (= (peek src q) 0)) () (do (borrow! ks ksq (spec-names src ksq q t498 0)) (let ((g (borrow! ks ksq (spec-ty src ksq q t498 0 0 999998)))) ()) (recur (skip-ws src (skip-form src q)))))) ())) ())))
                                                           ())
                                                         (borrow! ks ksq (assume-pre src ksq nf))
+                                                        ; what the function finds is what its conditions call (old t)
+                                                        (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (do (let ((q (get (. ks fpost) nf))) (if (= q 0) () (borrow! ks ksq (cell-touch src ksq q (skip-form src q) np0)))) (borrow! ks ksq (old-fill src ksq np (def-end src np) 768 24 np0))))
                                                         ; the body gives the result
                                                         (set! (. ks tail) 1) (set! (. ks hint) (borrow ks ksq (fn-result (. ksq funs) nf))) (let ((t492 (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (let ((h (deref (. ks nvar0)))) (the u64 (if (> h np0) h np0)))))) (borrow! ks ksq (gen src ksq ke t492))))))
                                                   (let ((tb (deref (. ks ty))))
@@ -18019,7 +18606,7 @@ q)
     :doc "The children a form of the language has, as Rust's schema writes them (e expr, t type, s name, r and R region, f field, v variable, B ((name expr)...), T ((name type)...); + more of the last, * maybe more), one byte each, first lowest; 0 if w (see word) is not such a form."
     :in ((w u64)) :out (r u64) :eff ()
     :body
-    (if (= w 7496048) 25957 (if (= w 7630692) 2844005 (if (= w 7628140) 25922 (if (= w 7308332182885392749) 1701143922 (if (= w 8313976300585446515) 111546296792692 (if (= w 499984920691) 435728639350 (if (= w 435459550323) 435727721846 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 143737713255) 6645093 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (= w 7234924) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0))))))))))))))))))))))))))))))))))))))))
+    (if (= w 7496048) 25957 (if (= w 7630692) 2844005 (if (= w 7628140) 25922 (if (= w 7308332182885392749) 1701143922 (if (= w 8313976300585446515) 111546296792692 (if (= w 499984920691) 435728639350 (if (= w 435459550323) 435727721846 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 143737713255) 6645093 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (or (= w 7234924) (= w 6581359)) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0))))))))))))))))))))))))))))))))))))))))
 
 (publish (defn op-arity
     :doc "How many operands the operator w (see word) takes; 100 for one or more, 0 if w is not an operator."
@@ -21734,7 +22321,7 @@ nf)
 (let ((fnty (new-arr g 1672 (the u64 0))))
 (let ((text2 (new-arr g 2097152 (the u8 0))))
 (let ((lems2 (new-arr g 512 (the u64 0))))
-(let ((apps2 (new-arr g 512 (the u64 0))))
+(let ((apps2 (new-arr g 2048 (the u64 0))))
 (let ((dsx2 (new-arr g 48 (the u64 0))))
 (let ((tlev2 (new-arr g 130 (the u64 0))))
 (let ((ks (new g (kstate vbits buf types membs ftys funs sigs vars fpre fins fcode2 fpost fres fpostbad fneed2 fnrgn fmmio fgens fdef fcopied feff fsigr vrgn vroot rgns tinst copies mutn facts linv cells dspec tryw lmask cwr mprog syms civ csnap cfacts fput bign frs dist gnames targs fcache 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 fnty 0 0 0 0 0 0 0 0 0 0 0 0 0 text2 0 0 0 lems2 0 0 apps2 0 dsx2 0 0 0 0 0 0 0 0 0 0 0 0 0 (new-arr g 2097152 (the u8 0)) (new-arr g 20482 (the u64 0)) (new-arr g 8 (the u64 0)) tlev2))))

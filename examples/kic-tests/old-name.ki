@@ -1,0 +1,5 @@
+; kic-only
+; old is no reserved word: a variable, a parameter and a function may be named so; only the head of a form in a condition means what was (exit 42)
+(publish (defn f :in ((old u64)) :out (r u64) :eff () :pre (< old 100) :post (= r (+ old 1)) :body (let ((w (+ old 1))) w)))
+(publish (defn old :in ((x u64)) :out (r u64) :eff () :body (mod x 50)))
+(publish (defn kic-main :in () :out (code u64) :eff () :body (let ((old2 (old 91))) (if (< old2 100) (f old2) 0))))

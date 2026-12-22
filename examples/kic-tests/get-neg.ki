@@ -1,0 +1,3 @@
+; the element of an array of i64 can be negative: x - (get a i) can overflow where (get a i) <= x, so the check stays (exit 3)
+(publish (defn f :rgn (q) :in ((a (& q (arr i64))) (i u64) (x i64)) :out (r i64) :eff () :body (if (< i (len a)) (if (<= (get a i) x) (- x (get a i)) 7) 7)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((m (new-arr g 1 (the i64 -9000000000000000000)))) (borrow m mq (if (< (f mq 0 9000000000000000000) 0) 1 2))))))

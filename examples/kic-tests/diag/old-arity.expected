@@ -1,0 +1,9 @@
+(rejected
+  :diags ((diag
+            :code E-SHAPE-ARITY
+            :severity error
+            :line 2
+            :column 64
+            :msg "wrong number of children for old"
+            :expected "(old expr)"
+            :found 2)))

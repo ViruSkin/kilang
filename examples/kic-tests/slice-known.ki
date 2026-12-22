@@ -1,0 +1,3 @@
+; what is written through the part that slice gives is written to the array: what was known of its elements is not known after it, the check stays (exit 3)
+(publish (defn m7 :rgn (q r) :in ((a (&! q (arr u64))) (b (& r (arr u64)))) :out (r u64) :eff () :pre (and (= (len a) 4) (= (len b) 4)) :body (do (set-at a 0 1) (let ((u (slice a 0 2 s (set-at s 0 900000)))) (get b (get a 0))))))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom)) :body (region g (let ((a (new-arr g 4 (the u64 1))) (b (new-arr g 4 (the u64 0)))) (borrow! a p (borrow b q (+ (m7 p q) 5)))))))

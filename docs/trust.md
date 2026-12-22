@@ -66,4 +66,8 @@ uses its own signature for each, whatever the program declares.
 - **Contracts can say less than they seem to.** `kic` checks what a contract says, not what its author meant.
 - **Holes found by looking.** The bounds of `os-read`, `os-write`, `os-dents` and the end of the paths of
   `os-open`, `os-rm`, `os-spawn` were not checked by `kic` before 0.13 (the Rust implementation checked them):
-  a program could read or write past an array through them. Expect more of this kind.
+  a program could read or write past an array through them. The prover of 0.13.0 and before left out checks that
+  were needed in three cases: a subtraction of an element of an array of signed numbers was taken not to overflow;
+  what `admit` or `assert` said in one arm of `match`, in an operand of `and` or `or`, or in `try` was believed after
+  it; and what was known of the elements of an array stayed known after a write through a part of it that `slice` or
+  `split` gave. Expect more of this kind.

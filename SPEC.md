@@ -657,6 +657,21 @@ the caller receives it), refined types of the arguments and the result, `:dec` â
 non-negative `int`, strictly decreasing on every recursive call or `recur`.
 A loop carries `:inv` and `:dec`.
 
+**What was.** In `:post`, in `:inv` and in `assert` of a `defn`, `(old t)` is what `t` was when the function was called
+(only `kic`): `t` is a number made from the parameters, the fields and the elements they lead to, as `(old (deref (. c n)))`
+or `(old (get a i))`; the names in it are the parameters. So a function that writes through `&!` says what it does:
+
+~~~lisp
+(defn tick :rgn (q) :in ((c (&! q counter))) :out (r unit) :eff ()
+  :pre  (< (deref (. c n)) 100)
+  :post (= (deref (. c n)) (+ (old (deref (. c n))) 1))
+  :body (set! (. c n) (+ (deref (. c n)) 1)))
+~~~
+
+After a call the caller knows it of what it passed, so three calls add three. What `:post` does not speak of may have
+changed: say `(= (deref (. c k)) (old (deref (. c k))))` of a field that stays. `old` in `:pre`, in a `defspec` or in a
+lemma is `E-PROOF-OLD`; it is no reserved word, and elsewhere may be the name of anything.
+
 **Proof obligations.** The check produces a finite list of goals of the form
 `(goal :at <node> :hyps (â€¦) :prop p)`: preconditions of calls, the postcondition, invariants, index
 bounds, overflows, decrease of the measure.

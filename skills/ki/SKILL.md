@@ -124,6 +124,10 @@ decreases at each `recur`), and `:inv` on a loop (holds at every iteration). Ins
 and keeps it as a fact; `(use lemma a...)`, `(unfold (f a...))`, `(admit p)` (an effect: a hole you must not
 leave) are in `SPEC.md` section 6.
 
+- A function that writes through `&!` says what it did with `old`: `:post (= (deref (. c n)) (+ (old (deref (. c n))) 1))`.
+  `(old t)` is what `t` was when the function was called; it stands in `:post`, `:inv` and `assert`. Callers know only
+  what `:post` says, so name the fields that stay as well: `(= (deref (. c k)) (old (deref (. c k))))`.
+
 - `kic check prog.ki prove` prints the proof of the last definition: `(proof :obligations N :proved M :checks C
   :left-out L)`, where `left-out` counts the checks removed because they were proved.
 - `kic check prog.ki trust` lists what the program takes on trust: each `admit` and `device`, with its line. Show

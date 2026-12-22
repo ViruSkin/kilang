@@ -1,0 +1,4 @@
+; what is admitted in one arm of a match is not in force after it: the check of + stays (exit 3)
+(publish (deftype t :body (enum (a) (b))))
+(publish (defn f :in ((n u64) (e t)) :out (r u64) :eff (admit) :body (do (match e ((t.a) (admit (< n 5))) ((t.b) ())) (+ n 1))))
+(publish (defn kic-main :in () :out (code u64) :eff (admit) :body (if (= (f 18446744073709551615 t.b) 0) 1 2)))

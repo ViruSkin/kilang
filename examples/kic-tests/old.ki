@@ -1,0 +1,24 @@
+; kic-only
+; (old t) in :post, :inv and assert: what t was when the function was called. Each contract is shown (proof/old counts the checks left out): through calls,
+; an if and a match that meet, a let that ends, a loop with old in its :inv, a struct without arrays, an element of an array. Exit 42.
+(publish (deftype st :body (struct (mem (arr u64)) (n u64) (k u64))))
+(publish (defn tick :rgn (q) :in ((c (&! q st))) :out (r unit) :eff () :total true :pre (< (deref (. c n)) 100) :post (and (= (deref (. c n)) (+ (old (deref (. c n))) 1)) (= (deref (. c k)) (old (deref (. c k))))) :body (set! (. c n) (+ (deref (. c n)) 1))))
+(publish (defn add :rgn (q) :in ((c (&! q st)) (d u64)) :out (r u64) :eff () :total true :pre (and (< (deref (. c n)) 100) (< d 100)) :post (and (= r (old (deref (. c n)))) (= (deref (. c n)) (+ (old (deref (. c n))) d))) :body (let ((v (deref (. c n)))) (do (set! (. c n) (+ v d)) v))))
+(publish (defn three :rgn (q) :in ((c (&! q st))) :out (r unit) :eff () :total true :pre (< (deref (. c n)) 90) :post (= (deref (. c n)) (+ (old (deref (. c n))) 3)) :body (do (tick c) (tick c) (tick c))))
+(publish (deftype pl :body (struct (n u64) (k u64))))
+(publish (deftype t :body (enum (a) (b))))
+(publish (defn p2 :rgn (q) :in ((c (&! q st)) (b bool)) :out (r unit) :eff () :pre (< (deref (. c n)) 90) :post (and (>= (deref (. c n)) (old (deref (. c n)))) (<= (deref (. c n)) (+ (old (deref (. c n))) 2))) :body (do (if b (tick c) ()) (if b () (tick c)) ())))
+(publish (defn p3 :rgn (q) :in ((c (&! q st)) (b bool)) :out (r unit) :eff () :pre (< (deref (. c n)) 90) :post (= (deref (. c n)) (+ (old (deref (. c n))) 1)) :body (do (let ((v (deref (. c n)))) (set! (. c n) (+ v 1))) ())))
+(publish (defn p4 :rgn (q) :in ((c (&! q st)) (z u64)) :out (r unit) :eff (div) :pre (and (< (deref (. c n)) 100) (< z 1000)) :post (= (deref (. c n)) (+ (old (deref (. c n))) z)) :body (loop ((i (the u64 0))) :inv (and (<= i z) (= (deref (. c n)) (+ (old (deref (. c n))) i))) (if (>= i z) () (do (set! (. c n) (+ (deref (. c n)) 1)) (recur (+ i 1)))))))
+(publish (defn p5 :rgn (q) :in ((c (&! q pl))) :out (r unit) :eff () :pre (< (deref (. c n)) 90) :post (and (= (deref (. c n)) (+ (old (deref (. c n))) 1)) (= (deref (. c k)) (old (deref (. c k))))) :body (set! (. c n) (+ (deref (. c n)) 1))))
+(publish (defn p6 :rgn (q) :in ((a (&! q (arr u64)))) :out (r unit) :eff () :pre (and (= (len a) 4) (< (get a 1) 9)) :post (and (= (get a 1) (+ (old (get a 1)) 1)) (= (get a 0) (old (get a 0)))) :body (set-at a 1 (+ (get a 1) 1))))
+(publish (defn p7 :rgn (q) :in ((c (&! q st)) (e t)) :out (r unit) :eff () :pre (< (deref (. c n)) 90) :post (>= (deref (. c n)) (old (deref (. c n)))) :body (do (match e ((t.a) (tick c)) ((t.b) ())) ())))
+(publish (defn p8 :rgn (q) :in ((c (&! q st)) (x u64)) :out (r unit) :eff () :post (= (deref (. c n)) x) :body (set! (. c n) x)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap div (err oom)) :body
+  (region g (let ((s (new g (st (new-arr g 4 (the u64 0)) 5 7))) (p (new g (pl 1 2))) (a (new-arr g 4 (the u64 1))))
+    (do
+      (borrow! s q (do (three q) (p2 q true) (p3 q false) (p4 q 10) (p7 q t.b)))   ; 5 + 3 + 1 + 1 + 10
+      (borrow! p q (p5 q))                                                          ; 2
+      (borrow! a q (p6 q))                                                          ; a[1] = 2
+      (let ((n (deref (. s n))))
+        (do (borrow! s q (p8 q 18)) (+ (+ n (deref (. s n))) (+ (deref (. p n)) (get a 1))))))))))

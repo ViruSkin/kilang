@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-PROOF-OLD
+            :severity error
+            :line 2
+            :column 60
+            :msg "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn")))

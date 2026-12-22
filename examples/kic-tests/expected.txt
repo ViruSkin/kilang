@@ -405,3 +405,9 @@
 42	split-big
 69	total
 0	os-bounds
+3	get-neg
+3	admit-arm
+3	slice-known
+3	split-known
+42	old
+42	old-name
