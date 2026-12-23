@@ -4,4 +4,5 @@
             :severity error
             :line 10
             :column 10
+            :hint "the form at line 10, column 1 is not closed before the next one, at line 11, column 1"
             :msg "missing ) for the ( opened here")))

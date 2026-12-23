@@ -4,4 +4,4 @@
             :severity error
             :line 10
             :column 87
-            :msg "the program is too large for a limit of kic")))
+            :msg "more than 8 parameters; pass some of them as a struct by reference, or as an array")))

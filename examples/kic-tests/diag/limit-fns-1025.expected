@@ -4,4 +4,4 @@
             :severity error
             :line 1034
             :column 10
-            :msg "the program is too large for a limit of kic")))
+            :msg "more than 1024 functions in one program; the units of a store and libraries have no such limit")))

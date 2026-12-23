@@ -5,6 +5,7 @@
 21	andor
 28	let
 45	loop
+150	loop-16
 43	call
 61	arr8
 54	arr64

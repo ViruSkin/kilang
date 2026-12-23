@@ -1,0 +1,24 @@
+; kic-only
+; a loop with 16 variables: every one takes its new value from the old ones, an invariant about the last is kept,
+; and loops with many variables stand in each other
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defn turn :rgn (r) :in ((x (& r (arr u64))) (k u64)) :out (s u64) :eff (div)
+  :body
+  (loop ((n k) (a (the u64 1)) (b (the u64 2)) (c (the u64 3)) (d (the u64 4)) (e (the u64 5)) (f (the u64 6)) (g (the u64 7))
+         (h (the u64 8)) (i (the u64 9)) (j (the u64 10)) (l (the u64 11)) (m (the u64 12)) (o (the u64 13)) (p (the u64 14)) (q (the u64 0)))
+    :inv (<= q (len x))
+    (if (or (= n 0) (>= q (len x)))
+      (+% (* 1000 a) (+% (* 100 b) (+% p q)))
+      (recur (- n 1) b c d e f g h i j l m o p (+% a (get x q)) (if (= (mod n 3) 0) q (+ q 1)))))))
+(publish (defn deep :in ((k u64)) :out (s u64) :eff (div)
+  :body
+  (loop ((i (the u64 0)) (s (the u64 0)) (a (the u64 1)) (b (the u64 1)) (c (the u64 1)) (d (the u64 1)) (e (the u64 1)) (f (the u64 1)) (g (the u64 1)))
+    (if (>= i k) (+ s (+ a (+ b (+ c (+ d (+ e (+ f g)))))))
+      (let ((t (loop ((j (the u64 0)) (s2 (the u64 0)) (a2 a) (b2 b) (c2 c) (d2 d) (e2 e) (f2 f) (g2 g) (h2 i))
+                 (if (>= j 3) (+ s2 (+ a2 h2)) (recur (+ j 1) (+ s2 j) b2 c2 d2 e2 f2 g2 a2 (+ h2 1))))))
+        (recur (+ i 1) (+ s t) b c d e f g a))))))
+(publish (defn kic-main :in () :out (code u64) :eff (div heap (err oom))
+  :body (region r (let ((x (new-arr r 9 (the u64 1))))
+    ; turn: 7 steps move the values by 7 places: 1000 * 8 + 100 * 9 + p + q
+    (let ((a (turn x 7)) (b (deep 2)))
+      (mod (+ a b) 251))))))

@@ -1,0 +1,28 @@
+; lock.ki: memory that is read only until the machine is reset, on x86-64 with no operating system (boot.s, hw-call 8): a page is
+; written, locked, read; the one after it is written still. Then a byte is written where it may not be: the machine must stop with
+; the fault 14 there. Which address: 0 that page, 1 the code of this program, 2 the code of boot.s, 3 the root of its tables, 4 the
+; same page through a table of the program's own at 2^40 (test.sh puts the number in place of WHICH).
+(publish (extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev)))
+(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (io div)
+  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (os-put (cast u64 (get s i))) (recur (+ i 1)))))))
+(publish (defn at :doc "Where memory is for the program: all of it from 2^39 on." :in ((a u64)) :out (v u64) :eff () :total true :body (+% 549755813888 a)))
+(publish (defn pk :in ((a u64)) :out (r u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))
+(publish (defn po :in ((a u64) (v u64)) :out (r unit) :eff (dev) :body (device d (u u64 a) (mmio-store u v))))
+(publish (defn info :doc "Number i of what boot.s tells of the machine." :in ((i u64)) :out (v u64) :eff (dev) :body (pk (+ 1107300352 (* 8 i)))))
+(publish (defn free :doc "Where 64 KiB of free memory are, below 4 GiB, on a whole 4 KiB." :in () :out (a u64) :eff (dev div)
+  :body (let ((n (info 3)) (s (info 4))) (loop ((o (the u64 0))) (if (>= o n) 0 (let ((d (+ 1107304448 o)))
+    (let ((ty (pk d)) (a (pk (+ d 8))) (c (pk (+ d 24))))
+      (if (and (= (bit-and ty 4294967295) 7) (>= a 1048576) (< a 4294967296) (>= c 16)) a (recur (+ o s))))))))))
+(publish (defn main :in () :out (code u64) :eff (dev div io)
+  :body (let ((m (free)) (which (the u64 WHICH)))
+    (do
+      ; a table of the program's own: the first 4 GiB at 2^40, by pages of 1 GiB, in the third page
+      (loop ((i (the u64 0))) (if (>= i 512) () (do (po (at (+ (+ m 8192) (* 8 i))) (if (< i 4) (+ (* i 1073741824) 131) 0)) (recur (+ i 1)))))
+      (po (at (+ (info 12) 16)) (+ m 8195))
+      (po (at m) 7)
+      (let ((r (hw-call 8 m 4096)) (bad (hw-call 8 (+ m 1) 4096)))
+        (do (po (at (+ m 4096)) 9) (po (+ 1099511627776 (+ m 4096)) (+ 1 (pk (at (+ m 4096)))))
+          (if (and (= r 0) (= bad 18446744073709551594) (= (pk (at m)) 7) (= (pk (at (+ m 4096))) 10) (= (pk (+ 1099511627776 m)) 7)) (say "locked\n") (say "not locked\n"))
+          (po (if (= which 0) (at m) (if (= which 1) 4194304 (if (= which 2) (at (- (info 12) 20480)) (if (= which 3) (at (+ (info 12) 8)) (+ 1099511627776 m))))) 0)
+          (say "written\n") 1))))))

@@ -4,4 +4,5 @@
             :severity error
             :line 10
             :column 61
+            :hint "the form at line 10, column 1 ends at line 10, column 60: a ) before there may be one too many"
             :msg "unbalanced )")))

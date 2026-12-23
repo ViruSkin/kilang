@@ -160,7 +160,9 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   RISC-V, with the registers of x86-64 at the places `boot.s` says (a system call stops with cause 8 and has the number
   RISC-V gives it, a page fault 12, 13 or 15, an interrupt 2^63 + 7), and 4 levels of tables of which the program makes
   the lower 3. `(extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev))` is for the rest: ports, a random
-  number, the end of a hart's slice, a restart (`hw_call` in `boot.s`). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
+  number, the end of a hart's slice, a restart, memory that is read only until
+  the machine is reset (`hw_call` in `boot.s`; the last is 8: also the code of the program is then read and run only, and
+  nothing else runs in ring 0; `examples/x86/lock.ki`). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
   `sh examples/x86/test.sh`.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
@@ -241,12 +243,13 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | emitted code | 4 MiB |
 | loops per pass | 1600 |
 | parameters of a function | 8 |
+| variables of a loop | 16 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 | worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 
-Past a limit it reports `E-LIMIT` "the program is too large for a limit of kic". Built from units (above), the
+Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 8 parameters; pass some of them as a struct by reference, or as an array"). Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
 the emitted code stays within 4 MiB, and a program within 8192 functions.
 
@@ -259,6 +262,8 @@ Both refuse the same programs with the same code, except:
   lemmas, names before types in conditions.
 - **Arrays of borrows of arrays** whose elements are not `u8` or `u64` (`(arr (& r (arr u32)))`): Rust accepts,
   `kic` has no representation for them. Arrays of arrays in code are refused by `kic` (`E-TYPE`).
+- **`:hint`** in a report, a string: where a parenthesis is likely missing or one too many. It is found by the indentation of the lines, in
+  the form of the top that is wrong; `:line` and `:column` stay where Rust says them.
 - **Warnings** (`W-…`) are given by `kic check` only, not by a build.
 - **Store operations** are not `kic`'s: `kis` (docs/kis.md) does them; `kic` reports `E-OP-UNKNOWN`.
 - **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor; `kic`'s works

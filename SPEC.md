@@ -258,7 +258,7 @@ compiled before (`with LIB`) may be defined anew.
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
-- `kic` builds a struct by value from at most 8 fields, and a `loop` has at most 8 variables (else `E-LIMIT`).
+- `kic` builds a struct by value from at most 8 fields, a function has at most 8 parameters, and a `loop` at most 16 variables (else `E-LIMIT`, which says what to do).
 - A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
@@ -980,6 +980,7 @@ The output of a check is a list of `diag`. The format is the same for all errors
 
 - `:fixes` are ready edit operations; the agent can apply any of them as is. The fixes are ordered from those that keep the contract to those that change it.
 - **Intended, not implemented yet:** for an unproved proof obligation, the implementation answers with the warning `W-PROOF-UNPROVED` with the fields `:kind`, `:goal`, `:known` (section 6), without `:fixes`, `:missing` and `:counterexample`.
+- `:hint` is a string: with an error of parentheses, or a list with too few or too many parts, the place where a `)` is likely missing or one too many, by the indentation of the lines (`kic` only).
 - `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
 - The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-IMPORT-*` (modules of a file), `E-STORE-*` (store conflicts).
 - Errors do not cascade: a node with an error gets a hole type, and the rest is checked further.

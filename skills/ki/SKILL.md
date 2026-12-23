@@ -17,6 +17,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
 2. `kic check prog.ki` prints nothing and exits with 0 when every definition checks with no warning. Otherwise it
    prints `(rejected :diags ((diag :code E-... :line L :column C :msg ...)))` or `(report ...)` for warnings.
    Fix the first error and check again, since later errors may follow from it.
+   For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
 4. `kic x86_64 prog.ki out` (or `arm64`, `riscv64`) writes an executable. No other tool is needed.
 5. Where you are unsure what a name or a node is, `kic check prog.ki LINE COL` prints what is in scope there and
@@ -65,7 +66,7 @@ declare effects the code does not have. If you cannot meet a contract, say which
 
 - **Fixed shape.** `(defn NAME :rgn (r...) :gen ((a val)...) :in ((x T)...) :out (r T) :eff (...) :pre p :post q :dec (m) :body e)`:
   the fields in this order, the optional ones left out. `:in ()` and `:eff ()` are written even when empty.
-  At most 8 parameters. A bare `(defn ...)` without `publish` is "unknown operation defn".
+  At most 8 parameters, and 16 variables in a `loop`. A bare `(defn ...)` without `publish` is "unknown operation defn".
 - **No forward references.** A function is defined before every call to it; there is no mutual recursion.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`

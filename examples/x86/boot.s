@@ -28,7 +28,8 @@
         .set WOKEN, 112         # an interrupt came while hart 0 waited
         .set TSS, 256
         .globl base
-base:   .ascii "MZ"
+base:                           # (from this file by first: objcopy leaves a reference to a global name as it is)
+first:  .ascii "MZ"
         .org 0x3c
         .long 0x80
         .long again - base      # 0x40: where a running system starts this one (hw-call 7)
@@ -220,6 +221,22 @@ go:     cli                     # r15: what the addresses of this code are more 
         inc ecx
         cmp ecx, 512
         jb 4b
+        lea rdx, pdptx[rip]
+        mov eax, 0x83
+        xor ecx, ecx
+4:      mov [rdx+rcx*8], rax
+        add rax, 0x40000000
+        inc ecx
+        cmp ecx, 512
+        jb 4b
+        lea r8, pmlx[rip]
+        lea rax, [rsi+3]
+        sub rax, r15
+        mov [r8], rax
+        lea rax, [rdx+3]
+        sub rax, r15
+        mov [r8+8], rax
+        lea rdx, pdpt1[rip]
         # the first 4 GiB by pages of 2 MiB, what lies above the memory there (the registers of devices) not cached
         lea r9, memmap[rip]
         mov r10, mapsize[rip]
@@ -928,7 +945,8 @@ hw_hart:                        # rdi: the hart: why it stopped (then it is idle
         pop rdx
         jmp back
 hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of port rsi, 1 rdx to it, 2 the slice of hart rsi ends at rdx (0: now),
-        push rcx                # 3 a random number (0: none), 4 start the machine again, 5 the APIC of hart rsi, 6 the time now in counts of the processor, 7 start the system in the rdx bytes at rsi
+        push rcx                # 3 a random number (0: none), 4 start the machine again, 5 the APIC of hart rsi, 6 the time now in counts of the processor, 7 start the system in the rdx bytes at rsi,
+                        # 8 the rdx bytes of memory at rsi (whole pages) are read only until the machine is reset (see lock)
         push rdx
         mov ecx, edi
         test ecx, ecx
@@ -947,9 +965,17 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
         jz 16f
         dec ecx
         jz 17f
+        dec ecx
+        jz 18f
         mov rax, -38
         jmp 9f
-17:     movabs rax, PHYS        # 7: start the image of rdx bytes at the address rsi in its place
+18:     call lock
+        jmp 9f
+17:     lea rax, pmlx[rip]      # 7: start the image of rdx bytes at the address rsi in its place; it lies in memory that does not run here
+        shl rax, 25
+        shr rax, 25
+        mov cr3, rax
+        movabs rax, PHYS
         mov ecx, [rax+rsi+0x40]
         add rcx, rsi
         add rax, rcx
@@ -993,6 +1019,208 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
 9:      pop rdx
         pop rcx
         jmp back
+
+# The rdx bytes at the address rsi of memory (whole pages) are read only from now on, and do not run; no call takes that back. The first
+# time also this code and its tables, and the code of the program (0x400000 to 0x800000): read and run only; all other memory
+# does not run in ring 0. The third entry of the root, which a program may have made (pages of 1 GiB of the same memory, at 2^40), is
+# kept the same. The tables are changed through others (pmlx) that are used for nothing else but the start of another system. It keeps a
+# stray write of the program from its code and its files; the tables of its user programs are its own to make. rax: 0, -22 or -12
+lock:   mov rax, rsi
+        or rax, rdx
+        test eax, 0xfff
+        mov rax, -22
+        jnz 9f
+        push rdi
+        push rsi
+        push rdx
+        push rbx
+        push r8
+        push r9
+        push r10
+        push r11
+        push r12
+        push r13
+        mov r12, cr3
+        lea rax, pmlx[rip]
+        shl rax, 25
+        shr rax, 25
+        mov cr3, rax
+        mov r13, rsi            # what was asked for
+        lea rbx, [rsi+rdx]
+        movabs r9, 0x7ffffffffffffffd   # neither written nor run ...
+        cmp byte ptr locked[rip], 0
+        jne 5f
+        mov byte ptr locked[rip], 1
+        # nothing runs ...
+        lea rdi, pdpt1[rip+32]
+        mov ecx, 508
+        call noexec
+        lea rdi, pdlow[rip]
+        mov ecx, 2048
+        call noexec
+        lea rdi, pd[rip+(VLO+0x400000)/0x40000]
+        mov ecx, 1024 - (VLO + 0x400000) / 0x200000
+        call noexec
+        # ... but the program and this code, which are not written
+        and qword ptr pd[rip+VLO/0x40000], -3
+        and qword ptr pd[rip+VLO/0x40000+8], -3
+        lea rdi, first[rip]
+        shl rdi, 25
+        shr rdi, 25
+        lea rsi, tables[rip]
+        shl rsi, 25
+        shr rsi, 25
+        xor r8d, r8d
+        call prot
+        jc 8f
+        mov rdi, rsi
+        lea rsi, lock_end[rip]
+        shl rsi, 25
+        shr rsi, 25
+        mov r8d, 1
+        shl r8, 63              # ... but these do not run
+        call prot
+        jc 8f
+        mov rdi, block[rip]
+        add rdi, VLO
+        lea rsi, [rdi+0x400000]
+        call prot
+        jc 8f
+5:      mov r8d, 1
+        shl r8, 63
+        mov rdi, r13
+        mov rsi, rbx
+        call prot
+        jc 8f
+        xor r13d, r13d
+        jmp 6f
+8:      mov r13, -12
+6:      mov rdi, pml4[rip+16]   # what the program made of the same memory at 2^40
+        test dil, 1
+        jz 7f
+        call tab
+        lea rsi, pdpt1[rip]
+        xor ecx, ecx
+1:      mov rax, [rdi+rcx*8]
+        test al, 1
+        jz 2f
+        test al, 0x80
+        jz 2f
+        shl rax, 12
+        shr rax, 42
+        cmp rax, 512
+        jae 2f
+        mov rax, [rsi+rax*8]
+        mov [rdi+rcx*8], rax
+2:      inc ecx
+        cmp ecx, 512
+        jb 1b
+7:      mov cr3, r12
+        mov rax, r13
+        pop r13
+        pop r12
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rbx
+        pop rdx
+        pop rsi
+        pop rdi
+9:      ret
+noexec: bts qword ptr [rdi], 63 # ecx entries at rdi
+        add rdi, 8
+        dec ecx
+        jnz noexec
+        ret
+tab:    shr rdi, 12             # the table that the entry rdi names
+        shl rdi, 24
+        shr rdi, 12
+        movabs rax, PHYS
+        add rdi, rax
+        ret
+# The pages from rdi to rsi: & r9, | r8. Carry: no more pages for tables. Keeps rsi, r8, r9, rbx
+prot:   cmp rdi, rsi
+        jae 9f
+        mov rax, rdi
+        shr rax, 30
+        cmp rax, 512
+        jae 9f
+        lea rdx, pdpt1[rip]
+        lea rdx, [rdx+rax*8]
+        mov ecx, 21
+        call split
+        jc 8f
+        mov rax, rdi
+        shr rax, 21
+        and eax, 511
+        lea rdx, [rdx+rax*8]
+        test edi, 0x1fffff
+        jnz 2f
+        lea rax, [rdi+0x200000]
+        cmp rax, rsi
+        ja 2f
+        test byte ptr [rdx], 0x80
+        jz 2f
+        mov ecx, 0x200000
+        jmp 3f
+2:      mov ecx, 12
+        call split
+        jc 8f
+        mov rax, rdi
+        shr rax, 12
+        and eax, 511
+        lea rdx, [rdx+rax*8]
+        mov ecx, 0x1000
+3:      mov rax, [rdx]
+        and rax, r9
+        or rax, r8
+        mov [rdx], rax
+        add rdi, rcx
+        jmp prot
+9:      clc
+8:      ret
+# rdx: an entry; if it is a large page, a table of pages of 2^cl takes its place; rdx: that table
+split:  mov rax, [rdx]
+        test al, 0x80
+        jz 3f
+        mov r10d, spares[rip]
+        cmp r10d, 16
+        stc
+        je 4f
+        inc dword ptr spares[rip]
+        shl r10d, 12
+        lea r11, spare[rip]
+        add r10, r11
+        cmp cl, 12
+        jne 1f
+        and eax, ~0x80
+        # (the upper half of rax: taken again, a 32 bit operation clears it)
+        mov r11, [rdx]
+        shr r11, 32
+        shl r11, 32
+        or rax, r11
+1:      push rdi
+        mov edi, 1
+        shl rdi, cl
+        xor r11d, r11d
+2:      mov [r10+r11*8], rax
+        add rax, rdi
+        inc r11d
+        cmp r11d, 512
+        jb 2b
+        pop rdi
+        shl r10, 25
+        shr r10, 25
+        lea rax, [r10+3]
+        mov [rdx], rax
+3:      push rdi
+        mov rdi, rax
+        call tab
+        mov rdx, rdi
+        pop rdi
+        clc
+4:      ret
 
 # Run the program whose registers are at rcx on this processor (rbx: its numbers). The elements, laid out as on RISC-V, so that a
 # kernel for both sees the call of a program alike: 2 rsp, 4 the base of fs, 8 rbx, 9 rbp, 10 to 15 rdi rsi rdx r10 r8 r9 (the
@@ -1415,8 +1643,22 @@ cpuinit:
         # syscall
         mov ecx, 0xc0000080
         rdmsr
-        or eax, 1
+        or eax, 0x801           # and pages that do not run
         wrmsr
+        mov eax, 7              # what is for ring 3 does not run in ring 0, nor is it read or written there (SMEP, SMAP), if there are these
+        xor ecx, ecx
+        push rbx
+        cpuid
+        mov ecx, ebx
+        pop rbx
+        mov rax, cr4
+        test ecx, 0x80
+        jz 2f
+        or eax, 0x100000
+2:      test ecx, 0x100000
+        jz 2f
+        or eax, 0x200000
+2:      mov cr4, rax
         mov ecx, 0xc0000081
         xor eax, eax
         mov edx, 0x00100008
@@ -1576,7 +1818,7 @@ t_base: .long 0
         mov cr3, eax
         mov ecx, 0xc0000080
         rdmsr
-        or eax, 0x100
+        or eax, 0x900
         wrmsr
         mov eax, cr0
         or eax, 0x80000000
@@ -1639,24 +1881,10 @@ i_img:  .quad 0                 # 128: where this image lies, if a running syste
 i_imgn: .quad 0                 # 136
 i_low:  .quad 0                 # 144: 3 pages below 1 MiB for the start of the other processors
         .quad 0
-gop:    .quad 0
 gopid:  .long 0x9042a9de
         .word 0x23dc, 0x4a38
         .byte 0x96, 0xfb, 0x7a, 0xde, 0xd0, 0x80, 0x51, 0x6a
-scr:    .quad 0
-scrx:   .long 0
-scry:   .long 0
 font:   .include "font.s"
-        .balign 8
-trap:   .quad 0
-tmul:   .quad 0
-low:    .quad 0
-ncpu:   .long 1, 0
-block:  .quad 0
-mapsize: .quad 0
-mapkey: .quad 0
-dsize:  .quad 0
-dver:   .quad 0
         .balign 16
 # the numbers of the calls of Linux on x86-64 as RISC-V has them
 calls:  .set i, 0
@@ -1672,16 +1900,39 @@ calls:  .set i, 0
         .endr
         .balign 64
 fpinit: .fill 1024, 1, 0
-fpa:    .fill 512 * 1024, 1, 0
+# What lock makes read only ends with the tables; the page of base is its first
         .balign 4096
-pcs:    .fill 8 * 0x4000, 1, 0
+tables:
 pdlow:  .fill 16384, 1, 0
 pml4:   .fill 4096, 1, 0
 pmlt:   .fill 4096, 1, 0
 pdpt0:  .fill 4096, 1, 0
 pdpt1:  .fill 4096, 1, 0
 pd:     .fill 8192, 1, 0
+pmlx:   .fill 4096, 1, 0
+pdptx:  .fill 4096, 1, 0
 idt:    .fill 4096, 1, 0
+spare:  .fill 16 * 4096, 1, 0   # for lock
+spares: .long 0
+locked: .long 0
+        .balign 4096
+lock_end:
+pcs:    .fill 8 * 0x4000, 1, 0
+fpa:    .fill 512 * 1024, 1, 0
+gop:    .quad 0
+scr:    .quad 0
+scrx:   .long 0
+scry:   .long 0
+        .balign 8
+trap:   .quad 0
+tmul:   .quad 0
+low:    .quad 0
+ncpu:   .long 1, 0
+block:  .quad 0
+mapsize: .quad 0
+mapkey: .quad 0
+dsize:  .quad 0
+dver:   .quad 0
 memmap: .fill 0x8000, 1, 0
         .fill 16384, 1, 0
 stk_end:
