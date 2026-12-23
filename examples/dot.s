@@ -105,7 +105,56 @@
     mov edi, 3
     mov eax, 231
     syscall
-1:  mov r10, r8
+1:
+    mov eax, dword ptr [0x7ffffc]
+    test eax, eax
+    jnz 52f
+    mov r9, rcx
+    mov r11, rdx
+    mov r10d, 1
+    mov eax, 1
+    cpuid
+    and ecx, 0x18000000
+    cmp ecx, 0x18000000
+    jne 51f
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne 51f
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    test ebx, 0x20
+    jz 51f
+    mov r10d, 2
+51: mov dword ptr [0x7ffffc], r10d
+    mov eax, r10d
+    mov rcx, r9
+    mov rdx, r11
+52: cmp eax, 2
+    jne 50f
+    mov r10, r8
+    and r10, -32
+    vpxor xmm3, xmm3, xmm3
+    xor r9d, r9d
+53: cmp r9, r10
+    jae 54f
+    vpmovsxbw ymm0, xmmword ptr [rsi+r9]
+    vpmovsxbw ymm1, xmmword ptr [rdi+r9]
+    vpmaddwd ymm0, ymm0, ymm1
+    vpmovsxbw ymm1, xmmword ptr [rsi+r9+16]
+    vpmovsxbw ymm2, xmmword ptr [rdi+r9+16]
+    vpmaddwd ymm1, ymm1, ymm2
+    vpaddd ymm3, ymm3, ymm0
+    vpaddd ymm3, ymm3, ymm1
+    add r9, 32
+    jmp 53b
+54: vextracti128 xmm1, ymm3, 1
+    vpaddd xmm3, xmm3, xmm1
+    vzeroupper
+    jmp 3f
+50: mov r10, r8
     and r10, -16
     pxor xmm3, xmm3
     xor r9d, r9d
@@ -332,7 +381,66 @@
     lea r12, [r12+r11+8]
     lea rdx, [rdx+rcx*4+8]
     lea r10, [r10+r9*4+8]
-    xorps xmm7, xmm7
+    mov eax, dword ptr [0x7ffffc]
+    test eax, eax
+    jnz 52f
+    mov r9, rcx
+    mov r11, rdx
+    mov r8d, 1
+    mov eax, 1
+    cpuid
+    and ecx, 0x18000000
+    cmp ecx, 0x18000000
+    jne 51f
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne 51f
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    test ebx, 0x20
+    jz 51f
+    mov r8d, 2
+51: mov dword ptr [0x7ffffc], r8d
+    mov eax, r8d
+    mov rcx, r9
+    mov rdx, r11
+52: cmp eax, 2
+    jne 50f
+    vxorps xmm7, xmm7, xmm7
+    test rsi, rsi
+    jz 54f
+53:
+    vpmovsxbw ymm0, xmmword ptr [rdi]
+    vpmovsxbw ymm1, xmmword ptr [r12]
+    vpmaddwd ymm0, ymm0, ymm1
+    vpmovsxbw ymm1, xmmword ptr [rdi+16]
+    vpmovsxbw ymm2, xmmword ptr [r12+16]
+    vpmaddwd ymm1, ymm1, ymm2
+    vpaddd ymm0, ymm0, ymm1
+    vextracti128 xmm1, ymm0, 1
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0x4e
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0xb1
+    vpaddd xmm0, xmm0, xmm1
+    vmovss xmm5, dword ptr [rdx]
+    vmulss xmm5, xmm5, dword ptr [r10]
+    vcvtdq2ps xmm0, xmm0
+    vmulss xmm0, xmm0, xmm5
+    vaddss xmm7, xmm7, xmm0
+    add rdi, 32
+    add r12, 32
+    add rdx, 4
+    add r10, 4
+    dec rsi
+    jnz 53b
+54: vmovd eax, xmm7
+    vzeroupper
+    jmp 59f
+50: xorps xmm7, xmm7
 2:  test rsi, rsi
     jz 3f
     pxor xmm3, xmm3
@@ -385,6 +493,7 @@
     dec rsi
     jmp 2b
 3:  movd eax, xmm7
+59:
 ## a_q4.s
 .text
     mov x4, x0
@@ -599,7 +708,77 @@
     lea r12, [r12+r11+8]
     lea rdx, [rdx+rcx*4+8]
     lea r10, [r10+r9*4+8]
-    xorps xmm7, xmm7
+    mov eax, dword ptr [0x7ffffc]
+    test eax, eax
+    jnz 52f
+    mov r9, rcx
+    mov r11, rdx
+    mov r8d, 1
+    mov eax, 1
+    cpuid
+    and ecx, 0x18000000
+    cmp ecx, 0x18000000
+    jne 51f
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne 51f
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    test ebx, 0x20
+    jz 51f
+    mov r8d, 2
+51: mov dword ptr [0x7ffffc], r8d
+    mov eax, r8d
+    mov rcx, r9
+    mov rdx, r11
+52: cmp eax, 2
+    jne 50f
+    vxorps xmm7, xmm7, xmm7
+    mov eax, 0x0f0f0f0f
+    vmovd xmm8, eax
+    vpbroadcastd ymm8, xmm8
+    mov eax, 0x00010001
+    vmovd xmm10, eax
+    vpbroadcastd ymm10, xmm10
+    mov eax, 0x08080808
+    vmovd xmm9, eax
+    vpbroadcastd ymm9, xmm9
+    test rsi, rsi
+    jz 54f
+53:
+    vmovdqu xmm0, xmmword ptr [rdi]
+    vpsrlw xmm1, xmm0, 4
+    vinserti128 ymm0, ymm0, xmm1, 1
+    vpand ymm0, ymm0, ymm8
+    vmovdqu ymm1, ymmword ptr [r12]
+    vpmaddubsw ymm0, ymm0, ymm1
+    vpmaddubsw ymm1, ymm9, ymm1
+    vpsubw ymm0, ymm0, ymm1
+    vpmaddwd ymm0, ymm0, ymm10
+    vextracti128 xmm1, ymm0, 1
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0x4e
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0xb1
+    vpaddd xmm0, xmm0, xmm1
+    vmovss xmm5, dword ptr [rdx]
+    vmulss xmm5, xmm5, dword ptr [r10]
+    vcvtdq2ps xmm0, xmm0
+    vmulss xmm0, xmm0, xmm5
+    vaddss xmm7, xmm7, xmm0
+    add rdi, 16
+    add r12, 32
+    add rdx, 4
+    add r10, 4
+    dec rsi
+    jnz 53b
+54: vmovd eax, xmm7
+    vzeroupper
+    jmp 59f
+50: xorps xmm7, xmm7
     mov eax, 0x0f0f0f0f
     movd xmm8, eax
     pshufd xmm8, xmm8, 0
@@ -664,6 +843,7 @@
     dec rsi
     jmp 2b
 3:  movd eax, xmm7
+59:
 ## a_gg.s
 .text
     mov x4, x0
@@ -966,7 +1146,145 @@
 1:  lea rdi, [rdi+rbx+8]
     lea r12, [r12+r11+8]
     lea r10, [r10+r9*4+8]
-    xorps xmm7, xmm7
+    mov eax, dword ptr [0x7ffffc]
+    test eax, eax
+    jnz 52f
+    mov r9, rcx
+    mov r11, rdx
+    mov r8d, 1
+    mov eax, 1
+    cpuid
+    and ecx, 0x18000000
+    cmp ecx, 0x18000000
+    jne 51f
+    xor ecx, ecx
+    xgetbv
+    and eax, 6
+    cmp eax, 6
+    jne 51f
+    mov eax, 7
+    xor ecx, ecx
+    cpuid
+    test ebx, 0x20
+    jz 51f
+    mov r8d, 2
+51: mov dword ptr [0x7ffffc], r8d
+    mov eax, r8d
+    mov rcx, r9
+    mov rdx, r11
+52: cmp eax, 2
+    jne 50f
+    vxorps xmm7, xmm7, xmm7
+    mov eax, 0x0f0f0f0f
+    vmovd xmm8, eax
+    vpbroadcastd ymm8, xmm8
+    mov eax, 0x00010001
+    vmovd xmm10, eax
+    vpbroadcastd ymm10, xmm10
+    vpbroadcastb ymm9, xmm9
+    vpcmpeqb ymm11, ymm11, ymm11
+    vpabsb ymm11, ymm11
+    test rsi, rsi
+    jz 54f
+    cmp edx, 8
+    je 55f
+    cmp edx, 3
+    je 56f
+53:
+    vmovdqu xmm0, xmmword ptr [rdi+2]
+    vpsrlw xmm1, xmm0, 4
+    vinserti128 ymm0, ymm0, xmm1, 1
+    vpand ymm0, ymm0, ymm8
+    vmovdqu ymm1, ymmword ptr [r12]
+    vpmaddubsw ymm0, ymm0, ymm1
+    vpmaddubsw ymm1, ymm9, ymm1
+    vpsubw ymm0, ymm0, ymm1
+    vpmaddwd ymm0, ymm0, ymm10
+    vextracti128 xmm1, ymm0, 1
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0x4e
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0xb1
+    vpaddd xmm0, xmm0, xmm1
+    vmovd xmm5, dword ptr [rdi]
+    vcvtph2ps xmm5, xmm5
+    vmulss xmm5, xmm5, dword ptr [r10]
+    vcvtdq2ps xmm0, xmm0
+    vmulss xmm0, xmm0, xmm5
+    vaddss xmm7, xmm7, xmm0
+    add rdi, rcx
+    add r12, 32
+    add r10, 4
+    dec rsi
+    jnz 53b
+    jmp 54f
+55:
+    vpmovsxbw ymm0, xmmword ptr [rdi+2]
+    vpmovsxbw ymm1, xmmword ptr [r12]
+    vpmaddwd ymm0, ymm0, ymm1
+    vpmovsxbw ymm1, xmmword ptr [rdi+18]
+    vpmovsxbw ymm2, xmmword ptr [r12+16]
+    vpmaddwd ymm1, ymm1, ymm2
+    vpaddd ymm0, ymm0, ymm1
+    vextracti128 xmm1, ymm0, 1
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0x4e
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0xb1
+    vpaddd xmm0, xmm0, xmm1
+    vmovd xmm5, dword ptr [rdi]
+    vcvtph2ps xmm5, xmm5
+    vmulss xmm5, xmm5, dword ptr [r10]
+    vcvtdq2ps xmm0, xmm0
+    vmulss xmm0, xmm0, xmm5
+    vaddss xmm7, xmm7, xmm0
+    add rdi, rcx
+    add r12, 32
+    add r10, 4
+    dec rsi
+    jnz 55b
+    jmp 54f
+56:
+    vmovdqu xmm0, xmmword ptr [rdi+4]
+    vpsrlw xmm1, xmm0, 4
+    vinserti128 ymm0, ymm0, xmm1, 1
+    vpand ymm0, ymm0, ymm8
+    vmovdqu ymm1, ymmword ptr [r12]
+    vpmaddubsw ymm0, ymm0, ymm1
+    vpmaddubsw ymm3, ymm11, ymm1
+    vpmaddwd ymm3, ymm3, ymm10
+    vpmaddwd ymm0, ymm0, ymm10
+    vextracti128 xmm1, ymm0, 1
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0x4e
+    vpaddd xmm0, xmm0, xmm1
+    vpshufd xmm1, xmm0, 0xb1
+    vpaddd xmm0, xmm0, xmm1
+    vextracti128 xmm1, ymm3, 1
+    vpaddd xmm3, xmm3, xmm1
+    vpshufd xmm1, xmm3, 0x4e
+    vpaddd xmm3, xmm3, xmm1
+    vpshufd xmm1, xmm3, 0xb1
+    vpaddd xmm3, xmm3, xmm1
+    vmovd xmm5, dword ptr [rdi]
+    vcvtph2ps xmm5, xmm5
+    vcvtdq2ps xmm0, xmm0
+    vcvtdq2ps xmm3, xmm3
+    vmulss xmm0, xmm0, xmm5
+    vmovshdup xmm6, xmm5
+    vmulss xmm3, xmm6, xmm3
+    vaddss xmm0, xmm0, xmm3
+    vmulss xmm0, xmm0, dword ptr [r10]
+    vaddss xmm7, xmm7, xmm0
+    add rdi, rcx
+    add r12, 32
+    add r10, 4
+    dec rsi
+    jnz 56b
+54: vmovd eax, xmm7
+    vzeroupper
+    jmp 59f
+50: xorps xmm7, xmm7
     mov eax, 0x0f0f0f0f
     movd xmm8, eax
     pshufd xmm8, xmm8, 0
@@ -1080,3 +1398,4 @@
     addss xmm7, xmm3
     jmp 0b
 3:  movd eax, xmm7
+59:

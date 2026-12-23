@@ -154,6 +154,14 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   words then), and the program sets the hart's timer (`mtimecmp` at 0x2004000 + 8·h) if it wants it taken back: the
   hart puts it off when it stops. `examples/virt/harts-riscv64.ki` runs a user program on hart 0, then on harts 1 to 3
   at once (qemu -smp 4).
+- **x86-64 with no operating system:** `kic1 x86_64-efi prog.ki out` makes the same program as `x86_64` but may use `hw-*`:
+  they, and the few calls of Linux the program needs, are answered by `examples/x86/boot.s`, which `examples/x86/build.sh`
+  puts around it as a UEFI application (from a disk, a stick or the network). `hw-user`, `hw-start` and `hw-hart` work as on
+  RISC-V, with the registers of x86-64 at the places `boot.s` says (a system call stops with cause 8 and has the number
+  RISC-V gives it, a page fault 12, 13 or 15, an interrupt 2^63 + 7), and 4 levels of tables of which the program makes
+  the lower 3. `(extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev))` is for the rest: ports, a random
+  number, the end of a hart's slice, a restart (`hw_call` in `boot.s`). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
+  `sh examples/x86/test.sh`.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
   (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds

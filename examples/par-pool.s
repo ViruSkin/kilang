@@ -1,5 +1,7 @@
 # The code that kic emits for (par a b) (par-go, par-end, par-wait in kic.ki), for the three targets.
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,-c,-relax, and GNU as for x86-64;
+# On x86-64 the state of a worker is 0 done, 1 to run, 2 done and the worker sleeps, 3 to run and who waits for it sleeps: each
+# looks for 100000 ticks of the counter of the processor (some 30 us) before it sleeps, and is woken only if it does.
 # J1 and JW are the jumps kic fills in (J1: over the worker's code to b; JW: back to WL, the worker's wait);
 # on RISC-V the addi after AD gets the distance from AD to E. Each part is a file of its own: split at the lines ##.
 ## a64_p.s
@@ -384,18 +386,33 @@ P:
     lea rax, [rip+E]
     mov [rdi], rax
     add rdi, 16
-    mov dword ptr [rdi], 1
+    mov eax, 1
+    xchg [rdi], eax
+    cmp eax, 2
+    jne 7f
     mov esi, 1
     mov edx, 1
     mov eax, 202
     syscall
-    sub rsp, 16
+7:  sub rsp, 16
     mov [rsp], r12
 J1: .skip 9
 WL: lea rdi, [r12+0xfffff0]
+    rdtsc
+    mov r9d, eax
 1:  mov edx, [rdi]
-    cmp edx, 1
-    je 2f
+    test edx, 1
+    jnz 2f
+    pause
+    rdtsc
+    sub eax, r9d
+    cmp eax, 100000
+    jb 1b
+    xor eax, eax
+    mov edx, 2
+    lock cmpxchg [rdi], edx
+    test eax, 1
+    jnz 2f
     xor esi, esi
     xor r10d, r10d
     mov eax, 202
@@ -414,12 +431,15 @@ E:
     lea r12, [rbp-0xfffbe0]
     mov rbx, [rbp+1032]
     lea rdi, [rbp+1040]
-    mov dword ptr [rdi], 0
+    xor eax, eax
+    xchg [rdi], eax
+    cmp eax, 3
+    jne 2f
     mov esi, 1
     mov edx, 1
     mov eax, 202
     syscall
-    test rbx, rbx
+2:  test rbx, rbx
     jz 1f
 JW: .skip 5
 1:  xor edi, edi
@@ -433,19 +453,38 @@ JW: .skip 5
     mov rbx, [r12+0xffffe8]
     lea rdi, [r12+0xfffff0]
     test rbx, rbx
-    jnz 1f
+    jnz 5f
     lea rdi, [r12+0xfffff4]
 1:  mov edx, [rdi]
     test edx, edx
-    jz 2f
+    jz 3f
     xor esi, esi
     xor r10d, r10d
     mov eax, 202
     syscall
     jmp 1b
-2:  test rbx, rbx
-    jz 3f
-    mov dword ptr [rbx], 0
+5:  rdtsc
+    mov r9d, eax
+1:  mov edx, [rdi]
+    test edx, 1
+    jz 2f
+    pause
+    rdtsc
+    sub eax, r9d
+    cmp eax, 100000
+    jb 1b
+    mov eax, 1
+    mov edx, 3
+    lock cmpxchg [rdi], edx
+    test eax, 1
+    jz 2f
+    mov edx, 3
+    xor esi, esi
+    xor r10d, r10d
+    mov eax, 202
+    syscall
+    jmp 1b
+2:  mov dword ptr [rbx], 0
     jmp 4f
 3:  mov rdi, r12
     mov esi, 0x41000000

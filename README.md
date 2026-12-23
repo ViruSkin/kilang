@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.19.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.20.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.19.0/ki-0.19.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.19.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.19.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.20.0/ki-0.20.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.20.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.20.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -99,7 +99,8 @@ the model (`sh examples/llm-serve-test.sh`), are written with them.
 `arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`
 such a program can run code in user mode with its own page table and get back each trap (`hw-user`), and lock
 memory until reset (`hw-pmp`), and give user code to its other harts (`hw-start`, `hw-hart`): enough for a kernel
-that runs programs as processes on several cores. A library is compiled once
+that runs programs as processes on several cores. `x86_64-efi` does the same for a real x86-64 machine or qemu: a
+UEFI application with user mode, a timer and up to 8 processors (`examples/x86/`). A library is compiled once
 (`kic TARGET LIB OUT lib`) and programs against it (`kic TARGET SOURCE OUT with LIB`), and a library can be put
 on a library, one definition at a time (docs/kic.md).
 
@@ -222,7 +223,7 @@ sh conformance/cli.sh target/debug/ki                    # ki run / build / chec
 
 - Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products are known only through a few lemmas (signs, monotonicity), struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
 - `slot`, mutual recursion (groups), effect row variables.
-- Threads: `(par a b)` only (an array goes to both branches in two parts with `split`), its branches take memory in regions of their own only and raise no errors; `kic` keeps up to 64 worker threads, on Linux only. `dot` (over `f32` and `i8`, over `i8` in blocks of 32 with a scale each, as Q8_0 weights are, over two 4-bit weights in a byte, as Q4_0, and over the blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0) is the one vector operation; its `f32` sum is fixed to the bit, so x86-64 does it four at a time with SSE, not with AVX2/FMA. An abort in a program of `kic` writes `ki: stopped (exit 3) at line N` to the error stream (the line of the form, in the source as written) and exits with 3; with no operating system it says nothing.
+- Threads: `(par a b)` only (an array goes to both branches in two parts with `split`), its branches take memory in regions of their own only and raise no errors; `kic` keeps up to 64 worker threads, on Linux only. `dot` (over `f32` and `i8`, over `i8` in blocks of 32 with a scale each, as Q8_0 weights are, over two 4-bit weights in a byte, as Q4_0, and over the blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0) is the one vector operation; its `f32` sum is fixed to the bit, so x86-64 does it four at a time with SSE, not with AVX2/FMA; the others, whose sums within a block are exact, use AVX2 on x86-64 if the processor has it, with the same results. An abort in a program of `kic` writes `ki: stopped (exit 3) at line N` to the error stream (the line of the form, in the source as written) and exits with 3; with no operating system it says nothing.
 - Modules have no name spaces of their own (a name says its module: `buf-put`); `import` works for files, not for operations on a store; a release does not install `lib/` yet.
 - Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.
 - The "outlives" relation between regions beyond the check on leaving the scope; aliases when taking a field through `&!` are not tracked.

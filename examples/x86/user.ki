@@ -1,0 +1,44 @@
+; user.ki: programs in user mode with no operating system, on x86-64 (kic x86_64-efi, boot.s): the program makes the tables of the
+; memory of a user program of six instructions, runs it on hart 0 (hw-user), then on all the others at once (hw-start, hw-hart).
+; Each time the user program adds 7 and 35 and makes the system call exit, which comes back as cause 8 with the number 94 (as
+; RISC-V has it); run on after it, it reads address 0, which is not there: a fault (13) at 0. At last one that never ends is
+; stopped by its slice of time. Exit code: how many harts there are, 100 more for each that did not do as it should.
+(publish (extern hw-time :in () :out (t u64) :eff (dev)))
+(publish (extern hw-user :rgn (r) :in ((ctx (&! r (arr u64)))) :out (cause u64) :eff (dev)))
+(publish (extern hw-start :rgn (r) :in ((h u64) (ctx (&! r (arr u64))) (i u64)) :out (ok u64) :eff (dev)))
+(publish (extern hw-hart :in ((h u64)) :out (what u64) :eff (dev)))
+(publish (extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev)))
+(publish (defn pk64 :in ((a u64)) :out (r u64) :eff (dev) :total true :body (device d (u u64 (+% 549755813888 a)) (mmio-load u))))
+(publish (defn po64 :in ((a u64) (v u64)) :out (r unit) :eff (dev) :total true :body (device d (u u64 (+% 549755813888 a)) (mmio-store u v))))
+(publish (defn info :doc "Number i of what boot.s tells of the machine." :in ((i u64)) :out (v u64) :eff (dev) :body (device d (u u64 (+ 1107300352 (* 8 i))) (mmio-load u))))
+(publish (defn free :doc "Where 64 KiB of free memory are, below 4 GiB." :in () :out (a u64) :eff (dev div)
+  :body (let ((n (info 3)) (s (info 4))) (loop ((o (the u64 0))) (if (>= o n) 0 (let ((d (+ 1107304448 o)))
+    (let ((ty (device d1 (u u64 d) (mmio-load u))) (a (device d1 (u u64 (+ d 8)) (mmio-load u))) (c (device d1 (u u64 (+ d 24)) (mmio-load u))))
+      (if (and (= (bit-and ty 4294967295) 7) (>= a 1048576) (< a 4294967296) (>= c 16)) a (recur (+ o s))))))))))
+(publish (defn fresh :doc "The registers at i for the start of the program at 4 MiB, its tables at root." :rgn (r) :in ((c (&! r (arr u64))) (i u64) (root u64) (at u64)) :out (u unit) :eff (div)
+  :body (do (loop ((j (the u64 0))) (if (>= j 68) () (do (set-at c (+ i j) 0) (recur (+ j 1))))) (set-at c (+ i 32) (+ 4194304 at)) (set-at c (+ i 2) 4198400) (set-at c (+ i 34) (shr root 12)))))
+(publish (defn good :doc "Is what stopped the program at i the call exit with 42?" :rgn (r) :in ((c (& r (arr u64))) (i u64) (cause u64)) :out (y bool) :eff (div)
+  :body (and (= cause 8) (= (get c (+ i 10)) 42) (= (get c (+ i 17)) 94) (= (get c (+ i 32)) 4194319))))
+(publish (defn wait-for :in ((h u64)) :out (c u64) :eff (dev div) :body (loop () (let ((c (hw-hart h))) (if (= c 18446744073709551615) (recur) c)))))
+(publish (defn main :in () :out (code u64) :eff (dev div heap (err oom))
+  :body (region g (let ((c (new-arr g 544 (the u64 0))) (m (free)))
+    (do
+      (loop ((i (the u64 0))) (if (>= i 2048) () (do (po64 (+ m (* 8 i)) 0) (recur (+ i 1)))))
+      (po64 m (+ m 4103)) (po64 (+ m 4112) (+ m 8199)) (po64 (+ m 8192) (+ m 12295))       ; the tables, the page for all
+      ; mov edi, 7; mov esi, 35; add edi, esi; mov eax, 231; syscall; mov rax, [0]; at 32: jmp itself
+      (po64 (+ m 12288) 10060531394152383) (po64 (+ m 12296) 254781604036608) (po64 (+ m 12304) 10419570393550592) (po64 (+ m 12320) 65259)
+      (fresh c 0 m 0)
+      (let ((c1 (hw-user c)))
+        (let ((ok (good c 0 c1)))
+          (do (set-at c 32 (+ (get c 32) 4))
+            (let ((c2 (hw-user c)))
+              (let ((bad (the u64 (if (and ok (= c2 13) (= (get c 33) 0)) 0 100))))
+                (do
+                  (loop ((h (the u64 1))) (if (>= h 8) () (do (fresh c (* 68 h) m 0) (let ((z (hw-call 2 h (+ (hw-time) 100000)))) (let ((z (hw-start h c (* 68 h)))) (recur (+ h 1)))))))
+                  (let ((r (loop ((h (the u64 1)) (n (the u64 1)) (bad bad)) (if (>= h 8) (+ n bad)
+                             (let ((k (wait-for h))) (if (= k 18446744073709551613) (recur (+ h 1) n bad) (recur (+ h 1) (+ n 1) (if (good c (* 68 h) k) bad (+ bad 100)))))))))
+                    ; the one that never ends, 10 ms, then one stopped by hart 0
+                    (do (fresh c 68 m 32) (let ((t (hw-time)))
+                      (let ((z (hw-call 2 1 (+ t 100000)))) (let ((z (hw-start 1 c 68))) (let ((k (wait-for 1)))
+                        (let ((d (- (hw-time) t))) (let ((z (hw-call 2 1 (+ (hw-time) 100000000000)))) (let ((z (hw-start 1 c 68))) (let ((z (hw-call 2 1 0)))
+                          (let ((k2 (wait-for 1))) (if (or (= k 18446744073709551613) (and (= k 9223372036854775815) (= k2 k) (>= d 100000) (< d 200000))) r (+ r 1000))))))))))))))))))))))))
