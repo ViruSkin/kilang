@@ -331,7 +331,17 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   within their arrays (else an abort). When `a` is an array of `u8` it holds the weights of Q4_0, two in a byte: `i` (even)
   and `n` count weights, block `k` is the 16 bytes from `a[i / 2 + 16 k]`, its weight `t` (`t < 16`) the low half of
   byte `t` less 8, its weight `16 + t` the high half less 8; `b` is of `i8` and the rest is as above (the `n / 2` bytes
-  must lie within `a`). Over `i8` and `u8`, with five and with nine operands only in `kic` (the Rust
+  must lie within `a`). With eight operands, `(dot f o t b j sb sj n)`, the weights are read as they are in a GGUF file
+  (since 0.19): `f` is an array of `u8` (the file itself, from `map-file`, or its bytes in memory), `o` the byte where the
+  first block begins (any, not only an even one), and `t` a `u64` (it need not be written out), the number GGUF gives the
+  type: 2 Q4_0, a block of 18 bytes: the scale `d` (`f16`, the low byte first), then 16 bytes of halves as above, less 8;
+  3 Q4_1, 20 bytes: `d`, a least value `m` (`f16`), then 16 bytes of halves, not less 8; 8 Q8_0, 34 bytes: `d`, then
+  32 of `i8`. `b`, `j`, `sb`, `sj` and `n` are as with nine operands. From `acc = 0`, for each block `k` in order,
+  `acc = acc + (d * sb[sj + k]) * s`, for Q4_1 `acc = acc + sb[sj + k] * (d * s + m * u)`, `u` the exact sum of the 32
+  elements of `b`; each `*` and `+` rounded to `f32`, `d` and `m` made `f32` exactly. Q4_0 and Q8_0 so give the bits that nine
+  operands give with the scales unpacked. Another `t`, `n` no multiple of 32, or a block, an element or a scale outside its
+  array is an abort. A row of a matrix: `(dot f (+ o (* i row)) t xq 0 xs 0 n)`, `row` its bytes, `n / 32` times 18, 20 or 34.
+  Over `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is

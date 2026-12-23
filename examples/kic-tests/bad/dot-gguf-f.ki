@@ -1,0 +1,3 @@
+; (dot f o t b j sb sj n) takes the bytes of a file, an array of u8: here f is of i8
+(publish (defn f :rgn (r q t) :in ((a (& r (arr i8))) (b (& q (arr i8))) (sb (& t (arr f32)))) :out (x f32) :eff (div)
+  :body (dot a 0 8 b 0 sb 0 32)))

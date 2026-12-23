@@ -403,6 +403,9 @@
 42	lib-json
 77	dot-q4
 3	dot-q4-range
+77	dot-gguf
+3	dot-gguf-range
+3	dot-gguf-type
 42	split-big
 69	total
 0	os-bounds

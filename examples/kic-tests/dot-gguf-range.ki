@@ -1,0 +1,5 @@
+; (dot f o t b j sb sj n) stops the program (3) when the blocks are not all within f: here 2 blocks of Q4_1 from byte 1
+; need 40 bytes after it, there are 39
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((f (new-arr g 40 (the u8 1))) (b (new-arr g 64 (the i8 2))) (sb (new-arr g 2 (the f32 1.0))))
+    (borrow f fq (borrow b bq (borrow sb sq (cast% u64 (dot fq 1 3 bq 0 sq 0 64)))))))))

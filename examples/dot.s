@@ -1,4 +1,4 @@
-# The code that kic emits for dot over i8, for (dot a i b j n) and for (dot a i sa si b j sb sj n) over i8 and u8 (dot-i8, dot-args5, dot-q8, dot-q4 in kic.ki).
+# The code that kic emits for dot over i8, for (dot a i b j n) for (dot a i sa si b j sb sj n) over i8 and u8 and for (dot f o t b j sb sj n) over blocks of a GGUF file (dot-i8, dot-args5, dot-q8, dot-q4, dot-gguf in kic.ki).
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,+m,+f,-c,-relax, and GNU as for x86-64.
 ## a_p5.s
 .text
@@ -663,4 +663,420 @@
     add r10, 4
     dec rsi
     jmp 2b
+3:  movd eax, xmm7
+## a_gg.s
+.text
+    mov x4, x0
+    ldr x9, [sp], #16
+    ldr x10, [sp], #16
+    ldr x11, [sp], #16
+    ldr x12, [sp], #16
+    ldr x13, [sp], #16
+    ldr x15, [sp], #16
+    ldr x1, [sp], #16
+    tst x4, #31
+    b.ne 9f
+    movi v16.16b, #8
+    mov x14, #18
+    cmp x13, #2
+    b.eq 7f
+    movi v16.16b, #0
+    mov x14, #20
+    cmp x13, #3
+    b.eq 7f
+    mov x14, #34
+    cmp x13, #8
+    b.ne 9f
+7:  lsr x5, x4, #5
+    ldr x6, [x12]
+    cmp x4, x6
+    b.hi 9f
+    sub x6, x6, x4
+    cmp x11, x6
+    b.hi 9f
+    ldr x6, [x10]
+    cmp x5, x6
+    b.hi 9f
+    sub x6, x6, x5
+    cmp x9, x6
+    b.hi 9f
+    mul x16, x5, x14
+    ldr x6, [x1]
+    cmp x16, x6
+    b.hi 9f
+    sub x6, x6, x16
+    cmp x15, x6
+    b.ls 1f
+9:  mov x0, #3
+    mov x8, #94
+    svc #0
+1:  add x2, x1, #8
+    add x2, x2, x15
+    add x3, x12, #8
+    add x3, x3, x11
+    add x10, x10, #8
+    add x10, x10, x9, lsl #2
+    movi v17.16b, #15
+    fmov s7, wzr
+2:  cbz x5, 3f
+    ldp q2, q4, [x3], #32
+    cmp x13, #8
+    b.eq 5f
+    add x6, x2, x14
+    ldur q0, [x6, #-16]
+    and v1.16b, v0.16b, v17.16b
+    ushr v0.16b, v0.16b, #4
+    sub v1.16b, v1.16b, v16.16b
+    sub v0.16b, v0.16b, v16.16b
+    b 6f
+5:  ldur q1, [x2, #2]
+    ldur q0, [x2, #18]
+6:  smull v5.8h, v1.8b, v2.8b
+    smull2 v6.8h, v1.16b, v2.16b
+    saddlp v3.4s, v5.8h
+    sadalp v3.4s, v6.8h
+    smull v5.8h, v0.8b, v4.8b
+    smull2 v6.8h, v0.16b, v4.16b
+    sadalp v3.4s, v5.8h
+    sadalp v3.4s, v6.8h
+    addv s3, v3.4s
+    scvtf s3, s3
+    ldr h5, [x2]
+    fcvt s5, h5
+    ldr s6, [x10], #4
+    cmp x13, #3
+    b.eq 8f
+    fmul s5, s5, s6
+    fmul s3, s5, s3
+0:  fadd s7, s7, s3
+    add x2, x2, x14
+    sub x5, x5, #1
+    b 2b
+8:  fmul s3, s5, s3
+    saddlp v2.8h, v2.16b
+    sadalp v2.8h, v4.16b
+    saddlv s2, v2.8h
+    scvtf s2, s2
+    ldr h5, [x2, #2]
+    fcvt s5, h5
+    fmul s5, s5, s2
+    fadd s3, s3, s5
+    fmul s3, s6, s3
+    b 0b
+3:  fmov w0, s7
+## r_gg.s
+.option norelax
+.text
+    mv a4, a0
+    ld t0, 0(sp)
+    ld t1, 16(sp)
+    ld t2, 32(sp)
+    ld t3, 48(sp)
+    ld t4, 64(sp)
+    ld t6, 80(sp)
+    ld a1, 96(sp)
+    addi sp, sp, 112
+    andi a5, a4, 31
+    bnez a5, 9f
+    li t5, 18
+    li a5, 2
+    beq t4, a5, 7f
+    li t5, 20
+    li a5, 3
+    beq t4, a5, 7f
+    li t5, 34
+    li a5, 8
+    bne t4, a5, 9f
+7:  srli a5, a4, 5
+    ld a6, 0(t3)
+    bltu a6, a4, 9f
+    sub a6, a6, a4
+    bltu a6, t2, 9f
+    ld a6, 0(t1)
+    bltu a6, a5, 9f
+    sub a6, a6, a5
+    bltu a6, t0, 9f
+    mul a7, a5, t5
+    ld a6, 0(a1)
+    bltu a6, a7, 9f
+    sub a6, a6, a7
+    bgeu a6, t6, 1f
+9:  li a0, 3
+    li a7, 94
+    ecall
+1:  addi a2, a1, 8
+    add a2, a2, t6
+    addi a3, t3, 8
+    add a3, a3, t2
+    slli t0, t0, 2
+    addi t1, t1, 8
+    add t1, t1, t0
+    fmv.w.x ft3, zero
+    lui a6, 0x77800
+    fmv.w.x ft4, a6
+2:  beqz a5, 3f
+    lbu a6, 0(a2)
+    lb a7, 1(a2)
+    slli a7, a7, 8
+    or a7, a7, a6
+    slli a6, a7, 49
+    srli a6, a6, 36
+    fmv.w.x ft1, a6
+    fmul.s ft1, ft1, ft4
+    lui t0, 0xf800
+    bltu a6, t0, 4f
+    lui t0, 0x7f800
+    or a6, a6, t0
+    fmv.w.x ft1, a6
+4:  fmv.w.x ft2, a7
+    fsgnj.s ft1, ft1, ft2
+    li a0, 0
+    li t0, 8
+    beq t4, t0, 5f
+    add a1, a2, t5
+    addi a1, a1, -16
+    li a6, 16
+    li t3, 8
+    li t0, 2
+    beq t4, t0, 4f
+    li t3, 0
+4:  lbu a7, 0(a1)
+    andi t0, a7, 15
+    sub t0, t0, t3
+    lb t2, 0(a3)
+    mul t0, t0, t2
+    addw a0, a0, t0
+    srli a7, a7, 4
+    sub a7, a7, t3
+    lb t2, 16(a3)
+    mul a7, a7, t2
+    addw a0, a0, a7
+    addi a1, a1, 1
+    addi a3, a3, 1
+    addi a6, a6, -1
+    bnez a6, 4b
+    addi a3, a3, 16
+    j 6f
+5:  addi a1, a2, 2
+    li a6, 32
+4:  lb a7, 0(a1)
+    lb t0, 0(a3)
+    mul a7, a7, t0
+    addw a0, a0, a7
+    addi a1, a1, 1
+    addi a3, a3, 1
+    addi a6, a6, -1
+    bnez a6, 4b
+6:  fcvt.s.w ft0, a0
+    flw ft2, 0(t1)
+    li t0, 3
+    beq t4, t0, 8f
+    fmul.s ft1, ft1, ft2
+    fmul.s ft0, ft1, ft0
+0:  fadd.s ft3, ft3, ft0
+    add a2, a2, t5
+    addi t1, t1, 4
+    addi a5, a5, -1
+    j 2b
+8:  fmul.s ft0, ft1, ft0
+    li a0, 0
+    li a6, 32
+4:  addi a3, a3, -1
+    lb t0, 0(a3)
+    addw a0, a0, t0
+    addi a6, a6, -1
+    bnez a6, 4b
+    addi a3, a3, 32
+    lbu a6, 2(a2)
+    lb a7, 3(a2)
+    slli a7, a7, 8
+    or a7, a7, a6
+    slli a6, a7, 49
+    srli a6, a6, 36
+    fmv.w.x ft1, a6
+    fmul.s ft1, ft1, ft4
+    lui t0, 0xf800
+    bltu a6, t0, 4f
+    lui t0, 0x7f800
+    or a6, a6, t0
+    fmv.w.x ft1, a6
+4:  slli a7, a7, 16
+    fmv.w.x ft5, a7
+    fsgnj.s ft1, ft1, ft5
+    fcvt.s.w ft5, a0
+    fmul.s ft1, ft1, ft5
+    fadd.s ft0, ft0, ft1
+    fmul.s ft0, ft2, ft0
+    j 0b
+3:  fmv.x.w a0, ft3
+    slli a0, a0, 32
+    srli a0, a0, 32
+## x_gg.s
+.intel_syntax noprefix
+.text
+    mov r8, rax
+    mov r9, [rsp]
+    mov r10, [rsp+16]
+    mov r11, [rsp+32]
+    mov r12, [rsp+48]
+    mov rdx, [rsp+64]
+    mov rbx, [rsp+80]
+    mov rdi, [rsp+96]
+    add rsp, 112
+    test r8, 31
+    jnz 9f
+    mov eax, 0x08080808
+    mov ecx, 18
+    cmp rdx, 2
+    je 7f
+    xor eax, eax
+    mov ecx, 20
+    cmp rdx, 3
+    je 7f
+    mov ecx, 34
+    cmp rdx, 8
+    jne 9f
+7:  movd xmm9, eax
+    pshufd xmm9, xmm9, 0
+    mov rsi, r8
+    shr rsi, 5
+    mov rax, [r12]
+    cmp r8, rax
+    ja 9f
+    sub rax, r8
+    cmp r11, rax
+    ja 9f
+    mov rax, [r10]
+    cmp rsi, rax
+    ja 9f
+    sub rax, rsi
+    cmp r9, rax
+    ja 9f
+    mov r8, rsi
+    imul r8, rcx
+    mov rax, [rdi]
+    cmp r8, rax
+    ja 9f
+    sub rax, r8
+    cmp rbx, rax
+    jbe 1f
+9:  mov edi, 3
+    mov eax, 231
+    syscall
+1:  lea rdi, [rdi+rbx+8]
+    lea r12, [r12+r11+8]
+    lea r10, [r10+r9*4+8]
+    xorps xmm7, xmm7
+    mov eax, 0x0f0f0f0f
+    movd xmm8, eax
+    pshufd xmm8, xmm8, 0
+    mov eax, 0x77800000
+    movd xmm11, eax
+2:  test rsi, rsi
+    jz 3f
+    movzx eax, word ptr [rdi]
+    movsx ebx, ax
+    and eax, 0x7fff
+    shl eax, 13
+    movd xmm5, eax
+    mulss xmm5, xmm11
+    cmp eax, 0x0f800000
+    jb 4f
+    or eax, 0x7f800000
+    movd xmm5, eax
+4:  and ebx, 0x80000000
+    movd xmm6, ebx
+    orps xmm5, xmm6
+    cmp edx, 8
+    je 5f
+    movdqu xmm0, [rdi+rcx-16]
+    movdqa xmm10, xmm0
+    psrlw xmm10, 4
+    pand xmm10, xmm8
+    psubb xmm10, xmm9
+    pand xmm0, xmm8
+    psubb xmm0, xmm9
+    jmp 6f
+5:  movdqu xmm0, [rdi+2]
+    movdqu xmm10, [rdi+18]
+6:  movdqu xmm1, [r12]
+    movdqa xmm3, xmm0
+    punpcklbw xmm3, xmm3
+    psraw xmm3, 8
+    movdqa xmm4, xmm1
+    punpcklbw xmm4, xmm4
+    psraw xmm4, 8
+    pmaddwd xmm3, xmm4
+    punpckhbw xmm0, xmm0
+    psraw xmm0, 8
+    punpckhbw xmm1, xmm1
+    psraw xmm1, 8
+    pmaddwd xmm0, xmm1
+    paddd xmm3, xmm0
+    movdqu xmm1, [r12+16]
+    movdqa xmm2, xmm10
+    punpcklbw xmm2, xmm2
+    psraw xmm2, 8
+    movdqa xmm4, xmm1
+    punpcklbw xmm4, xmm4
+    psraw xmm4, 8
+    pmaddwd xmm2, xmm4
+    paddd xmm3, xmm2
+    punpckhbw xmm10, xmm10
+    psraw xmm10, 8
+    punpckhbw xmm1, xmm1
+    psraw xmm1, 8
+    pmaddwd xmm10, xmm1
+    paddd xmm3, xmm10
+    pshufd xmm0, xmm3, 0x4e
+    paddd xmm3, xmm0
+    pshufd xmm0, xmm3, 0xb1
+    paddd xmm3, xmm0
+    cvtdq2ps xmm3, xmm3
+    movss xmm6, [r10]
+    cmp edx, 3
+    je 8f
+    mulss xmm5, xmm6
+    mulss xmm3, xmm5
+    addss xmm7, xmm3
+0:  add rdi, rcx
+    add r12, 32
+    add r10, 4
+    dec rsi
+    jmp 2b
+8:  mulss xmm3, xmm5
+    mov eax, 0x80808080
+    movd xmm4, eax
+    pshufd xmm4, xmm4, 0
+    pxor xmm2, xmm2
+    movdqu xmm0, [r12]
+    movdqu xmm1, [r12+16]
+    pxor xmm0, xmm4
+    pxor xmm1, xmm4
+    psadbw xmm0, xmm2
+    psadbw xmm1, xmm2
+    paddd xmm0, xmm1
+    pshufd xmm1, xmm0, 0x4e
+    paddd xmm0, xmm1
+    movd eax, xmm0
+    sub eax, 4096
+    cvtsi2ss xmm0, eax
+    movzx eax, word ptr [rdi+2]
+    movsx ebx, ax
+    and eax, 0x7fff
+    shl eax, 13
+    movd xmm5, eax
+    mulss xmm5, xmm11
+    cmp eax, 0x0f800000
+    jb 4f
+    or eax, 0x7f800000
+    movd xmm5, eax
+4:  and ebx, 0x80000000
+    movd xmm4, ebx
+    orps xmm5, xmm4
+    mulss xmm5, xmm0
+    addss xmm3, xmm5
+    mulss xmm3, xmm6
+    addss xmm7, xmm3
+    jmp 0b
 3:  movd eax, xmm7

@@ -1,0 +1,4 @@
+; (dot f o t b j sb sj n) stops the program (3) when t is no type it reads (2, 3 or 8): here 12, Q4_K
+(publish (defn main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((f (new-arr g 400 (the u8 1))) (b (new-arr g 64 (the i8 2))) (sb (new-arr g 2 (the f32 1.0))))
+    (borrow f fq (borrow b bq (borrow sb sq (cast% u64 (dot fq 0 12 bq 0 sq 0 64)))))))))
