@@ -242,14 +242,15 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | source text | 2 MiB |
 | emitted code | 4 MiB |
 | loops per pass | 1600 |
-| parameters of a function | 8 |
+| parameters of a function | 1024 (8 if it is used as a value) |
+| variables of a function in scope at a time, its parameters among them | 4094 (126 where it contains `par`) |
 | variables of a loop | 16 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 | worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 
-Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 8 parameters; pass some of them as a struct by reference, or as an array"). Built from units (above), the
+Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 1024 parameters; pass an array"). Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
 the emitted code stays within 4 MiB, and a program within 8192 functions.
 

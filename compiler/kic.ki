@@ -319,7 +319,7 @@
 ;         npub: the (publish X) forms whose closing parenthesis is still to come; pubpos: where the last of them began
 ;   apps  the applications of a defspec that stand for a number in a condition, napp of them (at most 32), 14 words each:
 ;         1 while the application still means the same number (0: something it is made from has changed), the number
-;         of the defspec, then what is known of each of four arguments, 3 words each. Application i is node 257+i of
+;         of the defspec, then what is known of each of four arguments, 3 words each. Application i is node 8193+i of
 ;         the facts: what is said of it is said as of a variable
 ;         an application of number 2000 is (get a t), 2001 what a cell holds (cnode: its root and its place; a write gives the
 ;         cell a new one and leaves the old alone), 3000 a sum, 1000 and on a quantifier. After the applications, from word
@@ -356,7 +356,7 @@
 ;   bit 1 if it is used as a value, and so its entry for values is compiled (its code: fcode2, 1280 further on)
 ;   fpost: where :post of each function is, fres: where the name of its result is, fpostbad: two words for each function: 1 if :post was not shown for that copy
 ;   fpre: where :pre of each function is, fins: where its :in is, fcode2: the code of its copy that trusts nothing;
-;   syms: what is known of the arguments of the calls being compiled (from 64, 24 words a call), of the first and of
+;   syms: what is known of the arguments of the calls being compiled (from 4096, 3072 words a call), of the first and of
 ;   the new values of loop variables (from 2700, 48 words a loop or recur, 960 in all), of the arguments of a defspec (from 2000), of the fields of a struct
 ;   being made (from 2040, 3 words a field, up to 200 fields), of the arguments of a defspec applied (2200), of the
 ;   values of bound variables (2300), the unfolds of the function (2399: how many; 2400: where the last 8 are);
@@ -365,7 +365,7 @@
 ;   inv: where the :inv of the loop at hand is, + 2^32 * where its :tinv is (0: none)
 ;   the declarations are in arrays of their own: types (arr tdecl, 64),
 ;   membs (arr mdecl, 256), ftys (the types of the fields, 1024 numbers), funs (arr fdecl, 1280: at most 1024 functions of the program, then at most 256 copies), sigs (the types of the
-;   parameters, 8 numbers for each function), vars (arr vdecl, 128). td-name .. td-univ read a part of a type, td-put
+;   parameters, 8 numbers for each function), vars (arr vdecl, 4096). td-name .. td-univ read a part of a type, td-put
 ;   replaces one, td-new enters a type; mb-name .. mb-first and mb-new; ft-at and ft-put; fn-name .. fn-result and fn-put;
 ;   sg-par and sg-put; var-name, var-size, var-type, var-put and var-new. A number that is out of the array reads as 0
 ;   and is not written
@@ -569,17 +569,17 @@
     :doc "The type of parameter j (from 0) of function i."
     :rgn (zt) :in ((t (& zt (arr u64))) (i u64) (j u64)) :out (r u64) :eff ()
     :body
-    (if (or (>= i 1280) (>= j 8))
+    (if (or (>= i 1280) (>= j 1024))
       0
-      (let ((x (+ (* 8 i) j))) (if (< x (len t)) (get t x) 0)))))
+      (let ((x (+ (* 1024 i) j))) (if (< x (len t)) (get t x) 0)))))
 
 (publish (defn sg-put
     :doc "The type of parameter j (from 0) of function i becomes ty."
     :rgn (zt) :in ((t (&! zt (arr u64))) (i u64) (j u64) (ty u64)) :out (r unit) :eff ()
     :body
-    (if (or (>= i 1280) (>= j 8))
+    (if (or (>= i 1280) (>= j 1024))
       ()
-      (let ((x (+ (* 8 i) j))) (if (< x (len t)) (set-at t x ty) ())))))
+      (let ((x (+ (* 1024 i) j))) (if (< x (len t)) (set-at t x ty) ())))))
 
 (publish (defn var-name
     :doc "Where the name of variable i is in the source."
@@ -625,7 +625,7 @@
 (publish (defspec ok-st
     :doc "The tables of the state are as long as kic-main makes them. Every function that takes the state asks for it (with ok-ks, of its counters); a call cannot change the length of a table, so it holds after the call."
     :in ((c kstate)) :out (r bool)
-    :body (and (>= (len (. c vbits)) 40) (>= (len (. c rgns)) 100) (>= (len (. c tinst)) 2900) (>= (len (. c copies)) 1024) (>= (len (. c mutn)) 350) (>= (len (. c facts)) 1700) (>= (len (. c linv)) 1600) (>= (len (. c cells)) 64) (>= (len (. c dspec)) 48) (>= (len (. c tryw)) 66) (>= (len (. c lmask)) 1600) (>= (len (. c cwr)) 67) (>= (len (. c mprog)) 140) (>= (len (. c fpre)) 1280) (>= (len (. c fins)) 1280) (>= (len (. c fcode2)) 2560) (>= (len (. c fpost)) 1280) (>= (len (. c fres)) 1280) (>= (len (. c fpostbad)) 2560) (>= (len (. c fneed2)) 1280) (>= (len (. c fnrgn)) 1280) (>= (len (. c fmmio)) 1280) (>= (len (. c fgens)) 1280) (>= (len (. c fdef)) 1280) (>= (len (. c fcopied)) 1280) (>= (len (. c feff)) 3840) (>= (len (. c fsigr)) 11520) (>= (len (. c vrgn)) 128) (>= (len (. c vroot)) 128) (>= (len (. c syms)) 3700) (>= (len (. c civ)) 64) (>= (len (. c csnap)) 6500) (>= (len (. c cfacts)) 80) (>= (len (. c fput)) 1300) (>= (len (. c bign)) 130) (>= (len (. c frs)) 500) (>= (len (. c dist)) 400) (>= (len (. c gnames)) 800) (>= (len (. c targs)) 600) (>= (len (. c fcache)) 4096) (>= (len (. c tlev)) 130))))
+    :body (and (>= (len (. c vbits)) 526336) (>= (len (. c rgns)) 100) (>= (len (. c tinst)) 2900) (>= (len (. c copies)) 1024) (>= (len (. c mutn)) 350) (>= (len (. c facts)) 1700) (>= (len (. c linv)) 1600) (>= (len (. c cells)) 64) (>= (len (. c dspec)) 48) (>= (len (. c tryw)) 66) (>= (len (. c lmask)) 1600) (>= (len (. c cwr)) 67) (>= (len (. c mprog)) 140) (>= (len (. c fpre)) 1280) (>= (len (. c fins)) 1280) (>= (len (. c fcode2)) 2560) (>= (len (. c fpost)) 1280) (>= (len (. c fres)) 1280) (>= (len (. c fpostbad)) 2560) (>= (len (. c fneed2)) 1280) (>= (len (. c fnrgn)) 1280) (>= (len (. c fmmio)) 1280) (>= (len (. c fgens)) 1280) (>= (len (. c fdef)) 1280) (>= (len (. c fcopied)) 1280) (>= (len (. c feff)) 3840) (>= (len (. c fsigr)) 1312000) (>= (len (. c vrgn)) 4096) (>= (len (. c vroot)) 4096) (>= (len (. c syms)) 212992) (>= (len (. c civ)) 64) (>= (len (. c csnap)) 6500) (>= (len (. c cfacts)) 80) (>= (len (. c fput)) 1300) (>= (len (. c bign)) 130) (>= (len (. c frs)) 500) (>= (len (. c dist)) 8300) (>= (len (. c gnames)) 800) (>= (len (. c targs)) 600) (>= (len (. c fcache)) 4096) (>= (len (. c tlev)) 4100))))
 
 (publish (defn digits
     :doc "Print a number to the error stream."
@@ -857,16 +857,16 @@
                       (recur (+ v 1)))))))))))))
 
 (publish (defn ctx-prep
-    :doc "For say-ctx: the universe of each of the nl variables in scope (at most 128) in targs 1020 + k: 0 val, 1 lin, 2 aff."
+    :doc "For say-ctx: the universe of each of the nl variables in scope (at most 4096) in targs 8192 + k: 0 val, 1 lin, 2 aff."
     :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (loop ((k (the u64 0))) :inv (ok-ks ks)
-      (if (or (>= k nl) (>= k 128) (>= (+ 1020 k) (len (. ks targs)))) ()
+      (if (or (>= k nl) (>= k 4096) (>= (+ 8192 k) (len (. ks targs)))) ()
         (let ((t (var-type (. ks vars) k)))
           (let ((u (the u64 (if (borrow! ks ksq (is-lin ksq t)) 1 (if (borrow! ks ksq (is-aff ksq t)) 2 0)))))
-            (do (set-at (. ks targs) (+ 1020 k) u) (recur (+ k 1)))))))))
+            (do (set-at (. ks targs) (+ 8192 k) u) (recur (+ k 1)))))))))
 
 (publish (defn rs-type
     :doc "Is t a declared type with region parameters (:rgn), or made from one? A value of it holds borrows of the region given first, as a reference does (rgn, vrgn)."
@@ -1338,20 +1338,11 @@
     :body
     (say-text (. ks text) (var-name (. ks vars) i) (var-size (. ks vars) i))))
 
-(publish (defn bit-diff
-    :doc "The first of 128 bits where the words x1 y1 and x2 y2 differ (x the bits 0 to 63, y 64 to 127); 1000000 if none."
-    :in ((x1 u64) (y1 u64) (x2 u64) (y2 u64)) :out (r u64) :eff (div)
-    :body
-    (loop ((k (the u64 0)))
-      (if (>= k 128)
-        1000000
-        (if (= (bit-and (shr (the u64 (if (< k 64) (bit-xor x1 x2) (bit-xor y1 y2))) (bit-and k 63)) 1) 1) k (recur (+ k 1)))))))
-
 (publish (defn say-lin
-    :doc "The message of an error of use (diag kinds 6 to 11 and 47): a is 1 + the variable it is about, 0 or past 128 if none is known; b for 7: 1 already borrowed, 2 to be changed; for 9: 1 a wildcard, 2 at recur."
+    :doc "The message of an error of use (diag kinds 6 to 11 and 47): a is 1 + the variable it is about, 0 or past 4096 if none is known; b for 7: 1 already borrowed, 2 to be changed; for 9: 1 a wildcard, 2 at recur."
     :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (a u64) (b u64)) :out (r unit) :eff (div io)
     :body
-    (let ((named (and (!= a 0) (<= a 128) (!= (var-size (. ks vars) (- a 1)) 0))))
+    (let ((named (and (!= a 0) (<= a 4096) (!= (var-size (. ks vars) (- a 1)) 0))))
       (if (and (= kind 9) (= b 1))
         (say "a wildcard would discard a linear value")
         (if (not named)
@@ -1640,7 +1631,7 @@
     :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (pos u64) (a u64) (b u64)) :out (r unit) :eff (div io)
     :body
     (do
-      (if (and (or (= kind 6) (= kind 9) (= kind 10) (= kind 11)) (!= a 0) (<= a 128) (!= (var-size (. ks vars) (- a 1)) 0) (or (and (!= kind 9) (!= kind 6)) (!= b 1)))
+      (if (and (or (= kind 6) (= kind 9) (= kind 10) (= kind 11)) (!= a 0) (<= a 4096) (!= (var-size (. ks vars) (- a 1)) 0) (or (and (!= kind 9) (!= kind 6)) (!= b 1)))
         (do
           (os-put 10) (say "            :expected (")
           (if (= kind 10) (say "consumed-before ") (if (= kind 11) (say "consumed-on-every-path ") (say "consumed-once ")))
@@ -1722,9 +1713,9 @@
     :doc "kic check: the place a report of kind (with a, b: see diag-fields) points to besides its own, as :related ((L C)), as the Rust implementation has it: for a variable outside a loop or try, used on some paths only, or live when an error may leave (kinds 8, 47, 11, 10), its name; for one used twice (6), where it was used up first."
     :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (a u64) (up u64)) :out (r unit) :eff (div io)
     :body
-    (let ((at (if (or (!= (get (. ks vbits) 15) 2) (= a 0) (> a 128) (= (var-size (. ks vars) (- a 1)) 0)) 0
+    (let ((at (if (or (!= (get (. ks vbits) 15) 2) (= a 0) (> a 4096) (= (var-size (. ks vars) (- a 1)) 0)) 0
                 (if (or (= kind 8) (= kind 47) (= kind 11) (= kind 10)) (+ (var-name (. ks vars) (- a 1)) 1)
-                  (if (and (= kind 6) (>= (len (. ks targs)) 830)) (get (. ks targs) (+ 700 (- a 1))) 0)))))
+                  (if (and (= kind 6) (>= (len (. ks targs)) 12288)) (get (. ks targs) (+ 4096 (- a 1))) 0)))))
       (if (= at 0) ()
         (do (os-put 10) (say "            :related (")
             (if (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))) (say-lc (. ks text) (- at 1)) (say-lc (. ks orig) (back-map (. ks xmap) (- at 1) up)))
@@ -1755,11 +1746,18 @@
                 (if (= t 17) (say "str") (if (or (= t 10) (= t 11)) (say "(arr u8)") (if (or (= t 12) (= t 13)) (say "(arr u64)") (say-type ks (if (= sh 1) (- t 10000) (- t 20000)) 1))))
                 (os-put 41))))))))
 
+(publish (defn flag
+    :doc "Is variable k in the set base (see set-flag)? 1 or 0."
+    :rgn (kz) :in ((ks (& kz kstate)) (base u64) (k u64)) :out (r u64) :eff ()
+    :body
+    (let ((at (+ (+ 1024 (* 32 (the u64 (if (> base 12) 12 base)))) (shr k 6))))
+      (if (or (>= k 4096) (>= at (len (. ks vbits)))) 0 (bit-and (shr (get (. ks vbits) at) (bit-and k 63)) 1)))))
+
 (publish (defn say-ctx
-    :doc "Print what is in scope with nl variables, as Rust's ctx says it, in the order it came into scope: (r region) for a region, (x T U S) for a variable (U val, lin or aff, from targs 1020 + k, see ctx-prep; S live or moved); a variable a later one of its name hides is not."
+    :doc "Print what is in scope with nl variables, as Rust's ctx says it, in the order it came into scope: (r region) for a region, (x T U S) for a variable (U val, lin or aff, from targs 8192 + k, see ctx-prep; S live or moved); a variable a later one of its name hides is not."
     :rgn (kz) :in ((ks (& kz kstate)) (nl u64)) :out (r unit) :eff (div io)
     :body
-    (let ((nv (if (> nl 128) 128 nl)) (nr (deref (. ks nrgn))) (tx (. ks text)))
+    (let ((nv (if (> nl 4096) 4096 nl)) (nr (deref (. ks nrgn))) (tx (. ks text)))
       (loop ((last (the u64 0)) (first true))
         ; the next thing in scope: the least place after last, regions as 2 p + 1, variables as 2 p
         (let ((best (let ((b1 (loop ((i (the u64 0)) (b (the u64 18446744073709551615)))
@@ -1779,11 +1777,11 @@
               (if (= (bit-and best 1) 1)
                 (do (os-put 40) (say-word tx (shr best 1)) (say " region)"))
                 (let ((k (loop ((k (the u64 0))) (if (or (>= k nv) (= (var-name (. ks vars) k) (shr best 1))) k (recur (+ k 1))))))
-                  (let ((u (if (< (+ 1020 k) (len (. ks targs))) (get (. ks targs) (+ 1020 k)) 0)))
+                  (let ((u (if (< (+ 8192 k) (len (. ks targs))) (get (. ks targs) (+ 8192 k)) 0)))
                     (do (os-put 40) (say-text tx (var-name (. ks vars) k) (var-size (. ks vars) k)) (os-put 32)
                         (say-type-in ks (var-type (. ks vars) k) (if (< k (len (. ks vrgn))) (get (. ks vrgn) k) 2047)) (os-put 32)
                         (say (if (= u 1) "lin" (if (= u 2) "aff" "val"))) (os-put 32)
-                        (say (if (and (!= u 0) (= (bit-and (shr (get (. ks vbits) (if (< k 64) 2 3)) (bit-and k 63)) 1) 1)) "moved" "live"))
+                        (say (if (and (!= u 0) (= (flag ks 2 k) 1)) "moved" "live"))
                         (os-put 41)))))
               (recur best false))))))))
 
@@ -1801,7 +1799,7 @@
       (if (= a 2) (say "more than 64 different function types in one program")
       (if (= a 3) (say "more than 4 MiB of machine code")
       (if (= a 4) (say "a value of more than 2032 bytes; put its large part into a region (new) and keep a reference to it")
-      (if (= a 5) (say "more than 127 variables in one function; move a part of it into a function of its own")
+      (if (= a 5) (say "more than 4094 variables in one function; move a part of it into a function of its own")
       (if (= a 6) (say "more than 8 region parameters")
       (if (= a 7) (say "more than 64 types declared in one program")
       (if (= a 8) (say "more than 1024 fields of all types of one program")
@@ -1811,8 +1809,8 @@
       (if (= a 12) (say "a loop with more than 16 variables, or loops too deep in each other; keep some of them in a struct or an array in a region, or move the inner loop into a function")
       (if (= a 13) (say "more than 48 regions and borrows in scope in one function; move a part of it into a function of its own")
       (if (= a 14) (say "calls nested more than 60 deep; name the inner ones with let")
-      (if (= a 15) (say "more than 8 arguments, or more than 8 fields of a struct made by value; pass a struct by reference, or make the struct in a region with new")
-      (if (= a 16) (say "more than 8 parameters; pass some of them as a struct by reference, or as an array")
+      (if (= a 15) (say "more than 8 fields of a struct made by value, or more than 200 made with new, or more than 8 arguments of a variant or of a value that is a function")
+      (if (= a 16) (say "more than 1024 parameters; pass an array")
       (if (= a 17) (say "more than 1280 functions, with the lemmas and specifications")
       (if (= a 18) (say "more than 1024 functions in one program; the units of a store and libraries have no such limit")
       (if (= a 19) (say "too many macros in one program")
@@ -1821,8 +1819,11 @@
       (if (= a 22) (say "more than 2 MiB of source text, with what macros and imports add")
       (if (= a 23) (say "more than 64 type invariants (:inv of a type) in one program")
       (if (= a 24) (say "more than 8192 calls in one function")
+      (if (= a 28) (say "if, match and try more than 4000 deep in one function")
+      (if (= a 27) (say "par in a function of more than 126 variables; put it into a function of its own")
+      (if (= a 26) (say "a function of more than 8 parameters used as a value; give it a wrapper that takes a struct by reference")
       (if (= a 25) (say "an error type declared after 48 others; declare the types of errors first")
-      (say "the program is too large for a limit of kic"))))))))))))))))))))))))))
+      (say "the program is too large for a limit of kic")))))))))))))))))))))))))))))
       (if (and (>= a 3) (<= a 5))
         (let ((p (fn-name (. ks funs) (deref (. ks curfn))))) (if (= p 0) () (do (say " (in ") (say-word (. ks text) p) (say ")"))))
         ()))))
@@ -2045,10 +2046,10 @@
     :post (ok-ks ks)
     :body
     (let ((n (deref (. ks nfnty))))
-      (if (or (> n 64) (>= j 1280))
-        (borrow ks ksq (diag ksq 22 0 2 0))
+      (if (or (> n 64) (or (>= j 1280) (> (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535) 8)))
+        (borrow ks ksq (diag ksq 22 0 (the u64 (if (or (> n 64) (>= j 1280)) 2 26)) 0))
         (let ((b (* 24 n)))
-          (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 255)))
+          (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535)))
             (let ((rt (borrow ks ksq (fn-result (. ksq funs) j))))
               (do
                 (set-at (. ks fnty) b np)
@@ -2058,10 +2059,10 @@
                     (let ((t (the u64 (if (< k np) (borrow ks ksq (sg-par (. ksq sigs) j k)) 0))))
                       (do
                         (set-at (. ks fnty) (+ (+ b 1) k) t)
-                        (set-at (. ks fnty) (+ (+ b 13) k) (the u64 (if (borrow! ks ksq (holds ksq t)) (get (. ks fsigr) (+ (+ 1 k) (* 9 j))) 1000000)))
+                        (set-at (. ks fnty) (+ (+ b 13) k) (the u64 (if (borrow! ks ksq (holds ksq t)) (get (. ks fsigr) (+ (+ 1 k) (* 1025 j))) 1000000)))
                         (recur (+ k 1))))))
                 (set-at (. ks fnty) (+ b 9) rt)
-                (set-at (. ks fnty) (+ b 12) (the u64 (if (borrow! ks ksq (holds ksq rt)) (get (. ks fsigr) (* 9 j)) 1000000)))
+                (set-at (. ks fnty) (+ b 12) (the u64 (if (borrow! ks ksq (holds ksq rt)) (get (. ks fsigr) (* 1025 j)) 1000000)))
                 (set-at (. ks fnty) (+ b 10) (get (. ks feff) (* 3 j)))
                 (set-at (. ks fnty) (+ b 11) (get (. ks feff) (+ 1 (* 3 j))))))))))))
 
@@ -2573,7 +2574,7 @@ pos)
       (the u64 1000000)
       (loop ((bp (+ ins 1)) (j (the u64 0)))
         (let ((q (skip-ws src bp)))
-          (if (or (!= (peek src q) 40) (>= j 8))
+          (if (or (!= (peek src q) 40) (>= j 1024))
             (the u64 1000000)
             (let ((np (skip-ws src (+ q 1))))
               (if (and (= (- (sym-end src np) np) n) (same src np p n))
@@ -3924,6 +3925,79 @@ h))))))
           (borrow ks ksq (diag ksq 22 0 0 0))
           (set-at (. ks fneed2) f (bit-or (get (. ks fneed2) f) (shl (- (shl 1 (the u64 (if (> n 5) 5 n))) 1) (+ 8 k)))))))))
 
+(publish (defn slot-note
+    :doc "The frame of the function being compiled has a place k: its size (fr-size) comes from the last place found so in the passes before (fneed2, from bit 16 on: that place + 1)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((f (deref (. ks curfn))))
+      (if (>= k 4095) (borrow ks ksq (diag ksq 22 0 5 0))
+      (if (>= f (len (. ks fneed2))) ()
+        (let ((w (get (. ks fneed2) f)))
+          (if (< k (shr w 16)) ()
+            (do
+              (if (and (= (deref (. ks strict)) 1) (>= k 127)) (borrow ks ksq (diag ksq 22 0 0 0)) ())
+              (set-at (. ks fneed2) f (bit-or (bit-and w 65535) (shl (+ k 1) 16)))))))))))
+
+(publish (defn fr-size
+    :doc "How many bytes the frame of the function being compiled has: 1024 for up to 127 variables, else whole pages of 4096. Its last 8 bytes keep where the bytes of struct and enum values began."
+    :rgn (kz) :in ((ks (& kz kstate))) :out (r u64) :eff ()
+    :body
+    (let ((f (deref (. ks curfn))))
+      (let ((m (the u64 (if (< f (len (. ks fneed2))) (bit-and (shr (get (. ks fneed2) f) 16) 4095) 0))))
+        (if (< m 128) 1024 (* 4096 (shr (+ m 512) 9)))))))
+
+(publish (defn fr-ld
+    :doc "The place k of the frame into register rg: ldr x<rg>, [x29, #8k] / ld <rg>, 8k(s0), far away lui t6, hi; add t6, t6, s0; ld <rg>, lo(t6)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (rg u64) (k u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (deref (. ks target)) 1)
+      (borrow! ks ksq (emit4 ksq (bit-or (bit-or 4181722016 rg) (shl k 10))))
+      (if (< k 256)
+        (borrow! ks ksq (emit4 ksq (bit-or (bit-or 274435 (shl rg 7)) (shl k 23))))
+        (do
+          (borrow! ks ksq (emit4 ksq (bit-or 4023 (shl (shr (+ k 256) 9) 12))))
+          (borrow! ks ksq (emit4 ksq 9408435))
+          (borrow! ks ksq (emit4 ksq (bit-or (bit-or 1028099 (shl rg 7)) (shl (bit-and k 511) 23)))))))))
+
+(publish (defn fr-st
+    :doc "Register rg into the place k of the frame: str x<rg>, [x29, #8k] / sd <rg>, 8k(s0), far away lui t6, hi; add t6, t6, s0; sd <rg>, lo(t6)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (rg u64) (k u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (deref (. ks target)) 1)
+      (borrow! ks ksq (emit4 ksq (bit-or (bit-or 4177527712 rg) (shl k 10))))
+      (let ((at (the u64 (if (< k 256) 274467 1028131))))
+        (do
+          (if (< k 256) ()
+            (do
+              (borrow! ks ksq (emit4 ksq (bit-or 4023 (shl (shr (+ k 256) 9) 12))))
+              (borrow! ks ksq (emit4 ksq 9408435))))
+          (borrow! ks ksq (emit4 ksq (bit-or (bit-or at (shl rg 20)) (bit-or (shl (shr (bit-and k 511) 2) 25) (shl (bit-and k 3) 10))))))))))
+
+(publish (defn fr-addr
+    :doc "The address of the place k of the frame: add x0, x29, #8k, past 4095 in two parts / addi a0, s0, 8k, far away lui a0, hi; add a0, a0, s0; addi a0, a0, lo."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (deref (. ks target)) 1)
+      (if (< k 512)
+        (borrow! ks ksq (emit4 ksq (bit-or 2432697248 (shl (* 8 k) 10))))
+        (do
+          (borrow! ks ksq (emit4 ksq (bit-or 2436891552 (shl (shr k 9) 10))))
+          (borrow! ks ksq (emit4 ksq (bit-or 2432696320 (shl (* 8 (bit-and k 511)) 10))))))
+      (if (< k 256)
+        (borrow! ks ksq (emit4 ksq (bit-or 263443 (shl (* 8 k) 20))))
+        (do
+          (borrow! ks ksq (emit4 ksq (bit-or 1335 (shl (shr (+ k 256) 9) 12))))
+          (borrow! ks ksq (emit4 ksq 8717619))
+          (borrow! ks ksq (emit4 ksq (bit-or 328979 (shl (* 8 (bit-and k 511)) 20)))))))))
+
 (publish (defn load
     :doc "Load variable k: ldr x0, [x29, #8k] / ld a0, 8k(s0); from its register mov x0, xm / addi a0, sm, 0 (rslot)."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div io)
@@ -3932,9 +4006,7 @@ h))))))
     :body
     (let ((m (borrow ks ksq (rslot ksq k))))
     (if (!= m 0) (if (= (deref (. ks target)) 0) (borrow! ks ksq (emit4 ksq (bit-or 2852127712 (shl m 16)))) (borrow! ks ksq (emit4 ksq (bit-or 1299 (shl m 15)))))
-    (if (!= (deref (. ks target)) 1)
-      (borrow! ks ksq (emit4 ksq (bit-or 4181722016 (shl k 10))))
-      (borrow! ks ksq (emit4 ksq (bit-or 275715 (shl k 23)))))))))
+    (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 0 10)) k))))))
 
 (publish (defn store
     :doc "Store into variable k: str x0, [x29, #8k] / sd a0, 8k(s0); into its register mov xm, x0 / addi sm, a0, 0 (rslot)."
@@ -3944,9 +4016,7 @@ h))))))
     :body
     (let ((m (borrow ks ksq (rslot ksq k))))
     (if (!= m 0) (if (= (deref (. ks target)) 0) (borrow! ks ksq (emit4 ksq (bit-or 2852127712 m))) (borrow! ks ksq (emit4 ksq (bit-or 327699 (shl m 7)))))
-    (if (!= (deref (. ks target)) 1)
-      (borrow! ks ksq (emit4 ksq (bit-or 4177527712 (shl k 10))))
-      (borrow! ks ksq (emit4 ksq (bit-or 10760227 (bit-or (shl (shr k 2) 25) (shl (bit-and k 3) 10))))))))))
+    (do (borrow! ks ksq (slot-note ksq k)) (borrow! ks ksq (fr-st ksq (the u64 (if (!= (deref (. ksq target)) 1) 0 10)) k)))))))
 
 (publish (defn push
     :doc "Save the value on the stack: str x0, [sp, #-16]! / addi sp, sp, -16; sd a0, 0(sp)."
@@ -3981,9 +4051,25 @@ h))))))
     :body
     (let ((m (borrow ks ksq (rslot ksq k))))
     (if (!= m 0) (if (= (deref (. ks target)) 0) (borrow! ks ksq (emit4 ksq (bit-or (bit-or 2852127712 (shl i 16)) m))) (borrow! ks ksq (emit4 ksq (bit-or (bit-or 19 (shl m 7)) (shl (+ i 10) 15)))))
-    (if (!= (deref (. ks target)) 1)
-      (borrow! ks ksq (emit4 ksq (bit-or (bit-or 4177527712 (shl k 10)) i)))
-      (borrow! ks ksq (emit4 ksq (bit-or (bit-or 274467 (shl (+ i 10) 20)) (bit-or (shl (shr k 2) 25) (shl (bit-and k 3) 10))))))))))
+    (borrow! ks ksq (fr-st ksq (the u64 (if (!= (deref (. ksq target)) 1) i (+ i 10))) k))))))
+
+(publish (defn stack-param
+    :doc "Parameter i of n, more than 8, into x0 / a0: the caller saved them one by one, 16 bytes each, above this frame (fr-size) and what the prologue saves (64 bytes; 16 for x86-64, with the return address). ldr x0, [x29, #off] / lui a0, hi; add a0, a0, s0; ld a0, lo(a0)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (i u64) (n u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((off (+ (+ (borrow ks ksq (fr-size ksq)) (the u64 (if (= (deref (. ks target)) 2) 16 64))) (* 16 (the u64 (if (< i n) (- (- n i) 1) 0))))))
+      (if (!= (deref (. ks target)) 1)
+        (if (< off 32768)
+          (borrow! ks ksq (emit4 ksq (bit-or 4181722016 (shl (/ off 8) 10))))
+          (do
+            (borrow! ks ksq (emit4 ksq (bit-or 2436891552 (shl (shr off 12) 10))))
+            (borrow! ks ksq (emit4 ksq (bit-or 4181721088 (shl (/ (bit-and off 4095) 8) 10))))))
+        (do
+          (borrow! ks ksq (emit4 ksq (bit-or (shl (shr (+ off 2048) 12) 12) 1335)))
+          (borrow! ks ksq (emit4 ksq 8717619))
+          (borrow! ks ksq (emit4 ksq (bit-or (shl (bit-and off 4095) 20) 341251))))))))
 
 (publish (defn is-binop
     :doc "Is the word w a two-operand operator?"
@@ -4304,12 +4390,23 @@ h))))))
     :post (ok-ks ks)
     :body
     (do
-      (loop ((i n)) :inv (ok-ks ks) (if (= i 0) () (do (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1)))))
+      ; more than 8 stay where they are saved: the function reads them there (stack-param)
+      (if (> n 8) ()
+      (loop ((i n)) :inv (ok-ks ks) (if (= i 0) () (do (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1))))))
       (let ((at (deref (. ks outp))))
         (do
           (borrow! ks ksq (emit4 ksq 0))
           (if (!= (deref (. ks target)) 1) () (borrow! ks ksq (emit4 ksq 0)))
           (borrow! ks ksq (patch-call ksq at target))))
+      ; add sp, sp, #k / addi sp, sp, k
+      (if (> n 8)
+        (loop ((left (* 16 n))) :inv (ok-ks ks)
+          (if (= left 0) ()
+            (let ((k (the u64 (if (> left 2032) 2032 left))))
+              (do
+                (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 2432697343 (shl k 10)))) (borrow! ks ksq (emit4 ksq (bit-or 65811 (shl k 20)))))
+                (recur (- left k))))))
+        ())
       (if (!= fall 0)
         (borrow! ks ksq (throw-site ksq))
         ()))))
@@ -4374,24 +4471,29 @@ h))))))
     :body
     ; stp x29, x30, [sp, #-16]!; sub sp, sp, #1024; mov x29, sp
     ; addi sp, sp, -16; sd ra, 8(sp); sd s0, 0(sp); addi sp, sp, -1024; addi s0, sp, 0
+    (let ((fz (borrow ks ksq (fr-size ksq))))
     (do
     ; the registers of variables (rslot), in every pass, so that the code is as long: stp x19, x20, [sp, #-16]! ... / addi sp, sp, -48; sd s2, 0(sp) ...
     (if (= (deref (. ks target)) 0) (do (borrow! ks ksq (emit4 ksq 2847888371)) (borrow! ks ksq (emit4 ksq 2847890421)) (borrow! ks ksq (emit4 ksq 2847892471))) (if (= (deref (. ks target)) 1) (do (borrow! ks ksq (emit4 ksq 4244701459)) (borrow! ks ksq (emit4 ksq 18952227)) (borrow! ks ksq (emit4 ksq 20001827)) (borrow! ks ksq (emit4 ksq 21051427)) (borrow! ks ksq (emit4 ksq 22101027)) (borrow! ks ksq (emit4 ksq 56700963)) (borrow! ks ksq (emit4 ksq 57750563))) ()))
     (if (!= (deref (. ks target)) 1)
       (do
         (borrow! ks ksq (emit4 ksq 2847898621))
-        (borrow! ks ksq (emit4 ksq 3507487743))
+        (if (= fz 1024) (borrow! ks ksq (emit4 ksq 3507487743))
+          ; page by page, each touched, so that a frame of many does not step over the end of the stack: sub sp, sp, #4096; str xzr, [sp]
+          (loop ((z (the u64 0))) :inv (ok-ks ks) (if (>= z fz) () (do (borrow! ks ksq (emit4 ksq 3510634495)) (borrow! ks ksq (emit4 ksq 4177527807)) (recur (+ z 4096))))))
         (borrow! ks ksq (emit4 ksq 2432697341))
 ; where the bytes of struct and enum values begin for this call: str x26, [x29, #1016]
-(borrow! ks ksq (emit4 ksq 4177657786)))
+(borrow! ks ksq (fr-st ksq 26 (- (/ fz 8) 1))))
       (do
         (borrow! ks ksq (emit4 ksq 4278255891))
         (borrow! ks ksq (emit4 ksq 1127459))
         (borrow! ks ksq (emit4 ksq 8466467))
-        (borrow! ks ksq (emit4 ksq 3221291283))
+        (if (= fz 1024) (borrow! ks ksq (emit4 ksq 3221291283))
+          ; lui t6, 1; sub sp, sp, t6; sd zero, 0(sp)
+          (loop ((z (the u64 0))) :inv (ok-ks ks) (if (>= z fz) () (do (borrow! ks ksq (emit4 ksq 8119)) (borrow! ks ksq (emit4 ksq 1106313523)) (borrow! ks ksq (emit4 ksq 77859)) (recur (+ z 4096))))))
         (borrow! ks ksq (emit4 ksq 66579))
 ; sd s9, 1016(s0)
-(borrow! ks ksq (emit4 ksq 1066679331)))))))
+(borrow! ks ksq (fr-st ksq 25 (- (/ fz 8) 1)))))))))
 
 (publish (defn bare-start
     :doc "Start of a program with no operating system, for the machine virt of qemu (qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -semihosting, qemu-system-riscv64 -M virt -bios none -m 2G; -kernel the program). The memory is laid out as on Linux, moved up to where the RAM is: the code from 0x40200000 (AArch64) or 0x80000000 (RISC-V), then arrays, values and boxes, the stack below 0xBF000000 / 0xFF000000. The stack holds what Linux would leave there for a program with no arguments: argc 1, argv[0] an empty string, no environment. The first instruction jumps to the set-up, which comes back to the call of main at 136, as in startup; then the system call exit. The system calls of the program are taken by a handler here: exit ends qemu with the code (semihosting / the test device at 0x100000), write puts the bytes on the UART (PL011 at 0x9000000 / 16550 at 0x10000000), any other returns -38; any other exception exits with 99. The timer: its interrupt is enabled but no alarm is set (hw-alarm sets one), and an interrupt pending wakes wfi (hw-wait) without being taken: AArch64 the physical timer (PPI 30) through the GIC, which is on with every priority passing; RISC-V mie.MTIE and mie.MEIE, mtimecmp all ones; mstatus.MIE stays 0. AArch64: FP and SIMD on, the MMU on with the identity map (a table of 1 GiB blocks at 0x40100000: the first device memory, the rest normal memory, so that a load need not be aligned), the table of exceptions at 0x800 (each entry but the one at 0x200 leads to exit 99), EL1. RISC-V: the FPU on, mtvec the handler, machine mode."
@@ -5604,13 +5706,13 @@ h))))))
         (let ((s (borrow! ks ksq (lay ksq ty 0 0 0 0))))
           (let ((r (rnd (the u64 (if (= s 0) 1 s)) 16)))
             (do
-              (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181852065)) (borrow! ks ksq (emit4 ksq 1065629059)))
+              (let ((fz (borrow ks ksq (fr-size ksq)))) (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 1 11)) (- (/ fz 8) 1))))
               (borrow! ks ksq (cp-bytes ksq s))
               (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 2852193248)) (borrow! ks ksq (emit4 ksq 361747)))
               (if (> r 2032)
                 (borrow ks ksq (diag ksq 22 0 4 0))
                 (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 2432696378 (shl r 10)))) (borrow! ks ksq (emit4 ksq (bit-or 363667 (shl r 20)))))))))
-        (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181852090)) (borrow! ks ksq (emit4 ksq 1065630851))))
+        (let ((fz (borrow ks ksq (fr-size ksq)))) (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 26 25)) (- (/ fz 8) 1)))))
       ; mov x1, #0 / addi a1, zero, 0
       (if (!= (deref (. ks target)) 1)
         (borrow! ks ksq (emit4 ksq 3531603969))
@@ -5621,13 +5723,13 @@ h))))))
       (if (!= (deref (. ks target)) 1)
         (do
           (borrow! ks ksq (emit4 ksq 2432697279))
-          (borrow! ks ksq (emit4 ksq 2433745919))
+          (let ((fz (borrow ks ksq (fr-size ksq)))) (borrow! ks ksq (emit4 ksq (the u64 (if (= fz 1024) 2433745919 (bit-or 2436891647 (shl (shr fz 12) 10)))))))
           (borrow! ks ksq (emit4 ksq 2831252477))
           (if (= (deref (. ks target)) 0) (do (borrow! ks ksq (emit4 ksq 2831246327)) (borrow! ks ksq (emit4 ksq 2831244277)) (borrow! ks ksq (emit4 ksq 2831242227))) ())
           (borrow! ks ksq (emit4 ksq 3596551104)))
         (do
           (borrow! ks ksq (emit4 ksq 262419))
-          (borrow! ks ksq (emit4 ksq 1073807635))
+          (let ((fz (borrow ks ksq (fr-size ksq)))) (if (= fz 1024) (borrow! ks ksq (emit4 ksq 1073807635)) (do (borrow! ks ksq (emit4 ksq (bit-or 4023 fz))) (borrow! ks ksq (emit4 ksq 32571699)))))
           (borrow! ks ksq (emit4 ksq 78851))
           (borrow! ks ksq (emit4 ksq 8466563))
           (borrow! ks ksq (emit4 ksq 16843027))
@@ -5659,11 +5761,11 @@ h))))))
                      a
                      (let ((ty (borrow ks ksq (var-type (. ksq vars) (+ first j)))))
                        (recur (+ j 1) (the u64 (if (and (>= ty 100) (< ty 10000)) 1 a))))))))
-        (if (>= m 127)
+        (if (>= m 4095)
           (borrow ks ksq (diag ksq 22 0 5 0))
           (if (= any 0)
             ; ldr x26, [x29, #8m] / ld s9, 8m(s0)
-            (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 4181722042 (shl m 10)))) (borrow! ks ksq (emit4 ksq (bit-or 277635 (shl m 23)))))
+            (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 26 25)) m))
             (do
               (loop ((j (the u64 0))) :inv (ok-ks ks)
                 (if (>= j cnt)
@@ -5678,7 +5780,7 @@ h))))))
                         ())
                       (recur (+ j 1))))))
               ; ldr x2, [x29, #8m] / ld a2, 8m(s0)
-              (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 4181722018 (shl m 10)))) (borrow! ks ksq (emit4 ksq (bit-or 275971 (shl m 23)))))
+              (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 2 12)) m))
               (loop ((j (the u64 0))) :inv (ok-ks ks)
                 (if (>= j cnt)
                   ()
@@ -5798,15 +5900,79 @@ h))))))
 ; ---- names ----
 
 (publish (defn set-flag
-    :doc "Set (on = 1) or clear (on = 0) the bit of variable k in the two words at base."
+    :doc "Set (on = 1) or clear (on = 0) the bit of variable k in the set base: 0 the arrays of its struct are known apart (sa-known), 2 used up, 4 borrowed with borrow!, 6 borrowed with borrow, 8 it can change behind its name (opq), 10 used in the first branch of par, 12 lent shared there. A set is 64 words of vbits, at 1024 + 32 base."
     :rgn (kz) :in ((ks (&! kz kstate)) (base u64) (k u64) (on u64)) :out (r unit) :eff ()
-    :pre (and (ok-st ks) (<= base 6) (ok-ks ks))
+    :pre (and (ok-st ks) (<= base 12) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((at (the u64 (if (< k 64) base (+ base 1)))))
+    (if (>= k 4096) ()
+    (let ((at (+ (+ 1024 (* 32 base)) (shr k 6))))
       (let ((b (shl 1 (bit-and k 63))))
         (let ((w (get (. ks vbits) at)))
-          (set-at (. ks vbits) at (bit-or (bit-xor w (bit-and w b)) (shl on (bit-and k 63)))))))))
+          (set-at (. ks vbits) at (bit-or (bit-xor w (bit-and w b)) (shl (bit-and on 1) (bit-and k 63))))))))))
+
+(publish (defn mv-copy
+    :doc "The variables used up so far (set 2) are copied into copy s (to = 1), or are again what copy s says (to = 0)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64) (to u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (>= s 8192) ()
+      (loop ((w (the u64 0))) :inv (ok-ks ks)
+        (if (>= w 64) ()
+          (let ((a (+ 1088 w)) (b (+ (+ 2048 (* 64 s)) w)))
+            (do
+              (if (= to 1) (set-at (. ks vbits) b (get (. ks vbits) a)) (set-at (. ks vbits) a (get (. ks vbits) b)))
+              (recur (+ w 1)))))))))
+
+(publish (defn mv-keep
+    :doc "A new copy of the variables used up so far: its number. vbits 1023 says how many copies there are; who made one takes it away (mv-drop)."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((s (get (. ks vbits) 1023)))
+      (if (>= s 8192)
+        (do (borrow ks ksq (diag ksq 22 pos 28 0)) 0)
+        (do (set-at (. ks vbits) 1023 (+ s 1)) (borrow! ks ksq (mv-copy ksq s 1)) s)))))
+
+(publish (defn mv-drop
+    :doc "Copy s and those after it are needed no more."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (set-at (. ks vbits) 1023 s)))
+
+(publish (defn mv-join
+    :doc "What is used up in copy s is used up now too."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (>= s 8192) ()
+      (loop ((w (the u64 0))) :inv (ok-ks ks)
+        (if (>= w 64) ()
+          (do
+            (set-at (. ks vbits) (+ 1088 w) (bit-or (get (. ks vbits) (+ 1088 w)) (get (. ks vbits) (+ (+ 2048 (* 64 s)) w))))
+            (recur (+ w 1))))))))
+
+(publish (defn mv-diff
+    :doc "The first variable used up now and not in copy s, or the other way round; a unique borrow (is-uref) does not count if ur = 1. 1000000 if there is none."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64) (ur u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (>= s 8192) 1000000
+      (loop ((w (the u64 0))) :inv (ok-ks ks)
+        (if (>= w 64) (the u64 1000000)
+          (let ((x (bit-xor (get (. ks vbits) (+ 1088 w)) (get (. ks vbits) (+ (+ 2048 (* 64 s)) w)))))
+            (let ((h (the u64 (if (= x 0) 64
+                       (loop ((j (the u64 0))) :inv (ok-ks ks)
+                         (if (>= j 64) (the u64 64)
+                           (if (and (= (bit-and (shr x j) 1) 1) (or (!= ur 1) (not (is-uref (borrow ks ksq (var-type (. ksq vars) (+ (* 64 w) j)))))))
+                             j
+                             (recur (+ j 1)))))))))
+              (if (< h 64) (+ (* 64 w) h) (recur (+ w 1))))))))))
 
 (publish (defn cell-id
     :doc "The number of the cell k of the array of variable root among the cells something has been said of in this function; make = 1 enters it (nothing known) if it is not there. 1000000 if there is none."
@@ -5865,8 +6031,8 @@ h))))))
                              (let ((k (get (. ks apps) (+ (+ b 2) (* 3 j)))))
                                (let ((x (get (. ks apps) (+ (+ b 3) (* 3 j)))))
                                  (recur (+ j 1) (the u64 (if (or (and (= k 3) (or (= mode 2) (and (= x v) (or (!= mode 1) (!= (get (. ks apps) (+ b 1)) 2001)))))
-                                                                 (and (= k 2) (= mode 0) (or (= x v) (= x (+ 128 v))))
-                                                                 (and (= k 2) (>= x 257) (< x 289) (= (get (. ks apps) (* 14 (- x 257))) 0) (!= (get (. ks apps) (+ 1 (* 14 (- x 257)))) 2001)))
+                                                                 (and (= k 2) (= mode 0) (or (= x v) (= x (+ 4096 v))))
+                                                                 (and (= k 2) (>= x 8193) (< x 8225) (= (get (. ks apps) (* 14 (- x 8193))) 0) (!= (get (. ks apps) (+ 1 (* 14 (- x 8193)))) 2001)))
                                                            1 h)))))))))
                 (if (= hit 1) (set-at (. ks apps) b 0) ()))
               ())
@@ -5892,7 +6058,7 @@ h))))))
           1000000
           (let ((b (* 14 i)))
             (if (and (= (get (. ks apps) (+ b 1)) 2001) (= (get (. ks apps) (+ b 3)) root) (= (get (. ks apps) (+ b 7)) k) (or (= any 1) (= (get (. ks apps) b) 1)))
-              (+ 257 i)
+              (+ 8193 i)
               (recur (+ i 1)))))))))
 
 (publish (defn cnode-kill
@@ -5976,15 +6142,12 @@ h))))))
             (recur (+ i 1)))))))))
 
 (publish (defn opq-set
-    :doc "Variable k is, or is no longer, one whose value can change behind its name (it was borrowed with borrow! as a number): then nothing is noted of what it holds. A bit each in vbits, from 8."
+    :doc "Variable k is, or is no longer, one whose value can change behind its name (it was borrowed with borrow! as a number): then nothing is noted of what it holds (set 8, see set-flag)."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (on u64)) :out (r unit) :eff ()
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((at (the u64 (if (< k 64) 8 9))))
-      (let ((b (shl 1 (bit-and k 63))))
-        (let ((w (get (. ks vbits) at)))
-          (set-at (. ks vbits) at (bit-or (bit-xor w (bit-and w b)) (shl (bit-and on 1) (bit-and k 63)))))))))
+    (borrow! ks ksq (set-flag ksq 8 k on))))
 
 (publish (defn opq
     :doc "Can the value of variable k change behind its name?"
@@ -5992,7 +6155,7 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (= (bit-and (shr (get (. ks vbits) (the u64 (if (< k 64) 8 9))) (bit-and k 63)) 1) 1)))
+    (= (borrow ks ksq (flag ksq 8 k)) 1)))
 
 (publish (defn is-mut
     :doc "Is the variable whose name is at p one that is changed through a borrow! somewhere (their names: nmut of them in mutn)?"
@@ -6025,12 +6188,12 @@ h))))))
             (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1))))))))
 
 (publish (defn sa-known
- :doc "Are the arrays of the struct of variable k known apart from all others? Then they are the variables after k (a bit for each variable in vbits 0, 1). Never in a program that replaces an array in a struct (gen-dot): a call may have replaced it."
+ :doc "Are the arrays of the struct of variable k known apart from all others? Then they are the variables after k (set 0, see set-flag). Never in a program that replaces an array in a struct (gen-dot): a call may have replaced it."
  :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r bool) :eff ()
  :pre (and (ok-st ks) (ok-ks ks))
  :post (ok-ks ks)
  :body
- (and (< k 127) (= (get (. ks targs) 468) 0) (= (bit-and (shr (get (. ks vbits) (the u64 (if (< k 64) 0 1))) (bit-and k 63)) 1) 1))))
+    (and (< k 4095) (= (get (. ks targs) 468) 0) (= (borrow ks ksq (flag ksq 0 k)) 1))))
 
 (publish (defn sa-mark
  :doc "Note whether the arrays of the struct of variable k are the variables after it (on = 1) or not (0)."
@@ -6038,10 +6201,7 @@ h))))))
  :pre (and (ok-st ks) (ok-ks ks))
  :post (ok-ks ks)
  :body
- (let ((b (shl 1 (bit-and k 63))))
-   (if (< k 64)
-     (let ((w (get (. ks vbits) 0))) (set-at (. ks vbits) 0 (bit-or (bit-xor w (bit-and w b)) (shl on (bit-and k 63)))))
-     (let ((w (get (. ks vbits) 1))) (set-at (. ks vbits) 1 (bit-or (bit-xor w (bit-and w b)) (shl on (bit-and k 63)))))))))
+    (borrow! ks ksq (set-flag ksq 0 k on))))
 
 (publish (defn add-local
     :doc "Enter the name at p (n bytes) as variable i of type ty: not used up, not borrowed."
@@ -6049,9 +6209,10 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (>= i 127)
+    (if (>= i 4095)
       (borrow ks ksq (diag ksq 22 p 5 0))
       (do
+        (borrow! ks ksq (slot-note ksq i))
         (borrow! ks ksq (var-new (. ksq vars) i p n ty))
 ; an application of a defspec made from the variable that was here before is another number now
 (borrow! ks ksq (app-kill ksq 0 i))
@@ -6983,20 +7144,19 @@ ft)))))))))))))))))))
                         (recur (skip-form src x) (if (> ti 63) m (bit-or m (shl 1 ti))))))))))))))))
 
 (publish (defn par-mark
-    :doc "Inside a branch of par (vbits 31: 1 the first, 2 the second; vbits 14 the variables before it): variable k of type ty, a unique borrow or not a value, is used (u = 1 so that it could change, u = 0 lent shared). Noted in the first (vbits 8-9, shared 10-11); in the second, a use beside one in the first that is not shared on both sides is an error, as Rust says."
+    :doc "Inside a branch of par (vbits 31: 1 the first, 2 the second; vbits 14 the variables before it): variable k of type ty, a unique borrow or not a value, is used (u = 1 so that it could change, u = 0 lent shared). Noted in the first (sets 10 and 12, see set-flag); in the second, a use beside one in the first that is not shared on both sides is an error, as Rust says."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (ty u64) (u u64) (pos u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (let ((ph (get (. ks vbits) 31)))
-      (if (or (= ph 0) (>= k (get (. ks vbits) 14)) (>= k 128) (not (or (= ty 11) (= ty 13) (and (>= ty 20000) (or (< ty 40000) (>= ty 50000))) (borrow! ks ksq (is-aff ksq ty)))))
+      (if (or (= ph 0) (>= k (get (. ks vbits) 14)) (>= k 4096) (not (or (= ty 11) (= ty 13) (and (>= ty 20000) (or (< ty 40000) (>= ty 50000))) (borrow! ks ksq (is-aff ksq ty)))))
         ()
-        (let ((w (shr k 6)) (b (shl 1 (bit-and k 63))))
-          (if (= ph 1)
-            (let ((i (+ (the u64 (if (= u 1) 8 10)) w))) (set-at (. ks vbits) i (bit-or (get (. ks vbits) i) b)))
-            (if (or (!= (bit-and (get (. ks vbits) (+ 8 w)) b) 0) (and (= u 1) (!= (bit-and (get (. ks vbits) (+ 10 w)) b) 0)))
-              (borrow! ks ksq (diag-soft ksq 6 pos (+ k 1) 5))
-              ())))))))
+        (if (= ph 1)
+          (borrow! ks ksq (set-flag ksq (the u64 (if (= u 1) 10 12)) k 1))
+          (if (or (= (borrow ks ksq (flag ksq 10 k)) 1) (and (= u 1) (= (borrow ks ksq (flag ksq 12 k)) 1)))
+            (borrow! ks ksq (diag-soft ksq 6 pos (+ k 1) 5))
+            ()))))))
 
 (publish (defn use-var
     :doc "Variable k of type ty is used at pos: as a value (mode 0), read in place (1), changed in place (2), lent to a call (3: nothing is checked here, lend-check does it after the arguments with mode 4: it must be neither used up nor borrowed); bw = 1: by borrow or borrow!."
@@ -7006,13 +7166,13 @@ ft)))))))))))))))))))
     :body
     (if (= mode 3) ()
     (do (if (= mode 4) () (borrow! ks ksq (par-mark ksq k ty 1 pos)))
-    (if (and (or (= ty 11) (= ty 13) (and (>= ty 20000) (or (< ty 40000) (>= ty 50000))) (borrow! ks ksq (is-aff ksq ty))) (= (bit-and (shr (get (. ks vbits) (+ 2 (shr k 6))) (bit-and k 63)) 1) 1))
+    (if (and (or (= ty 11) (= ty 13) (and (>= ty 20000) (or (< ty 40000) (>= ty 50000))) (borrow! ks ksq (is-aff ksq ty))) (= (borrow ks ksq (flag ksq 2 k)) 1))
       ; used up already
       (borrow! ks ksq (diag-soft ksq 6 pos (+ k 1) bw))
-      (if (= (bit-and (shr (get (. ks vbits) (+ 4 (shr k 6))) (bit-and k 63)) 1) 1)
+      (if (= (borrow ks ksq (flag ksq 4 k)) 1)
         ; borrowed with borrow!
         (borrow! ks ksq (diag-soft ksq 7 pos (+ k 1) (the u64 (if (= bw 1) 1 (if (= mode 2) 2 0)))))
-        (if (and (= (bit-and (shr (get (. ks vbits) (+ 6 (shr k 6))) (bit-and k 63)) 1) 1) (!= mode 1))
+        (if (and (= (borrow ks ksq (flag ksq 6 k)) 1) (!= mode 1))
           ; borrowed with borrow: it can only be read in place
           (borrow! ks ksq (diag-soft ksq 7 pos (+ k 1) (the u64 (if (= bw 1) 1 (if (= mode 2) 2 0)))))
           (if (!= mode 0)
@@ -7023,8 +7183,8 @@ ft)))))))))))))))))))
               (if (< k (deref (. ks outer)))
                 ; made outside the loop or try: the innermost of them says which
                 (let ((kd (the u64 (if (and (!= (deref (. ks tryouter)) 0) (= (deref (. ks outer)) (deref (. ks tryouter)))) 47 8)))) (borrow! ks ksq (diag-soft ksq kd pos (+ k 1) 0)))
-                ; where it is used up (targs 700 + k): the report of a second use names it (say-related)
-                (do (if (and (< k 128) (>= (len (. ks targs)) 830)) (set-at (. ks targs) (+ 700 k) (+ pos 1)) ()) (borrow! ks ksq (set-flag ksq 2 k 1)))))))))))))
+                ; where it is used up (targs 4096 + k): the report of a second use names it (say-related)
+                (do (if (and (< k 4096) (>= (len (. ks targs)) 12288)) (set-at (. ks targs) (+ 4096 k) (+ pos 1)) ()) (borrow! ks ksq (set-flag ksq 2 k 1)))))))))))))
 
 (publish (defn lin-close
     :doc "The variables from to (not including) to go out of scope at pos: one with a name that holds a value that must be used exactly once, and was not used up, is an error (why = 2: at recur)."
@@ -7033,27 +7193,27 @@ ft)))))))))))))))))))
     :post (ok-ks ks)
     :body
     (loop ((k from)) :inv (ok-ks ks)
-      (if (or (>= k to) (>= k 128))
+      (if (or (>= k to) (>= k 4096))
         ()
         (do
-          (if (and (!= (borrow ks ksq (var-size (. ksq vars) k)) 0) (let ((t438 (borrow ks ksq (var-type (. ksq vars) k)))) (borrow! ks ksq (is-lin ksq t438))) (= (bit-and (shr (get (. ks vbits) (the u64 (if (< k 64) 2 3))) (bit-and k 63)) 1) 0))
+          (if (and (!= (borrow ks ksq (var-size (. ksq vars) k)) 0) (let ((t438 (borrow ks ksq (var-type (. ksq vars) k)))) (borrow! ks ksq (is-lin ksq t438))) (= (borrow ks ksq (flag ksq 2 k)) 0))
             ; as the Rust implementation: at the name of the variable (at recur, where it is left behind)
             (borrow! ks ksq (diag-soft ksq 9 (if (= why 2) pos (var-name (. ksq vars) k)) (+ k 1) why))
             ())
           (recur (+ k 1)))))))
 
 (publish (defn outer-moved
-    :doc "Has a variable below nl been used up since the two words s28 and s29 were what vbits 2 and 3 held?"
-    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64) (s28 u64) (s29 u64)) :out (r bool) :eff (div)
+    :doc "Has a variable below nl been used up since copy s of those used up (mv-keep) was made?"
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64) (s u64)) :out (r bool) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (loop ((k (the u64 0))) :inv (ok-ks ks)
-      (if (or (>= k nl) (>= k 128))
+      (if (or (>= k nl) (>= k 4096) (>= s 8192))
         false
-        (let ((now (bit-and (shr (get (. ks vbits) (the u64 (if (< k 64) 2 3))) (bit-and k 63)) 1)))
-          (let ((was (bit-and (shr (the u64 (if (< k 64) s28 s29)) (bit-and k 63)) 1)))
-            (if (and (= now 1) (= was 0)) true (recur (+ k 1)))))))))
+        (if (and (= (borrow ks ksq (flag ksq 2 k)) 1) (= (bit-and (shr (get (. ks vbits) (+ (+ 2048 (* 64 s)) (shr k 6))) (bit-and k 63)) 1) 0))
+          true
+          (recur (+ k 1)))))))
 
 (publish (defn lin-escape
     :doc "An error may leave from pos (et: the errors, as bits; 0 if not known): a variable made since the enclosing try began (tryouter), with a name, that holds a value that must be used exactly once and was not used up, would be lost; and so would one made since the try around that began, for the errors the catches of the inner try do not take (tlev), and so on outwards."
@@ -7064,15 +7224,15 @@ ft)))))))))))))))))))
     (loop ((s (deref (. ks tryouter))) (hi nl) (m et)) :inv (ok-ks ks)
       (do
         (loop ((k s)) :inv (ok-ks ks)
-          (if (or (>= k hi) (>= k 128))
+          (if (or (>= k hi) (>= k 4096))
             ()
             (do
-              (if (and (!= (borrow ks ksq (var-size (. ksq vars) k)) 0) (let ((t439 (borrow ks ksq (var-type (. ksq vars) k)))) (borrow! ks ksq (is-lin ksq t439))) (= (bit-and (shr (get (. ks vbits) (the u64 (if (< k 64) 2 3))) (bit-and k 63)) 1) 0))
+              (if (and (!= (borrow ks ksq (var-size (. ksq vars) k)) 0) (let ((t439 (borrow ks ksq (var-type (. ksq vars) k)))) (borrow! ks ksq (is-lin ksq t439))) (= (borrow ks ksq (flag ksq 2 k)) 0))
                 (let ((cp (borrow ks ksq (call-start ksq pos)))) (borrow! ks ksq (diag-soft ksq 10 cp (+ k 1) m)))
                 ())
               (recur (+ k 1)))))
         ; s begins a try (tlev at s + 1 not 0): what its catches do not take goes on to the try around it
-        (if (>= (+ s 1) 130)
+        (if (>= (+ s 1) 4100)
           ()
           (let ((up (get (. ks tlev) (+ s 1))) (left (bit-xor m (bit-and m (get (. ks tlev) s)))))
             (if (or (= up 0) (= left 0) (>= (- up 1) s))
@@ -7172,7 +7332,7 @@ ft)))))))))))))))))))
       (if (borrow! ks ksq (val-par ksq rt (+ 40 k)))
         true
         (loop ((i (the u64 0))) :inv (ok-ks ks)
-          (if (>= i 8)
+          (if (>= i (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 65535))
             false
             (let ((pt (borrow ks ksq (sg-par (. ksq sigs) ci i))))
               (if (borrow! ks ksq (val-par ksq pt (+ 40 k))) true (recur (+ i 1))))))))))
@@ -7229,11 +7389,14 @@ ft)))))))))))))))))))
           (borrow! ks ksq (load ksq k))
           (if once () (borrow! ks ksq (copy-val ksq ty)))))
       (if (= ty 8)
-        (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 964690848 (shl (* 8 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 263427 (shl (* 8 k) 20)))))
+        (if (>= k 256) (do (borrow! ks ksq (fr-addr ksq k)) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 964689920)) (borrow! ks ksq (emit4 ksq 328963))))
+        (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 964690848 (shl (* 8 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 263427 (shl (* 8 k) 20))))))
         (if (= ty 9)
-          (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 2038432672 (shl (* 4 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 267523 (shl (* 8 k) 20)))))
+          (if (>= k 256) (do (borrow! ks ksq (fr-addr ksq k)) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 2038431744)) (borrow! ks ksq (emit4 ksq 333059))))
+        (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 2038432672 (shl (* 4 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 267523 (shl (* 8 k) 20))))))
           (if (= ty 14)
-            (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 3112174496 (shl (* 2 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 271619 (shl (* 8 k) 20)))))
+            (if (>= k 256) (do (borrow! ks ksq (fr-addr ksq k)) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 3112173568)) (borrow! ks ksq (emit4 ksq 337155))))
+        (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 3112174496 (shl (* 2 k) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 271619 (shl (* 8 k) 20))))))
             (borrow! ks ksq (load ksq k)))))))))
 
 (publish (defn gen-val
@@ -7254,47 +7417,31 @@ ft)))))))))))))))))))
 
 (publish (defn trim-moved
     :doc "Forget which of the variables from nl on were used up: they are out of scope."
-    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff ()
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (do
-      (if (< nl 64)
-        (set-at (. ks vbits) 2 (bit-and (get (. ks vbits) 2) (- (shl 1 nl) 1)))
-        ())
-      (if (<= nl 64)
-        (set-at (. ks vbits) 3 0)
-        (if (< nl 128)
-          (set-at (. ks vbits) 3 (bit-and (get (. ks vbits) 3) (- (shl 1 (- nl 64)) 1)))
-          ())))))
-
-(publish (defn uref-mask
-    :doc "The bits of the variables 64 h to 64 h + 63 that are unique borrows (is-uref)."
-    :rgn (kz) :in ((ks (& kz kstate)) (h u64)) :out (r u64) :eff (div)
-    :body
-    (loop ((j (the u64 0)) (m (the u64 0)))
-      (if (>= j 64) m
-        (recur (+ j 1) (if (is-uref (var-type (. ks vars) (+ (* 64 h) j))) (bit-or m (shl (the u64 1) j)) m))))))
+    (loop ((w (shr nl 6))) :inv (ok-ks ks)
+      (if (>= w 64) ()
+        (do
+          (set-at (. ks vbits) (+ 1088 w) (if (= w (shr nl 6)) (bit-and (get (. ks vbits) (+ 1088 w)) (- (shl 1 (bit-and nl 63)) 1)) 0))
+          (recur (+ w 1)))))))
 
 (publish (defn merge-moved
-    :doc "Two paths meet: the first gave type t1 and used up a1 b1, the second gave t2 and its state is the current one. A path that never arrives does not count; the others must agree, except on unique borrows (uref-mask): one used up on a path is used up after both, as Rust has it."
-    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (t1 u64) (a1 u64) (b1 u64) (t2 u64)) :out (r unit) :eff (div io)
+    :doc "Two paths meet: the first gave type t1 and copy s says what it used up (mv-keep), the second gave t2 and its state is the current one. A path that never arrives does not count; the others must agree, except on unique borrows (is-uref): one used up on a path is used up after both, as Rust has it."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (t1 u64) (s u64) (t2 u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (if (= t1 5)
       ()
       (if (= t2 5)
-        (do
-          (set-at (. ks vbits) 2 a1)
-          (set-at (. ks vbits) 3 b1))
-        (let ((m0 (bit-xor (borrow ks ksq (uref-mask ksq 0)) 18446744073709551615)) (m1 (bit-xor (borrow ks ksq (uref-mask ksq 1)) 18446744073709551615)))
-          (do (if (or (!= (bit-and (get (. ks vbits) 2) m0) (bit-and a1 m0)) (!= (bit-and (get (. ks vbits) 3) m1) (bit-and b1 m1)))
-            (borrow! ks ksq (diag-soft ksq 11 pos (+ 1 (bit-diff (bit-and (get (. ksq vbits) 2) m0) (bit-and (get (. ksq vbits) 3) m1) (bit-and a1 m0) (bit-and b1 m1))) 0))
-            ())
-          ; used up on a path, it counts as used up after both (also after the error above, as Rust goes on)
-          (set-at (. ks vbits) 2 (bit-or (get (. ks vbits) 2) a1))
-          (set-at (. ks vbits) 3 (bit-or (get (. ks vbits) 3) b1))))))))
+        (borrow! ks ksq (mv-copy ksq s 0))
+        (let ((d (borrow! ks ksq (mv-diff ksq s 1))))
+          (do
+            (if (!= d 1000000) (borrow! ks ksq (diag-soft ksq 11 pos (+ 1 d) 0)) ())
+            ; used up on a path, it counts as used up after both (also after the error above, as Rust goes on)
+            (borrow! ks ksq (mv-join ksq s))))))))
 
 (publish (defn own-rgn
     :doc "A region c of a function type: k if it is region parameter k of the type itself (960 + k) or its region k not known yet (970 + k, a function used as a value); else 1000000."
@@ -7549,7 +7696,7 @@ pt
     :body
     (if (not (borrow! ks ksq (holds ksq rf)))
       ()
-      (let ((j (get (. ks fsigr) (* 9 ci))) (sg (borrow! ks ksq (holds ksq rt))))
+      (let ((j (get (. ks fsigr) (* 1025 ci))) (sg (borrow! ks ksq (holds ksq rt))))
         (let ((g (borrow! ks ksq (rg-slot ksq fr 998))) (a (the u64 (if sg (borrow! ks ksq (rg-slot ksq fr (rg1 j))) 1000000))))
           (if (is-arr rf)
             (let ((r2 (the u64 (if (not (borrow! ks ksq (holds ksq (behind rf)))) 0 (if (>= j 2048) (borrow! ks ksq (rg-slot ksq fr (rg2 j))) g)))))
@@ -7581,7 +7728,7 @@ pt
     :body
     (if (not (borrow! ks ksq (holds ksq ta)))
       ()
-      (let ((j (get (. ks fsigr) (+ (+ n 1) (* 9 ci)))) (sg (borrow! ks ksq (holds ksq pt))))
+      (let ((j (get (. ks fsigr) (+ (+ n 1) (* 1025 ci)))) (sg (borrow! ks ksq (holds ksq pt))))
         (do
           (if (or (not sg) (borrow! ks ksq (loose ksq pt)))
             (if (>= (get (. ks fnrgn) ci) 8) (borrow ks ksq (diag ksq 22 x 6 0)) ())
@@ -7653,7 +7800,7 @@ pt
               (let ((j (borrow! ks ksq (lookup-fn src ksq p1 (- e p1) 1))))
                 (if (= j 1000000)
                   (callee 0 0 255 0 0)
-                  (callee 4 j (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 255) (borrow ks ksq (fn-result (. ksq funs) j)) 0))))))))))
+                  (callee 4 j (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535) (borrow ks ksq (fn-result (. ksq funs) j)) 0))))))))))
 
 (publish (defn param-type
     :doc "The type of parameter i of a callee of kind ck."
@@ -7689,7 +7836,7 @@ pt
     :body
     (loop ((ap as) (n (the u64 0))) :inv (ok-ks ks)
       (let ((x (skip-ws src ap)))
-        (if (or (= (peek src x) 41) (>= n 8))
+        (if (or (= (peek src x) 41) (>= n 1024))
           ()
           (do
             (if (is-sym (peek src x))
@@ -8985,13 +9132,24 @@ pt
     :body
     (or (and (= (int-signed from) (int-signed to)) (>= (int-bits to) (int-bits from))) (and (int-signed to) (not (int-signed from)) (> (int-bits to) (int-bits from))))))
 
+(publish (defn dist-put
+    :doc "The least bound found for node y is now c (dist, see bf); up to which variable something was written is noted."
+    :rgn (d) :in ((a (&! d (arr u64))) (y u64) (c u64)) :out (r unit) :eff ()
+    :pre (>= (len a) 8300)
+    :body
+    (if (>= y 8230) ()
+      (do
+        (set-at a y c)
+        (let ((v (+ (bit-and y 4095) 1)))
+          (if (and (< y 8192) (> v (get a 8230))) (set-at a 8230 v) ()))))))
+
 (publish (defn relax
     :doc "The fact x - y <= c improves what is known of (source - y) from what is known of (source - x). Result: 1 if it did."
     :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (y u64) (c u64)) :out (r u64) :eff ()
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((da (get (. ks dist) x))) (if (= da 4611686018427387904) 0 (let ((nd (sadd da c))) (if (slt nd (get (. ks dist) y)) (do (set-at (. ks dist) y nd) 1) 0))))))
+    (let ((da (get (. ks dist) x))) (if (= da 4611686018427387904) 0 (let ((nd (sadd da c))) (if (slt nd (get (. ks dist) y)) (do (dist-put (. ks dist) y nd) 1) 0))))))
 
 (publish (defn node-edges
     :doc "Node x holds a number of the integer type t: it lies within the type. Result: how many bounds improved."
@@ -9001,8 +9159,8 @@ pt
     :body
     (let ((h (ty-hi t)))
       (let ((nlo (ty-nlo t)))
-        (let ((d1 (the u64 (if (!= h 4611686018427387904) (borrow! ks ksq (relax ksq x 256 h)) 0))))
-          (let ((d2 (the u64 (if (!= nlo 4611686018427387904) (borrow! ks ksq (relax ksq 256 x nlo)) 0))))
+        (let ((d1 (the u64 (if (!= h 4611686018427387904) (borrow! ks ksq (relax ksq x 8192 h)) 0))))
+          (let ((d2 (the u64 (if (!= nlo 4611686018427387904) (borrow! ks ksq (relax ksq 8192 x nlo)) 0))))
             (+ d1 d2)))))))
 
 (publish (defn slot-edges
@@ -9015,24 +9173,28 @@ pt
       (if (is-int t)
         (let ((h (ty-hi t)))
           (let ((nlo (ty-nlo t)))
-            (let ((d1 (the u64 (if (!= h 4611686018427387904) (borrow! ks ksq (relax ksq k 256 h)) 0))))
-              (let ((d2 (the u64 (if (!= nlo 4611686018427387904) (borrow! ks ksq (relax ksq 256 k nlo)) 0))))
+            (let ((d1 (the u64 (if (!= h 4611686018427387904) (borrow! ks ksq (relax ksq k 8192 h)) 0))))
+              (let ((d2 (the u64 (if (!= nlo 4611686018427387904) (borrow! ks ksq (relax ksq 8192 k nlo)) 0))))
                 (+ d1 d2)))))
         (if (or (and (>= t 10) (<= t 13)) (= t 17) (>= t 40000))
-          (let ((d1 (borrow! ks ksq (relax ksq 256 (+ 128 k) 0))))
-            (let ((d2 (borrow! ks ksq (relax ksq (+ 128 k) 256 281474976710656))))
+          (let ((d1 (borrow! ks ksq (relax ksq 8192 (+ 4096 k) 0))))
+            (let ((d2 (borrow! ks ksq (relax ksq (+ 4096 k) 8192 281474976710656))))
               (+ d1 d2)))
           0)))))
 
 (publish (defn bf
-    :doc "For every node v find the least c such that (src - v <= c) follows from the facts in force and the types of the nl variables. Nodes: variable k is k, the length of array k is 128+k, zero is 256, application i of a defspec is 257+i."
+    :doc "For every node v find the least c such that (src - v <= c) follows from the facts in force and the types of the nl variables. Nodes: variable k is k, the length of array k is 4096+k, zero is 8192, application i of a defspec is 8193+i. Word 8230 of dist says up to which variable something was written there since it was last cleared."
     :rgn (kz) :in ((ks (&! kz kstate)) (src u64) (nl u64)) :out (r unit) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (do
-      (loop ((i (the u64 0))) :inv (ok-ks ks) (if (>= i 289) () (do (set-at (. ks dist) i 4611686018427387904) (recur (+ i 1)))))
-      (set-at (. ks dist) src 0)
+      (let ((top (get (. ks dist) 8230)))
+      (do
+      (loop ((i (the u64 0))) :inv (ok-ks ks) (if (or (>= i top) (>= i 4096)) () (do (set-at (. ks dist) i 4611686018427387904) (set-at (. ks dist) (+ 4096 i) 4611686018427387904) (recur (+ i 1)))))
+      (loop ((i (the u64 8192))) :inv (ok-ks ks) (if (>= i 8225) () (do (set-at (. ks dist) i 4611686018427387904) (recur (+ i 1)))))
+      (set-at (. ks dist) 8230 0)))
+      (dist-put (. ks dist) src 0)
       (loop ((round (the u64 0))) :inv (ok-ks ks)
         (if (>= round 40) ()
           (let ((ch1 (loop ((i (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks)
@@ -9040,7 +9202,7 @@ pt
                     (let ((d (the u64 (if (= (get (. ks facts) (+ 3 (* 4 i))) 0) (let ((t442 (get (. ks facts) (* 4 i))) (t441 (get (. ks facts) (+ 1 (* 4 i)))) (t440 (get (. ks facts) (+ 2 (* 4 i))))) (borrow! ks ksq (relax ksq t442 t441 t440))) 0))))
                       (recur (+ i 1) (+ ch d)))))))
             (let ((ch2 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (>= k nl) ch (let ((d (borrow! ks ksq (slot-edges ksq k)))) (recur (+ k 1) (+ ch d)))))))
-            (let ((ch3 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (or (>= k (deref (. ks napp))) (>= k 32)) ch (let ((d (the u64 (if (= (get (. ks apps) (+ 1 (* 14 k))) 2001) (borrow! ks ksq (node-edges ksq (+ 257 k) (get (. ksq apps) (+ 704 k)))) 0)))) (recur (+ k 1) (+ ch d)))))))
+            (let ((ch3 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (or (>= k (deref (. ks napp))) (>= k 32)) ch (let ((d (the u64 (if (= (get (. ks apps) (+ 1 (* 14 k))) 2001) (borrow! ks ksq (node-edges ksq (+ 8193 k) (get (. ksq apps) (+ 704 k)))) 0)))) (recur (+ k 1) (+ ch d)))))))
               (if (= (+ (+ ch1 ch2) ch3) 0) () (recur (+ round 1)))))))))))
 
 (publish (defn bound
@@ -9119,9 +9281,9 @@ pt
                       (if (> lo hi)
                         ()
                         (do
-                          (borrow! ks ksq (push-edge ksq 256 (+ 257 n) (sneg lo)))
-                          (if (< hi 1152921504606846975) (borrow! ks ksq (push-edge ksq (+ 257 n) 256 hi)) ()))))))
-                (+ 257 n)))))))))
+                          (borrow! ks ksq (push-edge ksq 8192 (+ 8193 n) (sneg lo)))
+                          (if (< hi 1152921504606846975) (borrow! ks ksq (push-edge ksq (+ 8193 n) 8192 hi)) ()))))))
+                (+ 8193 n)))))))))
 
 (publish (defn cell-prom
     :doc "The term of a condition just read, if it is a cell (kind 5), becomes the node of the cell (kind 2). 1 if it did."
@@ -9153,7 +9315,7 @@ pt
         (if (= nd 1000000) () (borrow! ks ksq (sym-put ksq 2 nd 0)))))))
 
 ; Where parts of the program meet (after an if or a match) and where a let ends, the facts of the parts go. What they say of
-; the nodes of cells made in the part is noted first, 4 words each in fput: a node x, a node j older than the part (or 256)
+; the nodes of cells made in the part is noted first, 4 words each in fput: a node x, a node j older than the part (or 8192)
 ; and the two bounds, x - j <= u and j - x <= l; of two parts the weaker bound of each holds after them, for a new node.
 
 (publish (defn cells-note1
@@ -9173,13 +9335,13 @@ pt
                 m
                 (if (and (> j 0) (!= (get (. ks apps) (- (* 14 j) 13)) 2001))
                   (recur (+ j 1) m)
-                  (let ((y (+ 256 j)))
-                    (let ((u (borrow! ks ksq (bound ksq (+ 257 i) y nl))))
-                      (let ((l (borrow! ks ksq (bound ksq y (+ 257 i) nl))) (b (* 4 (+ base m))))
+                  (let ((y (+ 8192 j)))
+                    (let ((u (borrow! ks ksq (bound ksq (+ 8193 i) y nl))))
+                      (let ((l (borrow! ks ksq (bound ksq y (+ 8193 i) nl))) (b (* 4 (+ base m))))
                         (if (and (= u 4611686018427387904) (= l 4611686018427387904))
                           (recur (+ j 1) m)
                           (do
-                            (set-at (. ks fput) b (+ 257 i))
+                            (set-at (. ks fput) b (+ 8193 i))
                             (set-at (. ks fput) (+ b 1) y)
                             (set-at (. ks fput) (+ b 2) u)
                             (set-at (. ks fput) (+ b 3) l)
@@ -9191,9 +9353,9 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (or (< x 257) (< y 257) (>= x 289) (>= y 289))
+    (if (or (< x 8193) (< y 8193) (>= x 8225) (>= y 8225))
       false
-      (let ((a (* 14 (- x 257))) (b (* 14 (- y 257))))
+      (let ((a (* 14 (- x 8193))) (b (* 14 (- y 8193))))
         (and (= (get (. ks apps) (+ a 3)) (get (. ks apps) (+ b 3))) (= (get (. ks apps) (+ a 7)) (get (. ks apps) (+ b 7))))))))
 
 (publish (defn pair-bound
@@ -9204,8 +9366,8 @@ pt
     :body
     (let ((u (borrow! ks ksq (bound ksq x y nl))))
       (if (or (= u 4611686018427387904) (slt u 1)) u
-        (let ((a (borrow! ks ksq (bound ksq x 256 nl))))
-          (let ((b (borrow! ks ksq (bound ksq 256 y nl))))
+        (let ((a (borrow! ks ksq (bound ksq x 8192 nl))))
+          (let ((b (borrow! ks ksq (bound ksq 8192 y nl))))
             (if (or (= a 4611686018427387904) (= b 4611686018427387904) (slt u (+% a b))) u 4611686018427387904)))))))
 
 (publish (defn cells-note
@@ -9227,13 +9389,13 @@ pt
                   (let ((ri (get (. ks apps) (+ 3 (* 14 i)))) (rj (get (. ks apps) (+ 3 (* 14 j)))) (ki (get (. ks apps) (+ 7 (* 14 i)))) (kj (get (. ks apps) (+ 7 (* 14 j)))))
                     (if (or (!= (get (. ks apps) (* 14 j)) 1) (!= (get (. ks apps) (+ 1 (* 14 j))) 2001) (and (< i na0) (< j na0)) (> rj ri) (and (= rj ri) (>= kj ki)))
                       (recur (+ j 1) m)
-                      (let ((u (borrow! ks ksq (pair-bound ksq (+ 257 i) (+ 257 j) nl))))
-                        (let ((l (borrow! ks ksq (pair-bound ksq (+ 257 j) (+ 257 i) nl))) (b (* 4 (+ base m))))
+                      (let ((u (borrow! ks ksq (pair-bound ksq (+ 8193 i) (+ 8193 j) nl))))
+                        (let ((l (borrow! ks ksq (pair-bound ksq (+ 8193 j) (+ 8193 i) nl))) (b (* 4 (+ base m))))
                           (if (and (= u 4611686018427387904) (= l 4611686018427387904))
                             (recur (+ j 1) m)
                             (do
-                              (set-at (. ks fput) b (+ 257 i))
-                              (set-at (. ks fput) (+ b 1) (+ 65793 j))
+                              (set-at (. ks fput) b (+ 8193 i))
+                              (set-at (. ks fput) (+ b 1) (+ 73729 j))
                               (set-at (. ks fput) (+ b 2) u)
                               (set-at (. ks fput) (+ b 3) l)
                               (recur (+ j 1) (+ m 1)))))))))))))))))
@@ -9249,7 +9411,7 @@ pt
         (if (or (>= i na0) (>= i 32) (> e 400))
           n
           (if (or (!= (get (. ks apps) (* 14 i)) 1) (!= (get (. ks apps) (+ 1 (* 14 i))) 2001)
-                  (not (loop ((q fs0)) :inv (ok-ks ks) (if (>= q e) false (if (and (= (get (. ks facts) (+ 3 (* 4 q))) 0) (or (= (get (. ks facts) (* 4 q)) (+ 257 i)) (= (get (. ks facts) (+ 1 (* 4 q))) (+ 257 i)))) true (recur (+ q 1)))))))
+                  (not (loop ((q fs0)) :inv (ok-ks ks) (if (>= q e) false (if (and (= (get (. ks facts) (+ 3 (* 4 q))) 0) (or (= (get (. ks facts) (* 4 q)) (+ 8193 i)) (= (get (. ks facts) (+ 1 (* 4 q))) (+ 8193 i)))) true (recur (+ q 1)))))))
             (recur (+ i 1) n)
             (recur (+ i 1)
               (loop ((j (the u64 0)) (m n)) :inv (ok-ks ks)
@@ -9257,7 +9419,7 @@ pt
                   m
                   (if (or (= j (+ i 1)) (and (> j 0) (!= (get (. ks apps) (- (* 14 j) 13)) 2001)))
                     (recur (+ j 1) m)
-                    (let ((x (+ 257 i)) (y (+ 256 j)))
+                    (let ((x (+ 8193 i)) (y (+ 8192 j)))
                       (let ((u (borrow! ks ksq (bound ksq x y nl))))
                         (let ((l (borrow! ks ksq (bound ksq y x nl))))
                           (do
@@ -9283,7 +9445,7 @@ pt
     :body
     (loop ((k (the u64 0))) :inv (ok-ks ks)
       (if (>= k 32) (the u64 1000000)
-        (if (and (= (bit-and (shr m k) 1) 1) (borrow! ks ksq (cell-same ksq x (+ 257 k)))) (+ 257 k) (recur (+ k 1)))))))
+        (if (and (= (bit-and (shr m k) 1) 1) (borrow! ks ksq (cell-same ksq x (+ 8193 k)))) (+ 8193 k) (recur (+ k 1)))))))
 
 (publish (defn cells-merge
     :doc "Two parts of which one was run have met, and the facts in force are those from before them. n1 notes of the first lie from base on, n2 of the second after them. What holds of a cell whichever part ran is noted from base on; result: how many. A cell of which one part notes nothing holds what it held before if its node of then (mp: the bits of those) is still in the bits of that part (ma, mb)."
@@ -9339,9 +9501,9 @@ pt
         ()
         (let ((b (* 4 (+ base i))))
           (let ((x (get (. ks fput) b)) (y (get (. ks fput) (+ b 1))) (u (get (. ks fput) (+ b 2))) (l (get (. ks fput) (+ b 3))))
-            (let ((a (* 14 (-% x 257))))
+            (let ((a (* 14 (-% x 8193))))
               (let ((nd (let ((root (get (. ks apps) (+ a 3))) (k (get (. ks apps) (+ a 7)))) (borrow! ks ksq (cnode ksq root k)))))
-                (let ((y (the u64 (if (< y 65536) y (let ((ay (* 14 (-% y 65793)))) (let ((root (get (. ks apps) (+ ay 3))) (k (get (. ks apps) (+ ay 7)))) (borrow! ks ksq (cnode ksq root k))))))))
+                (let ((y (the u64 (if (< y 65536) y (let ((ay (* 14 (-% y 73729)))) (let ((root (get (. ks apps) (+ ay 3))) (k (get (. ks apps) (+ ay 7)))) (borrow! ks ksq (cnode ksq root k))))))))
                 (do
                   (if (or (= nd 1000000) (= y 1000000))
                     ()
@@ -9378,8 +9540,8 @@ pt
               ()
               (let ((x (get (. ks facts) (* 4 i))) (y (get (. ks facts) (+ 1 (* 4 i)))))
                 (do
-                  (if (and (or (< x nl) (>= x 256) (and (>= x 128) (< x (+ 128 nl)))) (or (< y nl) (>= y 256) (and (>= y 128) (< y (+ 128 nl))))
-                           (or (and (>= x 257) (= (get (. ks apps) (+ 1 (* 14 (- x 257)))) 2001)) (and (>= y 257) (= (get (. ks apps) (+ 1 (* 14 (- y 257)))) 2001)))
+                  (if (and (or (< x nl) (>= x 8192) (and (>= x 4096) (< x (+ 4096 nl)))) (or (< y nl) (>= y 8192) (and (>= y 4096) (< y (+ 4096 nl))))
+                           (or (and (>= x 8193) (= (get (. ks apps) (+ 1 (* 14 (- x 8193)))) 2001)) (and (>= y 8193) (= (get (. ks apps) (+ 1 (* 14 (- y 8193)))) 2001)))
                            (< (deref (. ks nfact)) 400))
                     (let ((o (* 4 (deref (. ks nfact)))))
                       (do
@@ -9515,8 +9677,8 @@ pt
         (let ((c (deref (. ks symc))))
           (if (= k 1)
             (do
-              (borrow! ks ksq (push-edge ksq n 256 c))
-              (borrow! ks ksq (push-edge ksq 256 n (sneg c))))
+              (borrow! ks ksq (push-edge ksq n 8192 c))
+              (borrow! ks ksq (push-edge ksq 8192 n (sneg c))))
             (if (= k 2)
               (do
                 (borrow! ks ksq (push-edge ksq n a c))
@@ -9546,15 +9708,15 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (< y 128)
+    (if (< y 4096)
       (is-unsigned (borrow ks ksq (var-type (. ksq vars) y)))
-      (if (or (< y 257) (>= y 289))
-        (<= y 256)
-        (let ((b (* 14 (- y 257))))
+      (if (or (< y 8193) (>= y 8225))
+        (<= y 8192)
+        (let ((b (* 14 (- y 8193))))
           (let ((d (get (. ks apps) (+ b 1))) (x (get (. ks apps) (+ b 3))))
             (if (= d 2000)
-              (is-unsigned (get (. ks apps) (+ 447 y)))
-              (if (= d 2001) (is-unsigned (get (. ks apps) (+ 447 y))) (if (= d 3000)
+              (is-unsigned (get (. ks apps) (- y 7489)))
+              (if (= d 2001) (is-unsigned (get (. ks apps) (- y 7489))) (if (= d 3000)
                 (let ((x2 (get (. ks apps) (+ b 6))))
                   (and (< x y) (< x2 y) (borrow! ks ksq (nonneg ksq x)) (borrow! ks ksq (nonneg ksq x2))))
                 false)))))))))
@@ -9563,8 +9725,8 @@ pt
     :doc "The integer type whose values node x lies within: of a variable, of an element of an array or what a cell holds; 2 for zero and the lengths. 0 if there is none: a sum is that of whole numbers and may lie outside every type, as may an application of a defspec."
     :rgn (kz) :in ((ks (& kz kstate)) (x u64)) :out (r u64) :eff ()
     :body
-    (let ((t (the u64 (if (< x 128) (var-type (. ks vars) x) (if (<= x 256) 2 (if (>= x 289) 0
-               (let ((d (get (. ks apps) (+ 1 (* 14 (- x 257)))))) (if (or (= d 2000) (= d 2001)) (get (. ks apps) (+ 447 x)) 0))))))))
+    (let ((t (the u64 (if (< x 4096) (var-type (. ks vars) x) (if (<= x 8192) 2 (if (>= x 8225) 0
+               (let ((d (get (. ks apps) (+ 1 (* 14 (- x 8193)))))) (if (or (= d 2000) (= d 2001)) (get (. ks apps) (- x 7489)) 0))))))))
       (if (and (is-int t) (!= t 96)) t 0))))
 
 (publish (defn max-ok
@@ -9581,7 +9743,7 @@ pt
     :body
     (loop ((k (the u64 0))) :inv (ok-ks ks) (if (>= k nl) false (let ((t (borrow ks ksq (var-type (. ksq vars) k))))
           (if (and (is-int t) (or (= ty 1) (!= t 1)) (sle (get (. ks dist) k) (sneg c))) true
-            (if (and (or (and (>= t 10) (<= t 13)) (= t 17) (>= t 40000)) (sle (get (. ks dist) (+ 128 k)) (sneg c))) true (recur (+ k 1)))))))))
+            (if (and (or (and (>= t 10) (<= t 13)) (= t 17) (>= t 40000)) (sle (get (. ks dist) (+ 4096 k)) (sneg c))) true (recur (+ k 1)))))))))
 
 (publish (defn in-range
     :doc "Is x - y + c always a value of the integer type ty?"
@@ -9601,7 +9763,7 @@ pt
                       false
                       (if (!= nlo 4611686018427387904)
                         (and (!= l 4611686018427387904) (sle (sadd l (sneg c)) nlo))
-                        (or (!= l 4611686018427387904) (and (= y 256) (sle 0 c) (!= (borrow ks ksq (node-type ksq x)) 0)))))))))))))))
+                        (or (!= l 4611686018427387904) (and (= y 8192) (sle 0 c) (!= (borrow ks ksq (node-type ksq x)) 0)))))))))))))))
 
 (publish (defn in-range-sum
     :doc "Is x + y + c always a value of the integer type ty?"
@@ -9609,10 +9771,10 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((ux (borrow! ks ksq (bound ksq x 256 nl))))
-      (let ((uy (borrow! ks ksq (bound ksq y 256 nl))))
-        (let ((lx (borrow! ks ksq (bound ksq 256 x nl))))
-          (let ((ly (borrow! ks ksq (bound ksq 256 y nl))))
+    (let ((ux (borrow! ks ksq (bound ksq x 8192 nl))))
+      (let ((uy (borrow! ks ksq (bound ksq y 8192 nl))))
+        (let ((lx (borrow! ks ksq (bound ksq 8192 x nl))))
+          (let ((ly (borrow! ks ksq (bound ksq 8192 y nl))))
             (let ((h (ty-hi ty)))
               (let ((nlo (ty-nlo ty)))
                 (let ((xn (borrow! ks ksq (nonneg ksq x))))
@@ -9635,7 +9797,7 @@ pt
       (do
         (set! (. ks nct) 0)
         (set! (. ks ncf) 0)
-        (if (or (= d 4611686018427387904) (and (= x 256) (= y 256)))
+        (if (or (= d 4611686018427387904) (and (= x 8192) (= y 8192)))
           ()
           (let ((e (sneg d)))
             (let ((d1 (sadd d 18446744073709551615)))
@@ -9677,19 +9839,19 @@ pt
     :post (ok-ks ks)
     :body
     (let ((d (off-add k (sneg ca))))
-      (if (or (= d 4611686018427387904) (= x 256) (>= k 1152921504606846975))
+      (if (or (= d 4611686018427387904) (= x 8192) (>= k 1152921504606846975))
         ()
         (let ((e (sneg d)))
           (let ((d1 (sadd d 18446744073709551615)))
             (let ((e1 (sadd (sneg d) 18446744073709551615)))
               (if (= w 60)
-                (if (= side 0) (borrow! ks ksq (reg-add ksq 0 x 256 d1 0)) (borrow! ks ksq (reg-add ksq 1 256 x e 0)))
+                (if (= side 0) (borrow! ks ksq (reg-add ksq 0 x 8192 d1 0)) (borrow! ks ksq (reg-add ksq 1 8192 x e 0)))
                 (if (= w 15676)
-                  (if (= side 0) (borrow! ks ksq (reg-add ksq 0 x 256 d 0)) (borrow! ks ksq (reg-add ksq 1 256 x e1 0)))
+                  (if (= side 0) (borrow! ks ksq (reg-add ksq 0 x 8192 d 0)) (borrow! ks ksq (reg-add ksq 1 8192 x e1 0)))
                   (if (= w 62)
-                    (if (= side 0) (borrow! ks ksq (reg-add ksq 0 256 x e1 0)) (borrow! ks ksq (reg-add ksq 1 x 256 d 0)))
+                    (if (= side 0) (borrow! ks ksq (reg-add ksq 0 8192 x e1 0)) (borrow! ks ksq (reg-add ksq 1 x 8192 d 0)))
                     (if (= w 15678)
-                      (if (= side 0) (borrow! ks ksq (reg-add ksq 0 256 x e 0)) (borrow! ks ksq (reg-add ksq 1 x 256 d1 0)))
+                      (if (= side 0) (borrow! ks ksq (reg-add ksq 0 8192 x e 0)) (borrow! ks ksq (reg-add ksq 1 x 8192 d1 0)))
                       ())))))))))))
 
 (publish (defn cmp-iv
@@ -9752,13 +9914,13 @@ pt
               0
               (let ((ok1 (the u64 (if (or (= k 0) (= k 3))
                            0
-                           (let ((b (borrow! ks ksq (bound ksq (the u64 (if (= k 2) a 256)) (+ 128 ra) nl))))
+                           (let ((b (borrow! ks ksq (bound ksq (the u64 (if (= k 2) a 8192)) (+ 4096 ra) nl))))
                              (if (and (!= b 4611686018427387904) (sle (sadd (sadd b c) 1) 0)) 1 0))))))
                 (let ((ok (the u64 (if (= ok1 1)
                             1
                             ; or the index lies between known numbers, below the least length the array can have
                             (if (and (= (deref (. ks ivk)) 1) (< (deref (. ks ivhi)) 1152921504606846975))
-                              (let ((b2 (borrow! ks ksq (bound ksq 256 (+ 128 ra) nl))))
+                              (let ((b2 (borrow! ks ksq (bound ksq 8192 (+ 4096 ra) nl))))
                                 (if (and (!= b2 4611686018427387904) (sle (sadd (sadd b2 (deref (. ks ivhi))) 1) 0)) 1 0))
                               0)))))
                   (if (= ok 1)
@@ -9788,7 +9950,7 @@ pt
                   (do
                     (set! (. ks checks) (+ (deref (. ks checks)) 1)))
                   (let ((p0 (deref (. ks proved)))) (do (if kn
-                    (let ((ok (borrow! ks ksq (in-range ksq (the u64 (if (= k 2) a 256)) 256 c to nl))))
+                    (let ((ok (borrow! ks ksq (in-range ksq (the u64 (if (= k 2) a 8192)) 8192 c to nl))))
                       (do
                         (if ok
                           (do (set! (. ks proved) (+ (deref (. ks proved)) 1)) (if (borrow! ks ksq (kept ksq true)) () (do (borrow! ks ksq (emit-cast ksq from to 1)) (borrow! ks ksq (kept-end ksq)))))
@@ -9805,8 +9967,8 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((u (borrow! ks ksq (bound ksq x 256 nl))))
-      (let ((l (borrow! ks ksq (bound ksq 256 x nl))))
+    (let ((u (borrow! ks ksq (bound ksq x 8192 nl))))
+      (let ((l (borrow! ks ksq (bound ksq 8192 x nl))))
         (let ((vhi (off-add u c)))
           (let ((vlo (off-add (sneg l) c)))
             (let ((lim (the u64 1099511627776)))
@@ -9830,8 +9992,8 @@ pt
         (do (set! (. ks fnlo) c) (set! (. ks fnhi) c) 1)
         0)
       (let ((got (the u64 (if (= k 2)
-                   (let ((u (borrow! ks ksq (bound ksq x 256 nl))))
-                     (let ((l (borrow! ks ksq (bound ksq 256 x nl))))
+                   (let ((u (borrow! ks ksq (bound ksq x 8192 nl))))
+                     (let ((l (borrow! ks ksq (bound ksq 8192 x nl))))
                        (let ((vhi (off-add u c)))
                          (let ((vlo (off-add (sneg l) c)))
                            (if (or (= l 4611686018427387904) (= vlo 4611686018427387904) (slt vlo 0) (sle 1152921504606846975 vlo))
@@ -10270,7 +10432,7 @@ pt
                   (borrow! ks ksq (cell-kill ksq ra ixl ixu)))))
             ; a cell that has had a node: the new one is equal to the value written
             (if (and (!= ra 1000000) (= ixh 1) (= ixl ixu) (or (= vk 1) (= vk 2)) (!= (borrow! ks ksq (cnode-find ksq ra ixl 1)) 1000000))
-              (let ((nd (borrow! ks ksq (cnode ksq ra ixl))) (o (the u64 (if (= vk 1) 256 va))))
+              (let ((nd (borrow! ks ksq (cnode ksq ra ixl))) (o (the u64 (if (= vk 1) 8192 va))))
                 (if (= nd 1000000)
                   ()
                   (do
@@ -10332,7 +10494,7 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((u (borrow! ks ksq (bound ksq x 256 nl))))
+    (let ((u (borrow! ks ksq (bound ksq x 8192 nl))))
       (let ((v (off-add u c)))
         (if (or (= u 4611686018427387904) (= v 4611686018427387904) (slt v 0) (sle 1152921504606846975 v)) 1152921504606846975 v)))))
 
@@ -10525,8 +10687,8 @@ pt
         (let ((w (the u64 (if (= u 4611686018427387904) u (borrow! ks ksq (bound ksq y x nl))))))
           (if (and (!= w 4611686018427387904) (= w (-% 0 u)))
             u
-            (if (and (>= x 257) (< x 289) (>= y 257) (< y 289))
-              (let ((bx (* 14 (- x 257))) (by (* 14 (- y 257))))
+            (if (and (>= x 8193) (< x 8225) (>= y 8193) (< y 8225))
+              (let ((bx (* 14 (- x 8193))) (by (* 14 (- y 8193))))
                 (if (and (= (get (. ks apps) bx) 1) (= (get (. ks apps) by) 1) (= (get (. ks apps) (+ bx 1)) 3000) (= (get (. ks apps) (+ by 1)) 3000))
                   ; two sums: the differences of their terms, taken straight or crosswise
                   (let ((a0 (get (. ks apps) (+ bx 3))) (a1 (get (. ks apps) (+ bx 6))) (b0 (get (. ks apps) (+ by 3))) (b1 (get (. ks apps) (+ by 6))))
@@ -10546,7 +10708,7 @@ pt
                           (if (and (= k1 k2) (= x1 x2) (= c1 c2))
                             (recur (+ j 1))
                             (if (and (or (= k1 1) (= k1 2)) (or (= k2 1) (= k2 2)) (slt c1 1152921504606846976) (slt (sneg 1152921504606846976) c1) (slt c2 1152921504606846976) (slt (sneg 1152921504606846976) c2))
-                              (let ((n1 (the u64 (if (= k1 2) x1 256))) (n2 (the u64 (if (= k2 2) x2 256))))
+                              (let ((n1 (the u64 (if (= k1 2) x1 8192))) (n2 (the u64 (if (= k2 2) x2 8192))))
                                 (let ((u2 (borrow! ks ksq (bound ksq n1 n2 nl))))
                                   (if (and (!= u2 4611686018427387904) (sle u2 (-% c2 c1)))
                                     (let ((w2 (borrow! ks ksq (bound ksq n2 n1 nl))))
@@ -10562,11 +10724,11 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    ; d0 from 3000 on: the sum of nodes x and y, d0 = 3000 + 512 x + y (x not more than y); its arguments are written here
+    ; d0 from 3000 on: the sum of nodes x and y, d0 = 3000 + 16384 x + y (x not more than y); its arguments are written here
     (let ((d (if (>= d0 3000)
                (do
-                 (set-at (. ks syms) 2200 2) (set-at (. ks syms) 2201 (bit-and (shr (- d0 3000) 9) 511)) (set-at (. ks syms) 2202 0)
-                 (set-at (. ks syms) 2203 2) (set-at (. ks syms) 2204 (bit-and (- d0 3000) 511)) (set-at (. ks syms) 2205 0)
+                 (set-at (. ks syms) 2200 2) (set-at (. ks syms) 2201 (bit-and (shr (- d0 3000) 14) 16383)) (set-at (. ks syms) 2202 0)
+                 (set-at (. ks syms) 2203 2) (set-at (. ks syms) 2204 (bit-and (- d0 3000) 16383)) (set-at (. ks syms) 2205 0)
                  (loop ((j (the u64 2206))) :inv (ok-ks ks) (if (>= j 2212) () (do (set-at (. ks syms) j 0) (recur (+ j 1)))))
                  (the u64 3000))
                d0)))
@@ -10579,7 +10741,7 @@ pt
                                      (if (>= j 12) true (if (= (get (. ks apps) (+ (+ b 2) j)) (get (. ks syms) (+ 2200 j))) (recur (+ j 1)) false)))))
                            (if (and (= (get (. ks apps) b) 1) (= (get (. ks apps) (+ b 1)) d) eq) i (recur (+ i 1)))))))))
         (if (!= found 1000000)
-          (+ 257 found)
+          (+ 8193 found)
           (if (>= n 32)
             1000000
             (do
@@ -10593,15 +10755,15 @@ pt
               (let ((alike (loop ((i (the u64 0))) :inv (ok-ks ks)
                              (if (>= i n)
                                (the u64 1000000)
-                               (if (and (= (get (. ks apps) (* 14 i)) 1) (= (get (. ks apps) (+ 1 (* 14 i))) d) (= (borrow! ks ksq (node-diff ksq (+ 257 i) (+ 257 n) nl)) 0))
+                               (if (and (= (get (. ks apps) (* 14 i)) 1) (= (get (. ks apps) (+ 1 (* 14 i))) d) (= (borrow! ks ksq (node-diff ksq (+ 8193 i) (+ 8193 n) nl)) 0))
                                  i
                                  (recur (+ i 1)))))))
                 (if (= alike 1000000)
-                  (+ 257 n)
+                  (+ 8193 n)
                   (do
                     (set-at (. ks apps) (* 14 n) 0)
                     (set! (. ks napp) n)
-                    (+ 257 alike)))))))))))
+                    (+ 8193 alike)))))))))))
       ; a sum is the number another sum is plus a number, where the facts say their terms are so: that comes into force
       (do
         (if (and (= d 3000) (!= res 1000000))
@@ -10609,12 +10771,12 @@ pt
             (if (or (>= i (deref (. ks napp))) (>= i 32))
               ()
               (do
-                (if (and (= (get (. ks apps) (* 14 i)) 1) (= (get (. ks apps) (+ 1 (* 14 i))) 3000) (!= (+ 257 i) res))
-                  (let ((dd (borrow! ks ksq (node-diff ksq res (+ 257 i) nl))))
+                (if (and (= (get (. ks apps) (* 14 i)) 1) (= (get (. ks apps) (+ 1 (* 14 i))) 3000) (!= (+ 8193 i) res))
+                  (let ((dd (borrow! ks ksq (node-diff ksq res (+ 8193 i) nl))))
                     (if (and (slt dd 1152921504606846976) (slt (sneg 1152921504606846976) dd))
                       (do
-                        (if (= (borrow! ks ksq (bound ksq res (+ 257 i) nl)) dd) () (borrow! ks ksq (push-edge ksq res (+ 257 i) dd)))
-                        (if (= (borrow! ks ksq (bound ksq (+ 257 i) res nl)) (sneg dd)) () (borrow! ks ksq (push-edge ksq (+ 257 i) res (sneg dd)))))
+                        (if (= (borrow! ks ksq (bound ksq res (+ 8193 i) nl)) dd) () (borrow! ks ksq (push-edge ksq res (+ 8193 i) dd)))
+                        (if (= (borrow! ks ksq (bound ksq (+ 8193 i) res nl)) (sneg dd)) () (borrow! ks ksq (push-edge ksq (+ 8193 i) res (sneg dd)))))
                       ()))
                   ())
                 (recur (+ i 1)))))
@@ -10655,13 +10817,13 @@ pt
                           ; both values lie between known numbers and so does the result, within the type: no check
                           (set! (. ks proved) (+ (deref (. ks proved)) 1))
                           (borrow! ks ksq (arith-raw ksq w tj ty))
-                          (let ((x (the u64 (if (= ka 2) xa 256))))
-                            (let ((y (the u64 (if (= kb 2) xb 256))))
+                          (let ((x (the u64 (if (= ka 2) xa 8192))))
+                            (let ((y (the u64 (if (= kb 2) xb 8192))))
                               (let ((c (the u64 (if (= w 43) (off-add ca cb) (off-add ca (sneg cb))))))
                                 (if (and (!= c 4611686018427387904) (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2)))
                                   (if (= w 43)
                                     (if (and (= ka 2) (= kb 2))
-                                      (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 512 (if (< x y) x y)) (if (< x y) y x))) nl)))) (if (= nd 1000000) () (borrow! ks ksq (sym-set ksq 2 nd c))))
+                                      (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 16384 (if (< x y) x y)) (if (< x y) y x))) nl)))) (if (= nd 1000000) () (borrow! ks ksq (sym-set ksq 2 nd c))))
                                       (borrow! ks ksq (sym-set ksq (the u64 (if (and (= ka 1) (= kb 1)) 1 2)) (the u64 (if (= ka 2) x y)) c)))
                                     (if (and (= w 45) (= kb 1))
                                       (borrow! ks ksq (sym-set ksq ka x c))
@@ -10673,18 +10835,18 @@ pt
                         ; a comparison with a value of which only the numbers it lies between are known
                         (if (and (is-int ty) (is-cmp w))
                           (if (and (= kb 0) (or (= ka 1) (= ka 2)) (= (deref (. ks ivk)) 1))
-                            (let ((lo (deref (. ks ivlo))) (hi (deref (. ks ivhi)))) (borrow! ks ksq (cmp-iv ksq w (the u64 (if (= ka 2) xa 256)) ca lo hi)))
+                            (let ((lo (deref (. ks ivlo))) (hi (deref (. ks ivhi)))) (borrow! ks ksq (cmp-iv ksq w (the u64 (if (= ka 2) xa 8192)) ca lo hi)))
                             (if (and (= ka 0) (or (= kb 1) (= kb 2)) (= (deref (. ks iv1k)) 1))
-                              (let ((lo (deref (. ks iv1lo))) (hi (deref (. ks iv1hi))) (wm (the u64 (if (= w 60) 62 (if (= w 62) 60 (if (= w 15676) 15678 (if (= w 15678) 15676 0))))))) (borrow! ks ksq (cmp-iv ksq wm (the u64 (if (= kb 2) xb 256)) cb lo hi)))
+                              (let ((lo (deref (. ks iv1lo))) (hi (deref (. ks iv1hi))) (wm (the u64 (if (= w 60) 62 (if (= w 62) 60 (if (= w 15676) 15678 (if (= w 15678) 15676 0))))))) (borrow! ks ksq (cmp-iv ksq wm (the u64 (if (= kb 2) xb 8192)) cb lo hi)))
                               ()))
                           ()))
-                      (let ((x (the u64 (if (= ka 2) xa 256))))
-                        (let ((y (the u64 (if (= kb 2) xb 256))))
+                      (let ((x (the u64 (if (= ka 2) xa 8192))))
+                        (let ((y (the u64 (if (= kb 2) xb 8192))))
                           (if (or (= w 43) (= w 45))
                             (let ((c (the u64 (if (= w 43) (off-add ca cb) (off-add ca (sneg cb))))))
                               (if (= c 4611686018427387904)
                                 (borrow! ks ksq (binop-t ksq w tj))
-                                (let ((ok (if (= w 43) (if (and (= ka 2) (= kb 2)) (borrow! ks ksq (in-range-sum ksq x y c ty nl)) (borrow! ks ksq (in-range ksq (the u64 (if (= ka 2) x y)) 256 c ty nl))) (borrow! ks ksq (in-range ksq x y c ty nl)))))
+                                (let ((ok (if (= w 43) (if (and (= ka 2) (= kb 2)) (borrow! ks ksq (in-range-sum ksq x y c ty nl)) (borrow! ks ksq (in-range ksq (the u64 (if (= ka 2) x y)) 8192 c ty nl))) (borrow! ks ksq (in-range ksq x y c ty nl)))))
                                   (do
                                     (do
                                       ())
@@ -10698,7 +10860,7 @@ pt
                                     (if (= w 43)
                                       (if (and (= ka 2) (= kb 2))
                                         ; the sum of two values of which nothing is known but what the facts say: a node of its own
-                                        (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 512 (if (< x y) x y)) (if (< x y) y x))) nl)))) (if (= nd 1000000) () (borrow! ks ksq (sym-set ksq 2 nd c))))
+                                        (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 16384 (if (< x y) x y)) (if (< x y) y x))) nl)))) (if (= nd 1000000) () (borrow! ks ksq (sym-set ksq 2 nd c))))
                                         (borrow! ks ksq (sym-set ksq (the u64 (if (and (= ka 1) (= kb 1)) 1 2)) (the u64 (if (= ka 2) x y)) c)))
                                       (if (= kb 2)
                                         ()
@@ -10721,7 +10883,7 @@ pt
                                   (borrow! ks ksq (binop-t ksq w tj))
                                   (borrow! ks ksq (cmp-facts ksq w x ca y cb)))
                                 (if (or (= w 47) (= w 6582125))
-                                  (let ((ok (if (= kb 1) (and (!= cb 0) (or (is-unsigned ty) (!= cb 18446744073709551615))) (sle (sadd (borrow! ks ksq (bound ksq 256 y nl)) 1) cb))))
+                                  (let ((ok (if (= kb 1) (and (!= cb 0) (or (is-unsigned ty) (!= cb 18446744073709551615))) (sle (sadd (borrow! ks ksq (bound ksq 8192 y nl)) 1) cb))))
                                     (do
                                       (do
                                         ())
@@ -10883,7 +11045,7 @@ pt
       (if (= (deref (. ks nmode)) 1)
         (loop ((bp (+ (deref (. ks cins)) 1)) (j (the u64 0))) :inv (ok-ks ks)
           (let ((q (skip-ws src bp)))
-            (if (or (!= (peek src q) 40) (>= j 8)) (do
+            (if (or (!= (peek src q) 40) (>= j 1024)) (do
                 (set! (. ks trk) 0)
                 (set! (. ks tra) 0)
                 (set! (. ks trc) 0))
@@ -11044,7 +11206,7 @@ pt
                         (if (= (deref (. ks trk)) 3)
                           (do
                             (set! (. ks trk) 2)
-                            (set! (. ks tra) (+ 128 (deref (. ks tra))))
+                            (set! (. ks tra) (+ 4096 (deref (. ks tra))))
                             (set! (. ks trc) 0))
                           (do
                             (set! (. ks trk) 0)
@@ -11070,7 +11232,7 @@ pt
                                               (let ((kn (and (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2)))))
                                                 ; (+ t u), both nodes: the node of their sum
                                                 (if (and (= w 43) (= ka 2) (= kb 2) (!= c 4611686018427387904) (= (peek src (skip-ws src (skip-form src a2))) 41))
-                                                  (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 512 (if (< xa xb) xa xb)) (if (< xa xb) xb xa))) nl))))
+                                                  (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 16384 (if (< xa xb) xa xb)) (if (< xa xb) xb xa))) nl))))
                                                     (if (= nd 1000000)
                                                       (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0))
                                                       (do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) c))))
@@ -11341,7 +11503,7 @@ pt
     :post (ok-ks ks)
     :body
     (do
-      (if (= neg 0) (borrow! ks ksq (cmp-facts ksq 15676 256 1 nd 0)) (borrow! ks ksq (cmp-facts ksq 15676 nd 0 256 0)))
+      (if (= neg 0) (borrow! ks ksq (cmp-facts ksq 15676 8192 1 nd 0)) (borrow! ks ksq (cmp-facts ksq 15676 nd 0 8192 0)))
       (let ((n (deref (. ks nct))))
         (let ((res (loop ((i (the u64 0)) (acc (the u64 (if (= n 0) 0 1)))) :inv (ok-ks ks)
                      (if (>= i n) acc (let ((h (borrow! ks ksq (fact-holds ksq (* 4 i) nl)))) (recur (+ i 1) (bit-and acc h)))))))
@@ -11372,7 +11534,7 @@ pt
                                                     (if (= ca cb) 1 0)
                                                     (if (!= ca cb) 1 0))))))
                                           (do
-                                            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 256)) ca (the u64 (if (= kb 2) xb 256)) cb))
+                                            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 8192)) ca (the u64 (if (= kb 2) xb 8192)) cb))
                                             (let ((n (deref (. ks nct))))
                                               (let ((res (loop ((i (the u64 0)) (acc (the u64 (if (= n 0) 0 1)))) :inv (ok-ks ks) (if (>= i n) acc (let ((b (* 4 i))) (if (!= mode 0) (do (let ((t460 (get (. ks cfacts) b)) (t459 (get (. ks cfacts) (+ b 1))) (t458 (get (. ks cfacts) (+ b 2))) (t457 (get (. ks cfacts) (+ b 3)))) (borrow! ks ksq (push-fact ksq t460 t459 t458 t457 nl))) (recur (+ i 1) acc)) (let ((h (borrow! ks ksq (fact-holds ksq b nl)))) (recur (+ i 1) (bit-and acc h)))))))))
                                                 (do
@@ -11497,7 +11659,7 @@ pt
 0
 (if (= mode 1)
 (do
-(if (= neg 0) (borrow! ks ksq (push-fact ksq 256 nd 18446744073709551615 0 nl)) (borrow! ks ksq (push-fact ksq nd 256 0 0 nl)))
+(if (= neg 0) (borrow! ks ksq (push-fact ksq 8192 nd 18446744073709551615 0 nl)) (borrow! ks ksq (push-fact ksq nd 8192 0 0 nl)))
 1)
 (borrow! ks ksq (q-holds ksq nd neg nl))))))
 ; a defspec applied: its body, the parameters standing for what it is applied to
@@ -11623,9 +11785,9 @@ r))))))))))))))))
     :body
     (do
       (let ((q (get (. ks fpost) ci)) (ins (get (. ks fins) ci))) (if (= q 0) () (borrow! ks ksq (old-call src ksq q ins ab nl))))
-      (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 255)))
+      (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 65535)))
         (loop ((j (the u64 0))) :inv (ok-ks ks)
-          (if (or (>= j np) (>= j 8))
+          (if (or (>= j np) (>= j 1024))
             ()
             (let ((pt (borrow ks ksq (sg-par (. ksq sigs) ci j))))
               (do
@@ -11910,7 +12072,7 @@ r))))))))))))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255)))
+    (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535)))
       (let ((pp (get (. ks fpre) nf)))
         (do
           (borrow! ks ksq (pq-cond src ksq pp 1000000 0 np))
@@ -11937,7 +12099,7 @@ r))))))))))))))))
                 (borrow! ks ksq (push ksq))
                 (recur (+ i 1)))))
           (let ((tg (borrow ks ksq (fn-code (. ksq funs) nf))))
-            (let ((fl (shr (borrow ks ksq (fn-params (. ksq funs) nf)) 8)))
+            (let ((fl (shr (borrow ks ksq (fn-params (. ksq funs) nf)) 16)))
               (borrow! ks ksq (call ksq np tg fl)))))))))
 
 (publish (defn fn-poly1
@@ -12147,7 +12309,7 @@ r))))))))))))))))
         (let ((j (borrow! ks ksq (find-fn src ksq s (- (sym-end src s) s)))) (fb (+ 16 (* 4 (deref (. ks depth))))) (n (get (. ks targs) (+ 300 160))) (hb (* 24 (fn-ix hint))))
           (do
             (loop ((i (the u64 0))) :inv (ok-ks ks) (if (>= i 4) () (do (set-at (. ks targs) (+ fb i) 1000000) (recur (+ i 1)))))
-            (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 255)))
+            (let ((np (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535)))
               (if (!= (get (. ks fnty) hb) np)
                 ()
                 (do
@@ -12277,7 +12439,7 @@ r))))))))))))))))
                     (do
                       ; its entry for values is wanted: it is compiled from the next pass on
 (let ((nd (get (. ks fneed2) jc)))
-(if (< nd 2)
+(if (= (bit-and nd 2) 0)
 (if (= (deref (. ks strict)) 1)
 (borrow ks ksq (diag ksq 0 0 91 0))
 (do
@@ -12349,7 +12511,7 @@ r))))))))))))))))
     :post (ok-ks ks)
     :body
     (if (and (= (deref (. ks copy)) 0) (!= (get (. ks fpre) nf) 0))
-      (let ((r (let ((t465 (get (. ks fpre) nf)) (t464 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (borrow! ks ksq (spec-walk src ksq t465 t464 0 1)))))
+      (let ((r (let ((t465 (get (. ks fpre) nf)) (t464 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535))) (borrow! ks ksq (spec-walk src ksq t465 t464 0 1)))))
         ())
       ())))
 
@@ -12380,7 +12542,7 @@ r))))))))))))))))
           (set! (. ks nmode) 2)
           (set! (. ks lv0) 0)
           (set! (. ks lvn) 0)
-          (set! (. ks argn) (bit-and (borrow ks ksq (fn-params (. ksq funs) f)) 255))
+          (set! (. ks argn) (bit-and (borrow ks ksq (fn-params (. ksq funs) f)) 65535))
           (set! (. ks resname) (get (. ks fres) f))
           ; nothing else known of it, but it lies between two numbers: kind 4, as in save-sym
           (let ((iv (and (= (deref (. ks symk)) 0) (= (deref (. ks ivk)) 1) (is-int (deref (. ks ty))))))
@@ -12450,13 +12612,13 @@ r))))))))))))))))
           (let ((a (deref (. ks sza))))
             (let ((c (deref (. ks szc))))
               (let ((ty (borrow ks ksq (var-type (. ksq vars) n))))
-                (let ((ln (+ 128 (get (. ks vroot) n))))
+                (let ((ln (+ 4096 (get (. ks vroot) n))))
                   (if (not (or (= ty 11) (= ty 13) (>= ty 50000)))
                     ()
                     (if (= k 1)
                       (do
-                        (borrow! ks ksq (push-edge ksq ln 256 c))
-                        (borrow! ks ksq (push-edge ksq 256 ln (sneg c))))
+                        (borrow! ks ksq (push-edge ksq ln 8192 c))
+                        (borrow! ks ksq (push-edge ksq 8192 ln (sneg c))))
                       (if (= k 2)
                         (do
                           (borrow! ks ksq (push-edge ksq ln a c))
@@ -12473,8 +12635,8 @@ r))))))))))))))))
       (let ((lo (deref (. ks ivlo))))
         (let ((hi (deref (. ks ivhi))))
           (do
-            (if (< hi 1152921504606846975) (borrow! ks ksq (push-edge ksq n 256 hi)) ())
-            (borrow! ks ksq (push-edge ksq 256 n (sneg lo))))))
+            (if (< hi 1152921504606846975) (borrow! ks ksq (push-edge ksq n 8192 hi)) ())
+            (borrow! ks ksq (push-edge ksq 8192 n (sneg lo))))))
       ())))
 
 (publish (defn pat-test
@@ -12793,7 +12955,7 @@ r))))))))))))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (or (!= (peek src b) 40) (> (+ np (count-forms src (+ b 1))) 86) (> (count-forms src (+ b 1)) 8))
+    (if (or (!= (peek src b) 40) (> (+ np (count-forms src (+ b 1))) 4000) (> (count-forms src (+ b 1)) 8))
       0
       (loop ((bp (+ b 1)) (i (the u64 0))) :inv (ok-ks ks)
         (let ((q (skip-ws src bp)))
@@ -12812,9 +12974,9 @@ r))))))))))))))))
                             (if (or (= tw 7630441) (and (= (peek src tp) 40) (= (word src (skip-ws src (+ tp 1)) (sym-end src (skip-ws src (+ tp 1)))) 7500385) (= tw 1953066613)) (and (!= (peek src tp) 40) (= tw 7500915)) (and (= (peek src tp) 40) (= (word src ep (sym-end src ep)) 7630441))) () (let ((s0 (get (. ks targs) 463)) (s4 (get (. ks targs) 464))) (do (set-at (. ks targs) 466 1) (let ((g (borrow! ks ksq (parse-type src ksq tp)))) (do (set-at (. ks targs) 466 0) (set-at (. ks targs) 463 s0) (set-at (. ks targs) 464 s4))))))
                             (let ((k (+ np i)))
                               (do
-                                (set-at (. ks syms) (+ 2440 (* 3 k)) (borrow ks ksq (var-name (. ksq vars) k)))
-                                (set-at (. ks syms) (+ 2441 (* 3 k)) (borrow ks ksq (var-size (. ksq vars) k)))
-                                (set-at (. ks syms) (+ 2442 (* 3 k)) (borrow ks ksq (var-type (. ksq vars) k)))
+                                (set-at (. ks syms) (+ 200704 (* 3 k)) (borrow ks ksq (var-name (. ksq vars) k)))
+                                (set-at (. ks syms) (+ 200705 (* 3 k)) (borrow ks ksq (var-size (. ksq vars) k)))
+                                (set-at (. ks syms) (+ 200706 (* 3 k)) (borrow ks ksq (var-type (. ksq vars) k)))
                                 (borrow! ks ksq (var-new (. ksq vars) k pn (- pe pn) ty))))
                             (recur (skip-form src q) (+ i 1))))))))))))))))
 
@@ -12825,11 +12987,11 @@ r))))))))))))))))
     :post (ok-ks ks)
     :body
     (loop ((i (the u64 0))) :inv (ok-ks ks)
-      (if (or (>= i m) (> (+ np i) 86))
+      (if (or (>= i m) (> (+ np i) 4000))
         ()
         (let ((k (+ np i)))
           (do
-            (let ((a (get (. ks syms) (+ 2440 (* 3 k)))) (b (get (. ks syms) (+ 2441 (* 3 k)))) (c (get (. ks syms) (+ 2442 (* 3 k)))))
+            (let ((a (get (. ks syms) (+ 200704 (* 3 k)))) (b (get (. ks syms) (+ 200705 (* 3 k)))) (c (get (. ks syms) (+ 200706 (* 3 k)))))
               (borrow! ks ksq (var-new (. ksq vars) k a b c)))
             (recur (+ i 1))))))))
 
@@ -12920,7 +13082,7 @@ r))))))))))))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (or (!= (peek src b) 40) (> (+ np (count-forms src (+ b 1))) 86) (> (count-forms src (+ b 1)) 8))
+    (if (or (!= (peek src b) 40) (> (+ np (count-forms src (+ b 1))) 4000) (> (count-forms src (+ b 1)) 8))
       0
       (loop ((bp (+ b 1)) (i (the u64 0))) :inv (ok-ks ks)
         (let ((q (skip-ws src bp)))
@@ -12930,9 +13092,9 @@ r))))))))))))))))
               (let ((pe (sym-end src pn)))
                 (let ((k (+ np i)))
                   (do
-                    (set-at (. ks syms) (+ 2440 (* 3 k)) (borrow ks ksq (var-name (. ksq vars) k)))
-                    (set-at (. ks syms) (+ 2441 (* 3 k)) (borrow ks ksq (var-size (. ksq vars) k)))
-                    (set-at (. ks syms) (+ 2442 (* 3 k)) (borrow ks ksq (var-type (. ksq vars) k)))
+                    (set-at (. ks syms) (+ 200704 (* 3 k)) (borrow ks ksq (var-name (. ksq vars) k)))
+                    (set-at (. ks syms) (+ 200705 (* 3 k)) (borrow ks ksq (var-size (. ksq vars) k)))
+                    (set-at (. ks syms) (+ 200706 (* 3 k)) (borrow ks ksq (var-type (. ksq vars) k)))
                     (borrow! ks ksq (var-new (. ksq vars) k pn (- pe pn) 0))
                     (recur (skip-form src q) (+ i 1))))))))))))
 (publish (defn spec-view
@@ -13016,7 +13178,7 @@ r))))))))))))))))
                 (if (and (= w 6581359) (= (borrow! ks ksq (find-spec src ksq hp (- he hp))) 1000000))
                   ; (old t): only where a function speaks of what it was called with, and t of its parameters
                   (let ((x (skip-ws src he)) (cf (deref (. ks curfn))) (n (count-forms src he)))
-                    (let ((fnm (borrow ks ksq (fn-name (. ksq funs) cf))) (pn (bit-and (borrow ks ksq (fn-params (. ksq funs) cf)) 255)))
+                    (let ((fnm (borrow ks ksq (fn-name (. ksq funs) cf))) (pn (bit-and (borrow ks ksq (fn-params (. ksq funs) cf)) 65535)))
                       (if (!= n 1) (borrow ks ksq (diag ksq 56 p 1 n))
                         (if (or (not (in-def src fnm p)) (in-pre src fnm p)) (borrow ks ksq (diag ksq 70 p 0 0))
                           (do
@@ -13379,7 +13541,7 @@ r))))))))))))))))
         (if (and (= ka 1) (= kb 1))
           (if (= op 60) (if (slt ca cb) 1 0) (if (sle ca cb) 1 0))
           (do
-            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 256)) ca (the u64 (if (= kb 2) xb 256)) cb))
+            (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 8192)) ca (the u64 (if (= kb 2) xb 8192)) cb))
             (let ((n (deref (. ks nct))))
               (let ((res (loop ((i (the u64 0)) (acc (the u64 (if (= n 0) 0 1)))) :inv (ok-ks ks)
                            (if (>= i n) acc (let ((h (borrow! ks ksq (fact-holds ksq (* 4 i) nl)))) (recur (+ i 1) (bit-and acc h)))))))
@@ -13400,10 +13562,10 @@ r))))))))))))))))
       (if (= x y)
         (if (= op 60) (if (slt cx cy) 1 0) (if (sle cx cy) 1 0))
         (do
-          (set! (. ks trk) (the u64 (if (= y 256) 1 2)))
+          (set! (. ks trk) (the u64 (if (= y 8192) 1 2)))
           (set! (. ks tra) y)
           (set! (. ks trc) cy)
-          (borrow! ks ksq (tri-cmp ksq op (the u64 (if (= x 256) 1 2)) x cx nl)))))))
+          (borrow! ks ksq (tri-cmp ksq op (the u64 (if (= x 8192) 1 2)) x cx nl)))))))
 
 (publish (defn meas-term
     :doc "A term of a :dec at t as (ma + mca) - (mb + mcb), ma and mb being nodes (256: zero): (- x y), or any term that spec-term knows as a number or a node plus a number. Result: 1 if it is such a term."
@@ -13424,9 +13586,9 @@ r))))))))))))))))
                     (let ((k2 (deref (. ks trk))) (x2 (deref (. ks tra))) (c2 (deref (. ks trc))))
                       (if (and (or (= k1 1) (= k1 2)) (or (= k2 1) (= k2 2)))
                         (do
-                          (set! (. ks ma) (the u64 (if (= k1 2) x1 256)))
+                          (set! (. ks ma) (the u64 (if (= k1 2) x1 8192)))
                           (set! (. ks mca) c1)
-                          (set! (. ks mb) (the u64 (if (= k2 2) x2 256)))
+                          (set! (. ks mb) (the u64 (if (= k2 2) x2 8192)))
                           (set! (. ks mcb) c2)
                           1)
                         0)))))
@@ -13435,9 +13597,9 @@ r))))))))))))))))
                 (let ((k1 (deref (. ks trk))))
                   (if (or (= k1 1) (= k1 2))
                     (do
-                      (set! (. ks ma) (the u64 (if (= k1 2) (deref (. ks tra)) 256)))
+                      (set! (. ks ma) (the u64 (if (= k1 2) (deref (. ks tra)) 8192)))
                       (set! (. ks mca) (deref (. ks trc)))
-                      (set! (. ks mb) 256)
+                      (set! (. ks mb) 8192)
                       (set! (. ks mcb) 0)
                       1)
                     0))))))))))
@@ -13471,7 +13633,7 @@ r))))))))))))))))
                     (do
                       (set! (. ks nmode) 0)
                       (let ((a1 (deref (. ks ma))) (ca1 (deref (. ks mca))) (b1 (deref (. ks mb))) (cb1 (deref (. ks mcb))))
-                        (let ((good (the u64 (if (and (= ok0 1) (= ok1 1) (= (the u64 (if (< a0 128) (if (>= a0 bound) 1 0) (if (< a0 256) (if (>= (- a0 128) bound) 1 0) 0))) 0) (= (the u64 (if (< b0 128) (if (>= b0 bound) 1 0) (if (< b0 256) (if (>= (- b0 128) bound) 1 0) 0))) 0) (or (= a1 a0) (= b1 b0))) 1 0))))
+                        (let ((good (the u64 (if (and (= ok0 1) (= ok1 1) (= (the u64 (if (< a0 4096) (if (>= a0 bound) 1 0) (if (< a0 8192) (if (>= (- a0 4096) bound) 1 0) 0))) 0) (= (the u64 (if (< b0 4096) (if (>= b0 bound) 1 0) (if (< b0 8192) (if (>= (- b0 4096) bound) 1 0) 0))) 0) (or (= a1 a0) (= b1 b0))) 1 0))))
                           ; with a1 = a0: compare b0 + cb0 + ca1 with b1 + cb1 + ca0; with b1 = b0: a1 + ca1 + cb0 with a0 + ca0 + cb1
                           (let ((sa (the u64 (if (= a1 a0) 1 0))))
                             (let ((lx (the u64 (if (= sa 1) b0 a1))) (lc (the u64 (if (= sa 1) (off-add cb0 ca1) (off-add ca1 cb0))))
@@ -13532,10 +13694,10 @@ r))))))))))))))))
                       (do
                         (borrow! ks ksq (spec-range src ksq b nl))
                         (let ((k2 (deref (. ks rgk))) (b2 (deref (. ks rgb))) (l2 (deref (. ks rglo))) (h2 (deref (. ks rghi))))
-                          (if (or (= k1 0) (= k2 0) (and (= w 45) (!= b2 256)))
+                          (if (or (= k1 0) (= k2 0) (and (= w 45) (!= b2 8192)))
                             (set! (. ks rgk) 0)
                             ; two nodes added: the node of their sum
-                            (let ((bs (the u64 (if (and (!= b1 256) (!= b2 256)) (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 512 (if (< b1 b2) b1 b2)) (if (< b1 b2) b2 b1))) nl)) (if (= b2 256) b1 b2)))))
+                            (let ((bs (the u64 (if (and (!= b1 8192) (!= b2 8192)) (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 16384 (if (< b1 b2) b1 b2)) (if (< b1 b2) b2 b1))) nl)) (if (= b2 8192) b1 b2)))))
                               (let ((lo (the u64 (if (= w 43) (off-add l1 l2) (off-add l1 (sneg h2))))) (hi (the u64 (if (= w 43) (off-add h1 h2) (off-add h1 (sneg l2))))))
                                 (if (or (= bs 1000000) (= lo 4611686018427387904) (= hi 4611686018427387904))
                                   (set! (. ks rgk) 0)
@@ -13543,7 +13705,7 @@ r))))))))))))))))
                   (do
                     (borrow! ks ksq (spec-term src ksq q nl))
                     (if (= (deref (. ks trk)) 1)
-                      (do (set! (. ks rgk) 1) (set! (. ks rgb) 256) (set! (. ks rglo) (deref (. ks trc))) (set! (. ks rghi) (deref (. ks trc))))
+                      (do (set! (. ks rgk) 1) (set! (. ks rgb) 8192) (set! (. ks rglo) (deref (. ks trc))) (set! (. ks rghi) (deref (. ks trc))))
                       (if (= (deref (. ks trk)) 2)
                         (do (set! (. ks rgk) 1) (set! (. ks rgb) (deref (. ks tra))) (set! (. ks rglo) (deref (. ks trc))) (set! (. ks rghi) (deref (. ks trc))))
                         (set! (. ks rgk) 0)))))))))))))
@@ -13576,7 +13738,7 @@ r))))))))))))))))
             (do
               (borrow! ks ksq (spec-term src ksq a nl))
               (let ((nk (deref (. ks trk))) (nd (deref (. ks tra))) (nc (deref (. ks trc))))
-                (if (or (!= nk 2) (< nd 257) (!= nc 0))
+                (if (or (!= nk 2) (< nd 8193) (!= nc 0))
                   (if (= say 1) (borrow ks ksq (proof-warn ksq 5 pos)) ())
                   (do
                     (loop ((z (sym-end src hp)) (j (the u64 0))) :inv (ok-ks ks)
@@ -13911,7 +14073,7 @@ r))))))))))))))))
                       (let ((h (borrow! ks ksq (spec-walk src ksq bd nl 0 0))))
                         (do
                           (set! (. ks qb) 0)
-                          (if (= h 1) (borrow! ks ksq (push-fact ksq 256 nd 18446744073709551615 0 nl)) ()))))))))))))))
+                          (if (= h 1) (borrow! ks ksq (push-fact ksq 8192 nd 18446744073709551615 0 nl)) ()))))))))))))))
 
 (publish (defn lemma-walk
     :doc "A form of the body of a lemma at p, a proof: (), (do f*), (if c f f), (assert p), (use L t*), (unfold e), (inst Q t*), (witness Q t*), (intro ((x T)*) f), (obtain ((x T)*) Q f). tl = 1: the body ends with it, so where it ends the condition at post must follow (lembad is set if it does not). Result: 0 if there is a form here that is not one of these."
@@ -13999,7 +14161,7 @@ r))))))))))))))))
                                                           ())
                                                         (if (= ok 1)
                                                           (let ((nd (borrow! ks ksq (quant-node src ksq 0 a lp nl))))
-                                                            (if (= nd 1000000) () (borrow! ks ksq (push-fact ksq 256 nd 18446744073709551615 0 nl))))
+                                                            (if (= nd 1000000) () (borrow! ks ksq (push-fact ksq 8192 nd 18446744073709551615 0 nl))))
                                                           ())
                                                         kn))))))))
                                         (if ; (obtain ((x T)*) (exists ((y T)*) c) body): the exists must be known; then with x* new variables c holds of them, and the body follows
@@ -16217,7 +16379,9 @@ r))))))))))))))))
       (let ((e0 (deref (. ks eff))) (r0 (deref (. ks errs))) (a0 (deref (. ks allocs))))
         (do
           (set! (. ks eff) 0) (set! (. ks errs) 0) (set! (. ks allocs) 0)
-          (set-at (. ks vbits) 8 0) (set-at (. ks vbits) 9 0) (set-at (. ks vbits) 10 0) (set-at (. ks vbits) 11 0)
+        ; the worker works on a copy of the frame: 1024 bytes
+        (if (!= (borrow ks ksq (fr-size ksq)) 1024) (borrow ks ksq (diag ksq 22 e 27 0)) ())
+          (loop ((w (the u64 1344))) :inv (ok-ks ks) (if (>= w 1472) () (do (set-at (. ks vbits) w 0) (recur (+ w 1)))))
           (set-at (. ks vbits) 14 nl)
           (let ((j1 (borrow! ks ksq (par-go ksq))))
             (let ((wl (+ j1 (the u64 (if (= (deref (. ks target)) 2) 9 4)))))
@@ -16275,7 +16439,7 @@ r))))))))))))))))
                 (if (!= (deref (. ks target)) 1)
                   (borrow! ks ksq (emit4 ksq 4181721088))
                   (borrow! ks ksq (emit4 ksq 341251))))
-              (if (!= ra 1000000) (borrow! ks ksq (sym-set ksq 2 (+ 128 ra) 0)) ())
+              (if (!= ra 1000000) (borrow! ks ksq (sym-set ksq 2 (+ 4096 ra) 0)) ())
               (set! (. ks ty) 1)
               (expect src pa))))))))
 
@@ -16915,8 +17079,8 @@ r))))))))))))))))
     (let ((pc (do (let ((bh (borrow! ks ksq (bool-hint src ksq (skip-ws src e))))) (set! (. ks hint) bh)) (borrow! ks ksq (g src ksq e nl)))))
       (let ((tc (deref (. ks ty))))
         (let ((at1 (deref (. ks outp))))
-          (let ((m0a (get (. ks vbits) 2)))
-            (let ((m0b (get (. ks vbits) 3)))
+          (let ((m0a (borrow! ks ksq (mv-keep ksq e))))
+    (do
               (let ((fs0 (deref (. ks nfact))) (na0 (deref (. ks napp))) (mp (borrow! ks ksq (cnode-mask ksq))))
                 (let ((cs0 (deref (. ks nput))))
                   (do
@@ -16943,8 +17107,8 @@ r))))))))))))))))
                                   ; where nothing asks for a type, the number takes that of the second branch (below), as Rust does
                                   (if (and (= t1 6) (!= hint 0) (not (or (is-int hint) (is-float hint)))) (borrow! ks ksq (check ksq (skip-ws src pc) 6 hint)) ())
                                   (borrow! ks ksq (trim-moved ksq nl))
-                                  (let ((m1a (get (. ks vbits) 2)))
-                                    (let ((m1b (get (. ks vbits) 3)))
+                                  (let ((m1a (borrow! ks ksq (mv-keep ksq e))))
+    (do
                                       (let ((r1 (deref (. ks rgn))))
                                         (do
                                           ; what the first branch says of cells is noted, and kept while the second is compiled
@@ -16957,8 +17121,7 @@ r))))))))))))))))
                                           (borrow! ks ksq (cell-if ksq 1))
                                           (borrow! ks ksq (cell-cond ksq (skip-ws src e) 1))
                                           ; the other branch starts from the same state
-                                          (set-at (. ks vbits) 2 m0a)
-                                          (set-at (. ks vbits) 3 m0b)
+                                          (borrow! ks ksq (mv-copy ksq m0a 0))
                                           (borrow! ks ksq (emit4 ksq 0))
                                           (let ((t480 (deref (. ks outp)))) (borrow! ks ksq (patch-jump-if ksq at1 0 t480)))
                                           (let ((pf (do
@@ -16978,7 +17141,7 @@ r))))))))))))))))
                                                       ; a first branch that is an integer written out, where nothing asks for a type: it is of the integer type of the second, else Rust asks for an annotation
                                                       (if (and (= hint 0) (= t1 6)) (if (is-int t2) (borrow ks ksq (lit-range ksq (skip-ws src pc) 6 t2 l1 v1 n1)) (borrow ks ksq (diag ksq 32 (skip-ws src pc) 1 0))) ())
                                                       (borrow! ks ksq (trim-moved ksq nl))
-                                                      (let ((ip (loop ((q e)) (if (or (= q 0) (= (get src q) (the u8 40))) q (recur (- q 1)))))) (borrow! ks ksq (merge-moved ksq ip t1 m1a m1b t2)))
+                                                      (let ((ip (loop ((q e)) (if (or (= q 0) (= (get src q) (the u8 40))) q (recur (- q 1)))))) (do (borrow! ks ksq (merge-moved ksq ip t1 m1a t2)) (borrow! ks ksq (mv-drop ksq m0a))))
                                                       (borrow! ks ksq (join-rg ksq pt t1 r1 t2 2))
                                                       (let ((t481 (deref (. ks outp)))) (borrow! ks ksq (patch-jmp ksq at2 t481)))
                                                       (let ((mb (borrow! ks ksq (cnode-mask ksq))) (cn2 (the u64 (if (= t2 5) 0 (let ((n (borrow! ks ksq (cells-note ksq na0 (+ cs0 cn1) nl)))) (borrow! ks ksq (cells-cond ksq fs0 na0 (+ cs0 cn1) n nl)))))))
@@ -17224,10 +17387,15 @@ r))))))))))))))))
 
 (publish (defn map-file-rv
     :doc "The code of map-file for riscv64; fd, off, n are variables nl to nl + 2, where the bytes begin nl + 3. fstat into the free memory, the checks, mmap, the length before the bytes; or an empty array."
-    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl0 u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
-    :body (do (borrow! ks ksq (pin ksq nl 4)) 
+    :body (do (borrow! ks ksq (pin ksq nl0 4))
+      ; s0 is where variable nl0 lies meanwhile: lui t6, hi; addi t6, t6, lo; add s0, s0, t6 (then sub s0, s0, t6)
+      (let ((far (>= nl0 200)))
+      (let ((nl (the u64 (if far 0 nl0))) (mv (the u64 (if far nl0 0))))
+      (do
+      (if far (do (borrow! ks ksq (emit4 ksq (bit-or 4023 (shl (shr (+ mv 256) 9) 12)))) (borrow! ks ksq (emit4 ksq (bit-or 1019795 (shl (* 8 (bit-and mv 511)) 20)))) (borrow! ks ksq (emit4 ksq 32769075))) ())
     (do
                   (borrow! ks ksq (emit4 ksq 886163))
                   (borrow! ks ksq (emit4 ksq (bit-or 275715 (shl (+ nl 0) 23))))
@@ -17284,7 +17452,9 @@ r))))))))))))))))
                   (borrow! ks ksq (emit4 ksq 16777327))
                   (borrow! ks ksq (emit4 ksq 886035))
                   (borrow! ks ksq (emit4 ksq 340003))
-                  (borrow! ks ksq (emit4 ksq 17665427))))))
+                  (borrow! ks ksq (emit4 ksq 17665427)))
+      (if far (do (borrow! ks ksq (emit4 ksq (bit-or 4023 (shl (shr (+ mv 256) 9) 12)))) (borrow! ks ksq (emit4 ksq (bit-or 1019795 (shl (* 8 (bit-and mv 511)) 20)))) (borrow! ks ksq (emit4 ksq 1106510899))) ())
+      ))))))
 
 (publish (defn mf-arg
     :doc "An operand of map-file at q, a u64: compiled and kept in variable k; where the next one begins."
@@ -17364,7 +17534,7 @@ r))))))))))))))))
                 (set! (. ks outer) nl)
                 ; for lin-escape: what the catches of this try take, and where the try around it began (+ 1)
                 (let ((cm0 (borrow! ks ksq (catch-mask src ksq (skip-ws src (skip-form src (skip-ws src e))) 18446744073709551615))))
-                  (if (< (+ nl 1) 130) (do (set-at (. ks tlev) nl cm0) (set-at (. ks tlev) (+ nl 1) (+ tb0 1))) ()))
+                  (if (< (+ nl 1) 4100) (do (set-at (. ks tlev) nl cm0) (set-at (. ks tlev) (+ nl 1) (+ tb0 1))) ()))
                 (set! (. ks tryouter) nl)
                 (let ((pb (do (set! (. ks hint) hint) (borrow! ks ksq (g src ksq e (+ nl 4))))))
                   (let ((tb (deref (. ks ty))))
@@ -17391,15 +17561,15 @@ r))))))))))))))))
                               ; ld a2, 8nl(s0); addi sp, a2, 0; ld s11, 8(nl+1)(s0); sd a1, 8(nl+2)(s0)
                               (if (!= (deref (. ks target)) 1)
                                 (do
-                                  (borrow! ks ksq (emit4 ksq (bit-or 4181722018 (shl nl 10))))
+                                  (borrow! ks ksq (fr-ld ksq 2 nl))
                                   (borrow! ks ksq (emit4 ksq 2432696415))
-                                  (borrow! ks ksq (emit4 ksq (bit-or 4181722044 (shl (+ nl 1) 10))))
-                                  (borrow! ks ksq (emit4 ksq (bit-or 4177527713 (shl (+ nl 2) 10)))))
+                                  (borrow! ks ksq (fr-ld ksq 28 (+ nl 1)))
+                                  (borrow! ks ksq (fr-st ksq 1 (+ nl 2))))
                                 (do
-                                  (borrow! ks ksq (emit4 ksq (bit-or 275971 (shl nl 23))))
+                                  (borrow! ks ksq (fr-ld ksq 12 nl))
                                   (borrow! ks ksq (emit4 ksq 393491))
-                                  (borrow! ks ksq (emit4 ksq (bit-or 277891 (shl (+ nl 1) 23))))
-                                  (borrow! ks ksq (emit4 ksq (bit-or 11808803 (bit-or (shl (shr (+ nl 2) 2) 25) (shl (bit-and (+ nl 2) 3) 10)))))))
+                                  (borrow! ks ksq (fr-ld ksq 27 (+ nl 1)))
+                                  (borrow! ks ksq (fr-st ksq 11 (+ nl 2)))))
                               (loop ((cp pb) (prev ej) (rt tb) (rr rb0)) :inv (ok-ks ks)
                                 (let ((x (skip-ws src cp)))
                                   (if (= (peek src x) 41)
@@ -17415,7 +17585,7 @@ r))))))))))))))))
                                       (set! (. ks rgn) rr)
                                       (borrow! ks ksq (cell-alt ksq 2))
                                       (set! (. ks outer) b0)
-                                      (if (< (+ nl 1) 130) (set-at (. ks tlev) (+ nl 1) 0) ())
+                                      (if (< (+ nl 1) 4100) (set-at (. ks tlev) (+ nl 1) 0) ())
                                       (+ x 1))
                                     ; (catch (x T) e): compare the type of the error with T
                                     (let ((bx (do (borrow! ks ksq (cell-alt ksq 1)) (skip-ws src (sym-end src (skip-ws src (+ x 1)))))))
@@ -17444,7 +17614,7 @@ r))))))))))))))))
                                                         ; the name is the value of the error, moved down to where the bytes of values ended when the try began: what the body
                                                         ; took is given back. ldr x0, [x0, #8]; ldr x1, [x29, #8(nl+3)]; copy; add x26, x1, #size; mov x0, x1
                                                         (if (= tid 1000001)
-                                                          (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 4181722042 (shl (+ nl 3) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 277635 (shl (+ nl 3) 23)))))
+                                                          (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 26 25)) (+ nl 3)))
                                                           (if (!= (scalar-word (word src tn tne)) 0)
                                                           ; a value of a type of the language: the second word of the error. ldr x0, [x0, #8] / ld a0, 8(a0)
                                                           (do (borrow! ks ksq (load ksq (+ nl 2))) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181722112)) (borrow! ks ksq (emit4 ksq 8729859))) (borrow! ks ksq (store ksq (+ nl 2))))
@@ -17453,7 +17623,7 @@ r))))))))))))))))
                                                               (do
                                                                 (borrow! ks ksq (load ksq (+ nl 2)))
                                                                 (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181722112)) (borrow! ks ksq (emit4 ksq 8729859)))
-                                                                (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq (bit-or 4181722017 (shl (+ nl 3) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 275843 (shl (+ nl 3) 23)))))
+                                                                (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 1 11)) (+ nl 3)))
                                                                 (borrow! ks ksq (cp-bytes ksq es))
                                                                 (if (> er 2032)
                                                                   (borrow ks ksq (diag ksq 22 tn 4 0))
@@ -17461,8 +17631,8 @@ r))))))))))))))))
                                                                 (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 2852193248)) (borrow! ks ksq (emit4 ksq 361747)))
                                                                 (borrow! ks ksq (store ksq (+ nl 2))))))))
                                                         ; a handler may use up what was made outside the try, if it ends by raising
-                                                        (let ((s28 (get (. ks vbits) 2)))
-                                                          (let ((s29 (get (. ks vbits) 3)))
+                                                        (let ((s28 (borrow! ks ksq (mv-keep ksq tn))))
+                                                          (do
                                                             (let ((hb (do (set! (. ks outer) b0) (set! (. ks hint) (the u64 (if (and (= hint 0) (!= tb 6) (or (is-int tb) (is-float tb))) tb hint))) (borrow! ks ksq (g src ksq (expect src tne) (+ nl 4))))))
                                                               (let ((th2 (deref (. ks ty))))
                                                                 (let ((hr (deref (. ks rgn))))
@@ -17472,8 +17642,9 @@ r))))))))))))))))
                                                                       (let ((jt (borrow! ks ksq (join ksq tn rt th2 0))))
                                                                       (do
                                                                         (if (= th2 5)
-                                                                          (do (set-at (. ks vbits) 2 s28) (set-at (. ks vbits) 3 s29))
-                                                                          (if (borrow! ks ksq (outer-moved ksq nl s28 s29)) (borrow! ks ksq (diag-soft ksq 11 tn (+ 1 (bit-diff (get (. ksq vbits) 2) (get (. ksq vbits) 3) s28 s29)) 0)) ()))
+                                                                          (borrow! ks ksq (mv-copy ksq s28 0))
+                                                                          (if (borrow! ks ksq (outer-moved ksq nl s28)) (let ((d (borrow! ks ksq (mv-diff ksq s28 0)))) (borrow! ks ksq (diag-soft ksq 11 tn (+ 1 d) 0))) ()))
+              (borrow! ks ksq (mv-drop ksq s28))
                                                                         (borrow! ks ksq (emit4 ksq 0))
                                                                         (borrow! ks ksq (patch-jmp ksq prev ej2))
                                                                         (let ((t483 (deref (. ks outp)))) (borrow! ks ksq (patch-jump-if ksq at 0 t483)))
@@ -17500,9 +17671,9 @@ r))))))))))))))))
           (set-at (. ks vrgn) nl (deref (. ks rgn)))
           (borrow! ks ksq (store ksq nl))
           ; each arm: the pattern, with jumps to the next arm where it does not fit; the body; a jump to the end (through the jumps of the later arms)
-          (let ((m0a (do (borrow! ks ksq (cell-match ksq 0 nl)) (get (. ks vbits) 2))))
-            (let ((m0b (get (. ks vbits) 3)))
-              (loop ((ap ps) (prev (the u64 18446744073709551615)) (rt (the u64 5)) (have (the u64 0)) (ra (the u64 0)) (rb (the u64 0)) (seen (the u64 0)) (rr (the u64 0))) :inv (ok-ks ks)
+          (let ((m0a (do (borrow! ks ksq (cell-match ksq 0 nl)) (borrow! ks ksq (mv-keep ksq e)))))
+            (let ((ra (borrow! ks ksq (mv-keep ksq e))))
+              (loop ((ap ps) (prev (the u64 18446744073709551615)) (rt (the u64 5)) (have (the u64 0)) (seen (the u64 0)) (rr (the u64 0))) :inv (ok-ks ks)
                 (let ((x (skip-ws src ap)))
                   (if (= (peek src x) 41)
                     (do
@@ -17531,18 +17702,17 @@ r))))))))))))))))
                         ())
                       (if (= have 1)
                         (do
-                          (set-at (. ks vbits) 2 ra)
-                          (set-at (. ks vbits) 3 rb)
+                          (borrow! ks ksq (mv-copy ksq ra 0))
                           (set! (. ks rgn) rr))
                         ())
-                      (borrow! ks ksq (cell-match ksq 2 nl))
+                      (borrow! ks ksq (mv-drop ksq m0a))
+ (borrow! ks ksq (cell-match ksq 2 nl))
                       (set! (. ks ty) (unlit rt))
                       (+ x 1))
                     (do
                       ; every arm starts from the same state, and the names of the arm before are gone
                       (borrow! ks ksq (cell-match ksq 1 nl))
-                      (set-at (. ks vbits) 2 m0a)
-                      (set-at (. ks vbits) 3 m0b)
+                      (borrow! ks ksq (mv-copy ksq m0a 0))
                       (borrow! ks ksq (add-local ksq nl 0 0 ts))
                       (set! (. ks patjump) 18446744073709551615)
                       (let ((bodyp (borrow! ks ksq (pat src ksq (skip-ws src (+ x 1)) nl ts (+ nl 1)))))
@@ -17577,17 +17747,19 @@ r))))))))))))))))
                                               ())
                                             (if (!= tb 5) (borrow! ks ksq (lin-close ksq nl n2 x 0)) ())
                                             (borrow! ks ksq (trim-moved ksq nl))
-                                            (let ((ca (get (. ks vbits) 2)))
-                                              (let ((cb (get (. ks vbits) 3)))
+                                            (do (do
                                                 (if (= tb 5)
-                                                  (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) have ra rb (bit-or seen cov) rr)
+                                                  (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) have (bit-or seen cov) rr)
                                                   (do
                                                     ; the arms that arrive must have used up the same variables
-                                                    (let ((m0 (bit-xor (borrow ks ksq (uref-mask ksq 0)) 18446744073709551615)) (m1 (bit-xor (borrow ks ksq (uref-mask ksq 1)) 18446744073709551615)))
-                                                      (if (and (= have 1) (or (!= (bit-and ca m0) (bit-and ra m0)) (!= (bit-and cb m1) (bit-and rb m1))))
-                                                        (borrow! ks ksq (diag-soft ksq 11 x (+ 1 (bit-diff (bit-and ca m0) (bit-and cb m1) (bit-and ra m0) (bit-and rb m1))) 0))
-                                                        ()))
-                                                    (let ((cr (do (if (= have 1) (borrow! ks ksq (join-rg ksq x rt rr tb 0)) ()) (deref (. ks rgn))))) (do (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) 1 (the u64 (if (= have 1) (bit-or ca ra) ca)) (the u64 (if (= have 1) (bit-or cb rb) cb)) (bit-or seen cov) cr)))))))))))))))))))))))))))))
+                                                    (if (= have 1)
+                                      (let ((d (borrow! ks ksq (mv-diff ksq ra 1))))
+                                        (do
+                                          (if (!= d 1000000) (borrow! ks ksq (diag-soft ksq 11 x (+ 1 d) 0)) ())
+                                          (borrow! ks ksq (mv-join ksq ra))))
+                                      ())
+                                    (borrow! ks ksq (mv-copy ksq ra 1))
+                                    (let ((cr (do (if (= have 1) (borrow! ks ksq (join-rg ksq x rt rr tb 0)) ()) (deref (. ks rgn))))) (do (recur pa ej (borrow! ks ksq (join ksq x rt tb 2)) 1 (bit-or seen cov) cr)))))))))))))))))))))))))))))
 
 (publish (defn gen-borrow
     :doc "The form (borrow x y body) or (borrow! x y body), from just after its first word (e); g is gen."
@@ -17616,9 +17788,7 @@ r))))))))))))))))
                             ; the new name is one more variable holding the same value; its region is a new one without a name
                             (if (and (not (is-arr tx)) (< tx 30000) (or (< tx 100) (>= tx 10000)))
                               ; a reference to the variable itself: add x0, x29, #8k / addi a0, s0, 8k; a struct or enum value is the address where it lies already
-                              (if (do (borrow! ks ksq (pin ksq k 1)) (!= (deref (. ks target)) 1))
-                                (borrow! ks ksq (emit4 ksq (bit-or 2432697248 (shl (* 8 k) 10))))
-                                (borrow! ks ksq (emit4 ksq (bit-or 263443 (shl (* 8 k) 20)))))
+                              (do (borrow! ks ksq (pin ksq k 1)) (borrow! ks ksq (fr-addr ksq k)))
                               (borrow! ks ksq (load ksq k)))
                             (borrow! ks ksq (add-local ksq nl q (- qe q) nt))
                             ; the same array under another name
@@ -17628,7 +17798,7 @@ r))))))))))))))))
                             (set-at (. ks rgns) (+ 3 (* 2 ri)) 0)
                             (set! (. ks nrgn) (+ ri 1))
                             (let ((hx (and (not (is-arr tx)) (borrow! ks ksq (holds ksq tx))))) (set-at (. ks vrgn) nl (the u64 (if hx (rg-pack ri (get (. ks vrgn) k)) (bit-or ri (shl (shr (get (. ks vrgn) k) 11) 11))))))
-                            (let ((prev (bit-and (shr (get (. ks vbits) (+ base (shr k 6))) (bit-and k 63)) 1)))
+                            (let ((prev (borrow ks ksq (flag ksq base k))))
                               (do
                                 ; borrowed for as long as the body runs
                                 (borrow! ks ksq (set-flag ksq base k 1))
@@ -17729,7 +17899,7 @@ r))))))))))))))))
                                   (set-at (. ks rgns) (+ 3 (* 2 ri)) 0)
                                   (set! (. ks nrgn) (+ ri 1))
                                   (set-at (. ks vrgn) (+ nl 3) (bit-or ri (shl (shr (get (. ks vrgn) k) 11) 11)))
-                                  (let ((prev (bit-and (shr (get (. ks vbits) (+ 4 (shr k 6))) (bit-and k 63)) 1)) (e0 (deref (. ks errs))))
+                                  (let ((prev (borrow ks ksq (flag ksq 4 k))) (e0 (deref (. ks errs))))
                                     (do
                                       (borrow! ks ksq (set-flag ksq 4 k 1))
                                       (set! (. ks errs) 0)
@@ -17742,12 +17912,12 @@ r))))))))))))))))
                                             ; put back what lay before element off, keeping the value of body: ldr x1, s; ldr x2, kept; str x2, [x1]
                                             (if (!= (deref (. ks target)) 1)
                                               (do
-                                                (borrow! ks ksq (emit4 ksq (bit-or 4181722017 (shl (+ nl 3) 10))))
-                                                (borrow! ks ksq (emit4 ksq (bit-or 4181722018 (shl (+ nl 2) 10))))
+                                                (borrow! ks ksq (fr-ld ksq 1 (+ nl 3)))
+                                                (borrow! ks ksq (fr-ld ksq 2 (+ nl 2)))
                                                 (borrow! ks ksq (emit4 ksq 4177526818)))
                                               (do
-                                                (borrow! ks ksq (emit4 ksq (bit-or 275843 (shl (+ nl 3) 23))))
-                                                (borrow! ks ksq (emit4 ksq (bit-or 275971 (shl (+ nl 2) 23))))
+                                                (borrow! ks ksq (fr-ld ksq 11 (+ nl 3)))
+                                                (borrow! ks ksq (fr-ld ksq 12 (+ nl 2)))
                                                 (borrow! ks ksq (emit4 ksq 12955683))))
                                             (borrow! ks ksq (set-flag ksq 4 k prev))
                                             ; the parts were parts of a: nothing is known any more of what a holds
@@ -18280,7 +18450,7 @@ r))))))))))))))))
                                       (set! (. ks nrgn) (+ ri 2))
                                       (set-at (. ks vrgn) (+ nl 1) (bit-or ri (shl (shr (get (. ks vrgn) k) 11) 11)))
                                       (set-at (. ks vrgn) (+ nl 2) (bit-or (+ ri 1) (shl (shr (get (. ks vrgn) k) 11) 11)))
-                                      (let ((prev (bit-and (shr (get (. ks vbits) (+ 4 (shr k 6))) (bit-and k 63)) 1)) (e0 (deref (. ks errs))) (a0 (deref (. ks allocs))))
+                                      (let ((prev (borrow ks ksq (flag ksq 4 k))) (e0 (deref (. ks errs))) (a0 (deref (. ks allocs))))
                                         (do
                                           (borrow! ks ksq (set-flag ksq 4 k 1))
                                           (set! (. ks errs) 0)
@@ -18697,7 +18867,7 @@ r))))))))))))))))
     :body
     (loop ((ap as) (n (the u64 0))) :inv (ok-ks ks)
       (let ((x (skip-ws src ap)))
-        (if (or (= (peek src x) 41) (>= n 8) (>= x (len src)))
+        (if (or (= (peek src x) 41) (>= n 1024) (>= x (len src)))
           ()
           (do
             (if (is-sym (peek src x))
@@ -18719,7 +18889,7 @@ r))))))))))))))))
     ; the variable a chain of fields starts from
     (let ((x (loop ((x x)) (if (and (= (peek src x) 40) (= (peek src (skip-ws src (+ x 1))) 46) (= (sym-end src (skip-ws src (+ x 1))) (+ (skip-ws src (+ x 1)) 1))) (recur (skip-ws src (+ (skip-ws src (+ x 1)) 1))) x))))
     (let ((c (peek src x)))
-      (if (or (= ck 0) (= ck 2) (= ck 3) (>= n 8) (= c 40) (not (is-sym c)) (and (>= c 48) (<= c 57)))
+      (if (or (= ck 0) (= ck 2) (= ck 3) (>= n 1024) (= c 40) (not (is-sym c)) (and (>= c 48) (<= c 57)))
         1000000
         (let ((k (borrow! ks ksq (has-local src ksq nl x (- (sym-end src x) x)))))
           (if (= k 1000000)
@@ -18766,7 +18936,7 @@ r))))))))))))))))
     :body
     (loop ((ap as) (n (the u64 0))) :inv (ok-ks ks)
       (let ((x (skip-ws src ap)))
-        (if (or (= (peek src x) 41) (>= n 8))
+        (if (or (= (peek src x) 41) (>= n 1024))
           ()
           (let ((k (borrow! ks ksq (lend-arg src ksq ck ci n x nl))))
             (do
@@ -18782,7 +18952,7 @@ r))))))))))))))))
                         (let ((pu (the u64 (if (is-sref (borrow! ks ksq (param-type ksq ck ci n))) 0 1)))) (borrow! ks ksq (par-mark ksq k ty pu x)))
                         (borrow! ks ksq (use-var ksq k ty 4 x 0))
                         (if (and (= ck 4) (borrow! ks ksq (holds ksq rt)))
-                          (let ((j (get (. ks fsigr) (* 9 ci))))
+                          (let ((j (get (. ks fsigr) (* 1025 ci))))
                             (let ((rr (borrow! ks ksq (rg-slot ksq fr (rg1 j)))) (r2 (the u64 (if (< j 2048) 1000000 (borrow! ks ksq (rg-slot ksq fr (rg2 j)))))))
                               (if (or (= rr (rg1 (get (. ks vrgn) k))) (= r2 (rg1 (get (. ks vrgn) k)))) (borrow! ks ksq (use-var ksq k ty 0 x 0)) ())))
                           ()))))))
@@ -18849,7 +19019,7 @@ r))))))))))))))))
                                         (set! (. ks res2) n)
                                         (+ x 1))
                                       ; a struct made by new is filled where it lies: it may have more fields than a call has arguments
-                                      (if (or (>= n 200) (and (>= n 8) (or (!= ck 3) (= nrg 0))))
+                                      (if (or (>= n 1024) (and (>= n 200) (= ck 3)) (and (>= n 8) (or (and (= ck 3) (= nrg 0)) (and (!= ck 3) (!= ck 4)))))
                                         (do
                                           (borrow ks ksq (diag ksq 22 x 15 0))
                                           x)
@@ -18869,7 +19039,7 @@ r))))))))))))))))
                                               (do
                                                 (if (and (= ck 3) (!= nrg 0))
                                                   (borrow! ks ksq (save-sym ksq (+ 2040 (* 3 n))))
-                                                  (borrow! ks ksq (save-sym ksq (+ (+ 64 (* 6 (- tfr 16))) (* 3 n)))))
+                                                  (borrow! ks ksq (save-sym ksq (+ (+ 4096 (* 768 (- tfr 16))) (* 3 n)))))
                                                 ; the argument says what the type parameters are; then it must fit
                                                 (let ((pt0 (let ((q0 (borrow! ks ksq (param-type ksq ck ci n)))) (if (= ck 4) (borrow! ks ksq (fn-arg src ksq fr ta q0 x nl)) q0))))
                                                   (if (and (= ck 5) (< (+ 171 (/ (- tfr 16) 2)) 300) (!= (get (. ks targs) (+ 300 (+ 170 (/ (- tfr 16) 2)))) 0))
@@ -18916,7 +19086,7 @@ r))))))))))))))))
                                   (do
                                     (borrow! ks ksq (add-eff ksq (prim-eff w)))
                                     (borrow! ks ksq (prim ksq w))
-                                    (borrow! ks ksq (cell-prim ksq (+ 64 (* 6 (- tfr 16))) n)))
+                                    (borrow! ks ksq (cell-prim ksq (+ 4096 (* 768 (- tfr 16))) n)))
                                   (if (= ck 2)
                                     (let ((rtc (let ((mt (borrow! ks ksq (mk-type ksq (- rt 100) 40 41 42)))) (borrow! ks ksq (subst ksq mt tfr)))))
                                       (let ((cfb (borrow ks ksq (mb-first (. ksq membs) ci))))
@@ -18958,16 +19128,16 @@ r))))))))))))))))
                                             ())
                                           ; an array that comes back is of the region found for the region its :out names
                                           (let ((rf (borrow! ks ksq (subst ksq rt tfr)))) (borrow! ks ksq (call-rgn ksq ci fr rt rf p1)))
-                                          (let ((tgt (let ((ci2 (borrow! ks ksq (inst-of ksq ci tfr p1)))) (do (if (and (= ci (deref (. ks curfn))) (!= (deref (. ks fdec)) 0)) (let ((dp (deref (. ks fdec))) (bd (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 255))) (borrow! ks ksq (dec-at src ksq dp nl bd 1 (+ 64 (* 6 (- tfr 16))) p1))) ()) (borrow! ks ksq (call-target src ksq ci2 (+ 64 (* 6 (- tfr 16))) nl)))))) (do
+                                          (let ((tgt (let ((ci2 (borrow! ks ksq (inst-of ksq ci tfr p1)))) (do (if (and (= ci (deref (. ks curfn))) (!= (deref (. ks fdec)) 0)) (let ((dp (deref (. ks fdec))) (bd (bit-and (borrow ks ksq (fn-params (. ksq funs) ci)) 65535))) (borrow! ks ksq (dec-at src ksq dp nl bd 1 (+ 4096 (* 768 (- tfr 16))) p1))) ()) (borrow! ks ksq (call-target src ksq ci2 (+ 4096 (* 768 (- tfr 16))) nl)))))) (do
                                               ; a let that takes this result takes what :post says of it
                                               (set! (. ks resfn) (+ ci 1))
-                                              (set! (. ks resargs) (+ 64 (* 6 (- tfr 16))))
+                                              (set! (. ks resargs) (+ 4096 (* 768 (- tfr 16))))
                                               (set! (. ks reskeep) 1)
                                               (set! (. ks szlast) 0)
-                                              (if (!= (shr (borrow ks ksq (fn-params (. ksq funs) ci)) 8) 0) (let ((cr2 (get (. ks feff) (+ 1 (* 3 ci))))) (borrow! ks ksq (lin-escape ksq nl p1 cr2))) ())
+                                              (if (!= (shr (borrow ks ksq (fn-params (. ksq funs) ci)) 16) 0) (let ((cr2 (get (. ks feff) (+ 1 (* 3 ci))))) (borrow! ks ksq (lin-escape ksq nl p1 cr2))) ())
                                               (borrow! ks ksq (gen-val ksq tfr p1))
-                                              (let ((t490 (shr (borrow ks ksq (fn-params (. ksq funs) ci)) 8))) (borrow! ks ksq (call ksq n tgt t490)))
-                                              (borrow! ks ksq (cell-call src ksq ci (+ 64 (* 6 (- tfr 16))) nl))
+                                              (let ((t490 (shr (borrow ks ksq (fn-params (. ksq funs) ci)) 16))) (borrow! ks ksq (call ksq n tgt t490)))
+                                              (borrow! ks ksq (cell-call src ksq ci (+ 4096 (* 768 (- tfr 16))) nl))
                                               ; a function that comes back is of a type written with the regions of the function called: it may name none
                                               (if (and (is-fn rt) (not (borrow! ks ksq (fn-plain ksq rt)))) (borrow ks ksq (diag ksq 1 p1 0 0)) ()))))
                                         (if (= ck 5)
@@ -19005,7 +19175,7 @@ r))))))))))))))))
                                                             (borrow! ks ksq (var-put (. ksq vars) vi 2 nt))
                                                             (if (!= cur nt) (borrow ks ksq (diag ksq 23 p1 0 0)) ())))))))
                                                 ())
-                                              (borrow! ks ksq (val-call src ksq ci (+ 64 (* 6 (- tfr 16))) nl n fall))))
+                                              (borrow! ks ksq (val-call src ksq ci (+ 4096 (* 768 (- tfr 16))) nl n fall))))
                                           (borrow! ks ksq (call ksq n 0 0)))))))
                                 ; the type of the result, with the type parameters as found
                                 (let ((rt2 (the u64 (if (= ck 4) (borrow! ks ksq (subst ksq rt tfr)) (if (or (= ck 2) (= ck 3)) (let ((t491 (borrow! ks ksq (mk-type ksq (- rt 100) 40 41 42)))) (borrow! ks ksq (subst ksq t491 tfr))) (if (= ck 5) (borrow! ks ksq (gs-res ksq tfr rt p1)) rt))))))
@@ -19542,7 +19712,7 @@ q)
                 (let ((te (skip-form src tp)))
                   (let ((ty (borrow! ks ksq (parse-type src ksq tp))))
                     (let ((tr (deref (. ks tyrgn))))
-                      (if (>= i 8)
+                      (if (>= i 1024)
                         (do
                           (borrow ks ksq (diag ksq 22 q 16 0))
                           q)
@@ -19550,8 +19720,8 @@ q)
                           (borrow! ks ksq (add-local ksq i np (- ne np) ty))
                           (set-at (. ks vrgn) i tr)
                           (let ((fv (the u64 ty))) (borrow! ks ksq (sg-put (. ksq sigs) nf i fv)))
-                          (set-at (. ks fsigr) (+ (+ 1 i) (* 9 nf)) tr)
-                          (borrow! ks ksq (store-param ksq i i))
+                          (set-at (. ks fsigr) (+ (+ 1 i) (* 1025 nf)) tr)
+                          (let ((all (count-forms src (+ x 1)))) (if (> all 8) (do (borrow! ks ksq (stack-param ksq i all)) (borrow! ks ksq (store ksq i))) (borrow! ks ksq (store-param ksq i i))))
                           (recur (expect src te) (+ i 1)))))))))))))))
 
 (publish (defn decl-at
@@ -19622,12 +19792,12 @@ q)
             (set! (. ks nrgn) 0)
             (set! (. ks fdec) 0)
             (set! (. ks ldec) 0)
-            (set-at (. ks vbits) 2 0)
-            (set-at (. ks vbits) 3 0)
-            (set-at (. ks vbits) 4 0)
-            (set-at (. ks vbits) 5 0)
-            (set-at (. ks vbits) 6 0)
-            (set-at (. ks vbits) 7 0)
+            (loop ((w (the u64 1023))) :inv (ok-ks ks) (if (>= w 1472) () (do (set-at (. ks vbits) w 0) (recur (+ w 1)))))
+            
+            
+            
+            
+            
             (set! (. ks outer) 0) (set! (. ks tryouter) 0)
             (set! (. ks use) 0)
             (set! (. ks rgn) 0)
@@ -19693,14 +19863,14 @@ q)
                                             (do
                                               (let ((fv (the u64 ot))) (borrow! ks ksq (fn-put (. ksq funs) nf 4 fv)))
                                               (set-at (. ks fres) nf (skip-ws src (+ fst 1)))
-                                              (set-at (. ks fsigr) (* 9 nf) (deref (. ks tyrgn)))
+                                              (set-at (. ks fsigr) (* 1025 nf) (deref (. ks tyrgn)))
                                               (recur (skip-form src fst))))
                                           (if ; a function that can fail is marked: 256 is added to its number of parameters
                                             (= kw 1717986618)
                                             (let ((fe (borrow! ks ksq (effects-at src ksq fst nf))))
                                               (do
                                                 (if (has-err src fst fe)
-                                                  (let ((fv (the u64 (bit-or (borrow ks ksq (fn-params (. ksq funs) nf)) 256)))) (borrow! ks ksq (fn-put (. ksq funs) nf 3 fv)))
+                                                  (let ((fv (the u64 (bit-or (borrow ks ksq (fn-params (. ksq funs) nf)) 65536)))) (borrow! ks ksq (fn-put (. ksq funs) nf 3 fv)))
                                                   ())
                                                 (recur fe)))
                                             (if (= kw 1667589178)
@@ -19712,13 +19882,13 @@ q)
                                                 (if (and (= (get (. ks vbits) 28) 1) (= (peek src fst) 40) (= (word src (+ fst 1) (sym-end src (+ fst 1))) 465524057125)) (recur (skip-form src fst)) (if (= (deref (. ks copy)) 2)
 (do
 ; :pre names only what there is and is a truth value, as Rust checks it, before it is computed here
-(let ((sp0 (get (. ks fpre) nf)) (sn0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255)))
+(let ((sp0 (get (. ks fpre) nf)) (sn0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535)))
 (if (!= sp0 0) (do (borrow! ks ksq (spec-names src ksq sp0 sn0 0)) (let ((g (borrow! ks ksq (spec-ty src ksq sp0 sn0 0 0 3)))) ())) ()))
 (borrow! ks ksq (pq-stub src ksq nf))
 (recur (skip-form src fst)))
 (let ((pb (do (if (= (deref (. ks copy)) 0)
                                                           ; :pre, :post and :dec name only what there is, as Rust checks them: in every pass, so before the code of a function written after this one is looked at
-                                                          (let ((t497 (get (. ks fpre) nf)) (t498 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255)) (t499 (get (. ks fpost) nf)) (t500 (get (. ks fres) nf)) (t501 (deref (. ks fdec))))
+                                                          (let ((t497 (get (. ks fpre) nf)) (t498 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535)) (t499 (get (. ks fpost) nf)) (t500 (get (. ks fres) nf)) (t501 (deref (. ks fdec))))
                                                             (do
                                                               (if (!= t497 0) (do (borrow! ks ksq (spec-names src ksq t497 t498 0)) (let ((g (borrow! ks ksq (spec-ty src ksq t497 t498 0 0 3)))) ())) ())
                                                               (if (!= t499 0) (do (borrow! ks ksq (spec-names src ksq t499 t498 t500)) (let ((rt (borrow ks ksq (fn-result (. ksq funs) nf)))) (let ((g (borrow! ks ksq (spec-ty src ksq t499 t498 t500 rt 3)))) ()))) ())
@@ -19726,17 +19896,17 @@ q)
                                                           ())
                                                         (borrow! ks ksq (assume-pre src ksq nf))
                                                         ; what the function finds is what its conditions call (old t)
-                                                        (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (do (let ((q (get (. ks fpost) nf))) (if (= q 0) () (borrow! ks ksq (cell-touch src ksq q (skip-form src q) np0)))) (borrow! ks ksq (old-fill src ksq np (def-end src np) 768 24 np0))))
+                                                        (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535))) (do (let ((q (get (. ks fpost) nf))) (if (= q 0) () (borrow! ks ksq (cell-touch src ksq q (skip-form src q) np0)))) (borrow! ks ksq (old-fill src ksq np (def-end src np) 768 24 np0))))
                                                         ; the body gives the result
-                                                        (set! (. ks tail) 1) (set! (. ks hint) (borrow ks ksq (fn-result (. ksq funs) nf))) (let ((t492 (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (let ((h (deref (. ks nvar0)))) (the u64 (if (> h np0) h np0)))))) (borrow! ks ksq (gen src ksq ke t492))))))
+                                                        (set! (. ks tail) 1) (set! (. ks hint) (borrow ks ksq (fn-result (. ksq funs) nf))) (let ((t492 (let ((np0 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535))) (let ((h (deref (. ks nvar0)))) (the u64 (if (> h np0) h np0)))))) (borrow! ks ksq (gen src ksq ke t492))))))
                                                   (let ((tb (deref (. ks ty))))
 (let ((br (deref (. ks rgn))))
 (do
 ; a parameter that must be used exactly once was used
-(if (!= tb 5) (let ((t493 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 255))) (borrow! ks ksq (lin-close ksq 0 t493 fst 0))) ())
+(if (!= tb 5) (let ((t493 (bit-and (borrow ks ksq (fn-params (. ksq funs) nf)) 65535))) (borrow! ks ksq (lin-close ksq 0 t493 fst 0))) ())
                                                         (do (let ((t495 (the u64 (if ; a function of the runtime may give out as shared the array it has just made
 (and (>= np (deref (. ks srcend))) (or (= tb 11) (= tb 13)) (= (- tb 1) (borrow ks ksq (fn-result (. ksq funs) nf)))) (- tb 1) tb))) (t494 (borrow ks ksq (fn-result (. ksq funs) nf)))) (borrow! ks ksq (check ksq fst t495 t494))) (borrow ks ksq (lit-range ksq fst tb (borrow ks ksq (fn-result (. ksq funs) nf)) (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
-                                                        (if (let ((fr0 (borrow ks ksq (fn-result (. ksq funs) nf))) (fw (get (. ks fsigr) (* 9 nf)))) (and (borrow! ks ksq (holds ksq fr0)) (not (borrow! ks ksq (rg-fit ksq tb br fw)))))
+                                                        (if (let ((fr0 (borrow ks ksq (fn-result (. ksq funs) nf))) (fw (get (. ks fsigr) (* 1025 nf)))) (and (borrow! ks ksq (holds ksq fr0)) (not (borrow! ks ksq (rg-fit ksq tb br fw)))))
                                                           (borrow ks ksq (diag ksq 23 fst 0 0))
                                                           ())
                                                         (let ((a (deref (. ks eff))))
@@ -23763,13 +23933,13 @@ nf)
     (region g
       (let ((text (new-arr g 2097152 (the u8 0))))
         (let ((buf (new-arr g 4194304 (the u8 0))))
-          (let ((vbits (new-arr g 40 (the u64 0))))
+          (let ((vbits (new-arr g 526336 (the u64 0))))
 (let ((types (new-arr g 64 (tdecl 0 0 0 0 0 0 0))))
           (let ((membs (new-arr g 256 (mdecl 0 0 0 0))))
           (let ((ftys (new-arr g 1024 (the u64 0))))
           (let ((funs (new-arr g 1280 (fdecl 0 0 0 0 0))))
-          (let ((sigs (new-arr g 10240 (the u64 0))))
-          (let ((vars (new-arr g 128 (vdecl 0 0 0))))
+          (let ((sigs (new-arr g 1310720 (the u64 0))))
+          (let ((vars (new-arr g 4096 (vdecl 0 0 0))))
             (let ((fpre (new-arr g 1280 (the u64 0))))
 (let ((fins (new-arr g 1280 (the u64 0))))
 (let ((fcode2 (new-arr g 2560 (the u64 0))))
@@ -23783,9 +23953,9 @@ nf)
 (let ((fdef (new-arr g 1280 (the u64 0))))
 (let ((fcopied (new-arr g 1280 (the u64 0))))
 (let ((feff (new-arr g 3840 (the u64 0))))
-(let ((fsigr (new-arr g 11520 (the u64 0))))
-(let ((vrgn (new-arr g 128 (the u64 0))))
-(let ((vroot (new-arr g 128 (the u64 0))))
+(let ((fsigr (new-arr g 1312000 (the u64 0))))
+(let ((vrgn (new-arr g 4096 (the u64 0))))
+(let ((vroot (new-arr g 4096 (the u64 0))))
 (let ((rgns (new-arr g 100 (the u64 0))))
 (let ((tinst (new-arr g 2900 (the u64 0))))
 (let ((copies (new-arr g 1024 (the u64 0))))
@@ -23798,23 +23968,23 @@ nf)
 (let ((lmask (new-arr g 1600 (the u64 0))))
 (let ((cwr (new-arr g 67 (the u64 0))))
 (let ((mprog (new-arr g 140 (the u64 0))))
-(let ((syms (new-arr g 3700 (the u64 0))))
+(let ((syms (new-arr g 212992 (the u64 0))))
 (let ((civ (new-arr g 64 (the u64 0))))
 (let ((csnap (new-arr g 6500 (the u64 0))))
 (let ((cfacts (new-arr g 80 (the u64 0))))
 (let ((fput (new-arr g 1300 (the u64 0))))
 (let ((bign (new-arr g 130 (the u64 0))))
 (let ((frs (new-arr g 500 (the u64 0))))
-(let ((dist (new-arr g 400 (the u64 0))))
+(let ((dist (new-arr g 8300 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 800 (the u64 0))))
-(let ((targs (new-arr g 1200 (the u64 0))))
+(let ((targs (new-arr g 12288 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 1672 (the u64 0))))
 (let ((text2 (new-arr g 2097152 (the u8 0))))
 (let ((lems2 (new-arr g 512 (the u64 0))))
 (let ((apps2 (new-arr g 2048 (the u64 0))))
 (let ((dsx2 (new-arr g 48 (the u64 0))))
-(let ((tlev2 (new-arr g 130 (the u64 0))))
+(let ((tlev2 (new-arr g 4100 (the u64 0))))
 (let ((ks (new g (kstate vbits buf types membs ftys funs sigs vars fpre fins fcode2 fpost fres fpostbad fneed2 fnrgn fmmio fgens fdef fcopied feff fsigr vrgn vroot rgns tinst copies mutn facts linv cells dspec tryw lmask cwr mprog syms civ csnap cfacts fput bign frs dist gnames targs fcache 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 fnty 0 0 0 0 0 0 0 0 0 0 0 0 0 text2 0 0 0 lems2 0 0 apps2 0 dsx2 0 0 0 0 0 0 0 0 0 0 0 0 0 (new-arr g 2097152 (the u8 0)) (new-arr g 20482 (the u64 0)) (new-arr g 8 (the u64 0)) tlev2))))
 (let ((inpath (new-arr g 4096 (the u8 0))))
               (let ((outpath (new-arr g 4096 (the u8 0))))

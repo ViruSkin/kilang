@@ -258,7 +258,7 @@ compiled before (`with LIB`) may be defined anew.
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
-- `kic` builds a struct by value from at most 8 fields, a function has at most 8 parameters, and a `loop` at most 16 variables (else `E-LIMIT`, which says what to do).
+- `kic` builds a struct by value from at most 8 fields, a function has at most 1024 parameters (8 if it is used as a value) and 4094 variables in scope at a time, and a `loop` at most 16 variables (else `E-LIMIT`, which says what to do).
 - A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.

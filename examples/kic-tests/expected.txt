@@ -6,6 +6,8 @@
 28	let
 45	loop
 150	loop-16
+42	params-many
+42	vars-many
 43	call
 61	arr8
 54	arr64

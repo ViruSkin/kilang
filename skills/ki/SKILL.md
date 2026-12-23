@@ -66,7 +66,7 @@ declare effects the code does not have. If you cannot meet a contract, say which
 
 - **Fixed shape.** `(defn NAME :rgn (r...) :gen ((a val)...) :in ((x T)...) :out (r T) :eff (...) :pre p :post q :dec (m) :body e)`:
   the fields in this order, the optional ones left out. `:in ()` and `:eff ()` are written even when empty.
-  At most 8 parameters, and 16 variables in a `loop`. A bare `(defn ...)` without `publish` is "unknown operation defn".
+  At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`. A bare `(defn ...)` without `publish` is "unknown operation defn".
 - **No forward references.** A function is defined before every call to it; there is no mutual recursion.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`

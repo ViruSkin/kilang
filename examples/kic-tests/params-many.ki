@@ -1,0 +1,31 @@
+; kic-only
+; functions of 9, 20 and 40 parameters: the caller leaves the arguments on the stack, the function reads them there
+(publish (deftype never-odd :body (struct (n u64))))
+(publish (defn nine :in ((a u64) (b u64) (c u64) (d u64) (e u64) (f u64) (g u64) (h u64) (i u64)) :out (r u64) :eff ()
+  :pre (< i 10) :post (= r (+% a i))
+  :body (if (= (+% (+% (+% b c) (+% d e)) (+% (+% f g) h)) 35) (+% a i) (+% a i))))
+; the ninth and the last are references: written through, and lent to the call only
+(publish (defn far :rgn (q p) :in ((k0 u64) (k1 u64) (k2 u64) (k3 u64) (k4 u64) (k5 u64) (k6 u64) (k7 u64) (w (&! q (arr u64))) (k9 u64) (k10 u64)
+    (k11 u64) (k12 u64) (k13 u64) (k14 u64) (k15 u64) (k16 u64) (k17 u8) (i u64) (x (& p (arr u64)))) :out (r u64) :eff ()
+  :pre (and (< i (len w)) (< i (len x)))
+  :body (do (set-at w i (+% (get x i) (+% k0 (cast u64 k17)))) (+% k7 (+% (* 0 k1) k16)))))
+(publish (defn sum40 :in ((d u64) (a0 u64) (a1 u64) (a2 u64) (a3 u64) (a4 u64) (a5 u64) (a6 u64) (a7 u64) (a8 u64) (a9 u64) (a10 u64) (a11 u64) (a12 u64) (a13 u64)
+    (a14 u64) (a15 u64) (a16 u64) (a17 u64) (a18 u64) (a19 u64) (a20 u64) (a21 u64) (a22 u64) (a23 u64) (a24 u64) (a25 u64) (a26 u64) (a27 u64) (a28 u64)
+    (a29 u64) (a30 u64) (a31 u64) (a32 u64) (a33 u64) (a34 u64) (a35 u64) (a36 u64) (a37 u64) (a38 u64)) :out (r u64) :eff ()
+  :dec (d)
+  :body (if (= d 0) (+% (* 1 a0) (+% a19 (-% a38 a1)))
+    (+% 0 (sum40 (- d 1) a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24 a25 a26 a27 a28 a29 a30 a31 a32 a33 a34 a35 a36 a37 a38 a0)))))
+; one that can fail, in the middle of another call: what lies on the stack is dropped
+(publish (defn odd :in ((a u64) (b u64) (c u64) (d u64) (e u64) (f u64) (g u64) (h u64) (i u64) (j u64)) :out (r u64) :eff ((err never-odd))
+  :body (if (= (mod j 2) 1) (raise (never-odd (+% a j))) j)))
+(publish (defn pick :gen ((t val)) :in ((a u64) (b u64) (c u64) (d u64) (e u64) (f u64) (g u64) (h u64) (x t) (y t) (k bool)) :out (r t) :eff ()
+  :body (if k x y)))
+(publish (defn kic-main :in () :out (code u64) :eff (heap (err oom))
+  :body (region g (let ((w (new-arr g 4 (the u64 0))) (x (new-arr g 4 (the u64 7))))
+    (let ((a (nine 1 2 3 4 5 6 7 8 9))
+          (b (far 1 2 3 4 5 6 7 8 w 10 11 12 13 14 15 16 17 (the u8 200) 3 x))
+          (c (sum40 3 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38))
+          (d (+% 5 (try (+% (odd 1 2 3 4 5 6 7 8 9 10) (odd 1 2 3 4 5 6 7 8 9 11)) (catch (e never-odd) (match e ((never-odd n) n))))))
+          (e (pick 1 2 3 4 5 6 7 8 (the u8 9) 10 false)))
+      ; 10, 25, 208, 3 + 22 + (2 - 4), 17, 10
+      (mod (+ a (+ b (+ (get w 3) (+ c (+ d (cast u64 e)))))) 251))))))

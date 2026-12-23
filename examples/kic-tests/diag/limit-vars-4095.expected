@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-LIMIT
+            :severity error
+            :line 10
+            :column 39896
+            :msg "more than 4094 variables in one function; move a part of it into a function of its own (in f)")))
