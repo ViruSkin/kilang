@@ -55,8 +55,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   trap (`brk` / `ebreak` / `int3`) with the line in a register (`emit4`, `xa`, `xstop-raw`), and the start-up
   (`stop-init`, after it: `patch-main`) makes a handler of SIGTRAP that writes the message. Not with no operating
   system: there a stop is the exit with 3 as before. The tests are `examples/kic-tests/stop/`.
-  A stop for want of a resource is said as `out of memory`: memory, a `par` with no threads (no operating system,
-  or `clone` fails), a `split` with no room for the parts or whose `mremap` fails. With no operating system a stop
+  A stop for want of a resource is said as `out of memory`: memory, a `par` with no operating system or no room
+  for the memory of its branch, a `split` with no room for the parts or whose `mremap` fails. With no operating system a stop
   exits with 94 (the handler there knows no 93): memory (`room-chk`) is still not counted against `:total`, but `par`
   and the room of `split` are.
 - **`:total true`** (a field after `:eff`; SPEC §0, "Defining a function"): the function cannot stop but for want of

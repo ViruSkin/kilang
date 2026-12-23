@@ -2,6 +2,10 @@
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,-c,-relax, and GNU as for x86-64;
 # On x86-64 the state of a worker is 0 done, 1 to run, 2 done and the worker sleeps, 3 to run and who waits for it sleeps: each
 # looks for 100000 ticks of the counter of the processor (some 30 us) before it sleeps, and is woken only if it does.
+# If there is no thread to be had (no room for its memory, or clone makes none), this one runs a itself, on its own stack with a
+# copy of the frame, as the worker would have it, with the state 5: the end of its memory for arrays no further than 1 GiB, as a worker has:
+# a ends by coming back (to BK0, the registers as they
+# were), and 0 for the base of the worker says that there is nobody to wait for. Then b.
 # J1 and JW are the jumps kic fills in (J1: over the worker's code to b; JW: back to WL, the worker's wait);
 # on RISC-V the addi after AD gets the distance from AD to E. Each part is a file of its own: split at the lines ##.
 ## a64_p.s
@@ -34,9 +38,43 @@ P:
     svc #0
     cmp x0, #0
     b.ge 5f
-8:  mov x0, #3
-    mov x8, #93
+    b 8f
+NO: mov x0, x7
+    movz x1, #0x4100, lsl #16
+    mov x8, #215
     svc #0
+8:  cbz x9, 9f
+    stlr wzr, [x9]
+9:  stp x19, x20, [sp, #-96]!
+    stp x21, x22, [sp, #16]
+    stp x23, x24, [sp, #32]
+    stp x25, x26, [sp, #48]
+    stp x28, x29, [sp, #64]
+    adr x0, BK0
+    mrs x2, tpidr_el0
+    ldr x3, [x2, #8]
+    stp x0, x3, [sp, #80]
+    movz x4, #0x4000, lsl #16
+    add x4, x28, x4
+    cmp x4, x3
+    b.hs 1f
+    str x4, [x2, #8]
+1:  mov x3, sp
+    sub sp, sp, #1056
+    mov x6, sp
+    mov x2, x29
+    mov x5, #128
+7:  ldr x0, [x2], #8
+    str x0, [x6], #8
+    subs x5, x5, #1
+    b.ne 7b
+    str x3, [x6, #8]
+    mov w2, #5
+    str w2, [x6, #16]
+    mov x29, sp
+    b E
+BK0: mov x7, #0
+    b BK
 5:  mov x7, x0
     movz x10, #0xff, lsl #16
     movk x10, #0xfbe0
@@ -55,7 +93,7 @@ P:
     mov x8, #220
     svc #0
     cmp x0, #0
-    b.lt 8b
+    b.lt NO
     cbz x0, WL
     cbz x9, 6f
     str x7, [x9, #8]
@@ -81,7 +119,7 @@ P:
     mov x2, #1
     mov x8, #98
     svc #0
-    str x7, [sp, #-16]!
+BK: str x7, [sp, #-16]!
 J1: .skip 4
 WL: movz x10, #0xff, lsl #16
     movk x10, #0xfff0
@@ -120,6 +158,9 @@ E:
     sub x7, x29, x10
     ldr x6, [x29, #1032]
     add x3, x29, #1040
+    ldr w2, [x3]
+    cmp w2, #5
+    b.eq 5f
     stlr wzr, [x3]
     mov x0, x3
     mov x1, #1
@@ -131,9 +172,20 @@ JW: .skip 4
 1:  mov x0, #0
     mov x8, #93
     svc #0
+5:  mov sp, x6
+    ldp x0, x4, [sp, #80]
+    mrs x2, tpidr_el0
+    str x4, [x2, #8]
+    ldp x21, x22, [sp, #16]
+    ldp x23, x24, [sp, #32]
+    ldp x25, x26, [sp, #48]
+    ldp x28, x29, [sp, #64]
+    ldp x19, x20, [sp], #96
+    br x0
 ## a64_wait.s
 .text
     ldr x7, [sp], #16
+    cbz x7, 4f
     movz x10, #0xff, lsl #16
     movk x10, #0xfbe0
     add x6, x7, x10
@@ -187,9 +239,51 @@ P:
     li a7, 222
     ecall
     bgez a0, 5f
-8:  li a0, 3
-    li a7, 93
+    j 8f
+NO: mv a0, t2
+    lui a1, 0x41000
+    li a7, 215
     ecall
+8:  beqz t3, 9f
+    fence rw, w
+    sw zero, 0(t3)
+9:  jal t5, SQ
+    li t2, 0
+    j BK
+SQ: addi sp, sp, -96
+    sd s0, 0(sp)
+    sd s2, 8(sp)
+    sd s3, 16(sp)
+    sd s4, 24(sp)
+    sd s5, 32(sp)
+    sd s6, 40(sp)
+    sd s7, 48(sp)
+    sd s8, 56(sp)
+    sd s9, 64(sp)
+    sd s11, 72(sp)
+    sd t5, 80(sp)
+    ld a3, 8(tp)
+    sd a3, 88(sp)
+    lui a4, 0x40000
+    add a4, s11, a4
+    bgeu a4, a3, 1f
+    sd a4, 8(tp)
+1:  mv a3, sp
+    addi sp, sp, -1056
+    mv a6, sp
+    mv a2, s0
+    li a5, 128
+7:  ld a0, 0(a2)
+    sd a0, 0(a6)
+    addi a2, a2, 8
+    addi a6, a6, 8
+    addi a5, a5, -1
+    bnez a5, 7b
+    sd a3, 8(a6)
+    li a2, 5
+    sw a2, 16(a6)
+    mv s0, sp
+    j E
 5:  mv t2, a0
     lui t4, 0x1000
     addi t4, t4, -1056
@@ -207,7 +301,7 @@ P:
     addi a3, a1, 1040
     li a7, 220
     ecall
-    bltz a0, 8b
+    bltz a0, NO
     beqz a0, WL
     beqz t3, 6f
     sd t2, 8(t3)
@@ -240,7 +334,7 @@ AD: auipc a5, 0
     li a2, 1
     li a7, 98
     ecall
-    addi sp, sp, -16
+BK: addi sp, sp, -16
     sd t2, 0(sp)
 J1: .skip 4
 WL: lui t4, 0x1000
@@ -285,6 +379,9 @@ E:
     sub t2, s0, t4
     ld a6, 1032(s0)
     addi a3, s0, 1040
+    lw a2, 0(a3)
+    li t5, 5
+    beq a2, t5, 5f
     fence rw, w
     sw zero, 0(a3)
     mv a0, a3
@@ -297,11 +394,28 @@ JW: .skip 8
 1:  li a0, 0
     li a7, 93
     ecall
+5:  mv sp, a6
+    ld t5, 88(sp)
+    sd t5, 8(tp)
+    ld t5, 80(sp)
+    ld s0, 0(sp)
+    ld s2, 8(sp)
+    ld s3, 16(sp)
+    ld s4, 24(sp)
+    ld s5, 32(sp)
+    ld s6, 40(sp)
+    ld s7, 48(sp)
+    ld s8, 56(sp)
+    ld s9, 64(sp)
+    ld s11, 72(sp)
+    addi sp, sp, 96
+    jr t5
 ## rv_wait.s
 .option norelax
 .text
     ld t2, 0(sp)
     addi sp, sp, 16
+    beqz t2, 4f
     lui t4, 0x1000
     addi t4, t4, -1056
     add a6, t2, t4
@@ -358,9 +472,39 @@ P:
     syscall
     test rax, rax
     jns 5f
-8:  mov edi, 3
-    mov eax, 60
+    jmp 8f
+NO: mov rdi, r12
+    mov esi, 0x41000000
+    mov eax, 11
     syscall
+8:  test rbx, rbx
+    jz 9f
+    mov dword ptr [rbx], 0
+9:  lea rax, [rip+BK0]
+    push rax
+    push rbp
+    push r13
+    push r14
+    push r15
+    mov rax, fs:[8]
+    push rax
+    lea rdi, [r15+0x40000000]
+    cmp rdi, rax
+    jae 1f
+    mov fs:[8], rdi
+1:  mov rax, rsp
+    sub rsp, 1056
+    and rsp, -16
+    mov rdi, rsp
+    mov rsi, rbp
+    mov ecx, 128
+    rep movsq
+    mov [rdi+8], rax
+    mov dword ptr [rdi+16], 5
+    mov rbp, rsp
+    jmp E
+BK0: xor r12d, r12d
+    jmp BK
 5:  mov r12, rax
     lea rsi, [r12+0xfffbe0]
     mov [rsi+1032], rbx
@@ -374,7 +518,7 @@ P:
     mov eax, 56
     syscall
     test rax, rax
-    js 8b
+    js NO
     jz WL
     test rbx, rbx
     jz 6f
@@ -394,7 +538,8 @@ P:
     mov edx, 1
     mov eax, 202
     syscall
-7:  sub rsp, 16
+7:
+BK: sub rsp, 16
     mov [rsp], r12
 J1: .skip 9
 WL: lea rdi, [r12+0xfffff0]
@@ -433,6 +578,8 @@ E:
     lea rdi, [rbp+1040]
     xor eax, eax
     xchg [rdi], eax
+    cmp eax, 5
+    je 5f
     cmp eax, 3
     jne 2f
     mov esi, 1
@@ -445,11 +592,20 @@ JW: .skip 5
 1:  xor edi, edi
     mov eax, 60
     syscall
+5:  mov rsp, rbx
+    pop qword ptr fs:[8]
+    pop r15
+    pop r14
+    pop r13
+    pop rbp
+    ret
 ## x_wait.s
 .intel_syntax noprefix
 .text
     mov r12, [rsp]
     add rsp, 16
+    test r12, r12
+    jz 4f
     mov rbx, [r12+0xffffe8]
     lea rdi, [r12+0xfffff0]
     test rbx, rbx

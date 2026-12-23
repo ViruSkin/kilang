@@ -998,7 +998,7 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
 # kernel for both sees the call of a program alike: 2 rsp, 4 the base of fs, 8 rbx, 9 rbp, 10 to 15 rdi rsi rdx r10 r8 r9 (the
 # arguments of a call; 10 is its result too), 17 rax (the number of a call, as RISC-V has it), 18 to 21 r12 to r15, 28 rcx, 29 r11,
 # 30 the flags, 32 rip (at a call 4 bytes before the instruction after it), 33 the address of a fault, 34 the root of its tables
-# (its page in bits 0 to 43), 35 its slot (0 to 71) for the floating point registers, 36 0: those are fresh; 37 to 40 of a call:
+# (its page in bits 0 to 43), 35 its slot (0 to 511) for the floating point registers, 36 0: those are fresh; 37 to 40 of a call:
 # 1, rip, rax and rdi as they were (rip still there: the call is made again; 4 past it: it is done)
 enter:  mov [rbx+CTX], rcx
         lea rsp, [rbx]
@@ -1014,7 +1014,7 @@ enter:  mov [rbx+CTX], rcx
         jmp u_other
 1:      # floating point
         mov rdi, [rcx+35*8]
-        and edi, 127
+        and edi, 511
         mov rsi, rdi
         shl rsi, 10
         lea rax, fpa[rip]
@@ -1050,7 +1050,13 @@ enter:  mov [rbx+CTX], rcx
         cmp qword ptr [rcx+37*8], 0
         je 6f
         mov qword ptr [rcx+37*8], 0
-        mov rax, [rcx+38*8]
+        cmp qword ptr [rcx+39*8], 56
+        jne 8f
+        mov rax, [rcx+13*8]     # clone: its last two arguments back in their places (u_keep)
+        mov rdx, [rcx+14*8]
+        mov [rcx+13*8], rdx
+        mov [rcx+14*8], rax
+8:      mov rax, [rcx+38*8]
         cmp rsi, rax
         jne 5f
         add rsi, 2
@@ -1280,7 +1286,7 @@ u_keep: mov rcx, [rbx+CTX]
 3:      mov [rcx+32*8], rdi
         # floating point
         mov rsi, [rcx+35*8]
-        and esi, 127
+        and esi, 511
         shl rsi, 10
         lea rax, fpa[rip]
         add rsi, rax
@@ -1666,7 +1672,7 @@ calls:  .set i, 0
         .endr
         .balign 64
 fpinit: .fill 1024, 1, 0
-fpa:    .fill 128 * 1024, 1, 0
+fpa:    .fill 512 * 1024, 1, 0
         .balign 4096
 pcs:    .fill 8 * 0x4000, 1, 0
 pdlow:  .fill 16384, 1, 0

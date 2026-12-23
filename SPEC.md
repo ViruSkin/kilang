@@ -355,7 +355,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
   of 16 MiB and 1 GiB for its regions and the parts `r` of `split`, pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
-  thread is made for that `par` only. Not with no operating system (it stops with 3). In `kic` a `par` written
+  thread is made for that `par` only; if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
+  same result (so a branch must not wait for the other). Not with no operating system (it stops with 3). In `kic` a `par` written
   inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function.
 - One array in two parts: `(split a k l r body)` — `a : (&! g (arr T))`, and while `body` runs, `l : (&! ρ1 (arr T))` is
   its first `k` elements and `r : (&! ρ2 (arr T))` the rest, each a unique borrow of its own, so that they can go to the

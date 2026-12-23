@@ -102,6 +102,14 @@ ok=$(echo "$res" | grep -c '^ok$' || true); bad=$(echo "$res" | grep -c '^FAIL (
 echo "$res" | grep -v '^ok$' || true
 done_ "kic tests: $ok passed, $bad failed"
 if [ "$bad" != 0 ]; then wait $selfpid || true; exit 1; fi
+# par where the system gives no thread (a limit of 1): the same results, in the thread there is
+res=$(for t in par par-deep par-region par-tree split split-big; do awk -v n=$t '$2 == n && NF == 2 { print n, $1 }' examples/kic-tests/expected.txt; done |
+  par 2 '(ulimit -u 1; exec "$out/t/$1-x86_64") >/dev/null 2>&1; got=$?
+    # room for the 128 GiB of the program, not for 1 GiB more: nothing for a worker
+    (ulimit -v 134800000; exec "$out/t/$1-x86_64") >/dev/null 2>&1; v=$?; [ "$v" = "$2" ] || got="$v (no room)"; if [ "$got" = "$2" ]; then echo ok; else echo "FAIL (no threads): $1 => $got, expected $2"; fi')
+echo "$res" | grep -v '^ok$' || true
+done_ "par with no threads: $(echo "$res" | grep -c '^ok$') of 6 as expected"
+if [ "$(echo "$res" | grep -c '^ok$')" != 6 ]; then wait $selfpid || true; exit 1; fi
 
 if ! wait $selfpid; then cat "$out/selfc.txt"; echo "self-compilation failed"; exit 1; fi
 sizes=$(for t in $targets; do printf '%s' ", $t ($(wc -c < "$out/s2-$t") bytes)"; done)
