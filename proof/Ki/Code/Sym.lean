@@ -178,6 +178,9 @@ def falsy (F : List Fact) (a : Tm) : Tm := mkCc F .e .logic a (.lit 0)
 
 /-! ### The processor, in terms -/
 
+/-- The type of what piece k gives. -/
+def pieceTy (k : Nat) : IntTy := ⟨(pieceTop k).1, (pieceTop k).2⟩
+
 /-- `n`: the names from n on are free. `frame`: words of 8 bytes in the stack, by their distance from where the stack pointer was at the
 entry. `low`: down to there the stack is known to be there. What is not known is `none` or left out. -/
 structure Sym where
@@ -758,8 +761,8 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | some vs, some (.piece k' nx σ) =>
       match (σ.reg 4).bind Tm.off, σ.reg 5 with
       | some o, some bp =>
-        if k = k' ∧ (o ≤ 0 ∧ σ.low ≤ o) ∧ (pieceRegs k).map σ.reg = vs.map some then
-          let v := Tm.sym σ.n (if k = 3 then ⟨31, false⟩ else tu64)
+        if k = k' ∧ (o ≤ 0 ∧ σ.near o = true) ∧ (pieceRegs k).map σ.reg = vs.map some then
+          let v := Tm.sym σ.n (pieceTy k)
           some (some ([v], σ.back σ o bp nx [v] (some v) none (σ.reg 14) (σ.reg 15))) else none
       | _, _ => none
     | _, _ => none

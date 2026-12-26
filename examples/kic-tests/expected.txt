@@ -470,3 +470,5 @@
 4	many-macros
 42	many-specs
 42	wide-par
+126	none-room
+21	none-var

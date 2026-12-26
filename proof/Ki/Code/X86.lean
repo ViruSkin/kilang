@@ -172,10 +172,116 @@ inductive Ins where
   | piece (k : Nat)
   deriving Repr, Inhabited
 
+/-- What kic writes for an operation on numbers with a point: its name, the registers of its operands, of what type the answer in rax is
+(its highest bit, and whether it has a sign), the code. -/
+structure FloatOp where
+  name : String
+  regs : List Reg
+  top : Nat
+  signed : Bool
+  code : String
+
+/-- The operations on numbers with a point, pieces of `pieces` from 4 on. A number with a point is held as its bits, one of 32 bits in the
+low half of a register; the code brings it to the registers of the unit for them and back. What an operation gives is not said, only that
+this is its code: `add-f64` is `movq xmm0, rax; movq xmm1, rbx; movaps xmm2, xmm1; addsd xmm2, xmm0; movaps xmm0, xmm2; movq rax, xmm0`, and
+`-` (`subsd`), `*` (`mulsd`), `/` (`divsd`) are like it, for f32 with `movd` and `addss`; `lt` and `le` are `ucomisd xmm0, xmm1` and `seta` or
+`setae` (b above a), `gt` and `ge` `ucomisd xmm1, xmm0`, `eq` and `ne` look at the parity too, which says NaN. `u64-to-f64` halves a number
+above 2^63, turns it (`cvtsi2sd`) and doubles it. To a whole number (`cvttsd2si`) cuts towards 0; NaN gives 0, and past the ends of the type
+its nearest number: for the narrow types by a comparison with each end and `cmov`. The names with `-lit`: the same with a in rax and b in rbx, for a
+that is written out: b is computed first. -/
+def floats : List FloatOp := [
+  ⟨"add-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f58d00f28c266480f7ec0"⟩,
+  ⟨"sub-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f5cd00f28c266480f7ec0"⟩,
+  ⟨"mul-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f59d00f28c266480f7ec0"⟩,
+  ⟨"div-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f5ed00f28c266480f7ec0"⟩,
+  ⟨"lt-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec10f97c10fb6c1"⟩,
+  ⟨"le-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec10f93c10fb6c1"⟩,
+  ⟨"gt-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec80f97c10fb6c1"⟩,
+  ⟨"ge-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec80f93c10fb6c1"⟩,
+  ⟨"eq-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec80f94c10f9bc220d10fb6c1"⟩,
+  ⟨"ne-f64", [3, 0], 0, false, "66480f6ec066480f6ecb660f2ec80f95c10f9ac208d10fb6c1"⟩,
+  ⟨"sqrt-f64", [0], 63, false, "66480f6ec0f20f51c066480f7ec0"⟩,
+  ⟨"fma-f64", [0, 3, 6], 63, false, "66480f6ec066480f6ecb66480f6ed6c4e2f1a9c266480f7ec0"⟩,
+  ⟨"u64-to-f64", [0], 63, false, "4885c07807f2480f2ac0eb174889c148d1e989c283e2014809d1f2480f2ac1f20f58c066480f7ec0"⟩,
+  ⟨"f64-to-u8", [0], 7, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
+     2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ff000000488b1c24488d6424104839c34889c1\
+     480f42cb4889c8"⟩,
+  ⟨"f64-to-u16", [0], 15, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
+     2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ffff0000488b1c24488d6424104839c34889c1\
+     480f42cb4889c8"⟩,
+  ⟨"f64-to-u32", [0], 31, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
+     2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ffffffff488b1c24488d6424104839c34889c1\
+     480f42cb4889c8"⟩,
+  ⟨"f64-to-u64", [0], 63, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
+     2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c0"⟩,
+  ⟨"i64-to-f64", [0], 63, false, "f2480f2ac066480f7ec0"⟩,
+  ⟨"f64-to-i8", [0], 7, true, "66480f6ec0f2480f2cc04883f8017113660f57d2660f2ec27a07760748ffc8eb0231c0488d6424f048890424b87f000000488b1c24488d\
+     6424104839c34889c1480f4ccb4889c8488d6424f04889042448c7c080ffffff488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f64-to-i16", [0], 15, true, "66480f6ec0f2480f2cc04883f8017113660f57d2660f2ec27a07760748ffc8eb0231c0488d6424f048890424b8ff7f0000488b1c24488d\
+     6424104839c34889c1480f4ccb4889c8488d6424f04889042448c7c00080ffff488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f64-to-i32", [0], 31, true, "66480f6ec0f2480f2cc04883f8017113660f57d2660f2ec27a07760748ffc8eb0231c0488d6424f048890424b8ffffff7f488b1c24488d\
+     6424104839c34889c1480f4ccb4889c8488d6424f04889042448c7c000000080488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f64-to-i64", [0], 63, true, "66480f6ec0f2480f2cc04883f8017113660f57d2660f2ec27a07760748ffc8eb0231c0"⟩,
+  ⟨"add-f32", [3, 0], 31, false, "660f6ec0660f6ecb0f28d1f30f58d00f28c2660f7ec0"⟩,
+  ⟨"sub-f32", [3, 0], 31, false, "660f6ec0660f6ecb0f28d1f30f5cd00f28c2660f7ec0"⟩,
+  ⟨"mul-f32", [3, 0], 31, false, "660f6ec0660f6ecb0f28d1f30f59d00f28c2660f7ec0"⟩,
+  ⟨"div-f32", [3, 0], 31, false, "660f6ec0660f6ecb0f28d1f30f5ed00f28c2660f7ec0"⟩,
+  ⟨"lt-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec10f97c10fb6c1"⟩,
+  ⟨"le-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec10f93c10fb6c1"⟩,
+  ⟨"gt-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f97c10fb6c1"⟩,
+  ⟨"ge-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f93c10fb6c1"⟩,
+  ⟨"eq-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f94c10f9bc220d10fb6c1"⟩,
+  ⟨"ne-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f95c10f9ac208d10fb6c1"⟩,
+  ⟨"sqrt-f32", [0], 31, false, "660f6ec0f30f51c0660f7ec0"⟩,
+  ⟨"fma-f32", [0, 3, 6], 31, false, "660f6ec0660f6ecb660f6ed6c4e271a9c2660f7ec0"⟩,
+  ⟨"u64-to-f32", [0], 31, false, "4885c07807f3480f2ac0eb174889c148d1e989c283e2014809d1f3480f2ac1f30f58c0660f7ec0"⟩,
+  ⟨"f32-to-u8", [0], 7, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
+     baf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ff000000488b1c24488d6424104839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u16", [0], 15, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
+     baf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ffff0000488b1c24488d6424104839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u32", [0], 31, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
+     baf83feb0b48c7c0ffffffffeb0231c0488d6424f048890424b8ffffffff488b1c24488d6424104839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u64", [0], 63, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
+     baf83feb0b48c7c0ffffffffeb0231c0"⟩,
+  ⟨"i64-to-f32", [0], 31, false, "f3480f2ac0660f7ec0"⟩,
+  ⟨"f32-to-i8", [0], 7, true, "660f6ec0f3480f2cc04883f80171110f57d20f2ec27a07760748ffc8eb0231c0488d6424f048890424b87f000000488b1c24488d642410\
+     4839c34889c1480f4ccb4889c8488d6424f04889042448c7c080ffffff488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f32-to-i16", [0], 15, true, "660f6ec0f3480f2cc04883f80171110f57d20f2ec27a07760748ffc8eb0231c0488d6424f048890424b8ff7f0000488b1c24488d642410\
+     4839c34889c1480f4ccb4889c8488d6424f04889042448c7c00080ffff488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f32-to-i32", [0], 31, true, "660f6ec0f3480f2cc04883f80171110f57d20f2ec27a07760748ffc8eb0231c0488d6424f048890424b8ffffff7f488b1c24488d642410\
+     4839c34889c1480f4ccb4889c8488d6424f04889042448c7c000000080488b1c24488d6424104839c34889c1480f4fcb4889c8"⟩,
+  ⟨"f32-to-i64", [0], 63, true, "660f6ec0f3480f2cc04883f80171110f57d20f2ec27a07760748ffc8eb0231c0"⟩,
+  ⟨"f32-to-f64", [0], 63, false, "660f6ec0f30f5ac066480f7ec0"⟩,
+  ⟨"add-f64-lit", [0, 3], 63, false, "66480f6ec866480f6ec30f28d1f20f58d00f28c266480f7ec0"⟩,
+  ⟨"sub-f64-lit", [0, 3], 63, false, "66480f6ec866480f6ec30f28d1f20f5cd00f28c266480f7ec0"⟩,
+  ⟨"mul-f64-lit", [0, 3], 63, false, "66480f6ec866480f6ec30f28d1f20f59d00f28c266480f7ec0"⟩,
+  ⟨"div-f64-lit", [0, 3], 63, false, "66480f6ec866480f6ec30f28d1f20f5ed00f28c266480f7ec0"⟩,
+  ⟨"lt-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec10f97c10fb6c1"⟩,
+  ⟨"le-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec10f93c10fb6c1"⟩,
+  ⟨"gt-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec80f97c10fb6c1"⟩,
+  ⟨"ge-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec80f93c10fb6c1"⟩,
+  ⟨"eq-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec80f94c10f9bc220d10fb6c1"⟩,
+  ⟨"ne-f64-lit", [0, 3], 0, false, "66480f6ec866480f6ec3660f2ec80f95c10f9ac208d10fb6c1"⟩,
+  ⟨"add-f32-lit", [0, 3], 31, false, "660f6ec8660f6ec30f28d1f30f58d00f28c2660f7ec0"⟩,
+  ⟨"sub-f32-lit", [0, 3], 31, false, "660f6ec8660f6ec30f28d1f30f5cd00f28c2660f7ec0"⟩,
+  ⟨"mul-f32-lit", [0, 3], 31, false, "660f6ec8660f6ec30f28d1f30f59d00f28c2660f7ec0"⟩,
+  ⟨"div-f32-lit", [0, 3], 31, false, "660f6ec8660f6ec30f28d1f30f5ed00f28c2660f7ec0"⟩,
+  ⟨"lt-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec10f97c10fb6c1"⟩,
+  ⟨"le-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec10f93c10fb6c1"⟩,
+  ⟨"gt-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f97c10fb6c1"⟩,
+  ⟨"ge-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f93c10fb6c1"⟩,
+  ⟨"eq-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f94c10f9bc220d10fb6c1"⟩,
+  ⟨"ne-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f95c10f9ac208d10fb6c1"⟩]
+
+/-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/
+def pieceTop (k : Nat) : Nat × Bool :=
+  if k < 4 then (if k = 3 then 31 else 63, false) else match floats[k - 4]? with | some f => (f.top, f.signed) | none => (63, false)
 /-- The registers in which a piece of `pieces` is given its words. -/
-def pieceRegs : Nat → List Reg | 0 | 2 => [0, 3] | 3 => [0] | _ => []
-/-- What it gives, where the world answers w: 3 gives 32 bits. -/
-def pieceOut (k : Nat) (w : W) : W := if k = 3 then w &&& 0xffffffff#64 else w
+def pieceRegs (k : Nat) : List Reg :=
+  if k < 4 then (match k with | 0 | 2 => [0, 3] | 3 => [0] | _ => []) else match floats[k - 4]? with | some f => f.regs | none => []
+/-- What it gives, where the world answers w: as many bits of w as the type of its answer has. -/
+def pieceOut (k : Nat) (w : W) : W :=
+  if (pieceTop k).2 then (w <<< (63 - (pieceTop k).1)).sshiftRight (63 - (pieceTop k).1) else w &&& BitVec.ofNat 64 (2 ^ ((pieceTop k).1 + 1) - 1)
 
 structure State where
   pc : Nat
@@ -306,8 +412,9 @@ def aluOf : Nat → Option Alu
   | 0 => some .add | 1 => some .or | 4 => some .and | 5 => some .sub | 6 => some .xor | 7 => some .cmp | _ => none
 
 /-- Pieces that kic writes as they are, known by their bytes: what they do is not looked at. It is taken for granted that each of them gives
-an answer in rax and changes no memory of the program: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
-(execveat), 3 the bits of an f64 to those of the f32 next to it (cvtsd2ss). -/
+an answer in rax and changes no memory of the program but the 64 bytes under its stack: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
+(execveat), 3 the bits of an f64 to those of the f32 next to it (cvtsd2ss);
+from 4 on `floats`. -/
 def pieces : List (List Nat) :=
   let hex (s : String) : List Nat :=
     let rec go : List Char → List Nat
@@ -320,8 +427,12 @@ def pieces : List (List Nat) :=
     0000000f05bf7f000000b8e70000000f054889c74883ec10c70424ff0000004889e631d24531d2b83d0000000f058b04244883c41089c183e17f74088d81800000\
     00eb08c1e80825ff000000", hex "4883ec104889e3b801000000b9e4000000565741524889f24989fa4889de4889c789c80f05415a5f5e488b0424488b5c24084883c410be00ca000048baffff0000\
     ffffffff4821d6ba00009a3b4809d64889c2480fafd64801da4889d0",
-   hex "488b142500008000488b0a4c8d54ca10498d72f8488d14c24889df41b800100000b8420100000f05", hex "66480f6ec0f20f5ac0660f7ec0"]
+   hex "488b142500008000488b0a4c8d54ca10498d72f8488d14c24889df41b800100000b8420100000f05", hex "66480f6ec0f20f5ac0660f7ec0"] ++ floats.map fun f => hex f.code
 where d (c : Char) : Nat := if c.toNat < 58 then c.toNat - 48 else c.toNat - 87
+
+/-- The pieces that begin with the byte c, with their numbers; the longer ones first, for some begin as others do. -/
+def piecesOf : Array (List (List Nat × Nat)) :=
+  (Array.range 256).map fun c => (pieces.zipIdx.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
 
 def shOf : Nat → Option Sh | 4 => some .shl | 5 => some .shr | 7 => some .sar | _ => none
 
@@ -332,7 +443,7 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + (← at' (i + j))) 0
   let simm (i n : Nat) : Option W := do return (BitVec.ofNat (8 * n) (← imm i n)).signExtend 64
   let reg (n : Nat) : Reg := Fin.ofNat 16 n
-  for (bs, k) in pieces.zipIdx do
+  for (bs, k) in piecesOf.getD (← at' (p - base)) [] do
     if bs.zipIdx.all fun (x, i) => at' (p - base + i) == some x then return (.piece k, p + bs.length)
   let mut i := p - base
   let mut c ← at' i

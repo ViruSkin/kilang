@@ -1119,6 +1119,21 @@ theorem back_ok {ρ' : Names} {σ1 τ : Sym} {t t1 t2 : State} {m' : Mem} {o : I
       intro x x1 x2
       rw [q8 x (by omega) x2]; exact h2.above x x1 x2 }
 
+theorem pieceTy_good (k : Nat) : (pieceTy k).good := by
+  have all : ∀ f ∈ floats, (IntTy.mk f.top f.signed).good := by simp [floats, IntTy.good]
+  simp only [pieceTy, pieceTop]
+  split
+  · split <;> simp [IntTy.good]
+  · split
+    · rename_i f h; exact all f (List.mem_of_getElem? h)
+    · simp [IntTy.good]
+
+theorem pieceTy_out (k : Nat) (w : W) : (pieceTy k).canon w = pieceOut k w := by
+  unfold pieceOut
+  split
+  · rename_i h; exact canon_signed (pieceTy_good k) h w
+  · rename_i h; exact canon_unsigned (pieceTy_good k) (by simpa [pieceTy] using h) w
+
 theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : List Tm} {r : Option (List Tm × Sym)}
     (hw : walk C H L (.piece k as) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) :
     Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.piece k as)) := by
@@ -1159,23 +1174,14 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
         have hans : (t.mem.told (.piece k (as.map (Atom.eval ews)))).answer = (m.told (.piece k (as.map (Atom.eval ews)))).answer := by simp only [Mem.answer, hio]
         have hst := show step C.code B.k t = _ by simp only [step, hcode, if_neg hf, eargs]; rfl
         refine Done.go (.one hst) ?_
-        let v : Tm := .sym τ.n (if k = 3 then ⟨31, false⟩ else tu64)
+        let v : Tm := .sym τ.n (pieceTy k)
         have ag := named_agree ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1]
         have i1 : Is (named ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1]) (τ.n + 1) v (pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1) := by
           have e : named ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1] τ.n = pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1 := by simp [named]
-          by_cases h3 : k = 3
-          · have g : (IntTy.mk 31 false).good := by simp [IntTy.good]
-            have : v = .sym τ.n ⟨31, false⟩ := by simp only [v, h3, ite_true]
-            rw [this]
-            refine ⟨⟨by omega, g, ?_⟩, e⟩
-            rw [e]; simp only [pieceOut, h3, ite_true]
-            rw [canon_unsigned g rfl]
-            simp only [IntTy.bits, show BitVec.ofNat 64 (2 ^ (31 + 1) - 1) = 0xffffffff#64 from rfl, BitVec.and_assoc, BitVec.and_self]
-          · have : v = .sym τ.n tu64 := by simp only [v, h3, ite_false]
-            rw [this]
-            exact ⟨⟨by omega, by simp [IntTy.good, tu64], canon64 _ _⟩, e⟩
+          exact ⟨⟨by omega, pieceTy_good k, by rw [e, ← pieceTy_out]; exact canon_canon _ (good_top (pieceTy_good k)) _⟩, e⟩
         have hr := B.room; have htop := B.top; have hlow := B.low
         have hl := h1.low
+        have ol : τ.low - guard ≤ o := by simpa [Sym.near] using ol
         have ho0 : ((t.r 4).toNat : Int) = B.sp.toNat + o := by rw [hat]; exact at_nat B (by omega) (by omega)
         refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := m.told (.piece k (as.map (Atom.eval ews))))
           (o := o) (lo := (t.r 4).toNat) h1 h1 rfl hbp (by omega) (by omega) ag rfl (by simp) (by simp)

@@ -1,0 +1,6 @@
+; a variable given opt.none, whose type its first call tells: it is copied as large as that type is, and what the function writes to its
+; parameter stays in it
+(publish (deftype pt :body (struct (x u64) (y u64))))
+(publish (deftype opt :gen ((a val)) :body (enum (none) (some a))))
+(publish (defn chg :gen ((a val)) :in ((o (opt a)) (p pt) (d a)) :out (r u64) :eff () :body (do (borrow! o q (set! q (opt.some d))) (borrow p r (+ (deref (. r x)) (* 10 (deref (. r y))))))))
+(publish (defn kic-main :in () :out (c u64) :eff () :body (let ((o opt.none)) (chg o (pt 1 2) (pt 70 80)))))

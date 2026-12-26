@@ -93,8 +93,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 - **Showing it a second time:** `kic TARGET prog.ki OUT why` writes no program: OUT is the text with macros and imports
   written out, and the error stream gets a line for each check of the last pass (`why-say`), `W PLACE COPY INST OK`: its
   kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
-  function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 1 in a copy
-  for type arguments, and 1 if the check was left out. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
+  function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 0 or, in a
+  copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
   What it is worth: docs/trust.md. Its tests are `proof/tests/`: all checks are given as left out, and the `.expected`
   file says which it must not confirm.
 - **`ki-check code FILE TEXT LIST`** compares the machine code of a program for x86-64 (written with `names`) with its source
@@ -106,8 +106,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   checked them; `kic` did not before). The code is in `examples/os-bounds.s`; the test `os-bounds`.
 - **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
   not loaded, an ELF symbol table with section headers (`sym-write`): each function `f` at its copy that trusts `:pre`,
-  and `f.chk` at the copy that trusts nothing where there is one; generic copies and value entries are counted in the
-  function before them. Not for a program with no operating system, nor for one put together from units.
+  and `f.chk` at the copy that trusts nothing where there is one; a copy for type arguments is `f.N` (and `f.N.chk`), N as in the lines `T`
+  of `why`; value entries are counted in the function before them. Not for a program with no operating system, nor for one put together from units.
 - **No operating system:** `kic1 riscv64-virt prog.ki out` and `kic1 arm64-virt prog.ki out` make a program for the
   machine `virt` of qemu, run with `qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel out` or
   `qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel out`. The memory is laid out

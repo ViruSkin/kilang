@@ -254,7 +254,7 @@
 ; A function with type parameters is compiled once as it stands, to check it, and once more for each choice of types
 ; that some call asks for (after the rest of the program, as functions 1024 and up): there every value lies as its
 ; type says. A struct or enum built or returned where its type arguments are not all known is refused (write
-; (the T e)), except a variant that carries nothing, which gets room for any value.
+; (the T e)), except a variant that carries nothing: the next pass gives it the room of the type found later (none-at).
 ; Instructions are written as numbers; the assembly is in the comments.
 ;
 ; The compiler keeps its state in one struct, kstate, that every function that needs it takes as ks: buf, the program
@@ -351,6 +351,8 @@
 ;   through the variable it was put in tells (fn-gen-ty): 4096 entries of 5 words from 18432 on, where it is and the types;
 ;   kept through all passes; from 16384, 2 words for each call being compiled: where such a
 ;   value lies whose call this is, if its types are not known yet (open-site), and the function
+;   targs from 38912 on: the variants that carry nothing whose type arguments nothing had told where they were made (none-at): how
+;   many, then for each its place (+ 2^32 * the copy at hand), its declared type, the type found later (0: not yet); kept through all passes
 ;   fmmio: regions through which a function reaches devices, as declared, one word per function
 ;   fneed2: one word for each function: bit 0 if its copy that trusts nothing is called somewhere, and so compiled;
 ;   bit 1 if it is used as a value, and so its entry for values is compiled (its code: fcode2, 1280 further on)
@@ -1558,16 +1560,26 @@
         (say "            :form ") (say-form ks pos pos) (os-put 41) (os-put 10))
       ())))
 (publish (defn why-say
-    :doc "kic TARGET SOURCE OUT why (pmode 4), for a checker apart from kic (ki-check, proof/): what became of a check, once it is decided, in the last pass: a line on the error stream, its kind w (a character: + - * / % an operation, g and s the index of get and set-at, c a cast, p the :pre of a call, v that of a call through a value, F the body of a function begins), the offset of its form in the text (OUT is that text, macros and imports expanded), the copy of the function (0 trusts :pre, 1 does not), 1 in a copy for type arguments, and ok: 1 if the check was shown needless, else 0."
+    :doc "kic TARGET SOURCE OUT why (pmode 4), for a checker apart from kic (ki-check, proof/): what became of a check, once it is decided, in the last pass: a line on the error stream, its kind w (a character: + - * / % an operation, g and s the index of get and set-at, c a cast, p the :pre of a call, v that of a call through a value, F the body of a function begins), the offset of its form in the text (OUT is that text, macros and imports expanded), the copy of the function (0 trusts :pre, 1 does not), 0, or the number of the copy for type arguments (from 1, see why-copy), and ok: 1 if the check was shown needless, else 0."
     :rgn (kz) :in ((ks (& kz kstate)) (w u64) (ok u64)) :out (r unit) :eff (div io)
     :body
     (if (and (= (deref (. ks pmode)) 4) (= (deref (. ks strict)) 1) (< (deref (. ks copy)) 2) (< 1178 (len (. ks targs))))
       (let ((c (get (. ks targs) 1170)))
         (do
-          (os-put w) (os-put 32) (digits (if (= c 0) 0 (- c 1))) (os-put 32) (digits (deref (. ks copy))) (os-put 32) (digits (deref (. ks incopy))) (os-put 32)
+          (os-put w) (os-put 32) (digits (if (= c 0) 0 (- c 1))) (os-put 32) (digits (deref (. ks copy))) (os-put 32) (digits (if (= (deref (. ks incopy)) 1) (get (. ks targs) 1169) 0)) (os-put 32)
           (digits ok) (os-put 10)))
       ())))
 
+(publish (defn why-copy
+    :doc "For why-say: copy i of a function with type parameters, a line of T, i + 1 and the types it is for."
+    :rgn (kz) :in ((ks (& kz kstate)) (i u64)) :out (r unit) :eff (div io)
+    :body
+    (if (and (= (deref (. ks pmode)) 4) (< i 65536) (< (+ (* 4 i) 3) (len (. ks copies))))
+      (do
+        (os-put 84) (os-put 32) (digits (+ i 1))
+        (loop ((k (the u64 1))) (if (or (> k 3) (= (get (. ks copies) (+ (* 4 i) k)) 0)) () (do (os-put 32) (say-type ks (get (. ks copies) (+ (* 4 i) k)) 0) (recur (+ k 1)))))
+        (os-put 10))
+      ())))
 (publish (defn why-fn
     :doc "why-say, F: the body of the function whose head word ends at pos begins."
     :rgn (kz) :in ((ks (&! kz kstate)) (pos u64)) :out (r unit) :eff (div io)
@@ -6028,7 +6040,7 @@ h))))))
     :post (ok-ks ks)
     :body
     (let ((sz (borrow! ks ksq (lay ksq ty 0 0 0 0))))
-      (let ((r (the u64 (if (>= flags 2) 2032 (rnd sz 16)))))
+      (let ((r (the u64 (if (>= flags 2) 65520 (rnd sz 16)))))
         (do
           ; mov x2, x26; add x26, x26, #size / addi a2, s9, 0; addi s9, s9, size
           (if (> r 65520)
@@ -19206,6 +19218,71 @@ r))))))))))))))))
                                                       (borrow ks ksq (diag ksq 3 p1 1000000016 tj)))))
                                                 (expect src pb)))))))))))))))))))))))))
 
+(publish (defn none-copy
+    :doc "For none-at: 2^32 * the number of the copy of a function with type parameters being compiled (0: none)."
+    :rgn (kz) :in ((ks (& kz kstate))) :out (r u64) :eff ()
+    :body (if (and (= (deref (. ks incopy)) 1) (< 1169 (len (. ks targs)))) (shl (bit-and (get (. ks targs) 1169) 16777215) 32) 0)))
+
+(publish (defn none-at
+    :doc "A variant of declared type ti that carries nothing, at p, whose type arguments nothing tells here: the type that a pass before found for this place (none-told), or 0; the place is entered."
+    :rgn (kz) :in ((ks (&! kz kstate)) (p u64) (ti u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (>= 38912 (len (. ks targs))) 0
+      (let ((n (get (. ks targs) 38912)) (key (+% p (borrow ks ksq (none-copy ksq)))))
+        (loop ((k (the u64 0))) :inv (ok-ks ks)
+          (let ((b (+% 38913 (*% 3 k))))
+            (if (or (>= k 4096) (>= b (len (. ks targs))) (>= (+% b 2) (len (. ks targs)))) 0
+              (if (>= k n)
+                (do (set-at (. ks targs) 38912 (+% k 1)) (set-at (. ks targs) b key) (set-at (. ks targs) (+% b 1) ti) (set-at (. ks targs) (+% b 2) 0) 0)
+                (if (= (get (. ks targs) b) key) (if (= (get (. ks targs) (+% b 1)) ti) (get (. ks targs) (+% b 2)) 0) (recur (+% k 1)))))))))))
+
+(publish (defn none-told
+    :doc "The form at p is of type t: the variants in it that none-at entered, of the declared type of t and with no type yet, are of it. One more pass then gives them their room."
+    :rgn (kz) :in ((ks (&! kz kstate)) (p u64) (t u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (< t 1000000) (>= t 10000000) (>= 38912 (len (. ks targs)))) ()
+      (let ((n (get (. ks targs) 38912)))
+        (if (or (= n 0) (borrow! ks ksq (loose ksq t))) ()
+          (let ((ti (borrow! ks ksq (type-ix ksq t))) (cp (borrow ks ksq (none-copy ksq))) (z (skip-form (. ks text) p)))
+            (loop ((k (the u64 0))) :inv (ok-ks ks)
+              (let ((b (+% 38913 (*% 3 k))))
+                (if (or (>= k n) (>= k 4096) (>= b (len (. ks targs))) (>= (+% b 2) (len (. ks targs)))) ()
+                  (let ((key (get (. ks targs) b)))
+                    (do
+                      (if (and (>= key (+% cp p)) (< key (+% cp z)) (= (get (. ks targs) (+% b 1)) ti) (= (get (. ks targs) (+% b 2)) 0))
+                        (do (set-at (. ks targs) (+% b 2) t) (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1)))
+                        ())
+                      (recur (+% k 1)))))))))))))
+
+(publish (defn none-args
+    :doc "none-told for each argument of a call, from as on: it is of the type of its parameter, the type parameters as found (tfr)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (ck u64) (ci u64) (as u64) (tfr u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (< ck 2) (> ck 4) (>= 38912 (len (. ks targs)))) ()
+    (if (= (get (. ks targs) 38912) 0) ()
+    (loop ((ap as) (n (the u64 0))) :inv (ok-ks ks)
+      (let ((x (skip-ws src ap)))
+        (if (or (= (peek src x) 41) (>= n 1024) (>= x (len src)))
+          ()
+          (do
+            (let ((pt (borrow! ks ksq (param-type ksq ck ci n))))
+              (let ((want (borrow! ks ksq (subst ksq pt tfr))))
+                (borrow! ks ksq (none-told ksq x want))))
+            (recur (skip-form src x) (+ n 1))))))))))
+
+(publish (defn none-form
+    :doc "none-told for the form at p, just compiled: its type is that of what was compiled last. Result: after, where the form ends."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (after u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (let ((t (deref (. ks ty)))) (do (borrow! ks ksq (none-told ksq p t)) after))))
+
 (publish (defn refine-var
     :doc "Variable k, whose type has an argument not known yet (has-unknown: it was given a variant that carries nothing), is used at pos where want is asked for. A type made from the same one with all arguments known: from here on the variable is of it, as Rust finds the argument from the uses of the name. Inside a call whose type parameters are not all known yet (mode 0, want made from the same type): it waits for refine-args. Else the use does not tell the type: an annotation is needed (E-COMPILE), as Rust says; kic does not wait for later uses."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (want u64) (mode u64) (pos u64)) :out (r unit) :eff (div io)
@@ -19218,7 +19295,9 @@ r))))))))))))))))
           (let ((wu (and same (borrow! ks ksq (has-unknown ksq want)))))
             (if (and same (not wu))
               (let ((a (borrow ks ksq (var-name (. ksq vars) k))) (b (borrow ks ksq (var-size (. ksq vars) k))))
-                (borrow! ks ksq (var-new (. ksq vars) k a b want)))
+                (do (borrow! ks ksq (var-new (. ksq vars) k a b want))
+                  ; and so is what it was given: (name value)
+                  (let ((v (skip-ws (. ks text) (+% a b)))) (borrow! ks ksq (none-told ksq v want)))))
               (if (and same (= mode 0))
                 ()
                 ; a known type of another kind asked for: a mismatch, as Rust says; else an annotation is needed
@@ -19547,7 +19626,7 @@ r))))))))))))))))
                                           (borrow! ks ksq (call ksq n 0 0)))))))
                                 ; the type of the result, with the type parameters as found
                                 (let ((rt2 (the u64 (if (= ck 4) (borrow! ks ksq (subst ksq rt tfr)) (if (or (= ck 2) (= ck 3)) (let ((t491 (borrow! ks ksq (mk-type ksq (- rt 10000) 40 41 42)))) (borrow! ks ksq (subst ksq t491 tfr))) (if (= ck 5) (borrow! ks ksq (gs-res ksq tfr rt p1)) rt))))))
-                                  (let ((lo (do (borrow! ks ksq (refine-args src ksq ck ci as nl tfr)) (borrow! ks ksq (loose ksq rt2)))))
+                                  (let ((lo (do (borrow! ks ksq (none-args src ksq ck ci as tfr)) (borrow! ks ksq (refine-args src ksq ck ci as nl tfr)) (borrow! ks ksq (loose ksq rt2)))))
                                     (do
                                       ; a struct or enum that comes back lies as its whole type says: that must be known here
                                       (if (and lo (= ck 4) (>= rt2 10000) (< rt2 10000000) (= (deref (. ks strict)) 1) (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) (borrow ks ksq (diag ksq 1 p1 0 0)) ())
@@ -19800,12 +19879,15 @@ e))
                                         ((vres.some ord pay ti) (do (borrow! ks ksq (num ksq ord)) (borrow! ks ksq (push ksq)) (let ((it (borrow! ks ksq (mk-type ksq ti 0 0 0))))
 ; as large as the type its place asks for, if that is a type made from this one
 (let ((hti (the u64 (if (and (>= hint 1000000) (< hint 10000000)) (get (. ks tinst) (* 4 (- hint 1000000))) 1000000000))))
-(let ((vt (the u64 (if (= hti ti) hint it))))
-(let ((lo (borrow! ks ksq (loose ksq vt))))
+(let ((vt0 (the u64 (if (= hti ti) hint it))))
+(let ((lo0 (borrow! ks ksq (loose ksq vt0))))
+; else the type found for this place in the pass before
+(let ((nt (the u64 (if (and lo0 (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) (borrow! ks ksq (none-at ksq p ti)) 0))))
+(let ((vt (the u64 (if (= nt 0) vt0 nt))) (lo (and lo0 (= nt 0))))
 (do
 (let ((t471 (the u64 (if (and lo (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) 3 1)))) (borrow! ks ksq (construct ksq 0 vt 0 0 t471)))
 (set! (. ks rgn) 999)
-(set! (. ks ty) it))))))))
+(set! (. ks ty) (the u64 (if (= nt 0) it nt))))))))))))
                                         (vres.none (let ((k (borrow! ks ksq (has-local src ksq nl p (- e p)))))
                                           ; not a variable: a function, used as a value
                                           (if (= k 1000000000)
@@ -19901,7 +19983,7 @@ q)
                                                             (borrow! ks ksq (gen-recur src ksq gen p1 e nl tl))
                                                             (if ; if
                                                             (= w 26217)
-                                                            (borrow! ks ksq (gen-if src ksq gen e nl hint tl))
+                                                            (let ((ze (borrow! ks ksq (gen-if src ksq gen e nl hint tl)))) (borrow! ks ksq (none-form src ksq p ze)))
                                                             (if ; region
                                                             (= w 121424788809074)
                                                             (borrow! ks ksq (gen-region src ksq gen e nl hint tl))
@@ -19913,10 +19995,10 @@ q)
                                                             (if (= w 112627689878113) (borrow! ks ksq (gen-arr-of src ksq e)) (if (= w 7308332182885392749) (borrow! ks ksq (gen-map-file src ksq gen e nl)) (borrow! ks ksq (gen-new-arr src ksq gen e nl))))
                                                             (if ; try
                                                             (= w 7959156)
-                                                            (borrow! ks ksq (gen-try src ksq gen e nl hint))
+                                                            (let ((ze (borrow! ks ksq (gen-try src ksq gen e nl hint)))) (borrow! ks ksq (none-form src ksq p ze)))
                                                             (if ; match
                                                             (= w 448345170285)
-                                                            (borrow! ks ksq (gen-match src ksq gen e nl hint tl))
+                                                            (let ((ze (borrow! ks ksq (gen-match src ksq gen e nl hint tl)))) (borrow! ks ksq (none-form src ksq p ze)))
                                                             (if ; len
                                                             (or (= w 7234924) (= w 7630692) (= w 7496048))
                                                             (if (= w 7630692) (borrow! ks ksq (gen-dotp src ksq gen e nl)) (if (= w 7496048) (borrow! ks ksq (gen-par src ksq gen e nl)) (borrow! ks ksq (gen-len src ksq gen e nl))))
@@ -20824,6 +20906,8 @@ nf)
 (set-at (. ks targs) 5 (get (. ks copies) (+ 2 (* 4 i))))
 (set-at (. ks targs) 6 (get (. ks copies) (+ 3 (* 4 i))))
 (set! (. ks incopy) 1)
+(set-at (. ks targs) 1169 (+ i 1))
+(if (= strict 1) (borrow ks ksq (why-copy ksq i)) ())
 (let ((vis (the u64 (if (= strict 0) nf total)))) (set! (. ks nfun) (the u64 (if (> vis 65536) 65536 vis))))
 ; compiled for the first time: one more pass, for the calls that did not know where it is
 (if (= (get (. ks fcopied) i) 0) (do (set-at (. ks fcopied) i 1) (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1))) ())
@@ -21010,23 +21094,46 @@ nf)
 
 
 (publish (defn sym-code
-    :doc "Where copy c of function j begins in the output (0: the copy that trusts :pre, 1: the one that trusts nothing), or 0 if it is not within its first size bytes or (copy 1) is copy 0."
+    :doc "Where copy c of function j begins in the output (0: the copy that trusts :pre, 1: the one that trusts nothing), or 0 if it is not within its first size bytes or (copy 1) is copy 0; 0 too for a function with type parameters as it stands: only its copies run."
     :rgn (kz) :in ((ks (& kz kstate)) (j u64) (c u64) (size u64)) :out (r u64) :eff ()
     :body
     (let ((a (fn-code (. ks funs) j)))
-      (if (= c 0)
+      (if (and (< j 65536) (< j (len (. ks fgens))) (!= (get (. ks fgens) j) 0)) 0 (if (= c 0)
         (if (and (> a 0) (< a size)) a 0)
         (let ((b (if (< j (len (. ks fcode2))) (get (. ks fcode2) j) 0)))
-          (if (and (> b 0) (< b size) (!= b a)) b 0))))))
+          (if (and (> b 0) (< b size) (!= b a)) b 0)))))))
+
+(publish (defn pow10
+    :doc "10 to the power n (1 for n above 18)."
+    :in ((n u64)) :out (r u64) :eff (div)
+    :body (if (> n 18) 1 (loop ((i (the u64 0)) (p (the u64 1))) (if (>= i n) p (recur (+ i 1) (*% p 10)))))))
+
+(publish (defn sym-fn
+    :doc "The function that symbol entry j stands for: the functions first, total of them, then the copies of those with type parameters (65536 + k)."
+    :in ((j u64) (total u64)) :out (r u64) :eff ()
+    :body (if (< j total) j (+% 65536 (- j total)))))
+
+(publish (defn sym-def
+    :doc "The function whose name symbol entry j has (see sym-fn): that of a copy is the function it is a copy of."
+    :rgn (kz) :in ((ks (& kz kstate)) (j u64) (total u64)) :out (r u64) :eff ()
+    :body (if (< j total) j (let ((k (- j total))) (if (and (< k 65536) (< (* 4 k) (len (. ks copies)))) (get (. ks copies) (* 4 k)) 0)))))
+
+(publish (defn sym-size
+    :doc "How long the name of symbol entry j is: a copy has a point and its number after the name of the function."
+    :rgn (kz) :in ((ks (& kz kstate)) (j u64) (total u64)) :out (r u64) :eff (div)
+    :body
+    (let ((n (fn-size (. ks funs) (sym-def ks j total))))
+      (if (< j total) n
+        (loop ((v (/ (+% (- j total) 1) 10)) (d (the u64 2))) (if (= v 0) (+% n d) (recur (/ v 10) (+% d 1))))))))
 
 (publish (defn sym-write
-    :doc "kic TARGET SOURCE OUTPUT names: after the size bytes of the program, the names of its functions as an ELF symbol table, for perf and gdb (f for the copy that trusts :pre, f.chk for the one that trusts nothing), and section headers that point at it; they are not loaded. The new size of the file, or size if there is no room for them."
+    :doc "kic TARGET SOURCE OUTPUT names: after the size bytes of the program, the names of its functions as an ELF symbol table, for perf and gdb (f for the copy that trusts :pre, f.chk for the one that trusts nothing; f.7 and f.7.chk for the copy of one with type parameters that is 7 in why-copy), and section headers that point at it; they are not loaded. The new size of the file, or size if there is no room for them."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (total u64) (size u64) (base u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((nsym (loop ((i (the u64 0)) (n (the u64 0))) (if (>= i (* 2 total)) n (recur (+ i 1) (if (= (borrow ks ksq (sym-code ksq (/ i 2) (mod i 2) size)) 0) n (+ n 1))))))
-          (nstr (loop ((i (the u64 0)) (n (the u64 0))) (if (>= i (* 2 total)) n (recur (+ i 1) (if (= (borrow ks ksq (sym-code ksq (/ i 2) (mod i 2) size)) 0) n (+ n (+ (borrow ks ksq (fn-size (. ksq funs) (/ i 2))) (if (= (mod i 2) 0) 1 5)))))))))
+    (let ((all (+ total (deref (. ks ncopy))))) (let ((nsym (loop ((i (the u64 0)) (n (the u64 0))) (if (>= i (* 2 all)) n (recur (+ i 1) (if (= (borrow ks ksq (sym-code ksq (sym-fn (/ i 2) total) (mod i 2) size)) 0) n (+ n 1))))))
+          (nstr (loop ((i (the u64 0)) (n (the u64 0))) (if (>= i (* 2 all)) n (recur (+ i 1) (if (= (borrow ks ksq (sym-code ksq (sym-fn (/ i 2) total) (mod i 2) size)) 0) n (+ n (+ (borrow ks ksq (sym-size ksq (/ i 2) total)) (if (= (mod i 2) 0) 1 5)))))))))
       (let ((o0 (rnd size 8)))
         (let ((o1 (+ o0 (* 24 (+ nsym 1)))))
           (let ((o2 (+ o1 (+ nstr 1))))
@@ -21038,18 +21145,18 @@ nf)
                     (loop ((i size)) :inv (ok-ks ks) (if (>= i end) () (do (borrow! ks ksq (set-at (. ksq buf) i 0)) (recur (+ i 1)))))
                     ; each symbol: st_name, st_info 0x12 (global, a function), st_shndx 1 (.text), st_value; st_size 0 (to the next one)
                     (loop ((i (the u64 0)) (k (the u64 1)) (p (the u64 1))) :inv (ok-ks ks)
-                      (if (>= i (* 2 total))
+                      (if (>= i (* 2 all))
                         ()
                         (let ((j (/ i 2)) (c (mod i 2)))
-                          (let ((a (borrow ks ksq (sym-code ksq j c size))))
+                          (let ((a (borrow ks ksq (sym-code ksq (sym-fn j total) c size))))
                             (if (= a 0)
                               (recur (+ i 1) k p)
-                              (let ((nm (borrow ks ksq (fn-name (. ksq funs) j))) (ln (borrow ks ksq (fn-size (. ksq funs) j))))
+                              (let ((nm (borrow ks ksq (fn-name (. ksq funs) (sym-def ksq j total)))) (l0 (borrow ks ksq (fn-size (. ksq funs) (sym-def ksq j total)))) (ln (borrow ks ksq (sym-size ksq j total))))
                                 (do
                                   (borrow! ks ksq (put-le (. ksq buf) (+ o0 (* 24 k)) 4 p))
                                   (borrow! ks ksq (put-le (. ksq buf) (+ (+ o0 (* 24 k)) 4) 4 65554))
                                   (borrow! ks ksq (put-le (. ksq buf) (+ (+ o0 (* 24 k)) 8) 8 (+ base a)))
-                                  (loop ((t (the u64 0))) :inv (ok-ks ks) (if (>= t ln) () (do (borrow! ks ksq (set-at (. ksq buf) (+ (+ o1 p) t) (get src (+ nm t)))) (recur (+ t 1)))))
+                                  (loop ((t (the u64 0))) :inv (ok-ks ks) (if (>= t ln) () (do (let ((ch (the u8 (if (< t l0) (get src (+ nm t)) (if (= t l0) 46 (cast u8 (+ 48 (mod (/ (+% (- j total) 1) (pow10 (- (- ln t) 1))) 10)))))))) (borrow! ks ksq (set-at (. ksq buf) (+ (+ o1 p) t) ch))) (recur (+ t 1)))))
                                   (if (= c 1) (borrow! ks ksq (put-le (. ksq buf) (+ (+ o1 p) ln) 4 1802003246)) ())
                                   (recur (+ i 1) (+ k 1) (+ p (+ ln (if (= c 0) 1 5)))))))))))
                     ; the names of the sections: "", .text, .symtab, .strtab, .shstrtab
@@ -21084,7 +21191,7 @@ nf)
                     ; ELF header: e_shoff; e_shentsize 64, e_shnum 5, e_shstrndx 4
                     (borrow! ks ksq (put-le (. ksq buf) 40 8 o3))
                     (borrow! ks ksq (put-le (. ksq buf) 58 6 17180196928))
-                    end))))))))))
+                    end)))))))))))
 
 (publish (defn arg-path
     :doc "Copy command-line argument i into path, which must be all zeros and longer than the argument."
@@ -24366,7 +24473,7 @@ nf)
 (let ((frs (new-arr g 64192 (the u64 0))))
 (let ((dist (new-arr g 8300 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 800 (the u64 0))))
-(let ((targs (new-arr g 38912 (the u64 0))))
+(let ((targs (new-arr g 51264 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 20374712 (the u64 0))))
 (let ((text2 (new-arr g 67108864 (the u8 0))))

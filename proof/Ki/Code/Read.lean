@@ -8,9 +8,12 @@ function: nothing is then said of its code.
 namespace Ki.Code.Read
 open Ki.Read (S Ty typ base u64 opOf compares Claims)
 
-/-- A function: its parameters, those that take space, and its result. -/
+/-- A function: its parameters, those that take space, and its result. One with type parameters is a function for each choice of types:
+`sub` says what they stand for, `name` has them in it, `inst` is the number that kic gives the choice (0: no type parameters). -/
 structure Def where
   name : String
+  sub : List (String × Ty) := []
+  inst : Nat := 0
   d : S
   params : List (String × Ty)
   out : Ty
@@ -19,9 +22,14 @@ structure Def where
   /-- it takes memory of regions -/
   heap : Bool
 
+/-- The number of copy c (1: the one that does not trust `:pre`) in the list of checks. -/
+def Def.copy (f : Def) (c : Nat) : Nat := c + 2 * f.inst
+
 structure Tab where
   types : Std.HashMap String S := {}
   fns : Std.HashMap String Def := {}
+  /-- the functions with type parameters, as they are written -/
+  gens : Std.HashMap String S := {}
   /-- the place of copy c of a function in the program -/
   at' : Std.HashMap (String × Nat) Nat := {}
   claims : Claims := {}
@@ -39,6 +47,8 @@ structure St where
   n : Nat
   copy : Nat
   name : String := ""
+  /-- what the type parameters of the function stand for -/
+  sub : List (String × Ty) := []
   /-- the string read last lies here; they lie in the order of the text -/
   last : Nat := 0
   /-- the types of the variables of the loop around -/
@@ -64,11 +74,19 @@ abbrev Vars := List (String × Val)
 
 def bool : IntTy := ⟨0, false⟩
 
+/-- Numbers with a point of 64, 32 and 16 bits. The reader of the text does not tell the narrow ones apart: here they have names of their own. -/
+def f64 : Ty := .float
+def f32 : Ty := .name "float32" []
+def f16 : Ty := .name "float16" []
+
 /-- The type of the word of a value; `none` for what is not one word. -/
 def word : Ty → Option IntTy
   | .int t => some t
   | .bool => some bool
   | .ref _ => some u64
+  | .float => some u64
+  | .name "float32" _ => some ⟨31, false⟩
+  | .name "float16" _ => some ⟨15, false⟩
   -- a struct or an enum: its address
   | .name _ _ | .fn .. => some u64
   | _ => none
@@ -80,14 +98,23 @@ structure R where
   ty : Ty
   ar : Bool := false
 
-def isName : Ty → Bool | .name _ _ => true | _ => false
+/-- Is it a struct or an enum? -/
+def isName : Ty → Bool | .name "float32" _ | .name "float16" _ => false | .name _ _ => true | _ => false
 
 /-- A type of functions: whether they have `:pre` and may raise errors is kept beside the result. -/
 def fnTy (ps : List Ty) (out : Ty) (pre raises heap : Bool) : Ty :=
   .fn ps (.name (if pre then "pre" else "") [out, if raises then .unit else .never, if heap then .unit else .never])
 
+/-- The names f32 and f16 are those of the types of this reader. -/
+partial def narrow : S → S
+  | .a "f32" p => .a "float32" p
+  | .a "f16" p => .a "float16" p
+  | .l xs p => .l (xs.map narrow) p
+  | s => s
+
 /-- A type as it is written. -/
 partial def typ' (s : S) : Ty :=
+  let s := narrow s
   match s with
   | .l (.a "->" _ :: r) _ =>
     match typ s with
@@ -97,18 +124,68 @@ partial def typ' (s : S) : Ty :=
     | t => t
   | _ => typ s
 
-/-- The names of types that are other names (`:body` no struct and no enum) are gone; what is not known is `unk`. -/
-partial def resolve (types : Std.HashMap String S) : Ty → Ty
-  | .ref t => .ref (resolve types t)
-  | .arr t => .arr (resolve types t)
-  | .own t => .own (resolve types t)
-  | .fn ps (.name w [o, e, h]) => .fn (ps.map (resolve types)) (.name w [resolve types o, e, h])
-  | .name n as => match types.get? n with
-    | none => .unk
-    | some d => match d.field ":body" with
-      | some b => if b.head = "struct" || b.head = "enum" then .name n (as.map (resolve types)) else if as.isEmpty then resolve types (typ' b) else .unk
+/-- The names of the type parameters of a definition. -/
+def genNames (d : S) : List String := ((d.field ":gen").map fun g => g.kids.map fun x => (x.kids.headD default).word).getD []
+
+/-- The names of types that are other names (`:body` no struct and no enum) are gone, and type parameters are what `sub` says; what is
+not known is `unk`. -/
+partial def resolve (types : Std.HashMap String S) (sub : List (String × Ty) := []) : Ty → Ty
+  | .ref t => .ref (resolve types sub t)
+  | .arr t => .arr (resolve types sub t)
+  | .own t => .own (resolve types sub t)
+  | .fn ps (.name w [o, e, h]) => .fn (ps.map (resolve types sub)) (.name w [resolve types sub o, e, h])
+  | .name n as => match if as.isEmpty then sub.lookup n else none with
+    | some t => t
+    | none => if n = "float32" || n = "float16" then .name n [] else match types.get? n with
       | none => .unk
+      | some d => match d.field ":body" with
+        | some b =>
+          let as := as.map (resolve types sub)
+          let gs := genNames d
+          if b.head = "struct" || b.head = "enum" then .name n as
+          else if as.length = gs.length then resolve types (gs.zip as) (typ' b) else .unk
+        | none => .unk
   | t => t
+
+/-- Is all of the type known? While the types that type parameters stand for are looked for, such a parameter is `poly`. -/
+partial def known : Ty → Bool
+  | .unk | .poly _ => false
+  | .ref t | .arr t | .own t => known t
+  | .name _ as => as.all known
+  | .fn ps o => ps.all known && known o
+  | _ => true
+
+/-- What the type parameters in the first type must be for it to be the second. -/
+partial def meet : Ty → Ty → List (String × Ty) → List (String × Ty)
+  | .poly a, t, m => if known t && t != .never && (m.lookup a).isNone then (a, t) :: m else m
+  | .ref t, .ref u, m | .arr t, .arr u, m | .own t, .own u, m => meet t u m
+  | .name n as, .name k bs, m => if n = k then (as.zip bs).foldl (fun m (a, b) => meet a b m) m else m
+  | .fn ps (.name _ (o :: _)), .fn qs (.name _ (u :: _)), m => meet o u ((ps.zip qs).foldl (fun m (a, b) => meet a b m) m)
+  | _, _, m => m
+
+/-- The type with what is known of the type parameters. -/
+partial def put' (m : List (String × Ty)) : Ty → Ty
+  | .poly a => (m.lookup a).getD .unk
+  | .ref t => .ref (put' m t)
+  | .arr t => .arr (put' m t)
+  | .own t => .own (put' m t)
+  | .name n as => .name n (as.map (put' m))
+  | .fn ps o => .fn (ps.map (put' m)) (put' m o)
+  | t => t
+
+/-- The name of a function with type parameters for these types. -/
+def instName (n : String) (ts : List Ty) : String := n ++ toString (repr ts)
+
+/-- Is it an enum? Its variants (a struct has one, of its own name) with the names and types of their fields. -/
+def parts (types : Std.HashMap String S) (n : String) (as : List Ty) : Option (Bool × List (String × List (String × Ty))) := do
+  let d ← types.get? n
+  let gs := genNames d
+  if gs.length != as.length then none
+  let ty (s : S) := resolve types (gs.zip as) (typ' s)
+  match ← d.field ":body" with
+  | .l (.a "struct" _ :: fs) _ => return (false, [(n, fs.map fun f => ((f.kids.getD 0 default).word, ty (f.kids.getD 1 default)))])
+  | .l (.a "enum" _ :: vs) _ => return (true, vs.map fun v => ((v.kids.getD 0 default).word, (v.kids.drop 1).map fun u => ("", ty u)))
+  | _ => none
 
 def push (x : Exp) : M Atom := modifyGet fun s => (.var s.n, { s with n := s.n + 1, binds := s.binds.push x })
 /-- For what gives nothing. -/
@@ -167,18 +244,19 @@ partial def lay (types : Std.HashMap String S) (t : Ty) : Option (Nat × Nat) :=
   | .int t => some (t.bytes, t.bytes)
   | .bool => some (1, 1)
   | .unit => some (0, 1)
+  | .float => some (8, 8)
+  | .name "float32" _ => some (4, 4)
+  | .name "float16" _ => some (2, 2)
   | .ref _ | .arr _ | .own _ | .fn .. => some (8, 8)
-  | .name n [] => do
-    let (en, vs) ← shape types n
+  | .name n as => do
+    let (en, vs) ← shape types n as
     let al := vs.foldl (fun m (_, _, _, a) => max m a) (if en then 4 else 1)
     let e := vs.foldl (fun m (_, _, e, a) => max m (up e a)) (if en then 4 else 0)
     return (max 1 (up e al), al)
   | _ => none
 
-/-- Is it an enum? Its variants (a struct has one): their fields with types and places, where they end, their alignment. -/
-partial def shape (types : Std.HashMap String S) (n : String) : Option (Bool × List (String × List (String × Ty × Nat) × Nat × Nat)) := do
-  let d ← types.get? n
-  if (d.field ":gen").isSome then none
+/-- As `parts`, with the places of the fields, where they end, their alignment. -/
+partial def shape (types : Std.HashMap String S) (n : String) (as : List Ty) : Option (Bool × List (String × List (String × Ty × Nat) × Nat × Nat)) := do
   let run (start : Nat) (fs : List (String × Ty)) : Option (List (String × Ty × Nat) × Nat × Nat) := do
     let mut o := start
     let mut al := 1
@@ -190,21 +268,15 @@ partial def shape (types : Std.HashMap String S) (n : String) : Option (Bool × 
       o := o + s
       al := max al a
     return (r.reverse, o, al)
-  match ← d.field ":body" with
-  | .l (.a "struct" _ :: fs) _ =>
-    let (r, e, a) ← run 0 (fs.map fun f => ((f.kids.getD 0 default).word, resolve types (typ' (f.kids.getD 1 default))))
-    return (false, [(n, r, e, a)])
-  | .l (.a "enum" _ :: vs) _ =>
-    let vs := vs.map fun v => ((v.kids.getD 0 default).word, (v.kids.drop 1).map fun u => ("", resolve types (typ' u)))
-    let al ← vs.foldlM (fun m (_, us) => return max m (← run 0 us).2.2) 4
-    return (true, ← vs.mapM fun (n, us) => return (n, ← run (up 4 al) us))
-  | _ => none
+  let (en, vs) ← parts types n as
+  let al ← if en then vs.foldlM (fun m (_, us) => return max m (← run 0 us).2.2) 4 else pure 0
+  return (en, ← vs.mapM fun (n, us) => return (n, ← run (if en then up 4 al else 0) us))
 end
 
 /-- Must a value of it be used exactly once? Then it is not copied where it is read. -/
 partial def once (types : Std.HashMap String S) : Ty → Bool
   | .own _ | .arr _ => true
-  | .name n _ => ((types.get? n).bind (·.field ":univ")).isSome || match shape types n with
+  | .name n as => ((types.get? n).bind (·.field ":univ")).isSome || match shape types n as with
     | some (_, vs) => vs.any fun (_, fs, _) => fs.any fun (_, u, _) => once types u
     | none => false
   | _ => false
@@ -291,14 +363,24 @@ def build (t : Ty) (tag : Option Nat) (fs : List (Val × Nat)) (p : Nat) : M R :
   if let some k := tag then run (.store ⟨31, false⟩ a (lit k))
   return { x := .ret [a], ty := t }
 
-/-- `T.v`: its type, its number, its fields. -/
-def variant (w : String) : M (Option (Ty × Nat × List (String × Ty × Nat))) := do
-  let [t, v] := w.splitOn "." | return none
-  let some (true, vs) := shape (← read).types t | return none
-  let some i := vs.findIdx? (·.1 = v) | return none
-  return some (.name t [], i, (vs.getD i default).2.1)
+/-- `T` or `T.v`: the name of the type and whether it is a struct. -/
+def maker (types : Std.HashMap String S) (w : String) : Option (String × Bool) :=
+  let body (t : String) := ((types.get? t).bind (·.field ":body")).map S.head
+  match w.splitOn "." with
+  | [t] => if body t = some "struct" then some (t, true) else none
+  | [t, v] => if body t = some "enum" && (((types.get? t).bind (·.field ":body")).map fun b => (b.kids.drop 1).any fun x => (x.kids.headD default).word = v) = some true then some (t, false) else none
+  | _ => none
 
-def tyM (s : S) : M Ty := do return resolve (← read).types (typ' s)
+/-- `T` or `T.v` where the type has these arguments: the number of the variant, its fields. -/
+def variant (w : String) (as : List Ty) : M (Option (Option Nat × List (String × Ty × Nat))) := do
+  match w.splitOn ".", shape (← read).types ((w.splitOn ".").headD "") as with
+  | [_], some (false, [(_, fs, _)]) => return some (none, fs)
+  | [_, v], some (true, vs) =>
+    let some i := vs.findIdx? (·.1 = v) | return none
+    return some (some i, (vs.getD i default).2.1)
+  | _, _ => return none
+
+def tyM (s : S) : M Ty := do return resolve (← read).types (← get).sub (typ' s)
 
 /-- The number that an error of type t carries. -/
 def tag (t : Ty) (p : Nat) : M Nat := do
@@ -307,10 +389,22 @@ def tag (t : Ty) (p : Nat) : M Nat := do
   let some i := (← read).nums.get? n | throw s!"the number of a type at {p}"
   return if i < 48 then i else i + 64
 
+/-- The type of a function with type parameters, which are `poly` in it. -/
+def polyTy (types : Std.HashMap String S) (d : S) : List Ty × Ty :=
+  let ty (s : S) := resolve types ((genNames d).map fun a => (a, .poly a)) (typ' s)
+  ((((d.field ":in").map S.kids).getD []).map fun p => ty (p.kids.getD 1 default), ty (((d.field ":out").map (·.kids.getD 1 default)).getD default))
+
+/-- The function that w names, for these types if it has type parameters. -/
+def inst (w : String) (m : List (String × Ty)) (p : Nat) : M Def := do
+  let some d := (← read).gens.get? w | throw s!"the function {w} at {p}"
+  let some ts := (genNames d).mapM fun a => m.lookup a | throw s!"the types for {w} at {p}"
+  let some f := (← read).fns.get? (instName w ts) | throw s!"a call of {w}, which is not read, at {p}"
+  return f
+
 /-- A function as a value: the address of its code, or of what stands for it. -/
 def fnVal (f : Def) (want : Ty) (p : Nat) : M Val := do
   let t := fnTy (f.params.map (·.2)) f.out f.pre f.raises f.heap
-  if want != t then throw s!"the function {f.name} as a value of another type at {p}"
+  if want != t && want != .unk then throw s!"the function {f.name} as a value of another type at {p}"
   let some a := (← read).vals.get? f.name | throw s!"where the function {f.name} is as a value at {p}"
   return { a := some (lit a), ty := t }
 
@@ -358,6 +452,50 @@ partial def outside (rs : List String) : S → Bool
 
 def atomOf (v : Val) (p : Nat) : M Atom := match v.a with | some a => return a | none => throw s!"no value at {p}"
 
+/-- The bits of the f64 next to the number m / 10^e, of two at the same distance the even one. -/
+def f64Bits (m e : Nat) : Option Nat := do
+  if m = 0 then return 0
+  let d := 10 ^ e
+  -- 2^k ≤ m / d < 2^(k+1)
+  let k0 : Int := (m.log2 : Int) - d.log2
+  let below (k : Int) : Bool := if k ≥ 0 then m < d * 2 ^ k.toNat else m * 2 ^ (-k).toNat < d
+  let k := if below k0 then k0 - 1 else k0
+  if k > 1023 then none
+  -- in units of 2^u: 53 bits, less for the smallest numbers
+  let u := max (k - 52) (-1074)
+  let (a, b) := if u ≥ 0 then (m, d * 2 ^ u.toNat) else (m * 2 ^ (-u).toNat, d)
+  let q := a / b
+  let x := 2 * (a % b)
+  let q := if x > b || x = b && q % 2 = 1 then q + 1 else q
+  -- the exponent and the 52 bits after the first; a carry goes from these to that
+  let r := if k < -1022 then q else (k + 1022).toNat * 2 ^ 52 + q
+  if r ≥ 2047 * 2 ^ 52 then none else return r
+
+/-- The bits of the f64 that is written so: digits, a point, digits, an exponent (e, with a sign or without). -/
+def floatBits (w : String) : Option Nat := do
+  let neg := w.startsWith "-"
+  let w := (if neg then w.drop 1 else w.drop 0).toString
+  let (x, e) ← (match (w.replace "E" "e").splitOn "e" with
+    | [x] => some (x, 0)
+    | [x, e] => ((if e.startsWith "+" then (e.drop 1).toString else e).toInt?).map fun e => (x, e)
+    | _ => none : Option (String × Int))
+  let (m, f) ← (match x.splitOn "." with
+    | [a] => a.toNat?.map fun m => (m, 0)
+    | [a, b] => (a ++ b).toNat?.map fun m => (m, b.length)
+    | _ => none : Option (Nat × Nat))
+  if e.natAbs > 5000 then none
+  let e := e - f
+  let r ← if e ≥ 0 then f64Bits (m * 10 ^ e.toNat) 0 else f64Bits m (-e).toNat
+  return if neg then r + 2 ^ 63 else r
+
+/-- The operation on numbers with a point that `floats` has by this name. -/
+def floatOp (w : String) (as : List Atom) (p : Nat) : M Exp := do
+  let some k := floats.findIdx? (·.name = w) | throw s!"the operation {w} at {p}"
+  return .piece (k + 4) as
+
+/-- The end of the names of the operations in `floats` for the type. -/
+def floatName : Ty → Option String | .float => some "f64" | .name "float32" _ => some "f32" | _ => none
+
 mutual
 partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
   if let .a w _ := s then
@@ -367,10 +505,25 @@ partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
     if w = "false" then return { a := some (.lit 0), ty := .bool }
     if w.startsWith "\"" then return { a := some (← string w s.pos), ty := .ref .str }
     if let some f := (← read).fns.get? w then return ← fnVal f want s.pos
+    if let some d := (← read).gens.get? w then
+      let (ps, o) := polyTy (← read).types d
+      return ← fnVal (← inst w (meet (.fn ps (.name "" [o])) want []) s.pos) want s.pos
     if let some n := w.toInt? then
+      if floatName want |>.isSome then return ← real w want s.pos
       let .int t := want | throw s!"the type of {w} at {s.pos}"
       if t.has n then return { a := some (lit n), ty := want } else throw s!"the number at {s.pos}"
+    if Ki.Read.isFloat w then return ← real w want s.pos
   take (← ex env s want)
+
+/-- A number with a point as it is written. -/
+partial def real (w : String) (want : Ty) (p : Nat) : M Val := do
+  let some b := floatBits w | throw s!"the number at {p}"
+  let b : Atom := .lit (BitVec.ofNat 64 b)
+  match floatName want with
+  | some "f64" => return { a := some b, ty := want }
+  -- written as an f64, made an f32 when the program runs
+  | some _ => return { a := some (← push (.piece 3 [b])), ty := want }
+  | none => throw s!"the type of {w} at {p}"
 
 partial def tyOf (env : Vars) (s : S) : M Ty := do
   let st ← get
@@ -378,11 +531,46 @@ partial def tyOf (env : Vars) (s : S) : M Ty := do
   set st
   return t
 
+/-- What the type parameters of a call or of a value made here are: `out` must be the type asked for, if there is one; then the arguments
+tell, from the first on. -/
+partial def told (env : Vars) (xs : List (S × Ty)) (out want : Ty) : M (List (String × Ty)) := do
+  let mut m := if known want then meet out want [] else []
+  for (x, t) in xs do
+    if !known (put' m t) then
+      let u ← tyOf env x
+      -- a field that is an array takes a reference to one
+      m := match t, u with | .arr _, .ref v => meet t v m | _, _ => meet t u m
+  return m
+
+/-- A struct or a variant is made: w names it. -/
+partial def make (env : Vars) (w t : String) (xs : List S) (want : Ty) (p : Nat) : M R := do
+  let types := (← read).types
+  let gs := genNames ((types.get? t).getD default)
+  let as ← if gs.isEmpty then pure [] else do
+    let some (_, vs) := parts types t (gs.map .poly) | throw s!"the layout of {t} at {p}"
+    let some fs := vs.lookup ((w.splitOn ".").getLastD "") | throw s!"the layout of {t} at {p}"
+    let m ← told env (xs.zip (fs.map (·.2))) (.name t (gs.map .poly)) want
+    let some as := gs.mapM fun a => m.lookup a | throw s!"the types for {w} at {p}"
+    pure as
+  let some (k, fs) ← variant w as | throw s!"the layout of {t} at {p}"
+  if fs.length != xs.length then throw s!"the fields of {w} at {p}"
+  let vs ← (xs.zip fs).mapM fun (x, _, u, o) => return (← field env x u, o)
+  build (.name t as) k vs p
+
 partial def common (env : Vars) (x y : S) (want : Ty) : M Ty := do
   if want != .unk then return want
   match ← tyOf env x with
   | .unk | .never => tyOf env y
   | t => return t
+
+/-- Both operands of an operation on numbers with a point, and what its name in `floats` ends with: a number written out has no effect, and
+where it is the first operand and the second gives it its type, it comes after that. -/
+partial def reals (env : Vars) (x y : S) (t : Ty) (last : Bool) : M (List Atom × String) := do
+  if last && Ki.Read.isFloat x.word then
+    let b ← number env y t
+    return ([← number env x t, b], "-lit")
+  let a ← number env x t
+  return ([a, ← number env y t], "")
 
 partial def number (env : Vars) (s : S) (t : Ty) : M Atom := do
   let v ← value env s t
@@ -441,18 +629,16 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
     if let some n := w.toInt? then
       let .int t := v.ty | throw s!"the pattern at {s.pos}"
       return ← ways (← push (.cmp .eq t (← atomOf v s.pos) (lit n))) (yes env) no s.pos
-    if let some (t, k, _) ← variant w then
-      if v.ty != t then throw s!"the pattern at {s.pos}"
+    if let (some (t, false), .name n as) := (maker (← read).types w, v.ty) then
+      if n != t then throw s!"the pattern at {s.pos}"
+      let some (some k, _) ← variant w as | throw s!"the pattern at {s.pos}"
       return ← tag k (yes env)
     if w.contains '.' then throw s!"the pattern at {s.pos}"
     yes ((w, v) :: env)
   | .l (h :: ps) _ =>
-    let (t, k, fs) ← match ← variant h.word with
-      | some (t, k, fs) => pure (t, some k, fs)
-      | none => match shape (← read).types h.word with
-        | some (false, [(_, fs, _)]) => pure (.name h.word [], none, fs)
-        | _ => throw s!"the pattern at {s.pos}"
-    if v.ty != t || fs.length != ps.length then throw s!"the pattern at {s.pos}"
+    let (some (t, _), .name n as) := (maker (← read).types h.word, v.ty) | throw s!"the pattern at {s.pos}"
+    let some (k, fs) ← variant h.word as | throw s!"the pattern at {s.pos}"
+    if n != t || fs.length != ps.length then throw s!"the pattern at {s.pos}"
     let rec go : List (S × String × Ty × Nat) → Vars → M R
       | [], env => yes env
       | (.a "_" _, _) :: r, env => go r env
@@ -471,10 +657,10 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
 partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   match s with
   | .a w _ =>
-    if (env.lookup w).isSome || w = "true" || w = "false" || w.toInt?.isSome || w.startsWith "\"" then
+    if (env.lookup w).isSome || w = "true" || w = "false" || w.toInt?.isSome || Ki.Read.isFloat w || w.startsWith "\"" then
       let v ← value env s want
       return { x := .ret v.a.toList, ty := v.ty }
-    if let some (t, k, []) ← variant w then return ← build t (some k) [] s.pos
+    if let some (t, false) := maker (← read).types w then return ← make env w t [] want s.pos
     throw s!"the word {w} at {s.pos}"
   | .l [] _ => return { x := .ret [], ty := .unit }
   | .l (h :: xs) _ =>
@@ -687,8 +873,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return { x := .ret [], ty := .unit }
   | ".", [p, f] =>
     let (a, t) ← ref env p
-    let .name n [] := t | throw s!"a field of what at {s.pos}"
-    let some (false, [(_, fs, _)]) := shape (← read).types n | throw s!"the layout of {n} at {s.pos}"
+    let .name n as := t | throw s!"a field of what at {s.pos}"
+    let some (false, [(_, fs, _)]) := shape (← read).types n as | throw s!"the layout of {n} at {s.pos}"
     let some (u, o) := fs.lookup f.word | throw s!"the field at {s.pos}"
     let a ← plus a o
     -- a field that is a reference is read; so is the address of an array
@@ -711,7 +897,18 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     | _ => throw s!"borrow at {s.pos}"
   | "cast", [u, x] | "cast%", [u, x] =>
     let v ← value env x .unk
-    match ← tyM u, v.ty with
+    let u ← tyM u
+    match floatName u, floatName v.ty with
+    | some a, some b =>
+      if a = b then return { x := .ret v.a.toList, ty := u }
+      return { x := ← (if a = "f32" then pure (.piece 3 v.a.toList) else floatOp "f32-to-f64" v.a.toList s.pos), ty := u }
+    | some a, none =>
+      let .int t := v.ty | throw s!"cast at {s.pos}"
+      return { x := ← floatOp s!"{if t.signed then "i64" else "u64"}-to-{a}" v.a.toList s.pos, ty := u }
+    | none, some b =>
+      let .int t := u | throw s!"cast at {s.pos}"
+      return { x := ← floatOp s!"{b}-to-{if t.signed then "i" else "u"}{t.bits}" v.a.toList s.pos, ty := u }
+    | none, none => match u, v.ty with
     | .int u, .int t => if w = "cast" then return { x := .cast t u (← check 'c' s.pos) (← atomOf v s.pos), ty := .int u } else return { x := .wrap t u (← atomOf v s.pos), ty := .int u }
     | .int u, .bool => if w = "cast" then return { x := .cast bool u .kept (← atomOf v s.pos), ty := .int u } else throw s!"cast at {s.pos}"
     | _, _ => throw s!"cast at {s.pos}"
@@ -725,9 +922,15 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let a ← if w = "os-exec" then number env a (.int u64) else do pure (← elem env a).1
     let b ← number env b (.int u64)
     return { x := .piece (if w = "os-exec" then 2 else 0) [b, a], ty := .int u64 }
-  -- the numbers with a point have no words here, but for this way from the bits of an f64 to those of an f32
-  | "f32-bits", [.l [.a "cast" _, .a "f32" _, .l [.a "bits-f64" _, x] _] _] =>
-    return { x := .piece 3 [← number env x (.int u64)], ty := .int ⟨31, false⟩ }
+  -- the bits of a number with a point are what is held of it
+  | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
+  | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }
+  | "f32-bits", [x] => return { x := .ret [← number env x f32], ty := .int ⟨31, false⟩ }
+  | "bits-f32", [x] => return { x := .ret [← number env x (.int ⟨31, false⟩)], ty := f32 }
+  | "f64-sqrt", [x] => return { x := ← floatOp "sqrt-f64" [← number env x f64] s.pos, ty := f64 }
+  | "f32-sqrt", [x] => return { x := ← floatOp "sqrt-f32" [← number env x f32] s.pos, ty := f32 }
+  | "f64-fma", [_, _, _] => return { x := ← floatOp "fma-f64" (← xs.mapM fun x => number env x f64) s.pos, ty := f64 }
+  | "f32-fma", [_, _, _] => return { x := ← floatOp "fma-f32" (← xs.mapM fun x => number env x f32) s.pos, ty := f32 }
   | "os-argc", [] => return { x := .load u64 (← push (.load u64 (lit 0x800000))), ty := .int u64 }
   | "os-arg", [i, j] =>
     let i ← number env i (.int u64)
@@ -787,6 +990,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     if let some (op, k) := opOf w then
       let [x, y] := xs | throw s!"an operation at {s.pos}"
       let ty ← common env x y want
+      if let some f := floatName ty then
+        let some o := (match w with | "+" => some "add" | "-" => some "sub" | "*" => some "mul" | "/" => some "div" | _ => none) | throw s!"an operation at {s.pos}"
+        let c := y.word.toList.head?.getD ' '
+        let (as, l) ← reals env x y ty ((floatName want).isNone || !(c.isDigit || c = '-'))
+        return { x := ← floatOp s!"{o}-{f}{l}" as s.pos, ty := ty }
       let .int t := ty | throw s!"the type of an operation at {s.pos}"
       let a ← number env x ty
       let b ← number env y ty
@@ -794,44 +1002,46 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     if compares.contains w then
       let [x, y] := xs | throw s!"a comparison at {s.pos}"
       let ty ← common env x y .unk
+      if let some f := floatName ty then
+        let (as, l) ← reals env x y ty true
+        return { x := ← floatOp s!"{match w with | "<" => "lt" | "<=" => "le" | ">" => "gt" | ">=" => "ge" | "=" => "eq" | _ => "ne"}-{f}{l}" as s.pos, ty := .bool }
       let t ← match ty with | .int t => pure t | .bool => pure bool | _ => throw s!"the type of a comparison at {s.pos}"
       let a ← number env x ty
       let b ← number env y ty
       return { x := .cmp (match w with | "<" => .lt | "<=" => .le | ">" => .gt | ">=" => .ge | "=" => .eq | _ => .ne) t a b, ty := .bool }
-    if let some f := (← read).fns.get? w then
+    let f? ← if let some d := (← read).gens.get? w then do
+        let (ps, o) := polyTy (← read).types d
+        pure (some (← inst w (← told env (xs.zip ps) o want) s.pos))
+      else pure ((← read).fns.get? w)
+    if let some f := f? then
       if f.params.length != xs.length then throw s!"a call at {s.pos}"
       let as ← (xs.zip f.params).mapM fun (x, _, u) => number env x u
       let said := (← read).claims.get? ('p', s.pos, (← get).copy)
       let c := if f.pre && said != some true then 1 else 0
-      let some i := (← read).at'.get? (w, c) | throw s!"a call of {w}, which is not read, at {s.pos}"
+      let some i := (← read).at'.get? (f.name, c) | throw s!"a call of {w}, which is not read, at {s.pos}"
       let grow ← if isName f.out then do pure (room (← size f.out s.pos)) else pure 0
       return ← answer (.call i ((← hidden f.heap s.pos) ++ as)) f.out grow f.heap s.pos
-    let ts := (← read).types
-    if let some (false, [(_, fs, _)]) := shape ts w then
-      if fs.length != xs.length then throw s!"the struct at {s.pos}"
-      let vs ← (xs.zip fs).mapM fun (x, _, u, o) => return (← field env x u, o)
-      return ← build (.name w []) none vs s.pos
-    if let some (t, k, fs) ← variant w then
-      if fs.length != xs.length then throw s!"the variant at {s.pos}"
-      let vs ← (xs.zip fs).mapM fun (x, _, u, o) => return (← field env x u, o)
-      return ← build t (some k) vs s.pos
+    if let some (t, _) := maker (← read).types w then return ← make env w t xs want s.pos
     throw s!"the form {w} at {s.pos}"
 end
 
-/-- What the reader has words for, seen from outside of a function: parameters and a result of one word, no errors, no type parameters. -/
-def define (types : Std.HashMap String S) (x : S) : Except String Def := do
+/-- What the reader has words for, seen from outside of a function: parameters and a result of one word. `ts`: the types that its type
+parameters stand for in the copy `inst`. -/
+def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : Nat := 0) : Except String Def := do
   let d := if x.head = "publish" then x.kids.getD 1 default else x
   let name := (d.kids.getD 1 default).word
   if d.head != "defn" then throw "not a function"
-  if (d.field ":gen").isSome then throw "type parameters"
+  let gs := genNames d
+  if gs.length != ts.length || !ts.all known then throw "type parameters"
+  let sub := gs.zip ts
   if d.expands then throw "it runs in the compiler"
   let eff := ((d.field ":eff").map (·.words)).getD []
   for e in ["dyn"] do if eff.contains e then throw s!"the effect {e}"
-  let params := ((d.field ":in").map S.kids).getD [] |>.map fun p => ((p.kids.getD 0 default).word, resolve types (typ' (p.kids.getD 1 default)))
-  let out := resolve types (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
+  let params := ((d.field ":in").map S.kids).getD [] |>.map fun p => ((p.kids.getD 0 default).word, resolve types sub (typ' (p.kids.getD 1 default)))
+  let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
   if (word out).isNone && out != .unit then throw "the type of the result"
-  return { name, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := eff.contains "heap" || eff.contains "alloc" }
+  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := eff.contains "heap" || eff.contains "alloc" }
 
 def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })
@@ -846,7 +1056,7 @@ def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
     -- the result moves down to where the memory for values was free at the call
     copy (← atomOf v 0) (.var 0) (← size f.out 0) 0
     return (.ret (.var 0 :: hs), ())
-  let ((x, _), _) ← (whole.run { n := f.params.length + (if f.heap then 2 else 1), hp := if f.heap then some (.var 1) else none, copy := c, name := f.name, raises := f.raises }).run t
+  let ((x, _), _) ← (whole.run { n := f.params.length + (if f.heap then 2 else 1), hp := if f.heap then some (.var 1) else none, copy := f.copy c, name := f.name, sub := f.sub, raises := f.raises }).run t
   let more := if f.heap then [u64] else []
   return { params := u64 :: more ++ f.params.filterMap (word ·.2), outs := (word f.out).toList ++ more, body := x, grow, raises := f.raises, heap := f.heap }
 

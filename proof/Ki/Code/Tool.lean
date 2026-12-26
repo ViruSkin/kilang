@@ -12,6 +12,15 @@ open Ki.Code.Read
 
 def le (b : ByteArray) (i n : Nat) : Nat := (List.range n).foldr (fun j v => v * 256 + ((b[i + j]?).map UInt8.toNat).getD 0) 0
 
+/-- The list of the checks for `ki-check code`: what became of a check in the copy number g of a function with type parameters is at the number
+c + 2 g (`Def.copy`); at c is what `claims` says, of all copies together. -/
+def ofCopies (t : String) (m : Ki.Read.Claims) : Ki.Read.Claims := Id.run do
+  let mut m := m
+  for l in t.splitOn "\n" do
+    if let [k, p, c, g, o] := l.splitOn " " then
+      if let (1, some p, some c, some (g + 1)) := (k.length, p.toNat?, c.toNat?, g.toNat?) then m := m.insert (k.front, p, c + 2 * (g + 1)) (o = "1")
+  return m
+
 /-- The names of the functions in the file with their addresses, and where the code of the file lies in memory. -/
 def symbols (b : ByteArray) : Std.HashMap String Nat × Nat := Id.run do
   let mut m : Std.HashMap String Nat := {}
@@ -169,7 +178,8 @@ partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List T
 def main (args : List String) : IO UInt32 := do
   let file :: text :: list :: rest := args | IO.eprintln "ki-check code FILE TEXT LIST"; return 2
   let bytes ← IO.FS.readBinFile text
-  let cl := claims (← IO.FS.readFile list)
+  let lines ← IO.FS.readFile list
+  let cl := ofCopies lines (claims lines)
   let elf ← IO.FS.readBinFile file
   let (syms, base) := symbols elf
   let code := decode elf base
@@ -182,14 +192,31 @@ def main (args : List String) : IO UInt32 := do
   for x in forms do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
+  for x in forms do
+    let d := if x.head = "publish" then x.kids.getD 1 default else x
+    if d.head = "defn" && !(genNames d).isEmpty then tab := { tab with gens := tab.gens.insert (d.kids.getD 1 default).word d }
     if d.head = "defn" then
       if d.expands || !syms.contains (d.kids.getD 1 default).word then continue
       match define tab.types x with
       | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
       | .error e => total := total + 1; why := ((d.kids.getD 1 default).word, e) :: why
+  -- the functions with type parameters: `T K TYPES` is their copy K, whose symbol is `f.K`
+  let mut copies : Std.HashMap Nat String := {}
+  for (n, _) in syms.toList do if let f :: k :: _ := n.splitOn "." then if let some k := k.toNat? then copies := copies.insert k f
+  for l in lines.splitOn "\n" do
+    if l.startsWith "T " then
+      if let some k := ((l.splitOn " ").getD 1 "").toNat? then
+        if let some d := (copies.get? k).bind tab.gens.get? then
+          let f := (copies.get? k).getD ""
+          let ts := (parse (" ".intercalate ((l.splitOn " ").drop 2)).toUTF8).map fun s => resolve tab.types [] (typ' s)
+          match define tab.types d ts k with
+          | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
+          | .error e => total := total + 1; why := (s!"{f}.{k}", e) :: why
   defs := defs.reverse
   -- the copies that are in the file; those that cannot be read or are not confirmed go, and with them those that call them
-  let symName := fun (f : Def) (c : Nat) => if c = 1 then f.name ++ ".chk" else f.name
+  let symName := fun (f : Def) (c : Nat) =>
+    let n := if f.inst = 0 then f.name else s!"{(f.d.kids.getD 1 default).word}.{f.inst}"
+    if c = 1 then n ++ ".chk" else n
   let mut todo : List (Def × Nat) := defs.flatMap fun f => (if f.pre then [(f, 0), (f, 1)] else [(f, 0)]).filter fun (f, c) => syms.contains (symName f c)
   total := total + todo.length
   let mut good : List (Def × Nat) := []
@@ -205,13 +232,13 @@ def main (args : List String) : IO UInt32 := do
     let ins := (sweep code a z).1
     for (q, w) in tries ins do caught := caught.insert q w
     for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
-    tab := { tab with strs := tab.strs.insert (f.name, c) (sweep code a z).2 }
+    tab := { tab with strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
   -- the values of functions: their entries; those with `:pre` have a jump 9 bytes before
   let mut entry0 : Std.HashMap Nat String := {}
-  for (f, c) in todo do if c = 0 then entry0 := entry0.insert (syms.getD f.name 0) f.name
+  for (f, c) in todo do if c = 0 then entry0 := entry0.insert (syms.getD (symName f 0) 0) f.name
   for v in consts.toList do
     if let some (.jmp t, _) := code (v - 9) then if let some f := entry0.get? t then tab := { tab with vals := tab.vals.insert f v }
-  for (f, _) in todo do if !f.pre then tab := { tab with vals := tab.vals.insert f.name (syms.getD f.name 0) }
+  for (f, _) in todo do if !f.pre then tab := { tab with vals := tab.vals.insert f.name (syms.getD (symName f 0) 0) }
   while again do
     again := false
     good := todo
