@@ -1,3 +1,5 @@
+; kic-only
+; 1025 functions: once more than a program could have
 (publish (extern os-argc :in () :out (n u64) :eff (io)))
 (publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
 (publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
@@ -1031,4 +1033,4 @@
 (publish (defn fn1021 :in () :out (r u64) :eff () :body 1021))
 (publish (defn fn1022 :in () :out (r u64) :eff () :body 1022))
 (publish (defn fn1023 :in () :out (r u64) :eff () :body 1023))
-(publish (defn kic-main :in () :out (code u64) :eff () :body 0))
+(publish (defn kic-main :in () :out (code u64) :eff () :body 42))

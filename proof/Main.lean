@@ -1,5 +1,6 @@
 import Ki.Sound
 import Ki.Tune
+import Ki.Code.Tool
 /-!
   ki-check TEXT LIST        TEXT, LIST: what `kic TARGET PROG.ki TEXT why 2> LIST` writes
   ... all | sums | show | good | read | times      for work on it
@@ -12,6 +13,7 @@ open Ki Ki.Read
 def count (l : List (Char × Nat)) : Std.HashMap (Char × Nat) Nat := l.foldl (fun m x => m.insert x (m.getD x 0 + 1)) {}
 
 def main (args : List String) : IO UInt32 := do
+  if let "code" :: r := args then return ← Ki.Code.Tool.main r
   let text :: list :: rest := args | IO.eprintln "ki-check TEXT LIST"; return 2
   let bytes ← IO.FS.readBinFile text
   let cl := claims (← IO.FS.readFile list)

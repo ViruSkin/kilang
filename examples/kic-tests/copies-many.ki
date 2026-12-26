@@ -1,3 +1,5 @@
+; kic-only
+; 257 copies of functions with type parameters
 (publish (extern os-argc :in () :out (n u64) :eff (io)))
 (publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
 (publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))

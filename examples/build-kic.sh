@@ -1,5 +1,5 @@
 #!/bin/sh
-# kic is a compiler for a subset of Ki, written in that subset (compiler/kic.ki).
+# The tests of kic, the compiler of Ki written in Ki (compiler/kic.ki). To build it only: sh examples/build.sh (seconds).
 #   sh examples/build-kic.sh          every step below, for the three targets: before a release, and after a change of the code
 #                                     for a target or of the units, the libraries or the store
 #   sh examples/build-kic.sh quick    x86_64 only, and without steps 8, 9, 9b and ki-check: after each other change
@@ -35,7 +35,7 @@
 # Random programs against the Rust implementation, and known ways to spoil the prover that the tests must
 # notice: node examples/kic-fuzz.mjs (not run here: it takes minutes, and needs cargo build).
 # Programs for a target that is not this machine run here through qemu-user (binfmt_misc).
-# The steps that do not depend on each other run side by side, as many at once as the machine has processors.
+# The steps that do not depend on each other run side by side, on half of the processors (JOBS=N: on N).
 set -e
 # programs that are meant to fail must not leave core files (qemu writes one per crash)
 ulimit -c 0
@@ -43,7 +43,8 @@ quick=0; case "${1:-}" in quick) quick=1;; "") ;; *) echo "usage: build-kic.sh [
 cd "$(dirname "$0")/.."
 targets="arm64 riscv64 x86_64"; [ $quick = 0 ] || targets=x86_64
 out=target/kic
-jobs=$(nproc 2>/dev/null || echo 4)
+# half of the cores, so that the machine stays usable (JOBS=N: another number)
+jobs=${JOBS:-$(( ($(nproc 2>/dev/null || echo 4) + 1) / 2 ))}
 rm -rf "$out" && mkdir -p "$out/t" "$out/st"
 # par N CMD: runs the shell text CMD once for each N words read from stdin (as $1..$N), up to $jobs at once
 par() { n=$1; shift; xargs -r -n "$n" -P "$jobs" sh -c "$1" sh; }
@@ -161,16 +162,16 @@ if [ $quick = 1 ]; then :
 elif [ ! -x "$lake" ]; then echo "ki-check: LEFT OUT, there is no Lean here; the checks that kic left out rest on its prover alone"
 else
   (cd proof && "$lake" build) > "$out/lake.txt" 2>&1 || { cat "$out/lake.txt"; exit 1; }
-  if grep -q "sorryAx\|declaration uses .sorry" "$out/lake.txt" || [ "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$out/lake.txt")" != 2 ]; then echo "proof/: not what is proved"; cat "$out/lake.txt"; exit 1; fi
+  if grep -q "sorryAx\|declaration uses .sorry" "$out/lake.txt" || [ "$(grep -c 'depends on axioms: \[propext, Classical.choice, Quot.sound\]' "$out/lake.txt")" != 3 ]; then echo "proof/: not what is proved"; cat "$out/lake.txt"; exit 1; fi
   check=proof/.lake/build/bin/ki-check; export check
   confirm='b=$out/t/check-$(echo "$1" | tr / _); "$out/s3-x86_64" x86_64 "$1" "$b" why >/dev/null 2>"$b.why" || exit 0
-    "$check" "$b" "$b.why" >"$b.out" 2>&1; got=$?; sum=$(tail -1 "$b.out"); case "$got:$sum" in 0:confirmed*) echo "$sum";; *) echo "UNCONFIRMED $1";; esac; rm -f "$b" "$b.why" "$b.out"'
+    timeout "${2:-600}" "$check" "$b" "$b.why" >"$b.out" 2>&1; got=$?; sum=$(tail -1 "$b.out"); case "$got:$sum" in 0:confirmed*) echo "$sum";; *) echo "UNCONFIRMED $1";; esac; rm -f "$b" "$b.why" "$b.out"'
   # kic itself takes a minute: beside the others
   { echo compiler/kic.ki | LEAN_NUM_THREADS=$(((jobs + 1) / 2)) par 1 "$confirm" > "$out/check-kic.txt"; } & one=$!
-  { echo compiler/kis.ki; ls examples/kic-tests/*.ki examples/kic-tests/proof/*.ki examples/kic-tests/prove/*.ki examples/kic-tests/stop/*.ki; } |
-    (jobs=$(((jobs + 1) / 2)); export LEAN_NUM_THREADS=1 KI_LIB=examples/kic-tests/stop/lib; par 1 "$confirm") > "$out/check.out"
+  { echo compiler/kis.ki; ls examples/kic-tests/*.ki examples/kic-tests/proof/*.ki examples/kic-tests/prove/*.ki examples/kic-tests/stop/*.ki; } | sed 's/$/ 60/' |
+    (jobs=$(((jobs + 1) / 2)); export LEAN_NUM_THREADS=1 KI_LIB=examples/kic-tests/stop/lib; par 2 "$confirm") > "$out/check.out"
   wait $one; cat "$out/check-kic.txt" >> "$out/check.out"
-  # those it cannot confirm are known
+  # those it cannot confirm are known: one it cannot show, four at the limits of size (1000 variables, 250 loops in each other), where it takes over a minute
   sed -n 's/^UNCONFIRMED //p' "$out/check.out" | LC_ALL=C sort | diff proof/tests/unconfirmed.txt -
   grep -q '^confirmed' "$out/check-kic.txt"
   for f in proof/tests/*.ki; do
@@ -180,6 +181,16 @@ else
   done
   "$out/s3-x86_64" x86_64 proof/tests/pre.ki "$out/checkt" why 2>&1 >/dev/null | grep -v '^+' > "$out/checkt.why"
   if "$check" "$out/checkt" "$out/checkt.why" >/dev/null; then echo "ki-check passes over a check that is not in the list"; exit 1; fi
+  # the machine code: what ki-check reads of each program is what its source says (docs/trust.md); 1: a function that is not
+  code='b=$out/t/code-$(echo "$1" | tr / _); "$out/s3-x86_64" x86_64 "$1" "$b" names >/dev/null 2>&1 && "$out/s3-x86_64" x86_64 "$1" "$b.txt" why >/dev/null 2>"$b.why" || exit 0
+    "$check" code "$b" "$b.txt" "$b.why" >"$b.out" 2>&1; got=$?; sum=$(tail -1 "$b.out"); case "$got:$sum" in [02]:machine*) echo "$sum";; *) echo "REFUSED $1";; esac; rm -f "$b" "$b.txt" "$b.why" "$b.out"'
+  { echo compiler/kic.ki; echo compiler/kis.ki; ls examples/kic-tests/*.ki; } | (export LEAN_NUM_THREADS=2; jobs=$(((jobs + 1) / 2)); par 1 "$code") > "$out/code.out"
+  sed -n 's/^REFUSED //p' "$out/code.out" | LC_ALL=C sort | diff proof/tests/refused.txt -
+  # one instruction changed, and it is refused
+  "$out/s3-x86_64" x86_64 compiler/kis.ki "$out/checkt" why 2> "$out/checkt.why"; "$out/s3-x86_64" x86_64 compiler/kis.ki "$out/checkc" names
+  at=$(($(nm "$out/checkc" | awk '/ T kids$/ { print "0x" $1 }') - 0x400000)); printf '\220' | dd of="$out/checkc" bs=1 seek=$at conv=notrunc 2>/dev/null
+  if "$check" code "$out/checkc" "$out/checkt" "$out/checkt.why" >/dev/null; then echo "ki-check passes over machine code that was changed"; exit 1; fi
+  done_ "ki-check code: $(sed 's/.*confirmed: \([0-9]*\) functions of \([0-9]*\).*/\1 \2/' "$out/code.out" | awk 'NF == 2 { a += $1; b += $2 } END { print a " functions of " b }') are confirmed in their machine code; $(wc -l < proof/tests/refused.txt) programs known with one that is not"
   done_ "ki-check: $(awk '/^confirmed/ { n += $2 } END { print n }' "$out/check.out") checks left out shown again in $(grep -c '^confirmed' "$out/check.out") programs, kic and kis among them; $(wc -l < proof/tests/unconfirmed.txt) known with one it cannot show"
 fi
 

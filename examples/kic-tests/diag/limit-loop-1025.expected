@@ -1,0 +1,7 @@
+(rejected
+  :diags ((diag
+            :code E-LIMIT
+            :severity error
+            :line 2
+            :column 19387
+            :msg "a loop with more than 1024 variables, or more than 250 loops in each other; keep some of them in a struct or an array in a region, or move the inner loop into a function")))

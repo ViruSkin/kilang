@@ -1,4 +1,5 @@
-; 65 function types: more than kic has room for (E-LIMIT)
+; kic-only
+; 65 function types: more than the 64 with numbers below 100 (is-fn)
 (publish (deftype ft0 :body (-> (u64) u64 ())))
 (publish (defn ap0 :in ((g ft0) (x u64)) :out (r u64) :eff () :body x))
 (publish (deftype ft1 :body (-> (u64 u64) u64 ())))
@@ -129,4 +130,5 @@
 (publish (defn ap63 :in ((g ft63) (x u64)) :out (r u64) :eff () :body x))
 (publish (deftype ft64 :body (-> (u64 u64) f32 ())))
 (publish (defn ap64 :in ((g ft64) (x u64)) :out (r u64) :eff () :body x))
-(publish (defn main :in () :out (code u64) :eff () :body 0))
+(publish (defn two :in ((a u64) (b u64)) :out (r f32) :eff () :body (the f32 1.0)))
+(publish (defn main :in () :out (code u64) :eff () :body (ap64 two 42)))

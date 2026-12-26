@@ -11,6 +11,7 @@ of the tests (`examples/kic-tests/hashes.txt`), the outputs of `examples/kis-tes
 whose first lines say `; kic-only` uses what only `kic` has (it has no hashes there).
 
 ~~~sh
+sh examples/build.sh          # build only, into target/build: seconds
 sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3, 4 must be identical)
 ~~~
 
@@ -96,6 +97,9 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   for type arguments, and 1 if the check was left out. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
   What it is worth: docs/trust.md. Its tests are `proof/tests/`: all checks are given as left out, and the `.expected`
   file says which it must not confirm.
+- **`ki-check code FILE TEXT LIST`** compares the machine code of a program for x86-64 (written with `names`) with its source
+  (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
+  `proof/Ki/Code/` does not know is refused there: `examples/build.sh` then says so.
 - **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
   `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
   0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it
@@ -236,15 +240,24 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 
 | What | Limit |
 |---|---|
-| functions of a program | 1024 |
-| copies of generic functions (one per choice of types) | 256 |
-| distinct function types | 64 |
-| source text | 2 MiB |
-| emitted code | 4 MiB |
-| loops per pass | 1600 |
-| parameters of a function | 1024 (8 if it is used as a value) |
-| variables of a function in scope at a time, its parameters among them | 4094 (126 where it contains `par`) |
-| variables of a loop | 16 |
+| functions of a program | 65536 (131072 with the lemmas and specifications) |
+| copies of generic functions (one per choice of types) | 65536 |
+| distinct function types | 9900 |
+| types declared; their fields; variants | 65536; 1048576; 1048576 |
+| source text, with what macros and imports add | 64 MiB |
+| modules imported | 4096 |
+| macros; calls of them | 4096, each with up to 64 parameters; 1048576 |
+| emitted code | 128 MiB |
+| loops of a function in each other | 250 |
+| parameters of a function, also of one used as a value | 1024 |
+| region parameters; regions and borrows in scope at a time | 48; 900 |
+| fields of a struct or of a variant | 1024 |
+| a value kept by value | 65520 bytes |
+| calls in each other; `if`, `match` and `try` in each other | 1000; 4000 |
+| variables of a function in scope at a time, its parameters among them | 4094 |
+| variables of a loop | 1024 |
+| type invariants, lemmas | 65536 each |
+| `defspec`s | 900 |
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
 | memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
 | worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split` |
@@ -252,7 +265,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 
 Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 1024 parameters; pass an array"). Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
-the emitted code stays within 4 MiB, and a program within 8192 functions.
+the emitted code stays within 128 MiB, and a program within 131069 definitions.
 
 ## Known differences from the Rust implementation
 

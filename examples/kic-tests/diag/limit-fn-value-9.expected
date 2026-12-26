@@ -1,5 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-LIMIT
-            :severity error
-            :msg "a function of more than 8 parameters used as a value; give it a wrapper that takes a struct by reference")))

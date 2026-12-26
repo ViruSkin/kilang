@@ -1,0 +1,250 @@
+import Ki.Code.Read
+import Ki.Code.Sym
+/-!
+  ki-check code FILE TEXT LIST [show|why NAME]
+FILE: the program as `kic x86_64 PROG FILE names` writes it; TEXT, LIST: what `kic x86_64 PROG TEXT why 2> LIST` writes.
+Each function that `Low` has words for is compared with its machine code; what is confirmed is so by `Ki.Code.checked`: the last word is
+that of `checkCode` over all of them together.
+-/
+namespace Ki.Code.Tool
+open Ki.Read (S parse claims)
+open Ki.Code.Read
+
+def le (b : ByteArray) (i n : Nat) : Nat := (List.range n).foldr (fun j v => v * 256 + ((b[i + j]?).map UInt8.toNat).getD 0) 0
+
+/-- The names of the functions in the file with their addresses, and where the code of the file lies in memory. -/
+def symbols (b : ByteArray) : Std.HashMap String Nat × Nat := Id.run do
+  let mut m : Std.HashMap String Nat := {}
+  let shoff := le b 40 8
+  let mut base := 0
+  for i in List.range (le b 56 2) do
+    let p := le b 32 8 + i * 56
+    if le b p 4 = 1 && le b (p + 4) 4 % 2 = 1 then base := le b (p + 16) 8 - le b (p + 8) 8
+  for i in List.range (le b 60 2) do
+    let s := shoff + 64 * i
+    if le b (s + 4) 4 = 2 then
+      let names := le b (shoff + 64 * le b (s + 40) 4 + 24) 8
+      let off := le b (s + 24) 8
+      for j in List.range (le b (s + 32) 8 / 24) do
+        let e := off + 24 * j
+        let mut k := names + le b e 4
+        let k0 := k
+        while ((b[k]?).getD 0) != 0 do k := k + 1
+        if le b (e + 4) 1 % 16 = 2 then m := m.insert ((String.fromUTF8? (b.extract k0 k)).getD "") (le b (e + 8) 8)
+  return (m, base)
+
+/-- The instructions from lo to hi, and where strings lie among them: after `lea r, [rip + d]; jmp` over it. -/
+def sweep (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : Array (Nat × Ins) × List Nat := Id.run do
+  let mut ins : Array (Nat × Ins) := #[]
+  let mut strs : List Nat := []
+  let mut p := lo
+  let mut was := 0
+  while p < hi do
+    match code p with
+    | some (i, nx) =>
+      ins := ins.push (p, i)
+      let q := p
+      p := nx
+      if let .jmp t := i then if q < was && was < t then strs := was :: strs; p := t
+      was := match i with | .imm _ v => v.toNat | _ => 0
+    | none => p := hi
+  return (ins, strs.reverse)
+
+/-- The registers that an instruction changes. -/
+def regsOf : Ins → List Nat
+  | .mov d _ | .imm d _ | .lea d _ | .load _ _ d _ | .fsload d _ | .alui _ d _ | .alu _ d _ | .zero d | .imul d _ | .shi _ d _ | .shc _ d | .set _ d | .zx8 d _ | .zx32 d _ => [d.val]
+  | .pop d => [d.val, 4]
+  | .xchg d s => [d.val, s.val]
+  | .push _ => [4]
+  | .mulu _ | .muls _ | .divu _ | .divs _ | .cqo => [0, 2]
+  | .sys => [0, 1, 11]
+  | .absload d _ => [d.val]
+  | .piece _ => List.range 16
+  | .call _ | .callr _ => List.range 16
+  | _ => []
+
+/-- Hints: the places jumped back to, each with the slots written and the registers changed before the last jump back to it, and whether a
+loop surely begins there: a jump from before goes there, or there is no other loop in it. -/
+def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List Int × List Nat × Bool) := Id.run do
+  let ins := (sweep code lo hi).1
+  let mut back : Std.HashMap Nat Nat := {}
+  for (q, i) in ins do
+    match i with
+    | .jmp t | .jcc _ t => if t ≤ q && lo ≤ t then back := back.insert t q
+    | _ => pure ()
+  return back.toList.map fun (h, l) => (h, (ins.toList.filterMap fun (p, i) => match i with
+    | .store 8 { base := 5, index := none, disp } _ => if h ≤ p && p ≤ l then some disp.toInt else none
+    | _ => none).eraseDups, (ins.toList.flatMap fun (p, i) => if h ≤ p && p ≤ l then regsOf i else []).eraseDups,
+    !(back.toList.any fun (g, _) => h < g && g ≤ l) || ins.any fun (p, i) => match i with | .jmp t | .jcc _ t => t = h && p < h | _ => false)
+
+/-- Hints: where the body of a `try` begins (rsp, r15 and r14 are kept in three slots), where its errors go (rsp comes back), and the
+slots written between. -/
+def tries (ins : Array (Nat × Ins)) : List (Nat × Nat × List Int) := Id.run do
+  let mut r := []
+  for i in List.range ins.size do
+    match ins[i]?, ins[i + 1]?, ins[i + 6]? with
+    | some (_, .mov 0 4), some (_, .store 8 { base := 5, index := none, disp } 0), some (q, _) =>
+      let rest := (ins.toList.drop (i + 6))
+      let back := (rest.zip (rest.drop 1)).find? fun ((_, a), (_, b)) => match a, b with
+        | .load 8 _ 6 { base := 5, index := none, disp := d }, .mov 4 6 => d == disp
+        | _, _ => false
+      if let some ((h, _), _) := back then
+        r := (q, h, ((rest.takeWhile (·.1 != h)).filterMap fun (_, i) => match i with
+          | .store 8 { base := 5, index := none, disp } _ => some disp.toInt
+          | _ => none).eraseDups) :: r
+    | _, _, _ => pure ()
+  return r
+
+def ty (t : IntTy) : String := s!"{if t.signed then "i" else "u"}{t.bits}"
+def tm : Tm → String
+  | .sym n t => s!"${n}:{ty t}"
+  | .lit w => toString w.toInt
+  | .bin o a b => s!"({((repr o).pretty.splitOn ".").getLastD ""} {tm a} {tm b})"
+  | .cc c k a b => s!"[{((repr c).pretty.splitOn ".").getLastD ""} {((repr k).pretty.splitOn ".").getLastD ""} {tm a} {tm b}]"
+  | .ext t a => s!"{ty t}<{tm a}>"
+def slots (f : List (Int × Tm)) : String := " ".intercalate (f.map fun (o, v) => s!"{o}={tm v}")
+
+def event (C : Ctx) (σ : Sym) : String :=
+  match runEv C.code far σ with
+  | some (.br c y n) => s!"br {tm c} yes {y.pc} no {n.pc}"
+  | some (.trap _) => "trap"
+  | some (.ret σ) => s!"ret {(σ.reg 0).map tm} sp {(σ.reg 4).map tm} bp {(σ.reg 5).map tm} r14 {(σ.reg 14).map tm} {(σ.slot 0).map tm}"
+  | some (.call t _ _) => s!"call {t}"
+  | some (.callr t _ _) => s!"call of {tm t}"
+  | some (.load w _ _ a σ) => s!"load {w} {tm a} before {σ.pc}"
+  | some (.store w a v σ) => s!"store {w} {tm a} {tm v} before {σ.pc}"
+  | some (.fsload d _ _ σ) => s!"load of r{d} from the words of the thread before {σ.pc}"
+  | some (.piece k _ σ) => s!"piece {k} after {σ.pc}"
+  | some (.sys nx σ) => s!"system call {(σ.reg 0).map tm} of {(σ.reg 7).map tm} {(σ.reg 6).map tm} {(σ.reg 2).map tm} {(σ.reg 10).map tm} before {nx}"
+  | some (.go _) => "go"
+  | none => let last := (trace C.code far σ).getLast?; s!"none at {(last.map Sym.pc).getD 0}"
+
+/-- For work on it: the innermost expression at which `walk` refuses, and where the machine goes from there. -/
+partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List Tm) (σ : Sym) : String :=
+  let regs := " ".intercalate (σ.regs.zipIdx.filterMap fun (r, i) => r.map fun r => s!"r{i}={tm r}")
+  let here := fun (_ : Unit) => s!"{(((repr e).pretty 200).replace "Ki.Code." "").replace "{ top := 63, signed := false }" "u64" |>.take 300}\n  env {env.map tm}\n  regs {regs}\n  frame {slots σ.frame}\n  facts {repr σ.facts}\n  pc {σ.pc} event {event C σ}"
+  match e with
+  | .bind x b => match walk C H none x env σ with
+    | some (some (vs, σ)) => probe C H L b (env ++ vs) σ
+    | _ => probe C H none x env σ
+  | .ite a x y => match atomT env a, runEv C.code far σ with
+    | some a, some (.br c yes no) =>
+      let zero := fun (σ : Sym) => σ.known a 0
+      let one := fun (σ : Sym) => if canonT σ.facts truth a then σ.known a 1 else σ
+      let ways := if c = truthy σ.facts a then some (one yes, zero no) else if c = falsy σ.facts a then some (one no, zero yes) else none
+      match ways with
+      | none => here ()
+      | some (s, t) => match walk C H L x env s, walk C H L y env t with
+        | none, _ => probe C H L x env s
+        | _, none => probe C H L y env t
+        | some (some (va, a)), some (some (vb, b)) => s!"the ways do not meet: {a.pc} {va.map tm} {b.pc} {vb.map tm} in {here ()}"
+        | _, _ => here ()
+    | _, _ => here ()
+  | .loop ts inits body => match inits.mapM (atomT env), runTo C.code (fun p => C.head p && (p != σ.pc || C.again p)) far σ with
+    | some vs, some σ =>
+        let ws := match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []
+        let sp := ((σ.reg 4).bind Tm.off).getD 0
+        let slots := slotsOf σ ws (-1000000000) vs
+        let names := fresh ts σ.n
+        let h := { headOf σ ws (C.changes σ.pc) slots names vs with frame := (headOf σ ws (C.changes σ.pc) slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
+        if ({ σ := h, n := σ.n, ts } : Loop).suits σ vs then probe C H (some { σ := h, n := σ.n, ts }) body (env ++ names) h else s!"head {repr slots} {repr ws} {here ()}"
+    | _, _ => here ()
+  | .try body hand =>
+    match (runTo C.code (fun p => (C.catch' p).isSome && p != σ.pc) far σ).bind fun σ => (C.catch' σ.pc).map (σ, ·) with
+    | none => s!"where does the try begin? {here ()}"
+    | some (σ, q, ws) =>
+      let b := ((σ.reg 5).bind Tm.off).getD 0
+      let sp := ((σ.reg 4).bind Tm.off).getD 0
+      let ns := fresh [tu64, tu64] σ.n
+      let l : Loop := { σ := { pc := q, regs := (List.replicate 16 none).set 3 ns[0]? |>.set 5 (σ.reg 5) |>.set 14 ns[1]?, fl := none
+                               frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o
+                               low := σ.low, n := σ.n + 2, facts := σ.facts }, n := σ.n, ts := [tu64, tu64] }
+      if (walk C (.catch l) none body env σ).isNone then s!"in the try, handler {q}: {probe C (.catch l) none body env σ}"
+      else s!"in the handler {probe C H L hand (env ++ ns) l.σ}"
+  | .recur args => match L with
+    | some L => s!"recur; head {slots L.σ.frame}\n {here ()} \n at the head {repr ((runTo C.code (· == L.σ.pc) far σ).map fun σ => slots σ.frame)}"
+    | none => "recur?"
+  | _ => here ()
+
+def main (args : List String) : IO UInt32 := do
+  let file :: text :: list :: rest := args | IO.eprintln "ki-check code FILE TEXT LIST"; return 2
+  let bytes ← IO.FS.readBinFile text
+  let cl := claims (← IO.FS.readFile list)
+  let elf ← IO.FS.readBinFile file
+  let (syms, base) := symbols elf
+  let code := decode elf base
+  let ends := (syms.toList.map (·.2)).mergeSort
+  let forms := parse bytes
+  let mut tab : Tab := { claims := cl, file := elf, base }
+  let mut defs : List Def := []
+  let mut why : List (String × String) := []
+  let mut total := 0
+  for x in forms do
+    let d := if x.head = "publish" then x.kids.getD 1 default else x
+    if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
+    if d.head = "defn" then
+      if d.expands || !syms.contains (d.kids.getD 1 default).word then continue
+      match define tab.types x with
+      | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
+      | .error e => total := total + 1; why := ((d.kids.getD 1 default).word, e) :: why
+  defs := defs.reverse
+  -- the copies that are in the file; those that cannot be read or are not confirmed go, and with them those that call them
+  let symName := fun (f : Def) (c : Nat) => if c = 1 then f.name ++ ".chk" else f.name
+  let mut todo : List (Def × Nat) := defs.flatMap fun f => (if f.pre then [(f, 0), (f, 1)] else [(f, 0)]).filter fun (f, c) => syms.contains (symName f c)
+  total := total + todo.length
+  let mut good : List (Def × Nat) := []
+  let mut again := true
+  let mut result := false
+  let mut hints : Std.HashMap Nat (List Int × List Nat × Bool) := {}
+  let mut caught : Std.HashMap Nat (Nat × List Int) := {}
+  let mut consts : Std.HashSet Nat := {}
+  for (f, c) in todo do
+    let a := syms.getD (symName f c) 0
+    let z := (ends.find? (a < ·)).getD (base + elf.size)
+    for (h, w) in loops code a z do hints := hints.insert h w
+    let ins := (sweep code a z).1
+    for (q, w) in tries ins do caught := caught.insert q w
+    for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
+    tab := { tab with strs := tab.strs.insert (f.name, c) (sweep code a z).2 }
+  -- the values of functions: their entries; those with `:pre` have a jump 9 bytes before
+  let mut entry0 : Std.HashMap Nat String := {}
+  for (f, c) in todo do if c = 0 then entry0 := entry0.insert (syms.getD f.name 0) f.name
+  for v in consts.toList do
+    if let some (.jmp t, _) := code (v - 9) then if let some f := entry0.get? t then tab := { tab with vals := tab.vals.insert f v }
+  for (f, _) in todo do if !f.pre then tab := { tab with vals := tab.vals.insert f.name (syms.getD f.name 0) }
+  while again do
+    again := false
+    good := todo
+    tab := { tab with at' := Std.HashMap.ofList (todo.zipIdx.map fun ((f, c), i) => ((f.name, c), i)) }
+    let read := todo.map fun (f, c) => (f, c, tab.fn f c)
+    let mut bad : List String := []
+    for (f, c, r) in read do
+      if let .error e := r then why := (symName f c, e) :: why; bad := symName f c :: bad
+    if !bad.isEmpty then
+      todo := todo.filter fun (f, c) => !bad.contains (symName f c)
+      again := true
+      continue
+    let vals := tab.vals
+    let prog := read.filterMap fun (f, c, r) => r.toOption.map fun d => { d with at' := if c = 1 then [] else (vals.get? f.name).toList.map fun a => if f.pre then a - 9 else a }
+    let entries := (todo.map fun (f, c) => syms.getD (symName f c) 0).toArray
+    let hints' := hints
+    let caught' := caught
+    let C : Ctx := { code, prog, entry := fun i => entries.getD i 0, head := hints'.contains, writes := fun h => (hints'.getD h ([], [], false)).1, changes := fun h => (hints'.getD h ([], [], false)).2.1, again := fun h => (hints'.getD h ([], [], false)).2.2, catch' := caught'.get? }
+    -- all of them at once; only if that fails, each by itself
+    result := (checkAll C).val
+    if result then break
+    let oks := (todo.zip prog).zipIdx.map fun (((f, c), d), i) => (symName f c, Task.spawn fun _ => checkFun C i d)
+    bad := oks.filterMap fun (n, t) => if t.get then none else some n
+    if !bad.isEmpty then
+      for n in bad do why := (n, "NOT CONFIRMED") :: why
+      if rest.contains "show" then
+        for (((f, c), d), i) in (todo.zip prog).zipIdx do if bad.contains (symName f c) then IO.println s!"{symName f c} {i} {entries.getD i 0}: {probe C (.fn d.raises) none d.body (fresh d.params 4) (entrySym (C.entry i) d.heap d.params)}"
+      todo := todo.filter fun (f, c) => !bad.contains (symName f c)
+      again := true
+      continue
+  if !rest.contains "sums" then for (n, e) in why.reverse do IO.println s!"{n}: {e}"
+  let no := (why.filter (·.2 = "NOT CONFIRMED")).length
+  IO.println s!"machine code confirmed: {if result then good.length else 0} functions of {total}; refused {no}"
+  return if no != 0 then 1 else if result && good.length = total then 0 else 2
+
+end Ki.Code.Tool

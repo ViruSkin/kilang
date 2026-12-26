@@ -258,7 +258,7 @@ compiled before (`with LIB`) may be defined anew.
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
-- `kic` builds a struct by value from at most 8 fields, a function has at most 1024 parameters (8 if it is used as a value) and 4094 variables in scope at a time, and a `loop` at most 16 variables (else `E-LIMIT`, which says what to do).
+- In `kic` a struct has at most 1024 fields and 65520 bytes by value, a function at most 1024 parameters and 4094 variables in scope at a time, and a `loop` at most 1024 variables (else `E-LIMIT`, which says what to do).
 - A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
@@ -877,7 +877,7 @@ inference, the agent. The code generator is trusted (see section 11).
   a struct field; a part of it (`at`) or a tree built anew is not checked, nor is an argument that did not get into
   the expansion: there is no check before the macro runs; `(syn ident)` — the argument must be a name, `(syn type)` and `(syn pat)` — any
   tree, `(syn list K)` — the remaining arguments. Field order: `:doc` (optional), `:in`, `:out`, `:body`;
-  at most 12 parameters. Evaluation limits: calls of macros and functions are nested no
+  at most 64 parameters. Evaluation limits: calls of macros and functions are nested no
   deeper than 200, at most 1000000 calls and loop iterations per expansion (`E-MACRO-EVAL`); numbers are less than
   2^40, otherwise (and on division by 0, and on subtraction below 0) — `E-MACRO-EVAL`, although in a program a `u64` would overflow
   only at 2^64; at most 64 expansion passes
@@ -894,7 +894,7 @@ inference, the agent. The code generator is trusted (see section 11).
   catches it earlier);
   evaluation too long; a function that the macro calls uses something that cannot be evaluated at expansion;
   a number out of range), `E-MACRO-FAIL` (`fail`; the message is its string). `kic` expands in the text before
-  compilation: the call is copied into a separate area, where the value trees are also built (1 MiB per expansion, more is
+  compilation: the call is copied into a separate area, where the value trees are also built (64 MiB per expansion, more is
   `E-LIMIT`; the Rust implementation has no such limit); a macro, like a function, must be defined before
   the call, otherwise `E-NAME-UNBOUND`, as in the Rust implementation (a call in a template is data: it is expanded where
   the expansion stands, so a template can call a macro defined after the one that holds the template); a function that a macro calls is evaluated by `kic` from
@@ -1325,7 +1325,7 @@ scheduler of the OS, not by the language.
    reset, for itself too (`hw-pmp`: its code, what it must never write); and give user code to the other harts
    (`hw-start`, `hw-hart`), which wait for it in the start-up.
 2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
-   its fixed tables (hence its limits: 1024 functions, 64 function types, 2 MiB of text). A program that grows
+   its fixed tables (hence its limits: 65536 functions, 9900 function types, 64 MiB of text). A program that grows
    for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
    calls, taken from the store by hash (section 2: callers depend only on the signature). The store and the tree edits
    are in Ki already (`kis`); `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a

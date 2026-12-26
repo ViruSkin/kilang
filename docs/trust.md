@@ -50,8 +50,8 @@ uses its own signature for each, whatever the program declares.
 
 - **`kic` itself.** Its checks of types, effects, linearity and regions; its prover, which decides which checks
   to leave out; its code for AArch64, RISC-V and x86-64; the code of its external functions. None of it is proved.
-  A wrong step of the prover leaves out a check that was needed; for this part there is `ki-check`
-  (below), which is proved. A program that it confirms does not rest on the prover for its checks.
+  Two parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
+  step leaves out a check that was needed), and, on x86-64, the machine code (a wrong instruction).
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
   same byte for byte, which shows that the seed compiles `kic` as `kic` does, not that the seed is honest.
 - **The machine and Linux.** The processor runs the instructions as its manual says, and Linux behaves as it
@@ -77,18 +77,56 @@ So its search and its rules need no trust, and neither does the prover of `kic`:
 
 It takes no fact from `kic`. A check that the list does not name counts as left out; a function that it cannot read, or that is called
 and not in the list, is a refusal. What it cannot show it reports; that is no proof of a mistake, but it is worth a look.
-It confirms every check left out in `kic` itself (10235), in `kis`, and in all the test programs but one (`proof/tests/unconfirmed.txt`: it does not use that arrays of
-different types are different arrays).
+It confirms every check left out in `kic` itself (11550), in `kis`, and in all the test programs but five (`proof/tests/unconfirmed.txt`: in one it does not use that arrays of
+different types are different arrays; four are at the limits of size, with 1000 variables or 250 loops in each other, and it takes too long).
 
 What a program confirmed by `ki-check` still takes on trust:
 
 - Lean; `Core.lean` (328 lines), that it says what Ki means; `Read.lean` (about 1400), that it turns the text into the core rightly;
 - that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique;
-- that `kic` writes the code for what the text says, and keeps the checks it says it keeps. The bounds of `slice`,
+- that `kic` writes the code for what the text says, and keeps the checks it says it keeps, unless `ki-check code` (below) confirms it too. The bounds of `slice`,
   `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
   `:pre`, are always checked, and are not in the list;
 - each `admit`;
 - that a function without `div` ends (`:dec`): `ki-check` does not look at it.
+
+## The machine code, compared with the source
+
+`ki-check code` reads the program that `kic` wrote for x86-64 and shows, function by function, that its machine code does what the
+source says:
+
+~~~sh
+kic x86_64 prog.ki prog names                   # the program, with the names of its functions after it
+kic x86_64 prog.ki prog.txt why 2> prog.why     # the text, and the list of the checks
+ki-check code prog prog.txt prog.why            # exit 0: every function; 1: one is refused; 2: none refused, but some it cannot read
+~~~
+
+No test is run. The program is not changed: the file without `names` holds the same bytes, but for the header. `sh examples/build.sh`
+does this for `kic` and `kis` each time it builds them: all 922 functions of `kic` and all 226 of `kis` are confirmed, in about 15
+seconds. So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
+
+What the instructions do is written down in `proof/Ki/Code/X86.lean`, what the source means, with its words of 64 bits, its memory and
+its calls of the system, in `proof/Ki/Code/Low.lean`. The theorem `Ki.Code.code_right` says: if the checker takes a program, then each of its
+functions, called at its entry with its arguments, comes to the end that the source says, with the same result, the same memory and the
+same calls of the system in the same order; or it stops for want of memory. It rests on the axioms of Lean alone. How the checker finds this
+out, and the hints it takes, need no trust.
+
+What it covers: whole numbers, `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
+files. What it cannot read it names, and leaves out of the count: functions with type parameters, numbers with a point, `par`, `slice`, `split`,
+`grow!`, `box`, `map-file`, sockets, a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
+left out too.
+
+What a confirmed function still takes on trust:
+
+- Lean, and that `X86.lean` (458 lines) says what the processor does, `Low.lean` (193) what the source means;
+- `Read.lean` (853 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- the system: that a call does what Linux documents, and that memory it gives is new and full of zeros;
+- four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
+- the start of the program (it sets up the stack, the regions and the handler of traps), and the report of a stop;
+- a check that stays in the code is confirmed to be there; that a check left out was not needed is what `ki-check` without `code` shows.
+
+A refusal is no proof of an error. Two of the 472 test programs are refused with nothing wrong in them (`proof/tests/refused.txt`: a choice between
+two known numbers of type `i8`).
 
 ## Known holes
 

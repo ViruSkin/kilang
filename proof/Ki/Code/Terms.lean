@@ -1,0 +1,476 @@
+import Ki.Code.Words
+/-! The terms of `Sym` and what makes them. -/
+namespace Ki.Code
+open Ki
+
+/-- The names of the term are below n and hold numbers of their types. -/
+def Tm.ok (ρ : Names) (n : Nat) : Tm → Prop
+  | .sym i t => i < n ∧ t.good ∧ t.canon (ρ i) = ρ i
+  | .lit _ => True
+  | .bin _ a b | .cc _ _ a b => a.ok ρ n ∧ b.ok ρ n
+  | .ext t a => t.good ∧ a.ok ρ n
+
+/-- The term t stands for the word w. -/
+def Is (ρ : Names) (n : Nat) (t : Tm) (w : W) : Prop := t.ok ρ n ∧ t.eval ρ = w
+
+def Fact.ok (ρ : Names) (n : Nat) : Fact → Prop
+  | .canon a t => t.good ∧ a.ok ρ n ∧ t.canon (a.eval ρ) = a.eval ρ
+  | .nz a => a.ok ρ n ∧ a.eval ρ ≠ 0
+  | .divs a b => a.ok ρ n ∧ b.ok ρ n ∧ b.eval ρ ≠ 0 ∧ ¬ (b.eval ρ = -1 ∧ a.eval ρ = BitVec.intMin 64)
+
+def FactsOk (ρ : Names) (n : Nat) (F : List Fact) : Prop := ∀ f ∈ F, f.ok ρ n
+
+variable {ρ : Names} {n : Nat} {F : List Fact}
+
+/-- ρ and σ give the same to the names below n. -/
+def Agree (n : Nat) (ρ σ : Names) : Prop := ∀ i < n, ρ i = σ i
+
+theorem Agree.eval {σ : Names} {m : Nat} (h : Agree n ρ σ) (hm : n ≤ m) : ∀ {t : Tm}, t.ok ρ n → t.ok σ m ∧ t.eval σ = t.eval ρ
+  | .sym i t, ⟨h1, h2, h3⟩ => ⟨⟨by omega, h2, by rw [← h i h1]; exact h3⟩, (h i h1).symm⟩
+  | .lit _, _ => ⟨trivial, rfl⟩
+  | .bin o a b, ⟨h1, h2⟩ => by
+    have ⟨a1, a2⟩ := Agree.eval h hm h1; have ⟨b1, b2⟩ := Agree.eval h hm h2
+    exact ⟨⟨a1, b1⟩, by simp [Tm.eval, a2, b2]⟩
+  | .cc c k a b, ⟨h1, h2⟩ => by
+    have ⟨a1, a2⟩ := Agree.eval h hm h1; have ⟨b1, b2⟩ := Agree.eval h hm h2
+    exact ⟨⟨a1, b1⟩, by simp [Tm.eval, a2, b2]⟩
+  | .ext t a, ⟨h1, h2⟩ => by
+    have ⟨a1, a2⟩ := Agree.eval h hm h2
+    exact ⟨⟨h1, a1⟩, by simp [Tm.eval, a2]⟩
+
+theorem Agree.is {σ : Names} {m : Nat} (h : Agree n ρ σ) (hm : n ≤ m) {t : Tm} {w : W} (ht : Is ρ n t w) : Is σ m t w := by
+  have := h.eval hm ht.1; exact ⟨this.1, this.2.trans ht.2⟩
+
+theorem Agree.facts {σ : Names} {m : Nat} (h : Agree n ρ σ) (hm : n ≤ m) (hF : FactsOk ρ n F) : FactsOk σ m F := by
+  intro f hf
+  have := hF f hf
+  cases f with
+  | canon a t => have ⟨g, a1, a2⟩ := this; have ⟨b1, b2⟩ := h.eval hm a1; exact ⟨g, b1, by rw [b2]; exact a2⟩
+  | nz a => have ⟨a1, a2⟩ := this; have ⟨b1, b2⟩ := h.eval hm a1; exact ⟨b1, by rw [b2]; exact a2⟩
+  | divs a b =>
+    have ⟨a1, a2, a3⟩ := this; have ⟨b1, b2⟩ := h.eval hm a1; have ⟨c1, c2⟩ := h.eval hm a2
+    exact ⟨b1, c1, by rw [b2, c2]; exact a3⟩
+
+theorem Agree.refl (n : Nat) (ρ : Names) : Agree n ρ ρ := fun _ _ => rfl
+theorem Agree.trans {σ τ : Names} {m : Nat} (h : Agree n ρ σ) (g : Agree m σ τ) (hm : n ≤ m) : Agree n ρ τ :=
+  fun i hi => (h i hi).trans (g i (by omega))
+theorem Agree.symm {σ : Names} (h : Agree n ρ σ) : Agree n σ ρ := fun i hi => (h i hi).symm
+theorem Agree.le {σ : Names} {m : Nat} (h : Agree n ρ σ) (hm : m ≤ n) : Agree m ρ σ := fun i hi => h i (by omega)
+
+/-! ### Numbers of a type -/
+
+theorem range_canon {a : IntTy} (ha : a.good) {w : W} (h : a.canon w = w) {b : IntTy} (hb : b.good)
+    (h1 : b.lo ≤ a.lo) (h2 : a.hi ≤ b.hi) : b.canon w = w := by
+  obtain ⟨n, l, u, rfl⟩ := (canon_iff (good_top ha)).1 h
+  exact canon_ofInt b (good_top hb) n ⟨by omega, by omega⟩
+
+theorem into_sound {a b : IntTy} (ha : a.good) (hb : b.good) (h : a.into b = true) {w : W} (hw : a.canon w = w) : b.canon w = w := by
+  obtain ⟨x, s⟩ := a
+  obtain ⟨y, u⟩ := b
+  simp only [IntTy.into, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq] at h
+  rcases h with (h | h) | ⟨⟨h1, h2⟩, h3⟩
+  · exact canon_top h w
+  · rw [← h]; exact hw
+  · refine range_canon ha hw hb ?_ ?_ <;>
+    · rcases ha with h | h | h | h | h <;> simp only at h <;> subst h <;> (first | (simp only at h1; omega) | skip) <;>
+        rcases hb with h | h | h | h | h <;> simp only at h <;> subst h <;> (first | (simp only at h2; omega) | skip) <;>
+        cases s <;> cases u <;> simp_all [IntTy.lo, IntTy.hi, IntTy.bits]
+
+theorem fits_sound {a b : IntTy} (ha : a.good) (hb : b.good) (h : a.fits b = true) (n : Int) (hn : a.lo ≤ n ∧ n ≤ a.hi) : b.lo ≤ n ∧ n ≤ b.hi := by
+  obtain ⟨x, s⟩ := a
+  obtain ⟨y, u⟩ := b
+  rcases ha with g | g | g | g | g <;> simp only at g <;> subst g <;>
+    rcases hb with g | g | g | g | g <;> simp only at g <;> subst g <;>
+    cases s <;> cases u <;> simp_all [IntTy.lo, IntTy.hi, IntTy.bits, IntTy.fits] <;> omega
+
+theorem canon_01 {t : IntTy} (ht : t.good) (h : t.top = 63 ∨ 1 ≤ t.top ∨ t.signed = false) (b : Bool) : t.canon (if b then 1 else 0) = if b then 1 else 0 := by
+  obtain ⟨x, s⟩ := t
+  rcases ht with g | g | g | g | g <;> simp only at g <;> subst g <;> cases s <;> cases b <;> simp at h ⊢ <;> decide
+
+/-- Bit by bit: an operation of truths that gives 0 for 0 and 0. -/
+theorem canon_bitwise {t : IntTy} (ht : t.good) (f : Bool → Bool → Bool) (hf : f false false = false) {a b c : W}
+    (hc : ∀ i, i < 64 → c.getLsbD i = f (a.getLsbD i) (b.getLsbD i)) (ha : t.canon a = a) (hb : t.canon b = b) : t.canon c = c := by
+  have hbits : t.bits ≤ 64 := by have := good_top ht; simp [IntTy.bits]; omega
+  cases hs : t.signed with
+  | true =>
+    rw [canon_s_iff ht hs] at *
+    intro i h1 h2
+    have := good_top ht
+    rw [hc i h2, hc t.top (by omega), ha i h1 h2, hb i h1 h2]
+  | false =>
+    rw [canon_u_iff ht hs] at *
+    apply Nat.lt_pow_two_of_testBit
+    intro i hi
+    have e : ∀ x : W, x.toNat.testBit i = x.getLsbD i := fun x => rfl
+    rw [e]
+    by_cases h2 : i < 64
+    · rw [hc i h2, ← e a, ← e b, Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by decide) hi)),
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hb (Nat.pow_le_pow_right (by decide) hi)), hf]
+    · exact BitVec.getLsbD_of_ge _ _ (by omega)
+
+theorem canon_le {t : IntTy} (ht : t.good) (hs : t.signed = false) {a c : W} (ha : t.canon a = a) (h : c.toNat ≤ a.toNat) : t.canon c = c := by
+  rw [canon_u_iff ht hs] at *; omega
+
+theorem canon_sar {t : IntTy} (ht : t.good) {a : W} (ha : t.canon a = a) (n : Nat) : t.canon (a.sshiftRight n) = a.sshiftRight n := by
+  have hr := good_top ht
+  by_cases h63 : t.top = 63
+  · exact canon_top h63 _
+  have ⟨v, l, u, e⟩ := (canon_iff hr).1 ha
+  have hl := lo_ge t hr
+  have hlo := lo_le t
+  have hhi := hi_ge t
+  have hu : t.hi < 2 ^ 63 := by
+    obtain ⟨x, s⟩ := t
+    rcases ht with g | g | g | g | g <;> simp only at g <;> subst g <;> cases s <;> simp_all [IntTy.hi, IntTy.bits]
+  have hv : a.toInt = v := by rw [e, word_toInt, Int.bmod_eq_of_le (by omega) (by omega)]
+  have hp : (0 : Int) < 2 ^ n := Int.pow_pos (by decide)
+  have h1 : v / 2 ^ n ≤ t.hi := by
+    rcases Int.lt_or_le v 0 with h | h
+    · have := Int.ediv_neg_of_neg_of_pos h hp; omega
+    · have := Int.ediv_le_self (2 ^ n) h; omega
+  have h2 : t.lo ≤ v / 2 ^ n := by
+    rw [Int.le_ediv_iff_mul_le hp]
+    have : t.lo * 2 ^ n ≤ t.lo * 1 := Int.mul_le_mul_of_nonpos_left hlo (by omega)
+    omega
+  rw [canon_iff hr]
+  refine ⟨v / 2 ^ n, h2, h1, ?_⟩
+  apply BitVec.eq_of_toInt_eq
+  have e2 : ((2 ^ n : Nat) : Int) = 2 ^ n := by simp
+  rw [BitVec.toInt_sshiftRight, hv, word_toInt, Int.shiftRight_eq_div_pow, e2, Int.bmod_eq_of_le (by omega) (by omega)]
+
+theorem canonT_sound (hF : FactsOk ρ n F) {t : IntTy} (ht : t.good) : ∀ {a : Tm}, a.ok ρ n → canonT F t a = true → t.canon (a.eval ρ) = a.eval ρ := by
+  have fact : ∀ a : Tm, F.contains (.canon a t) = true → t.canon (a.eval ρ) = a.eval ρ := fun a h =>
+    (hF _ (List.contains_iff_mem.1 h)).2.2
+  intro a
+  induction a with
+  | sym i u =>
+    intro ho h
+    simp only [canonT, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (h | h) | h
+    · exact into_sound ho.2.1 ht h ho.2.2
+    · exact canon_top h _
+    · exact fact _ h
+  | lit w => intro _ h; exact eq_of_beq h
+  | cc c k a b _ _ =>
+    intro ho h
+    simp only [canonT, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h
+    rcases h with (h | ⟨_, h⟩) | h
+    · exact canon_top h _
+    · exact canon_01 ht (by rcases h with h | h <;> simp [h]) _
+    · exact fact _ h
+  | ext u a _ =>
+    intro ho h
+    simp only [canonT, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (h | h) | h
+    · exact canon_top h _
+    · exact into_sound ho.1 ht h (canon_canon u (good_top ho.1) _)
+    · exact fact _ h
+  | bin o a b iha ihb =>
+    intro ho h
+    simp only [canonT, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with (h | h) | h
+    · exact canon_top h _
+    · exact fact _ h
+    · cases o <;> simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.false_eq_true] at h
+      · exact canon_bitwise ht (· && ·) rfl (fun i _ => by simp [Tm.eval, Bin.run]) (iha ho.1 h.1) (ihb ho.2 h.2)
+      · exact canon_bitwise ht (· || ·) rfl (fun i _ => by simp [Tm.eval, Bin.run]) (iha ho.1 h.1) (ihb ho.2 h.2)
+      · exact canon_bitwise ht (· ^^ ·) rfl (fun i _ => by simp [Tm.eval, Bin.run]) (iha ho.1 h.1) (ihb ho.2 h.2)
+      · refine canon_le ht h.1 (iha ho.1 h.2) ?_
+        simp only [Tm.eval, Bin.run, BitVec.toNat_udiv]; exact Nat.div_le_self _ _
+      · refine canon_le ht h.1 (iha ho.1 h.2) ?_
+        simp only [Tm.eval, Bin.run, Sh.run, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; exact Nat.div_le_self _ _
+      · exact canon_sar ht (iha ho.1 h) _
+
+/-! ### Making terms -/
+
+theorem Is.canon (hF : FactsOk ρ n F) {t : IntTy} (ht : t.good) {a : Tm} {w : W} (ha : Is ρ n a w) (h : canonT F t a = true) : t.canon w = w := by
+  rw [← ha.2]; exact canonT_sound hF ht ha.1 h
+
+theorem Is.lit (w : W) : Is ρ n (.lit w) w := ⟨trivial, rfl⟩
+theorem Is.bin (o : Bin) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (.bin o a b) (o.run x y) :=
+  ⟨⟨ha.1, hb.1⟩, by simp [Tm.eval, ha.2, hb.2]⟩
+theorem Is.ext {t : IntTy} (ht : t.good) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (.ext t a) (t.canon x) := ⟨⟨ht, ha.1⟩, by simp [Tm.eval, ha.2]⟩
+theorem Is.to {a : Tm} {x y : W} (ha : Is ρ n a x) (h : x = y) : Is ρ n a y := h ▸ ha
+
+/-- Of a term made of two parts. -/
+theorem Is.parts {o : Bin} {a b : Tm} {w : W} (h : Is ρ n (.bin o a b) w) : Is ρ n a (a.eval ρ) ∧ Is ρ n b (b.eval ρ) ∧ w = o.run (a.eval ρ) (b.eval ρ) :=
+  ⟨⟨h.1.1, rfl⟩, ⟨h.1.2, rfl⟩, h.2.symm⟩
+
+theorem canon_of_canon {t u : IntTy} (ht : t.good) (hu : u.good) (h : t.top ≤ u.top) (w : W) : t.canon (u.canon w) = t.canon w := by
+  show BitVec.ofInt 64 (t.val (BitVec.ofInt 64 (u.val w))) = BitVec.ofInt 64 (t.val w)
+  rw [val_ofInt t (good_top ht)]
+  apply congrArg
+  apply wrap_congr
+  have := wrap_mod u w.toNat
+  have d : ((2 : Int) ^ t.bits) ∣ 2 ^ u.bits := by
+    refine ⟨2 ^ (u.bits - t.bits), ?_⟩
+    rw [← Int.pow_add]; congr 1; simp only [IntTy.bits]; omega
+  calc u.val w % 2 ^ t.bits = u.val w % 2 ^ u.bits % 2 ^ t.bits := (Int.emod_emod_of_dvd _ d).symm
+    _ = w.toNat % 2 ^ u.bits % 2 ^ t.bits := by rw [show u.val w % 2 ^ u.bits = _ from this]
+    _ = _ := Int.emod_emod_of_dvd _ d
+
+theorem canon_ins8 (a b : W) : tu8.canon ((a &&& ~~~255#64) ||| b) = tu8.canon b := by
+  rw [canon_unsigned (t := tu8) (by simp [IntTy.good, tu8]) rfl, canon_unsigned (t := tu8) (by simp [IntTy.good, tu8]) rfl]
+  show ((a &&& ~~~255#64) ||| b) &&& 255#64 = b &&& 255#64
+  rw [BitVec.and_comm, BitVec.and_or_distrib_left, ← BitVec.and_assoc, BitVec.and_comm (255#64) a, BitVec.and_assoc]
+  simp [BitVec.and_comm]
+
+theorem mkExt_is (hF : FactsOk ρ n F) {t : IntTy} (ht : t.good) {a : Tm} {w : W} (ha : Is ρ n a w) : Is ρ n (mkExt F t a) (t.canon w) := by
+  unfold mkExt
+  split
+  · rename_i h; rw [ha.canon hF ht h]; exact ha
+  · split
+    · rw [← ha.2]; exact Is.lit _
+    · rename_i u x _
+      have hx : Is ρ n x (x.eval ρ) := ⟨ha.1.2, rfl⟩
+      split
+      · rename_i h
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+        exact (hx.ext ht).to (by rw [← ha.2]; exact (canon_of_canon ht ha.1.1 h.2 _).symm)
+      · exact ha.ext ht
+    · rename_i y x _
+      have ⟨_, hx, e⟩ := ha.parts
+      split
+      · rename_i h; subst h
+        have e2 : tu8.canon w = tu8.canon (x.eval ρ) := by rw [e]; exact canon_ins8 _ _
+        split
+        · rename_i h; rw [e2, hx.canon hF ht h]; exact hx
+        · rw [e2]; exact hx.ext ht
+      · exact ha.ext ht
+    · exact ha.ext ht
+
+theorem swap_is {o : Bin} (hc : ∀ x y : W, o.run x y = o.run y x) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) :
+    Is ρ n (if swapped a b then .bin o b a else .bin o a b) (o.run x y) := by
+  split
+  · rw [hc]; exact hb.bin o ha
+  · exact ha.bin o hb
+
+theorem mkAdd_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkAdd a b) (x + y) := by
+  unfold mkAdd
+  split
+  · rw [← ha.2, ← hb.2]; exact Is.lit _
+  · rename_i z c d
+    have ⟨hz, _, e⟩ := ha.parts
+    have hd : y = d := hb.2.symm
+    subst hd e
+    show Is ρ n _ (z.eval ρ + c + y)
+    rw [BitVec.add_assoc]
+    split
+    · rename_i h; rw [h]; simpa using hz
+    · exact hz.bin .add (.lit _)
+  · rename_i d _ _
+    have hd : y = d := hb.2.symm
+    subst hd
+    split
+    · rename_i h; subst h; simpa using ha
+    · exact ha.bin .add hb
+  · rename_i d z c
+    have ⟨hz, _, e⟩ := hb.parts
+    have hd : x = d := ha.2.symm
+    subst hd e
+    show Is ρ n _ (x + (z.eval ρ + c))
+    rw [← BitVec.add_assoc, BitVec.add_comm x, BitVec.add_assoc, BitVec.add_comm x c]
+    split
+    · rename_i h; rw [h]; simpa using hz
+    · exact hz.bin .add (.lit _)
+  · rename_i d _ _
+    have hd : x = d := ha.2.symm
+    subst hd
+    rw [BitVec.add_comm]
+    split
+    · rename_i h; subst h; simpa using hb
+    · exact hb.bin .add ha
+  · exact swap_is (o := .add) BitVec.add_comm ha hb
+
+theorem mkMul_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkMul a b) (x * y) := by
+  unfold mkMul
+  split
+  · rw [← ha.2, ← hb.2]; exact Is.lit _
+  · rename_i d _
+    have hd : y = d := hb.2.symm
+    subst hd
+    split
+    · rename_i h; subst h; simpa using ha
+    · exact ha.bin .mul hb
+  · rename_i d _
+    have hd : x = d := ha.2.symm
+    subst hd
+    rw [BitVec.mul_comm]
+    split
+    · rename_i h; subst h; simpa using hb
+    · exact hb.bin .mul ha
+  · exact swap_is (o := .mul) BitVec.mul_comm ha hb
+
+theorem mask_is (hF : FactsOk ρ n F) {a : Tm} {x : W} (ha : Is ρ n a x) (d : W) (o : Tm) (ho : Is ρ n o (x &&& d)) :
+    Is ρ n (if d = 0xff then mkExt F ⟨7, false⟩ a else if d = 0xffff then mkExt F ⟨15, false⟩ a
+      else if d = 0xffffffff then mkExt F ⟨31, false⟩ a else o) (x &&& d) := by
+  have g := fun (t : IntTy) (ht : t.good) (hs : t.signed = false) (e : d = BitVec.ofNat 64 (2 ^ t.bits - 1)) =>
+    (mkExt_is hF ht ha).to (y := x &&& d) (by rw [canon_unsigned ht hs, e])
+  split
+  · rename_i h; exact g ⟨7, false⟩ (by simp [IntTy.good]) rfl (by rw [h]; rfl)
+  · split
+    · rename_i h; exact g ⟨15, false⟩ (by simp [IntTy.good]) rfl (by rw [h]; rfl)
+    · split
+      · rename_i h; exact g ⟨31, false⟩ (by simp [IntTy.good]) rfl (by rw [h]; rfl)
+      · exact ho
+
+theorem mkAnd_is (hF : FactsOk ρ n F) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkAnd F a b) (x &&& y) := by
+  unfold mkAnd
+  split
+  · rename_i h; subst h; rw [← hb.2, ← ha.2, BitVec.and_self]; exact ⟨ha.1, rfl⟩
+  · split
+    · rw [← ha.2, ← hb.2]; exact Is.lit _
+    · rename_i d _ _
+      have hd : y = d := hb.2.symm
+      subst hd
+      exact mask_is hF ha _ _ (ha.bin .and hb)
+    · rename_i d _ _
+      have hd : x = d := ha.2.symm
+      subst hd
+      rw [BitVec.and_comm]
+      exact mask_is hF hb _ _ (hb.bin .and ha)
+    · exact swap_is (o := .and) BitVec.and_comm ha hb
+
+theorem low_spec {c : W} {s : Bool} {t : IntTy} (h : low c s = some t) : t.good ∧ t.signed = s ∧ c.toNat = 63 - t.top ∧ 7 ≤ t.top ∧ t.top ≤ 31 := by
+  unfold low at h
+  split at h
+  · rename_i e; cases h; subst e; simp [IntTy.good]
+  · split at h
+    · rename_i e; cases h; subst e; simp [IntTy.good]
+    · split at h
+      · rename_i e; cases h; subst e; simp [IntTy.good]
+      · exact absurd h (by simp)
+
+theorem shl_shr (x : W) (k : Nat) (hk : k ≤ 63) : (x <<< k) >>> k = x &&& BitVec.ofNat 64 (2 ^ (64 - k) - 1) := by
+  apply BitVec.eq_of_toNat_eq
+  have hx := x.isLt
+  have h1 : 2 ^ (64 - k) ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) (by omega)
+  have h2 := Nat.two_pow_pos (64 - k)
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := 2 ^ (64 - k) - 1) (by omega),
+    Nat.and_two_pow_sub_one_eq_mod, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
+  have e : (2 : Nat) ^ 64 = 2 ^ (64 - k) * 2 ^ k := by rw [← Nat.pow_add]; congr 1; omega
+  rw [e, Nat.mul_mod_mul_right, Nat.mul_div_cancel _ (Nat.two_pow_pos k)]
+
+theorem mkShr_is (hF : FactsOk ρ n F) {o : Bin} {s : Bool} (ho : (o = .shr ∧ s = false) ∨ (o = .sar ∧ s = true)) {a b : Tm} {x y : W}
+    (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkShr F o s a b) (o.run x y) := by
+  unfold mkShr
+  split
+  · rename_i z c d
+    split
+    · rename_i hcd; subst hcd
+      split
+      · rename_i t ht
+        have ⟨g, hs, hc, h1, h2⟩ := low_spec ht
+        have ⟨hz, _, e⟩ := ha.parts
+        have hd : y = c := hb.2.symm
+        subst hd e
+        refine (mkExt_is hF g hz).to ?_
+        have e3 : (63 - t.top) % 64 = 63 - t.top := by omega
+        rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · rw [canon_unsigned g hs]
+          simp only [Bin.run, Sh.run, Tm.eval, hc, e3]
+          rw [shl_shr _ _ (by omega)]
+          congr 4; simp only [IntTy.bits]; omega
+        · rw [canon_signed g hs]
+          simp only [Bin.run, Sh.run, Tm.eval, hc, e3]
+      · exact ha.bin o hb
+    · exact ha.bin o hb
+  · exact ⟨trivial, by rw [← ha.2, ← hb.2]; rfl⟩
+  · exact ha.bin o hb
+
+theorem shl_canon {t : IntTy} (ht : t.good) (w : W) (k : Nat) (h : 64 ≤ k + t.bits) : (t.canon w) <<< k = w <<< k := by
+  apply BitVec.eq_of_toNat_eq
+  have hb : t.bits ≤ 64 := by have := good_top ht; simp [IntTy.bits]; omega
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+  have e : (t.canon w).toNat % 2 ^ t.bits = w.toNat % 2 ^ t.bits := by
+    have h1 := wrap_mod t w.toNat
+    have h2 : ((t.canon w).toNat : Int) = t.val w % 2 ^ 64 := by
+      show ((BitVec.ofInt 64 (t.val w)).toNat : Int) = _
+      rw [BitVec.toNat_ofInt, Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]; rfl
+    have h3 : ((t.canon w).toNat : Int) % 2 ^ t.bits = (w.toNat : Int) % 2 ^ t.bits := by
+      rw [h2, Int.emod_emod_of_dvd _ (pow_dvd (good_top ht))]; exact h1
+    exact_mod_cast h3
+  have d : (2 : Nat) ^ 64 ∣ 2 ^ t.bits * 2 ^ k := by rw [← Nat.pow_add]; exact Nat.pow_dvd_pow 2 (by omega)
+  have g : ∀ a b : Nat, a % 2 ^ t.bits = b % 2 ^ t.bits → a * 2 ^ k % 2 ^ 64 = b * 2 ^ k % 2 ^ 64 := by
+    intro a b hab
+    have : a * 2 ^ k % (2 ^ t.bits * 2 ^ k) = b * 2 ^ k % (2 ^ t.bits * 2 ^ k) := by rw [Nat.mul_mod_mul_right, Nat.mul_mod_mul_right, hab]
+    rw [← Nat.mod_mod_of_dvd (a * 2 ^ k) d, this, Nat.mod_mod_of_dvd _ d]
+  exact g _ _ e
+
+theorem mkShl_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkShl a b) (Bin.run .shl x y) := by
+  unfold mkShl
+  split
+  · exact ⟨trivial, by rw [← ha.2, ← hb.2]; rfl⟩
+  · rename_i t z c
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hz : Is ρ n z (z.eval ρ) := ⟨ha.1.2, rfl⟩
+      refine (hz.bin .shl (.lit c)).to ?_
+      rw [← ha.2, ← hb.2]
+      simp only [Bin.run, Sh.run, Tm.eval, Nat.mod_eq_of_lt h.2]
+      exact (shl_canon ha.1.1 _ _ h.1).symm
+    · exact ha.bin .shl hb
+  · exact ha.bin .shl hb
+
+theorem mulhu_comm (x y : W) : Code.mulhu x y = Code.mulhu y x := by simp [Code.mulhu, Nat.mul_comm]
+theorem mulhs_comm (x y : W) : Code.mulhs x y = Code.mulhs y x := by simp [Code.mulhs, Int.mul_comm]
+
+theorem mkBin_is (hF : FactsOk ρ n F) (o : Bin) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkBin F o a b) (o.run x y) := by
+  unfold mkBin
+  split
+  · exact mkAdd_is ha hb
+  · split
+    · rename_i d
+      have hd : y = d := hb.2.symm
+      subst hd
+      exact (mkAdd_is ha (.lit _)).to (by simp [Bin.run, BitVec.sub_eq_add_neg])
+    · exact ha.bin .sub hb
+  · exact mkMul_is ha hb
+  · exact mkAnd_is hF ha hb
+  · exact mkShl_is ha hb
+  · exact mkShr_is hF (.inl ⟨rfl, rfl⟩) ha hb
+  · exact mkShr_is hF (.inr ⟨rfl, rfl⟩) ha hb
+  · exact swap_is (o := .or) BitVec.or_comm ha hb
+  · exact swap_is (o := .xor) BitVec.xor_comm ha hb
+  · exact swap_is (o := .mulhu) mulhu_comm ha hb
+  · exact swap_is (o := .mulhs) mulhs_comm ha hb
+  · exact ha.bin _ hb
+
+theorem Cc.neg_holds (c : Cc) (f : Flags) : c.neg.holds f = !c.holds f := by cases c <;> simp [Cc.neg, Cc.holds] <;> cases f.sf <;> cases f.of <;> simp
+
+def bit (b : Bool) : W := if b then 1 else 0
+
+theorem bit_ne (b : Bool) : (bit b != 0) = b := by cases b <;> rfl
+theorem bit_eq (b : Bool) : (bit b == 0) = !b := by cases b <;> rfl
+
+theorem add_flags_comm (x y : W) : Flags.add x y = Flags.add y x := by
+  simp [Flags.add, BitVec.add_comm, Nat.add_comm, Int.add_comm]
+
+theorem mkCc_is (c : Cc) (k : Fk) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkCc F c k a b) (bit (c.holds (k.flags x y))) := by
+  have cc : ∀ (c : Cc) (k : Fk) {a b : Tm} {x y : W}, Is ρ n a x → Is ρ n b y → Is ρ n (.cc c k a b) (bit (c.holds (k.flags x y))) :=
+    fun c k _ _ _ _ ha hb => ⟨⟨ha.1, hb.1⟩, by simp [Tm.eval, ha.2, hb.2, bit]⟩
+  unfold mkCc
+  split
+  · split
+    · rename_i c' k' u v
+      refine ⟨ha.1, ?_⟩
+      have := ha.2
+      simp only [Tm.eval] at this ⊢
+      rw [this, ← this]
+      show bit _ = bit (!((bit _) == 0))
+      rw [bit_eq]; simp
+    · rename_i c' k' u v
+      refine ⟨ha.1, ?_⟩
+      have := ha.2
+      simp only [Tm.eval] at this ⊢
+      rw [← this, Cc.neg_holds]
+      show bit _ = bit ((bit _) == 0)
+      rw [bit_eq]
+    · exact cc c .logic (y := 0) ha (Is.lit 0)
+  · split
+    · rw [show Fk.flags .add x y = Fk.flags .add y x from add_flags_comm x y]; exact cc _ _ hb ha
+    · exact cc _ _ ha hb
+  · exact cc _ _ ha hb
+
+end Ki.Code
