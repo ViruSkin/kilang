@@ -67,6 +67,7 @@ def regsOf : Ins → List Nat
   | .push _ => [4]
   | .mulu _ | .muls _ | .divu _ | .divs _ | .cqo => [0, 2]
   | .sys => [0, 1, 11]
+  | .movs => [1, 6, 7]
   | .absload d _ => [d.val]
   | .piece _ => List.range 16
   | .call _ | .callr _ => List.range 16
@@ -124,6 +125,7 @@ def event (C : Ctx) (σ : Sym) : String :=
   | some (.store w a v σ) => s!"store {w} {tm a} {tm v} before {σ.pc}"
   | some (.fsload d _ _ σ) => s!"load of r{d} from the words of the thread before {σ.pc}"
   | some (.piece k _ σ) => s!"piece {k} after {σ.pc}"
+  | some (.movs nx σ) => s!"move of {(σ.reg 1).map tm} bytes from {(σ.reg 6).map tm} to {(σ.reg 7).map tm} before {nx}"
   | some (.sys nx σ) => s!"system call {(σ.reg 0).map tm} of {(σ.reg 7).map tm} {(σ.reg 6).map tm} {(σ.reg 2).map tm} {(σ.reg 10).map tm} before {nx}"
   | some (.go _) => "go"
   | none => let last := (trace C.code far σ).getLast?; s!"none at {(last.map Sym.pc).getD 0}"
@@ -192,12 +194,23 @@ def main (args : List String) : IO UInt32 := do
   for x in forms do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
+  -- the functions that split an array, themselves or in what they call
+  let words := forms.filterMap fun x =>
+    let d := if x.head = "publish" then x.kids.getD 1 default else x
+    if d.head = "defn" then some ((d.kids.getD 1 default).word, Std.HashSet.ofList d.words) else none
+  let mut splits : Std.HashSet String := {}
+  if words.any (·.2.contains "split") then
+    let mut new := ["split"]
+    while !new.isEmpty do
+      let was := new
+      new := (words.filter fun (f, ws) => !splits.contains f && was.any ws.contains).map (·.1)
+      splits := splits.insertMany new
   for x in forms do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "defn" && !(genNames d).isEmpty then tab := { tab with gens := tab.gens.insert (d.kids.getD 1 default).word d }
     if d.head = "defn" then
       if d.expands || !syms.contains (d.kids.getD 1 default).word then continue
-      match define tab.types x with
+      match define tab.types x (splits := splits) with
       | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
       | .error e => total := total + 1; why := ((d.kids.getD 1 default).word, e) :: why
   -- the functions with type parameters: `T K TYPES` is their copy K, whose symbol is `f.K`
@@ -209,7 +222,7 @@ def main (args : List String) : IO UInt32 := do
         if let some d := (copies.get? k).bind tab.gens.get? then
           let f := (copies.get? k).getD ""
           let ts := (parse (" ".intercalate ((l.splitOn " ").drop 2)).toUTF8).map fun s => resolve tab.types [] (typ' s)
-          match define tab.types d ts k with
+          match define tab.types d ts k splits with
           | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
           | .error e => total := total + 1; why := (s!"{f}.{k}", e) :: why
   defs := defs.reverse
@@ -232,7 +245,8 @@ def main (args : List String) : IO UInt32 := do
     let ins := (sweep code a z).1
     for (q, w) in tries ins do caught := caught.insert q w
     for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
-    tab := { tab with strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
+    let frame := (ins.toList.takeWhile fun (_, i) => match i with | .mov 5 4 => false | _ => true).foldl (fun n (_, i) => match i with | .alui .sub 4 v => n + v.toNat | _ => n) 0
+    tab := { tab with frames := tab.frames.insert (f.name, f.copy c) frame, strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
   -- the values of functions: their entries; those with `:pre` have a jump 9 bytes before
   let mut entry0 : Std.HashMap Nat String := {}
   for (f, c) in todo do if c = 0 then entry0 := entry0.insert (syms.getD (symName f 0) 0) f.name

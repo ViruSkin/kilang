@@ -96,6 +96,7 @@ def EvOk (B : Base) (ρ : Names) (code : Nat → Option (Ins × Nat)) (s : State
   | .call t nx σ => Rep B ρ σ s m ∧ code s.pc = some (.call t, nx)
   | .callr a nx σ => ∃ x, Rep B ρ σ s m ∧ Is ρ σ.n a (s.r x) ∧ code s.pc = some (.callr x, nx)
   | .sys nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.sys, nx)
+  | .movs nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.movs, nx)
   | .piece k nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.piece k, nx)
   | .fsload d o nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.fsload d o, nx)
   | .load w sx d p σ => σ.byte = none ∧ ∃ a s0, Is ρ σ.n p a ∧ Rep B ρ σ s0 m ∧ s0.mem = s.mem ∧
@@ -559,6 +560,9 @@ theorem step_ok {code : Nat → Option (Ins × Nat)} (h : Rep B ρ σ s m) {ev :
       simp only [Option.some.injEq] at e; subst e
       exact ⟨{ h with byte := fun _ _ e => by simp at e }, _, hc'⟩
     | sys =>
+      simp only [Option.some.injEq] at e; subst e
+      exact ⟨{ h with byte := fun _ _ e => by simp at e }, rfl, hc'⟩
+    | movs =>
       simp only [Option.some.injEq] at e; subst e
       exact ⟨{ h with byte := fun _ _ e => by simp at e }, rfl, hc'⟩
     | piece k =>

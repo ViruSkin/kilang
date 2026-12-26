@@ -444,9 +444,11 @@ JW: .skip 8
     ecall
 4:
 ## x_p.s
+# mov edx, the bytes of the frame, comes first
 .intel_syntax noprefix
 .text
-P:
+P:  # edx: the bytes of the frame
+    mov [rsp-8], rdx
     mov ebx, 0x800010
     mov r9d, 64
 1:  mov ecx, 1
@@ -471,41 +473,8 @@ P:
     mov eax, 9
     syscall
     test rax, rax
-    jns 5f
-    jmp 8f
-NO: mov rdi, r12
-    mov esi, 0x41000000
-    mov eax, 11
-    syscall
-8:  test rbx, rbx
-    jz 9f
-    mov dword ptr [rbx], 0
-9:  lea rax, [rip+BK0]
-    push rax
-    push rbp
-    push r13
-    push r14
-    push r15
-    mov rax, fs:[8]
-    push rax
-    lea rdi, [r15+0x40000000]
-    cmp rdi, rax
-    jae 1f
-    mov fs:[8], rdi
-1:  mov rax, rsp
-    sub rsp, 1056
-    and rsp, -16
-    mov rdi, rsp
-    mov rsi, rbp
-    mov ecx, 128
-    rep movsq
-    mov [rdi+8], rax
-    mov dword ptr [rdi+16], 5
-    mov rbp, rsp
-    jmp E
-BK0: xor r12d, r12d
-    jmp BK
-5:  mov r12, rax
+    js 8f
+    mov r12, rax
     lea rsi, [r12+0xfffbe0]
     mov [rsi+1032], rbx
     lea rax, [r12+0x41000000]
@@ -523,25 +492,25 @@ BK0: xor r12d, r12d
     test rbx, rbx
     jz 6f
     mov [rbx+8], r12
-6:  lea rdi, [r12+0xfffbe0]
+6:  mov rcx, [rsp-8]
+    lea rdi, [r12+0xffffd0]
+    sub rdi, rcx
+    mov [r12+0xffffd8], rdi
     mov rsi, rbp
-    mov ecx, 128
+    shr ecx, 3
     rep movsq
     lea rax, [rip+E]
-    mov [rdi], rax
-    add rdi, 16
+    mov [r12+0xffffe0], rax
+    lea rdi, [r12+0xfffff0]
     mov eax, 1
     xchg [rdi], eax
     cmp eax, 2
-    jne 7f
+    jne BK
     mov esi, 1
     mov edx, 1
     mov eax, 202
     syscall
-7:
-BK: sub rsp, 16
-    mov [rsp], r12
-J1: .skip 9
+    jmp BK
 WL: lea rdi, [r12+0xfffff0]
     rdtsc
     mov r9d, eax
@@ -563,23 +532,52 @@ WL: lea rdi, [r12+0xfffff0]
     mov eax, 202
     syscall
     jmp 1b
-2:  lea rsp, [r12+0xfffbe0]
-    mov rbp, rsp
+2:  mov rbp, [r12+0xffffd8]
+    lea rsp, [rbp-16]
+    mov [rsp], r12
     mov r14, r12
     lea r13, [r12+0x800000]
     lea r15, [r12+0x1000000]
-    jmp qword ptr [rsp+1024]
+    jmp qword ptr [r12+0xffffe0]
+NO: mov rdi, r12
+    mov esi, 0x41000000
+    mov eax, 11
+    syscall
+8:  test rbx, rbx
+    jz 9f
+    mov dword ptr [rbx], 0
+9:  mov rax, fs:[8]
+    lea rdi, [r15+0x40000000]
+    cmp rdi, rax
+    jae 1f
+    mov fs:[8], rdi
+1:
+# no thread: a here, on the same frame; par-end comes back to BK0
+    push rax
+    push r13
+    push r14
+    push r15
+    xor eax, eax
+    push rax
+    push rax
+    jmp E
+BK0: xor r12d, r12d
+BK: sub rsp, 16
+    mov [rsp], r12
+J1:
+    .skip 9
 E:
 ## x_end.s
 .intel_syntax noprefix
 .text
-    lea r12, [rbp-0xfffbe0]
-    mov rbx, [rbp+1032]
-    lea rdi, [rbp+1040]
+# the base of the worker lies on the stack, or 0 and what x_p put there if a ran without one
+    mov r12, [rsp]
+    test r12, r12
+    jz 5f
+    mov rbx, [r12+0xffffe8]
+    lea rdi, [r12+0xfffff0]
     xor eax, eax
     xchg [rdi], eax
-    cmp eax, 5
-    je 5f
     cmp eax, 3
     jne 2f
     mov esi, 1
@@ -588,22 +586,25 @@ E:
     syscall
 2:  test rbx, rbx
     jz 1f
-JW: .skip 5
+    # to WL, which lies this far before E
+    mov rax, [r12+0xffffe0]
+    sub rax, 201
+    jmp rax
 1:  xor edi, edi
     mov eax, 60
     syscall
-5:  mov rsp, rbx
-    pop qword ptr fs:[8]
+5:  mov rax, [rsp+40]
+    mov fs:[8], rax
+    add rsp, 16
     pop r15
     pop r14
     pop r13
-    pop rbp
-    ret
+    pop rax
+JB: .skip 5
 ## x_wait.s
 .intel_syntax noprefix
 .text
     mov r12, [rsp]
-    add rsp, 16
     test r12, r12
     jz 4f
     mov rbx, [r12+0xffffe8]
@@ -647,3 +648,4 @@ JW: .skip 5
     mov eax, 11
     syscall
 4:
+    add rsp, 16

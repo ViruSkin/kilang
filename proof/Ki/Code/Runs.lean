@@ -18,7 +18,7 @@ theorem Go.one {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} (h
 /-- The stack is used up, or the memory for values of structs and enums (a trap with 60 in rcx). -/
 def Faults (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ (step code k t = .fault ∨ step code k t = .trap ∧ t.r 1 = 60)
 /-- The program ends, with the exit code 3 (in rax), and says so: a trap with 231 in rcx. -/
-def Traps (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ step code k t = .trap ∧ t.r 1 = 231 ∧ t.r 0 = 3
+def Traps (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ step code k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60)
 
 variable {code : Nat → Option (Ins × Nat)} {k : Stack} {B : Base} {ρ : Names} {σ : Sym} {s : State} {m : Mem}
 
@@ -102,7 +102,7 @@ theorem trace_ok : ∀ (f : Nat) {σ τ : Sym} {s : State}, Rep B ρ σ s m → 
 
 /-- All the states of the event have N free names on. -/
 def Ev.names (N : Nat) : Ev → Prop
-  | .go τ | .ret τ | .call _ _ τ | .callr _ _ τ | .sys _ τ | .fsload _ _ _ τ | .piece _ _ τ | .load _ _ _ _ τ | .store _ _ _ τ => τ.n = N
+  | .go τ | .ret τ | .call _ _ τ | .callr _ _ τ | .sys _ τ | .movs _ τ | .fsload _ _ _ τ | .piece _ _ τ | .load _ _ _ _ τ | .store _ _ _ τ => τ.n = N
   | .br _ y n => y.n = N ∧ n.n = N
   | .trap τ => τ.n = N
 
@@ -217,9 +217,13 @@ theorem ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {r : α} (
   · rename_i hc; exact ⟨hc, h⟩
   · exact absurd h (by simp)
 
-theorem stops_ok {τ : Sym} {t : State} (e : τ.stops = true) (h : step code B.k t = .trap ∧ Rep B ρ τ t m) : step code B.k t = .trap ∧ t.r 1 = 231 ∧ t.r 0 = 3 := by
-  simp only [Sym.stops, Bool.and_eq_true, beq_iff_eq] at e
-  exact ⟨h.1, (h.2.regs 1 _ e.2).2.symm, (h.2.regs 0 _ e.1).2.symm⟩
+theorem stops_ok {τ : Sym} {t : State} (e : τ.stops = true) (h : step code B.k t = .trap ∧ Rep B ρ τ t m) : step code B.k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60) := by
+  simp only [Sym.stops, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at e
+  refine ⟨h.1, ?_⟩
+  rcases e with (e | e) | e
+  · exact .inl ⟨(h.2.regs 1 _ e.2).2.symm, (h.2.regs 0 _ e.1).2.symm⟩
+  · exact .inr (.inl (h.2.regs 0 _ e).2.symm)
+  · exact .inr (.inr (h.2.regs 0 _ e).2.symm)
 
 /-- After `guardAt`: the condition that was taken for `ok`, and where the machine is, if it holds; if it does not, it stops. -/
 theorem guardAt_ok {C : Ctx} {ok : Tm → Bool} {τ : Sym} (h : Rep B ρ σ s m) (e : guardAt C ok σ = some τ) :

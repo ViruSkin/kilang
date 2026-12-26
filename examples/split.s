@@ -528,35 +528,33 @@ SZ: addi a5, zero, 0
     mov r9, [r10-8]
     test r9, r9
     jz 7f
+    mov r8, rdi
+    lea rax, [rdi+4095]
+    and rax, -4096
     mov rsi, r12
-    mov rcx, [r12-32]
+    mov rcx, rax
     sub rcx, rdi
     rep movsb
-    mov rdi, [r12-32]
-    add rdi, [r12-16]
-    mov rsi, rdi
-    sub rsi, [r12-40]
+    lea r10, [rax+r9]
+    mov rdi, r10
+    mov rsi, r10
+    sub rsi, r8
     add rsi, r12
-    mov rcx, [r12-40]
-    add rcx, [r12-48]
-    sub rcx, rdi
+    lea rcx, [r8+rdx]
+    sub rcx, r10
     rep movsb
     push r11
-    mov rdi, [r12-32]
-    sub rdi, [r12-40]
+    mov rdi, rax
+    sub rdi, r8
     add rdi, r12
-    mov rsi, [r12-16]
-    mov rdx, rsi
+    mov rsi, r9
+    mov rdx, r9
+    mov r8, rax
     mov r10d, 3
-    mov r8, [r12-32]
     mov eax, 25
     syscall
-    cmp rax, [r12-32]
+    cmp rax, r8
     jne 9f
-    mov rdi, [r12-32]
-    sub rdi, [r12-40]
-    add rdi, r12
-    mov rsi, [r12-16]
     mov edx, 3
     mov r10d, 0x4032
     mov r8, -1
@@ -564,9 +562,6 @@ SZ: addi a5, zero, 0
     mov eax, 9
     syscall
     pop r11
-    mov rdi, [r12-32]
-    sub rdi, [r12-40]
-    add rdi, r12
     cmp rax, rdi
     jne 9f
     jmp 8f

@@ -72,6 +72,8 @@ inductive Exp where
   | never
   /-- A call of the system (`Mem.sys`) with its number and four words; its value is the answer. -/
   | sys (nr : W) (a b c d : Atom)
+  /-- The n bytes from s on go to d on (`Mem.move`). -/
+  | move (d s n : Atom)
   /-- Piece k of `pieces`: nothing is said of what it does but that it was run with these words and gave an answer. -/
   | piece (k : Nat) (as : List Atom)
   /-- The memory for values of structs and enums has grown: if it is used up, the machine stops here. -/
@@ -146,10 +148,14 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .recur args => .recur (args.map (Atom.eval env)) m
     | .piece k as => let m := m.told (.piece k (as.map (Atom.eval env))); .val [pieceOut k m.answer.1] m
     | .sys nr a b c d =>
-      -- the bytes that `write` gives, those that `read` and `getdents64` take, the pages that `mmap` makes, the name of a file
+      -- the bytes that `write` gives, those that `read` and `getdents64` take, the pages that `mmap` makes, those that `mremap` moves, the name of a file
       if (nr = 0 ∨ nr = 1 ∨ nr = 217) ∧ k.owns (b.eval env) (c.eval env).toNat ∨ nr = 9 ∧ k.owns (a.eval env) (pages (b.eval env)) ∨
-          (nr = 257 ∨ nr = 263) ∧ k.owns (b.eval env) 4096 then .wrong
+          (nr = 257 ∨ nr = 263) ∧ k.owns (b.eval env) 4096 ∨
+          nr = 25 ∧ (k.owns (a.eval env) (pages (b.eval env)) ∨ k.owns (d.eval env) (pages (b.eval env))) then .wrong
       else match m.sys nr (a.eval env) (b.eval env) (c.eval env) (d.eval env) with | none => .stuck | some (w, m) => .val [w] m
+    | .move d s n =>
+      if k.owns (d.eval env) (n.eval env).toNat ∨ k.owns (s.eval env) (n.eval env).toNat then .wrong
+      else .val [] (m.move (n.eval env).toNat (d.eval env) (s.eval env))
     | .room => .val [] m
     | .heapEnd => if k.owns (m.io.thread + 8) 8 then .wrong else .val [ld m (m.io.thread + 8) 8] m
     | .put a => .val [] (m.told (.write 2 [(a.eval env).setWidth 8]))

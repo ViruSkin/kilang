@@ -19,7 +19,7 @@ structure Def where
   out : Ty
   pre : Bool
   raises : Bool
-  /-- it takes memory of regions -/
+  /-- it takes memory of regions; so does what splits an array, itself or in what it calls, though its effects do not say so -/
   heap : Bool
 
 /-- The number of copy c (1: the one that does not trust `:pre`) in the list of checks. -/
@@ -42,6 +42,8 @@ structure Tab where
   strs : Std.HashMap (String × Nat) (List Nat) := {}
   /-- the functions in which a region is not given back where that is not plain from the text (a guess: it is looked at) -/
   keeps : Std.HashSet String := {}
+  /-- the bytes of the frames of the copies of the functions (a guess: it is looked at) -/
+  frames : Std.HashMap (String × Nat) Nat := {}
 
 structure St where
   n : Nat
@@ -593,6 +595,111 @@ partial def place (a i : Atom) (w : Nat) : M Atom := do
   let o ← push (.arith .wmul u64 .kept i (lit w))
   push (.arith .wadd u64 .kept b o)
 
+/-- The program stops unless a is not 0. -/
+partial def must (a : Atom) : M Unit := run (.ite a (.ret []) .halt)
+
+/-- It stops unless the n elements from o on lie within the len there are. -/
+partial def inside (o n len : Atom) : M Unit := do
+  must (← push (.cmp .le u64 n len))
+  must (← push (.cmp .le u64 o (← push (.arith .wsub u64 .kept len n))))
+
+/-- The address of element o, of z bytes, less 8. -/
+partial def before (a o : Atom) (z : Nat) : M Atom := do
+  let o ← push (.arith .wmul u64 .kept o (lit z))
+  push (.arith .wadd u64 .kept a o)
+
+/-- The address of the element o bytes after the first. -/
+partial def from1 (a o : Atom) : M Atom := do plus (← op .wadd a o) 8
+
+/-- The address of element o, of 2^z bytes. -/
+partial def from' (a o : Atom) (z : Nat) : M Atom := do
+  let a ← plus a 8
+  let o ← if z = 0 then pure o else push (.arith .shl u64 .kept o (lit z))
+  push (.arith .wadd u64 .kept a o)
+
+partial def op (o : Op) (a b : Atom) : M Atom := push (.arith o u64 .kept a b)
+
+/-- The start of (split a k l r body): a is k elements long from here on; r, the n that come after them, is put where the memory of regions is
+free. If they fill 64 KiB of whole pages or more, those pages are moved there (`mremap`), to a place as far into a page, and only what lies
+before and after them is copied; else, or if the system does not move them, all of it is copied. Before r (before its length) lie how many bytes
+of pages were moved and where the memory of regions was free. The result: r. -/
+partial def halve (a k : Atom) (z p : Nat) : M Atom := do
+  let some h := (← get).hp | throw s!"the memory of a region at {p}"
+  let page (a : Atom) := op .band a (lit (-4096))
+  let len ← push (.load u64 a)
+  must (← push (.cmp .le u64 k len))
+  let n ← op .wsub len k
+  run (.store u64 a k)
+  let s ← from1 a (← op .wmul k (lit z))
+  let bytes ← op .wmul n (lit z)
+  let c ← page (← plus s 4095)
+  let e ← page (← op .wadd s bytes)
+  let mid ← op .wsub e c
+  -- is there the room from q on? where it ends
+  let fits (q : Atom) : M Atom := do
+    let f ← op .band (← plus (← op .wadd q bytes) 15) (lit (-16))
+    let e ← push .heapEnd
+    run (.ite (← push (.cmp .gt u64 f e)) .halt (.ret []))
+    return f
+  let head (q n mid h : Atom) : M Unit := do
+    run (.store u64 (← op .wadd q (lit (-8))) n)
+    run (.store u64 (← op .wadd q (lit (-16))) mid)
+    run (.store u64 (← op .wadd q (lit (-24))) h)
+  let all (n h : Atom) : M (Exp × Unit) := closed do
+    let q ← plus h 40
+    let f ← fits q
+    head q n (lit 0) h
+    run (.move q s bytes)
+    return (.ret [← op .wadd q (lit (-8)), f], ())
+  let small ← push (.cmp .lt ⟨63, true⟩ mid (lit 65536))
+  let (x, _) ← all n h
+  let (y, _) ← closed do
+    let q ← plus (← op .wadd (← page (← plus h 4095)) (← op .band s (lit 4095))) 4096
+    let f ← fits q
+    head q n mid h
+    run (.move q s (← op .wsub c s))
+    run (.move (← op .wadd (← op .wsub e s) q) e (← op .wsub (← op .wadd s bytes) e))
+    let t ← op .wadd (← op .wsub c s) q
+    let w ← push (.sys 25 c mid (lit 0) t)
+    let there ← push (.cmp .eq u64 w t)
+    let r ← op .wadd q (lit (-8))
+    let (no, _) ← closed do
+      let n ← push (.load u64 (← op .wadd q (lit (-8))))
+      let h ← push (.load u64 (← op .wadd q (lit (-24))))
+      all n h
+    return (.ite there (.ret [r, f]) no, ())
+  let m := (← get).n
+  run (.ite small x y)
+  modify fun s => { s with n := m + 2, hp := some (.var (m + 1)) }
+  return .var m
+
+/-- The end of it: a is whole again, what was in r is back in its place, and new pages lie where moved ones were. -/
+partial def whole (a k r : Atom) (z : Nat) : M Unit := do
+  let n ← push (.load u64 r)
+  run (.store u64 a (← op .wadd k n))
+  let s ← from1 a (← op .wmul k (lit z))
+  let bytes ← op .wmul n (lit z)
+  let q ← plus r 8
+  let mid ← push (.load u64 (← op .wadd r (lit (-8))))
+  let (x, _) ← closed do
+    let c ← op .band (← plus s 4095) (lit (-4096))
+    run (.move s q (← op .wsub c s))
+    let e ← op .wadd c mid
+    run (.move e (← op .wadd (← op .wsub e s) q) (← op .wsub (← op .wadd s bytes) e))
+    let t ← op .wadd (← op .wsub c s) q
+    must (← push (.cmp .eq u64 (← push (.sys 25 t mid (lit 0) c)) c))
+    must (← push (.cmp .eq u64 (← push (.sys 9 t mid (lit 0) (lit 0))) t))
+    return (.ret [], ())
+  run (.ite mid x (.move s q bytes))
+  let h ← push (.load u64 (← op .wadd q (lit (-24))))
+  modify fun s => { s with hp := some h }
+
+/-- The sum of products over n elements of type u from a[i] and b[j] on. -/
+partial def dot (u : Ty) (a i b j n : Atom) (p : Nat) : M R := do
+  if u == f32 then return { x := ← floatOp "dot-f32" [← from' a i 2, ← from' b j 2, n] p, ty := f32 }
+  must (← push (.cmp .le u64 n (lit 65536)))
+  return { x := ← floatOp "dot-i8" [← from' a i 0, ← from' b j 0, n] p, ty := .int ⟨31, true⟩ }
+
 partial def field (env : Vars) (s : S) (t : Ty) : M Val := do
   -- a field that is an array takes a reference to one: both are its address
   let v ← value env s (match t with | .arr _ => .ref t | _ => t)
@@ -864,6 +971,119 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let i ← number env i (.int u64)
     run (.within (← check 'g' s.pos) a i)
     fetch (← place a i (← size u s.pos)) u s.pos
+  | "slice", [a, o, n, .a r _, b] | "slice-as", [_, a, o, n, .a r _, b] =>
+    -- the 8 bytes before the part hold its length meanwhile; what was there is put back
+    let as? := w = "slice-as"
+    let o ← number env o (.int u64)
+    let n ← number env n (.int u64)
+    let (a, u) ← elem env a
+    let u ← if as? then tyM (xs.headD default) else pure u
+    let z ← size u s.pos
+    let l ← push (.load u64 a)
+    if as? then
+      must (← push (.cmp .ge u64 l o))
+      let l ← push (.arith .wsub u64 .kept l o)
+      let l ← if z = 1 then pure l else push (.arith .shr u64 .kept l (lit (Nat.log2 z)))
+      must (← push (.cmp .ge u64 l n))
+    else
+      must (← push (.cmp .ge u64 l n))
+      must (← push (.cmp .ge u64 (← push (.arith .wsub u64 .kept l n)) o))
+    let p ← before a o (if as? then 1 else z)
+    let old ← push (.load u64 p)
+    run (.store u64 p n)
+    let v ← value ((r, { a := some p, ty := .ref (.arr u) }) :: env) b want
+    if v.ty != .never then run (.store u64 p old)
+    return { x := .ret v.a.toList, ty := v.ty }
+  | "split", [a, k, .a l _, .a r _, b] =>
+    let k ← number env k (.int u64)
+    let (a, u) ← elem env a
+    let z ← size u s.pos
+    let q ← halve a k z s.pos
+    let v ← value ((r, { a := some q, ty := .ref (.arr u) }) :: (l, { a := some a, ty := .ref (.arr u) }) :: env) b want
+    if v.ty != .never then whole a k q z
+    return { x := .ret v.a.toList, ty := v.ty }
+  | "par", [a, b] =>
+    -- as it runs where no thread is to be had: a, then b
+    let me ← get
+    let frame := (← read).frames.getD (me.name, me.copy) 0
+    let _ ← push (← floatOp "par-start" [lit frame] s.pos)
+    let s0 ← get
+    let (x, _) ← closed do
+      let v ← value env a .unit
+      if v.ty != .unit then throw s!"a branch of par at {s.pos}"
+      return (.ret [], ())
+    run x
+    modify fun s => { s with hp := s0.hp, cur := s0.cur }
+    let _ ← push (← floatOp "par-done" [] s.pos)
+    let v ← value env b .unit
+    if v.ty != .unit then throw s!"a branch of par at {s.pos}"
+    let _ ← push (← floatOp "par-wait" [] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "dot", [a, b] =>
+    let (a, u) ← elem env a
+    let (b, _) ← elem env b
+    let n ← push (.load u64 a)
+    must (← push (.cmp .eq u64 n (← push (.load u64 b))))
+    dot u a (lit 0) b (lit 0) n s.pos
+  | "dot", [a, i, b, j, n] =>
+    let (a, u) ← elem env a
+    let i ← number env i (.int u64)
+    let (b, _) ← elem env b
+    let j ← number env j (.int u64)
+    let n ← number env n (.int u64)
+    inside i n (← push (.load u64 a))
+    inside j n (← push (.load u64 b))
+    dot u a i b j n s.pos
+  | "dot", [a, o, t, b, j, sb, sj, n] =>
+    let (a, _) ← elem env a
+    let o ← number env o (.int u64)
+    let t ← number env t (.int u64)
+    let (b, _) ← elem env b
+    let j ← number env j (.int u64)
+    let (sb, _) ← elem env sb
+    let sj ← number env sj (.int u64)
+    let n ← number env n (.int u64)
+    run (.ite (← push (.arith .band u64 .kept n (lit 31))) .halt (.ret []))
+    -- the bytes of a block, by its type
+    let is (k size : Nat) (no : M Exp) : M Exp := do
+      let (x, _) ← closed do
+        let c ← push (.cmp .eq u64 t (lit k))
+        return (.ite c (.ret [lit size]) (← no), ())
+      return x
+    let z ← push (← is 2 18 (is 3 20 (is 8 34 (pure .halt))))
+    let k ← push (.arith .shr u64 .kept n (lit 5))
+    inside j n (← push (.load u64 b))
+    inside sj k (← push (.load u64 sb))
+    inside o (← push (.arith .wmul u64 .kept k z)) (← push (.load u64 a))
+    return { x := ← floatOp "dot-gguf" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k, z, t] s.pos, ty := f32 }
+  | "dot", [a, i, sa, si, b, j, sb, sj, n] =>
+    let (a, u) ← elem env a
+    let i ← number env i (.int u64)
+    let (sa, _) ← elem env sa
+    let si ← number env si (.int u64)
+    let (b, _) ← elem env b
+    let j ← number env j (.int u64)
+    let (sb, _) ← elem env sb
+    let sj ← number env sj (.int u64)
+    let n ← number env n (.int u64)
+    let zero (x : Atom) (k : Nat) : M Unit := do run (.ite (← push (.arith .band u64 .kept x (lit k))) .halt (.ret []))
+    zero n 31
+    let half := u == .int ⟨7, false⟩
+    if half then zero i 1
+    let k ← push (.arith .shr u64 .kept n (lit 5))
+    let i ← if half then push (.arith .shr u64 .kept i (lit 1)) else pure i
+    let l ← push (.load u64 a)
+    if half then
+      -- two weights in a byte
+      must (← push (.cmp .le u64 i l))
+      let l ← push (.arith .wsub u64 .kept l i)
+      must (← push (.cmp .le u64 n (← push (.arith .wadd u64 .kept l l))))
+    else inside i n l
+    inside j n (← push (.load u64 b))
+    inside si k (← push (.load u64 sa))
+    inside sj k (← push (.load u64 sb))
+    let as := [← from1 a i, ← from1 b j, ← from1 sa (← op .wmul si (lit 4)), ← from1 sb (← op .wmul sj (lit 4)), k]
+    return { x := ← floatOp (if half then "dot-q4" else "dot-q8") as s.pos, ty := f32 }
   | "set-at", [a, i, x] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)
@@ -1027,7 +1247,7 @@ end
 
 /-- What the reader has words for, seen from outside of a function: parameters and a result of one word. `ts`: the types that its type
 parameters stand for in the copy `inst`. -/
-def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : Nat := 0) : Except String Def := do
+def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : Nat := 0) (splits : Std.HashSet String := {}) : Except String Def := do
   let d := if x.head = "publish" then x.kids.getD 1 default else x
   let name := (d.kids.getD 1 default).word
   if d.head != "defn" then throw "not a function"
@@ -1041,7 +1261,7 @@ def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : N
   let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
   if (word out).isNone && out != .unit then throw "the type of the result"
-  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := eff.contains "heap" || eff.contains "alloc" }
+  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := eff.contains "heap" || eff.contains "alloc" || splits.contains name }
 
 def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })

@@ -448,6 +448,12 @@ theorem fill_in {k : Stack} {p : W} {n N : Nat} (hn : n ≤ N) (ho : ¬ k.owns p
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]; omega
   · rfl
 
+theorem owned_not {k : Stack} {p : W} {n : Nat} (ho : ¬ k.owns p n) (hk : guard ≤ k.lim) (x : W) (h1 : k.lim ≤ x.toNat) (h2 : x.toNat < k.top) :
+    ¬ (x - p).toNat < n := by
+  intro hi
+  refine absurd ⟨(x - p).toNat, by omega, ?_⟩ ho
+  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]; omega
+
 theorem Rep.bytes (h : Rep B ρ σ s m) {p : W} {n : Nat} (ho : ¬ B.k.owns p n) : s.mem.bytes p n = m.bytes p n := by
   refine List.map_congr_left fun i hi => ?_
   exact h.out _ (by have := not_owned ho (List.mem_range.1 hi); omega)
@@ -478,7 +484,7 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
         | none =>
           exfalso
           simp only [Mem.sys] at hs
-          rcases q3 with (((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩ <;> subst e <;> simp at hs
+          rcases q3 with ((((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩ <;> subst e <;> simp at hs
         | some p =>
           obtain ⟨w, m'⟩ := p
           refine Done.bind (runEv_ok far h hev) ?_
@@ -486,10 +492,10 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
           have e0 : t.r 0 = nr := (h1.regs _ _ q0).2.symm
           have e7 : t.r 7 = x := (h1.regs _ _ q7).2.symm.trans ia.2
           have hio := h1.io
-          have fin : ∀ M : Mem, t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (t.r 10) = some (w, M) →
+          have fin : ∀ M : Mem, t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (if t.r 0 = 25 then t.r 8 else t.r 10) = some (w, M) →
               (∀ x : W, B.k.lim ≤ x.toNat → x.toNat < B.k.top → M x = t.mem x) →
               (∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → M x = m' x) → M.io = m'.io →
-              ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0)) →
+              ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0) ∨ t.r 0 = 25 ∧ ¬ (t.r 2 = t.r 6 ∧ t.r 10 = 3)) →
               Done C B H L ρ σ.n t (some ([.sym τ.n tu64], τ.asked nx)) (.val [w] m') := by
             intro M hM g1 g2 g3 g4
             have ⟨ag, i1, h3⟩ := h1.asked h2 g1 g2 g3 nx (BitVec.ofNat 64 nx) (M.io.os []).1 w
@@ -497,7 +503,7 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
             exact Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) h3 (.cons i1 .nil)
           have told : ∀ e : Event, (t.mem.told e).io = (m.told e).io := fun e => by simp only [Mem.told, hio]
           have ans : ∀ e : Event, (t.mem.told e).answer = (m.told e).answer := fun e => by simp only [Mem.answer, told]
-          rcases q3 with (((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩
+          rcases q3 with ((((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩
           · subst e
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
             refine fin (t.mem.told (.close x)) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
@@ -536,7 +542,7 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
               · exact h1.out x' hx
           · have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
             have e2 : t.r 2 = z := (h1.regs _ _ q2).2.symm.trans ic.2
-            have ho : ¬ B.k.owns y 4096 := fun g => ho (.inr (.inr ⟨e, g⟩))
+            have ho : ¬ B.k.owns y 4096 := fun g => ho (.inr (.inr (.inl ⟨e, g⟩)))
             have et : t.mem.text y = m.text y := by simp only [Mem.text, h1.bytes ho]
             rcases e with e | e <;> subst e <;> simp only [Mem.sys] at hs <;> simp at hs <;> obtain ⟨rfl, rfl⟩ := hs
             · have e10 : t.r 10 = u := by
@@ -561,7 +567,99 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
                 · exact h1.out x' hx
               · exact h1.out x' hx
             · rw [ans]; split <;> exact told _
-            · intro g; refine g.2 ⟨(h1.regs _ _ q2).2.symm, (h1.regs _ _ q10).2.symm, (h1.regs _ _ q8).2.symm, (h1.regs _ _ q9).2.symm⟩
+            · rintro (g | g)
+              · exact g.2 ⟨(h1.regs _ _ q2).2.symm, (h1.regs _ _ q10).2.symm, (h1.regs _ _ q8).2.symm, (h1.regs _ _ q9).2.symm⟩
+              · exact absurd (e0.symm.trans g.1) (by decide)
+          · subst e
+            have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
+            have e2 : t.r 2 = y := (h1.regs _ _ q2).2.symm.trans ib.2
+            have e8 : t.r 8 = u := (h1.regs _ _ q8).2.symm.trans id'.2
+            have ho1 : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inr (.inr ⟨rfl, .inl g⟩)))
+            have ho2 : ¬ B.k.owns u (pages y) := fun g => ho (.inr (.inr (.inr ⟨rfl, .inr g⟩)))
+            simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
+            refine fin (if (t.mem.told (.move x y u)).answer.1 = u then (t.mem.told (.move x y u)).remap x u (pages y) (t.mem.told (.move x y u)).answer.2 else t.mem.told (.move x y u))
+              (by simp [Mem.sys, e0, e7, e6, e8, ans]) ?_ ?_ ?_ ?_
+            · intro x' g1 g2; split
+              · have n1 := owned_not ho1 B.low x' g1 g2
+                have n2 := owned_not ho2 B.low x' g1 g2
+                simp only [Mem.remap, if_neg n1, if_neg n2]; rfl
+              · rfl
+            · intro x' hx
+              rw [ans]; split
+              · simp only [Mem.remap]; split
+                · rename_i hi
+                  refine h1.out _ ?_
+                  have := not_owned ho1 hi
+                  rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at this; omega
+                · split
+                  · rfl
+                  · exact h1.out x' hx
+              · exact h1.out x' hx
+            · rw [ans]; split <;> exact told _
+            · rintro (g | g)
+              · exact absurd (e0.symm.trans g.1) (by decide)
+              · exact g.2 ⟨e2.trans e6.symm, (h1.regs _ _ q10).2.symm⟩
+    · exact absurd hw (by simp)
+  · exact absurd hw (by simp)
+
+theorem succ_at (a : W) (i : Nat) : a + 1 + BitVec.ofNat 64 i = a + BitVec.ofNat 64 (i + 1) := by
+  rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]; omega
+
+theorem owns_less {k : Stack} {a : W} {n : Nat} (h : ¬ k.owns a (n + 1)) : ¬ k.owns a 1 ∧ ¬ k.owns (a + 1) n := by
+  constructor
+  · rintro ⟨i, h1, h2⟩; exact h ⟨i, by omega, h2⟩
+  · rintro ⟨i, h1, h2⟩; rw [succ_at] at h2; exact h ⟨i + 1, by omega, h2⟩
+
+/-- Bytes that go from outside of the stack to outside of it. -/
+theorem Rep.move : ∀ (n : Nat) {s : State} {m : Mem} {d a : W}, Rep B ρ σ s m → ¬ B.k.owns d n → ¬ B.k.owns a n →
+    Rep B ρ σ { s with mem := s.mem.move n d a } (m.move n d a)
+  | 0, _, _, _, _, h, _, _ => h
+  | n + 1, s, m, d, a, h, h1, h2 => by
+    have ⟨d1, d2⟩ := owns_less h1
+    have ⟨a1, a2⟩ := owns_less h2
+    have g := h.write (x := ld m a 1) d1
+    rw [← h.read a1] at g
+    have := Rep.move n g d2 a2
+    simpa only [Mem.move, h.read a1] using this
+
+theorem no_faults {p : W} {n : Nat} (h : ¬ B.k.owns p n) : B.k.faultsIn p n = false := by
+  rw [Stack.faultsIn, List.any_eq_false]
+  intro i hi
+  have h0 := not_owned h (List.mem_range.1 hi)
+  have := B.room
+  simp only [Stack.faults, Bool.and_eq_true, decide_eq_true_eq]; omega
+
+theorem move_ok {H : Hand} {L : Option Loop} {a b c : Atom} {env : List Tm} {r : Option (List Tm × Sym)}
+    (hw : walk C H L (.move a b c) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) :
+    Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.move a b c)) := by
+  simp only [walk] at hw
+  split at hw
+  · rename_i ta tb tc nx τ ha hb hc hev
+    have ia := atom_is hv ha; have ib := atom_is hv hb; have ic := atom_is hv hc
+    simp only [eval]
+    generalize a.eval ews = x at *
+    generalize b.eval ews = y at *
+    generalize c.eval ews = z at *
+    split at hw
+    · rename_i hq
+      simp only [Bool.and_eq_true, beq_iff_eq] at hq
+      obtain ⟨⟨q7, q6⟩, q1⟩ := hq
+      simp only [Option.some.injEq] at hw; subst hw
+      have hn := runEv_n far hev
+      simp only [Ev.names] at hn
+      split
+      · trivial
+      · rename_i ho
+        have ho1 : ¬ B.k.owns x z.toNat := fun g => ho (.inl g)
+        have ho2 : ¬ B.k.owns y z.toNat := fun g => ho (.inr g)
+        refine Done.bind (runEv_ok far h hev) ?_
+        rintro t ⟨h1, _, hcode⟩
+        have e7 : t.r 7 = x := (h1.regs _ _ q7).2.symm.trans ia.2
+        have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
+        have e1 : t.r 1 = z := (h1.regs _ _ q1).2.symm.trans ic.2
+        have g := ((((h1.move z.toNat ho1 ho2).pcs nx).set rfl 7 none (x + z) (by simp)).set rfl 6 none (y + z) (by simp)).set rfl 1 none 0 (by simp)
+        refine Done.go (.one (by simp only [step, hcode, e7, e6, e1, no_faults ho1, no_faults ho2]; rfl)) ?_
+        exact Done.val (Nat.le_of_eq hn.symm) (.refl _ _) g .nil
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 
@@ -673,11 +771,11 @@ theorem put_ok {H : Hand} {L : Option Loop} {a : Atom} {env : List Tm} {r : Opti
             simp only [show BitVec.ofNat 64 (2 ^ 8 - 1) = 255#64 from rfl] at g9
             simp only [g9, hj, decide_true, Bool.and_true] at e9
             simp only [BitVec.getLsbD_setWidth, e9]
-          have hs : t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (t.r 10) = some ((t.mem.told (.write 2 [x.setWidth 8])).answer.1, t.mem.told (.write 2 [x.setWidth 8])) := by
+          have hs : t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (if t.r 0 = 25 then t.r 8 else t.r 10) = some ((t.mem.told (.write 2 [x.setWidth 8])).answer.1, t.mem.told (.write 2 [x.setWidth 8])) := by
             simp [Mem.sys, e0, e7, e2, hat, Mem.bytes, eb]
           have ⟨ag, _, h3⟩ := h1.asked h2 (M := t.mem.told (.write 2 [x.setWidth 8])) (M' := m.told (.write 2 [x.setWidth 8])) (fun _ _ _ => rfl) (fun x hx => h1.out x hx)
             (by simp only [Mem.told, h1.io]) nx (BitVec.ofNat 64 nx) ((t.mem.told (.write 2 [x.setWidth 8])).io.os []).1 (t.mem.told (.write 2 [x.setWidth 8])).answer.1
-          refine Done.go (.one (by simp only [step, hcode, if_neg (show ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0)) by simp [e0]), hs]; rfl)) ?_
+          refine Done.go (.one (by simp only [step, hcode, if_neg (show ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0) ∨ t.r 0 = 25 ∧ ¬ (t.r 2 = t.r 6 ∧ t.r 10 = 3)) by simp [e0]), hs]; rfl)) ?_
           exact Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) h3 .nil
         · exact absurd hw (by simp)
       · exact absurd hw (by simp)
@@ -1564,6 +1662,7 @@ theorem evals_step (hC : checkCode C = true) (he : EvalOk C f) (hl : LoopsOk C f
   | raise => exact raise_ok hw h hv hO
   | «try» => exact try_ok he hw h hv hL hO
   | sys => exact sys_ok hw h hv
+  | move => exact move_ok hw h hv
   | room => exact room_ok hw h hv
   | put => exact put_ok hw h hv
   | heapEnd => exact heapEnd_ok hw h hv

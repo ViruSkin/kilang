@@ -20,6 +20,8 @@ inductive Event where
   | openat (dir : W) (path : List (BitVec 8)) (flags mode : W)
   | unlinkat (dir : W) (path : List (BitVec 8)) (flags : W)
   | dents (fd n : W)
+  /-- the pages of n bytes from a on moved to d -/
+  | move (a n d : W)
   /-- a piece of code of `pieces`, with the words it was given -/
   | piece (k : Nat) (args : List W)
   deriving Repr
@@ -62,6 +64,15 @@ def Mem.answer (m : Mem) : W × (Nat → BitVec 8) := m.io.os m.io.did
 def Mem.fill (m : Mem) (a : W) (n : Nat) (f : Nat → BitVec 8) : Mem :=
   { m with byte := fun x => if (x - a).toNat < n then f (x - a).toNat else m x }
 
+/-- n bytes from s on go to d on, one after the other from the first. -/
+def Mem.move : Nat → Mem → W → W → Mem
+  | 0, m, _, _ => m
+  | n + 1, m, d, s => Mem.move n (st m d 1 (ld m s 1)) (d + 1) (s + 1)
+
+/-- The n bytes from a on are at d, and those that were there are gone; f is what is left at a. -/
+def Mem.remap (m : Mem) (a d : W) (n : Nat) (f : Nat → BitVec 8) : Mem :=
+  { m with byte := fun x => if (x - d).toNat < n then m (a + (x - d)) else if (x - a).toNat < n then f (x - a).toNat else m x }
+
 /-- The bytes from a on up to a 0, not more than the system takes for the name of a file. -/
 def Mem.text (m : Mem) (a : W) : List (BitVec 8) := (m.bytes a 4096).takeWhile (· != 0)
 
@@ -69,8 +80,9 @@ def Mem.text (m : Mem) (a : W) : List (BitVec 8) := (m.bytes a 4096).takeWhile (
 def pages (n : W) : Nat := (n.toNat + 4095) / 4096 * 4096
 
 /-- The calls of the system: 1 write, 0 read, 3 close, 231 exit, 217 getdents64, 257 openat,
-263 unlinkat, 9 mmap; of others nothing is said. 9 is asked for as in `step`: new pages
-of zeros in place of what is at a. Where they are there the answer is a, and with any other answer nothing has changed. The system writes no more than it says and
+263 unlinkat, 9 mmap, 25 mremap; of others nothing is said. 9 is asked for as in `step`: new pages
+of zeros in place of what is at a. Where they are there the answer is a, and with any other answer nothing has changed. So is 25: the pages of b bytes at a
+are moved to d; what a program would find at a after that is not said (there is nothing: it would be stopped). The system writes no more than it says and
 than it was given room for. That `exit` does not come back is not said: the program would go on. -/
 def Mem.sys (m : Mem) (nr a b c d : W) : Option (W × Mem) :=
   if nr = 1 then let m := m.told (.write a (m.bytes b c.toNat)); some (m.answer.1, m)
@@ -81,6 +93,7 @@ def Mem.sys (m : Mem) (nr a b c d : W) : Option (W × Mem) :=
   else if nr = 257 then let m := m.told (.openat a (m.text b) c d); some (m.answer.1, m)
   else if nr = 263 then let m := m.told (.unlinkat a (m.text b) c); some (m.answer.1, m)
   else if nr = 9 then let m := m.told (.pages a b); some (m.answer.1, if m.answer.1 = a then m.fill a (pages b) fun _ => 0 else m)
+  else if nr = 25 then let m := m.told (.move a b d); some (m.answer.1, if m.answer.1 = d then m.remap a d (pages b) m.answer.2 else m)
   else none
 
 /-- rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7, r8 to r15. -/
@@ -164,6 +177,8 @@ inductive Ins where
   | ret
   | trap
   | sys
+  /-- `rep movsb`: rcx bytes from rsi on go to rdi on -/
+  | movs
   /-- load of 8 bytes from the address a -/
   | absload (d : Reg) (a : W)
   /-- `test` of the low half of d with itself -/
@@ -188,7 +203,17 @@ this is its code: `add-f64` is `movq xmm0, rax; movq xmm1, rbx; movaps xmm2, xmm
 `setae` (b above a), `gt` and `ge` `ucomisd xmm1, xmm0`, `eq` and `ne` look at the parity too, which says NaN. `u64-to-f64` halves a number
 above 2^63, turns it (`cvtsi2sd`) and doubles it. To a whole number (`cvttsd2si`) cuts towards 0; NaN gives 0, and past the ends of the type
 its nearest number: for the narrow types by a comparison with each end and `cmov`. The names with `-lit`: the same with a in rax and b in rbx, for a
-that is written out: b is computed first. -/
+that is written out: b is computed first.
+
+`dot-f32` and `dot-i8` are the loops of `dot`: given the addresses of the first elements of a and of b, and how many there are, they read that
+much memory and give the sum. `dot-q8` and `dot-q4`: the addresses of the elements of a and b, those of their scales, and the number of blocks;
+`dot-gguf`: the addresses of the first block of a, of the elements of b and of their scales, the number of blocks, the bytes of a block of a and its type.
+The first of them that runs (but `dot-f32`) asks the processor what it can do and keeps that in the 4 bytes at 0x7ffffc, which are no memory of the program.
+
+`par-start`, `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
+nothing but to take down how much memory a may take, and then this thread runs a itself, then b. `par-start` is given the bytes of the frame,
+which it copies for a thread. That a thread that runs a at the same time as b comes to the same is taken for
+granted: the types keep a and b from writing what the other reads. -/
 def floats : List FloatOp := [
   ⟨"add-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f58d00f28c266480f7ec0"⟩,
   ⟨"sub-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f5cd00f28c266480f7ec0"⟩,
@@ -271,7 +296,63 @@ def floats : List FloatOp := [
   ⟨"gt-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f97c10fb6c1"⟩,
   ⟨"ge-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f93c10fb6c1"⟩,
   ⟨"eq-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f94c10f9bc220d10fb6c1"⟩,
-  ⟨"ne-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f95c10f9ac208d10fb6c1"⟩]
+  ⟨"ne-f32-lit", [0, 3], 0, false, "660f6ec8660f6ec30f2ec80f95c10f9ac208d10fb6c1"⟩,
+  ⟨"dot-f32", [6, 7, 8], 31, false, "48c7c2fcffffff4c89c14821d14989cab800000000488d6424f048890424488944240841b9000000000f57db4d39d10f92c20fb6c24885c00f84210000004a8d0c8e0f10014a8d0c8f0f10\
+     090f59c10f58d84983c104e9d1ffffff0f1f40000f111c248b04248b5c2404660f6ec0660f6ecb0f28d1f30f58d00f28c2660f7ec08904248b4424088b5c240c660f6ec0660f6ecb0f28d1\
+     f30f58d00f28c28b1c24660f6ecb0f28d1f30f58d00f28c2660f7ec08904244d39c10f92c20fb6c24885c00f843f000000428b048e428b1c8f660f6ec0660f6ecb0f28d1f30f59d00f28c2\
+     8b1c24660f6ecb0f28d1f30f58d00f28c2660f7ec08904244983c101e9b3ffffff0f1f40008b0424488b1c24488d642410"⟩,
+  ⟨"dot-i8", [6, 7, 8], 31, true, "8b0425fcff7f0085c075564989c94989d341ba01000000b8010000000fa281e10000001881f900000018752431c90f01d083e00683f8067517b80700000031c90fa2f7c320000000740641\
+     ba0200000044891425fcff7f004489d04c89c94c89da83f80275524d89c24983e2e0c5e1efdb4531c94d39d17330c4a27d20040ec4a27d200c0fc5fdf5c1c4a27d204c0e10c4a27d20540f\
+     10c5f5f5cac5e5fed8c5e5fed94983c120ebcbc4e37d39d901c5e1fed9c5f877eb614d89c24983e2f0660fefdb4531c94d39d1734ef3420f6f040ef3420f6f0c0f660f6fd0660f60d2660f\
+     71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda660f68c0660f71e008660f68c9660f71e108660ff5c1660ffed84983c110ebad660f70c34e660ffed8660f70c3b1660ffed866\
+     0f7ed84d39c17314420fbe0c0e420fbe140f0fafca01c849ffc1ebe74863c0"⟩,
+  ⟨"dot-q8", [7, 12, 2, 10, 6], 31, false, "8b0425fcff7f0085c075564989c94989d341b801000000b8010000000fa281e10000001881f900000018752431c90f01d083e00683f8067517b80700000031c90fa2f7c320000000740641\
+     b80200000044890425fcff7f004489c04c89c94c89da83f802757fc5c057ff4885f6746ac4e27d2007c4c27d200c24c5fdf5c1c4e27d204f10c4c27d20542410c5f5f5cac5fdfec1c4e37d\
+     39c101c5f9fec1c5f970c84ec5f9fec1c5f970c8b1c5f9fec1c5fa102ac4c152592ac5f85bc0c5fa59c5c5c258f84883c7204983c4204883c2044983c20448ffce7596c5f97ef8c5f877e9\
+     e40000000f57ff4885f60f84d4000000660fefdbf30f6f07f3410f6f0c24660f6fd0660f60d2660f71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda660f68c0660f71e008660f\
+     68c9660f71e108660ff5c1660ffed8f30f6f4710f3410f6f4c2410660f6fd0660f60d2660f71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda660f68c0660f71e008660f68c966\
+     0f71e108660ff5c1660ffed8660f70c34e660ffed8660f70c3b1660ffed80f5bdbf30f102af3410f1032f30f59eef30f59ddf30f58fb4883c7204983c4204883c2044983c20448ffcee923\
+     ffffff660f7ef8"⟩,
+  ⟨"dot-q4", [7, 12, 2, 10, 6], 31, false, "8b0425fcff7f0085c075564989c94989d341b801000000b8010000000fa281e10000001881f900000018752431c90f01d083e00683f8067517b80700000031c90fa2f7c320000000740641\
+     b80200000044890425fcff7f004489c04c89c94c89da83f8020f85b2000000c5c057ffb80f0f0f0fc5796ec0c4427d58c0b801000100c5796ed0c4427d58d2b808080808c5796ec8c4427d\
+     58c94885f67473c5fa6f07c5f171d004c4e37d38c101c4c17ddbc0c4c17e6f0c24c4e27d04c1c4e23504c9c5fdf9c1c4c17df5c2c4e37d39c101c5f9fec1c5f970c84ec5f9fec1c5f970c8\
+     b1c5f9fec1c5fa102ac4c152592ac5f85bc0c5fa59c5c5c258f84883c7104983c4204883c2044983c20448ffce758dc5f97ef8c5f877e9230100000f57ffb80f0f0f0f66440f6ec066450f\
+     70c000b80808080866440f6ec866450f70c9004885f60f84f3000000660fefdbf30f6f0766440f6fd066410f71d20466450fdbd066450ff8d166410fdbc066410ff8c1f3410f6f0c24660f\
+     6fd0660f60d2660f71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda660f68c0660f71e008660f68c9660f71e108660ff5c1660ffed866410f6fc2f3410f6f4c2410660f6fd066\
+     0f60d2660f71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda660f68c0660f71e008660f68c9660f71e108660ff5c1660ffed8660f70c34e660ffed8660f70c3b1660ffed80f5b\
+     dbf30f102af3410f1032f30f59eef30f59ddf30f58fb4883c7104983c4204883c2044983c20448ffcee904ffffff660f7ef8"⟩,
+  ⟨"dot-gguf", [7, 12, 10, 6, 1, 2], 31, false, "31c083fa027505b80808080866440f6ec866450f70c9008b0425fcff7f0085c075564989c94989d341b801000000b8010000000fa281e10000001881f900000018752431c90f01d083e006\
+     83f8067517b80700000031c90fa2f7c320000000740641b80200000044890425fcff7f004489c04c89c94c89da83f8020f85e4010000c5c057ffb80f0f0f0fc5796ec0c4427d58c0b80100\
+     0100c5796ed0c4427d58d2c4427d78c9c4412574dbc4427d1cdb4885f60f84a001000083fa080f848200000083fa030f84e9000000c5fa6f4702c5f171d004c4e37d38c101c4c17ddbc0c4\
+     c17e6f0c24c4e27d04c1c4e23504c9c5fdf9c1c4c17df5c2c4e37d39c101c5f9fec1c5f970c84ec5f9fec1c5f970c8b1c5f9fec1c5f96e2fc4e27913edc4c152592ac5f85bc0c5fa59c5c5\
+     c258f84801cf4983c4204983c20448ffce758ce915010000c4e27d204702c4c27d200c24c5fdf5c1c4e27d204f12c4c27d20542410c5f5f5cac5fdfec1c4e37d39c101c5f9fec1c5f970c8\
+     4ec5f9fec1c5f970c8b1c5f9fec1c5f96e2fc4e27913edc4c152592ac5f85bc0c5fa59c5c5c258f84801cf4983c4204983c20448ffce7595e9a5000000c5fa6f4704c5f171d004c4e37d38\
+     c101c4c17ddbc0c4c17e6f0c24c4e27d04c1c4e22504d9c4c165f5dac4c17df5c2c4e37d39c101c5f9fec1c5f970c84ec5f9fec1c5f970c8b1c5f9fec1c4e37d39d901c5e1fed9c5f970cb\
+     4ec5e1fed9c5f970cbb1c5e1fed9c5f96e2fc4e27913edc5f85bc0c5f85bdbc5fa59c5c5fa16f5c5ca59dbc5fa58c3c4c17a5902c5c258f84801cf4983c4204983c20448ffce0f855bffff\
+     ffc5f97ef8c5f877e9f00100000f57ffb80f0f0f0f66440f6ec066450f70c000b80000807766440f6ed84885f60f84c60100000fb7070fbfd825ff7f0000c1e00d660f6ee8f3410f59eb3d\
+     0000800f72090d0000807f660f6ee881e300000080660f6ef30f56ee83fa087427f30f6f440ff066440f6fd066410f71d20466450fdbd066450ff8d166410fdbc066410ff8c1eb0bf30f6f\
+     4702f3440f6f5712f3410f6f0c24660f6fd8660f60db660f71e308660f6fe1660f60e4660f71e408660ff5dc660f68c0660f71e008660f68c9660f71e108660ff5c1660ffed8f3410f6f4c\
+     241066410f6fd2660f60d2660f71e208660f6fe1660f60e4660f71e408660ff5d4660ffeda66450f68d266410f71e208660f68c9660f71e10866440ff5d166410ffeda660f70c34e660ffe\
+     d8660f70c3b1660ffed80f5bdbf3410f103283fa03741ff30f59eef30f59ddf30f58fb4801cf4983c4204983c20448ffcee9c8fefffff30f59ddb880808080660f6ee0660f70e400660fef\
+     d2f3410f6f0424f3410f6f4c2410660fefc4660fefcc660ff6c2660ff6ca660ffec1660f70c84e660ffec1660f7ec02d00100000f30f2ac00fb747020fbfd825ff7f0000c1e00d660f6ee8\
+     f3410f59eb3d0000800f72090d0000807f660f6ee881e300000080660f6ee30f56ecf30f59e8f30f58ddf30f59def30f58fbe956ffffff660f7ef8"⟩,
+  ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b940000000b901000000870b85c9740b4883c31041ffc975ec31db4885db740d4c8b63084d85e40f858400000031ffbe00000041ba0300000041ba2240000049\
+     c7c0ffffffff4531c9b8090000000f054885c00f88350100004989c4498db424e0fbff0048899e08040000498d842400000041488986180400004c8d961404000041c70201000000bf000f\
+     2d0031d24c8d8610040000b8380000000f054885c00f88d900000074674885db74044c896308488b4c24f8498dbc24d0ffff004829cf4989bc24d8ffff004889eec1e903f348a5488d05ff\
+     00000049898424e0ffff00498dbc24f0ffff00b801000000870783f8020f85ce000000be01000000ba01000000b8ca0000000f05e9b8000000498dbc24f0ffff000f314189c18b17f7c201\
+     000000752ef3900f314429c83da086010072e831c0ba02000000f00fb117a901000000750e31f64531d2b8ca0000000f05ebc8498bac24d8ffff00488d65f04c8924244d89e64d8dac2400\
+     0080004d8dbc240000000141ffa424e0ffff004c89e7be00000041b80b0000000f054885db7406c7030000000064488b042508000000498dbf000000404839c773096448893c2508000000"⟩,
+  ⟨"par-done", [], 63, false, "4c8b24244d85e47448498b9c24e8ffff00498dbc24f0ffff0031c0870783f8037511be01000000ba01000000b8ca0000000f054885db7410498b8424e0ffff00482dc9000000ffe031ffb8\
+     3c0000000f05488b442428644889042508000000"⟩,
+  ⟨"par-wait", [], 63, false, "4c8b24244d85e40f848d000000498b9c24e8ffff00498dbc24f0ffff004885db751c498dbc24f4ffff008b1785d2745b31f64531d2b8ca0000000f05ebec0f314189c18b17f7c201000000\
+     7436f3900f314429c83da086010072e8b801000000ba03000000f00fb117a9010000007413ba0300000031f64531d2b8ca0000000f05ebc0c70300000000eb0f4c89e7be00000041b80b00\
+     00000f05"⟩]
+
+/-- The bytes that must come after a piece, for it jumps into them, by its name in `floats`. -/
+def nexts : List (String × String) := [
+  ("par-start", "5041554156415731c05050eb144531e44883ec104c892424e9"),
+  ("par-done", "4883c410415f415e415d58e9"),
+  ("par-wait", "4883c410")]
 
 /-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/
 def pieceTop (k : Nat) : Nat × Bool :=
@@ -297,6 +378,8 @@ structure Stack where
 def guard : Nat := 1048576
 
 def Stack.faults (k : Stack) (a : W) : Bool := decide (a.toNat < k.lim) && decide (k.lim ≤ a.toNat + guard)
+/-- Does one of n bytes from a on? -/
+def Stack.faultsIn (k : Stack) (a : W) (n : Nat) : Bool := (List.range n).any fun i => k.faults (a + BitVec.ofNat 64 i)
 
 inductive Out where
   | next (s : State)
@@ -395,10 +478,13 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
       .next { pc := nx, fl := none
               r := fun x => if x = 0 then pieceOut i m.answer.1 else if x = 4 ∨ x = 5 ∨ 13 ≤ x.val then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
               mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m x } }
-    -- for 9: to be read and written (3), at that place, of no file (0x4032, -1, 0)
+    | .movs =>
+      if k.faultsIn (s.r 7) (s.r 1).toNat || k.faultsIn (s.r 6) (s.r 1).toNat then .fault else
+      .next { s with pc := nx, r := put (put (put s.r 7 (s.r 7 + s.r 1)) 6 (s.r 6 + s.r 1)) 1 0, mem := s.mem.move (s.r 1).toNat (s.r 7) (s.r 6) }
+    -- for 9: to be read and written (3), at that place, of no file (0x4032, -1, 0); for 25: as many bytes as before, to the place in r8 (3)
     | .sys =>
-      if s.r 0 = 9 ∧ ¬ (s.r 2 = 3 ∧ s.r 10 = 0x4032 ∧ s.r 8 = -1 ∧ s.r 9 = 0) then .bad else
-      match s.mem.sys (s.r 0) (s.r 7) (s.r 6) (s.r 2) (s.r 10) with
+      if s.r 0 = 9 ∧ ¬ (s.r 2 = 3 ∧ s.r 10 = 0x4032 ∧ s.r 8 = -1 ∧ s.r 9 = 0) ∨ s.r 0 = 25 ∧ ¬ (s.r 2 = s.r 6 ∧ s.r 10 = 3) then .bad else
+      match s.mem.sys (s.r 0) (s.r 7) (s.r 6) (s.r 2) (if s.r 0 = 25 then s.r 8 else s.r 10) with
       | none => .bad
       | some (w, m) => .next { s with pc := nx, r := put (put (put s.r 1 (BitVec.ofNat 64 nx)) 11 (m.io.os []).1) 0 w, mem := m }
 
@@ -411,16 +497,18 @@ def ccOf : Nat → Option Cc
 def aluOf : Nat → Option Alu
   | 0 => some .add | 1 => some .or | 4 => some .and | 5 => some .sub | 6 => some .xor | 7 => some .cmp | _ => none
 
+def hex (s : String) : List Nat :=
+  let rec go : List Char → List Nat
+    | a :: b :: r => (d a * 16 + d b) :: go r
+    | _ => []
+  go s.toList
+where d (c : Char) : Nat := if c.toNat < 58 then c.toNat - 48 else c.toNat - 87
+
 /-- Pieces that kic writes as they are, known by their bytes: what they do is not looked at. It is taken for granted that each of them gives
 an answer in rax and changes no memory of the program but the 64 bytes under its stack: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
 (execveat), 3 the bits of an f64 to those of the f32 next to it (cvtsd2ss);
 from 4 on `floats`. -/
 def pieces : List (List Nat) :=
-  let hex (s : String) : List Nat :=
-    let rec go : List Char → List Nat
-      | a :: b :: r => (d a * 16 + d b) :: go r
-      | _ => []
-    go s.toList
   [hex "488b0b488d53084801d14531c94839ca7314440fb61248ffc24d89d04d09c874114d89d1ebe748c7c0ffffffffe9dd0000004989c14989dab8390000000f054885\
     c00f858c0000004c89ca48c1ea2075224c89cfbe0100000031d2b8240100000f054c89cfbe0200000031d2b8240100000f054881ec001000004889e7498d720849\
     8b124801f24839d67317803e0074124889374883c7088a0e48ffc684c975f7ebe448c70700000000488b042500008000488b08488d54c810488b3c244889e6b83b\
@@ -428,11 +516,11 @@ def pieces : List (List Nat) :=
     00eb08c1e80825ff000000", hex "4883ec104889e3b801000000b9e4000000565741524889f24989fa4889de4889c789c80f05415a5f5e488b0424488b5c24084883c410be00ca000048baffff0000\
     ffffffff4821d6ba00009a3b4809d64889c2480fafd64801da4889d0",
    hex "488b142500008000488b0a4c8d54ca10498d72f8488d14c24889df41b800100000b8420100000f05", hex "66480f6ec0f20f5ac0660f7ec0"] ++ floats.map fun f => hex f.code
-where d (c : Char) : Nat := if c.toNat < 58 then c.toNat - 48 else c.toNat - 87
 
-/-- The pieces that begin with the byte c, with their numbers; the longer ones first, for some begin as others do. -/
-def piecesOf : Array (List (List Nat × Nat)) :=
-  (Array.range 256).map fun c => (pieces.zipIdx.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
+/-- The pieces that begin with the byte c, with what must come after them and their numbers; the longer ones first, for some begin as others do. -/
+def piecesOf : Array (List (List Nat × List Nat × Nat)) :=
+  let all := pieces.zipIdx.map fun (bs, k) => (bs, if k < 4 then [] else (((floats[k - 4]?).bind fun f => nexts.lookup f.name).map hex).getD [], k)
+  (Array.range 256).map fun c => (all.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
 
 def shOf : Nat → Option Sh | 4 => some .shl | 5 => some .shr | 7 => some .sar | _ => none
 
@@ -443,8 +531,8 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + (← at' (i + j))) 0
   let simm (i n : Nat) : Option W := do return (BitVec.ofNat (8 * n) (← imm i n)).signExtend 64
   let reg (n : Nat) : Reg := Fin.ofNat 16 n
-  for (bs, k) in piecesOf.getD (← at' (p - base)) [] do
-    if bs.zipIdx.all fun (x, i) => at' (p - base + i) == some x then return (.piece k, p + bs.length)
+  for (bs, more, k) in piecesOf.getD (← at' (p - base)) [] do
+    if (bs ++ more).zipIdx.all fun (x, i) => at' (p - base + i) == some x then return (.piece k, p + bs.length)
   let mut i := p - base
   let mut c ← at' i
   let mut opsize := false
@@ -482,6 +570,7 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
     if (r = 0x48 || r = 0x4c) && (← at' (i + 2)) = 0x8b && m / 64 = 0 && m % 8 = 4 && (← at' (i + 4)) = 0x25 then
       return ← done (.fsload (reg (m / 8 % 8 + (if r = 0x4c then 8 else 0))) (← simm (i + 5) 4)) (i + 9)
     none
+  if c = 0xf3 && rex = 0 && (← at' (i + 1)) = 0xa4 then return ← done .movs (i + 2)
   if opsize then
     -- mov word [a], r
     if c = 0x89 then
@@ -535,6 +624,8 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
     | 0x8b, .inr a => return ← done (.load 4 false r a) j
     | 0x88, .inr a => if rex = 0 && g ≥ 4 then none else return ← done (.store 1 a r) j
     | _, _ => none
+  -- with rax and a number
+  if c % 8 = 5 && c < 0x40 then return ← done (.alui (← aluOf (c / 8)) 0 (← simm (i + 1) 4)) (i + 5)
   -- lea r, [rip + disp]: an address in the file
   if c = 0x8d then
     let m ← at' (i + 1)
@@ -558,9 +649,11 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   | 0x83, .inl d => done (.alui (← aluOf g) d (← simm j 1)) (j + 1)
   | 0xc7, .inl d => if g = 0 then done (.imm d (← simm j 4)) (j + 4) else none
   | 0xc1, .inl d => done (.shi (← shOf g) d (← at' j)) (j + 1)
+  | 0xd1, .inl d => done (.shi (← shOf g) d 1) j
   | 0xd3, .inl d => done (.shc (← shOf g) d) j
   | 0xf7, .inl d =>
     match g with
+    | 0 => done (.alui .test d (← simm j 4)) (j + 4)
     | 4 => done (.mulu d) j | 5 => done (.muls d) j | 6 => done (.divu d) j | 7 => done (.divs d) j
     | _ => none
   | _, .inl d => if c % 8 = 1 && c < 0x40 then done (.alu (← aluOf (c / 8)) d r) j else none

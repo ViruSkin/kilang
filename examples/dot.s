@@ -1105,20 +1105,16 @@
     add rsp, 112
     test r8, 31
     jnz 9f
-    mov eax, 0x08080808
     mov ecx, 18
     cmp rdx, 2
     je 7f
-    xor eax, eax
     mov ecx, 20
     cmp rdx, 3
     je 7f
     mov ecx, 34
     cmp rdx, 8
     jne 9f
-7:  movd xmm9, eax
-    pshufd xmm9, xmm9, 0
-    mov rsi, r8
+7:  mov rsi, r8
     shr rsi, 5
     mov rax, [r12]
     cmp r8, rax
@@ -1146,6 +1142,12 @@
 1:  lea rdi, [rdi+rbx+8]
     lea r12, [r12+r11+8]
     lea r10, [r10+r9*4+8]
+    xor eax, eax
+    cmp edx, 2
+    jne 77f
+    mov eax, 0x08080808
+77: movd xmm9, eax
+    pshufd xmm9, xmm9, 0
     mov eax, dword ptr [0x7ffffc]
     test eax, eax
     jnz 52f

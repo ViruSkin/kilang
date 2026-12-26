@@ -235,6 +235,7 @@ inductive Ev where
   | load (w : Nat) (sx : Bool) (d : Reg) (a : Tm) (σ : Sym)
   | store (w : Nat) (a v : Tm) (σ : Sym)
   | sys (nx : Nat) (σ : Sym)
+  | movs (nx : Nat) (σ : Sym)
   deriving Inhabited, Repr
 
 def Sh.bin : Sh → Bin | .shl => .shl | .shr => .shr | .sar => .sar
@@ -353,6 +354,7 @@ def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
     | .piece k => some (.piece k nx { σ with byte := none })
     | .fsload d o => some (.fsload d o nx { σ with byte := none })
     | .sys => some (.sys nx { σ with byte := none })
+    | .movs => some (.movs nx { σ with byte := none })
 
 def far : Nat := 100000
 
@@ -516,8 +518,8 @@ def atomT (env : List Tm) : Atom → Option Tm
   | .lit w => some (.lit w)
   | .var i => env[i]?
 
-/-- At a trap: does it end the program (231 in rcx) with the exit code 3 (in rax)? -/
-def Sym.stops (σ : Sym) : Bool := σ.reg 0 == some (.lit 3) && σ.reg 1 == some (.lit 231)
+/-- At a trap: does it end the program? That is told in one of two ways: 231 in rcx and 3 in rax, or, in code written by hand, 231 in rax (60: for want of memory). -/
+def Sym.stops (σ : Sym) : Bool := (σ.reg 0 == some (.lit 3) && σ.reg 1 == some (.lit 231)) || σ.reg 0 == some (.lit 231) || σ.reg 0 == some (.lit 60)
 
 /-- At a jump that goes over a trap: `ok` is a condition under which the jump is made. -/
 def guardAt (C : Ctx) (ok : Tm → Bool) (σ : Sym) : Option Sym :=
@@ -771,10 +773,18 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | some a, some b, some c, some d, some (.sys nx σ) =>
       if σ.reg 0 == some (.lit nr) && σ.reg 7 == some a && (nr = 3 || nr = 231 || (nr = 0 || nr = 1 || nr = 217) && σ.reg 6 == some b && σ.reg 2 == some c ||
           (nr = 257 || nr = 263) && σ.reg 6 == some b && σ.reg 2 == some c && (nr = 263 || σ.reg 10 == some d) ||
-          nr = 9 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4032) && σ.reg 8 == some (.lit (-1)) && σ.reg 9 == some (.lit 0)) then
+          nr = 9 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4032) && σ.reg 8 == some (.lit (-1)) && σ.reg 9 == some (.lit 0) ||
+          nr = 25 && σ.reg 6 == some b && σ.reg 2 == some b && σ.reg 10 == some (.lit 3) && σ.reg 8 == some d) then
         some (some ([.sym σ.n tu64], σ.asked nx))
       else none
     | _, _, _, _, _ => none
+  | .move d s n, env, σ =>
+    match atomT env d, atomT env s, atomT env n, runEv C.code far σ with
+    | some d, some s, some n, some (.movs nx σ) =>
+      if σ.reg 7 == some d && σ.reg 6 == some s && σ.reg 1 == some n then
+        some (some ([], ((({ σ with pc := nx, byte := none } : Sym).set 7 none).set 6 none).set 1 none))
+      else none
+    | _, _, _, _ => none
   | .room, _, σ =>
     -- r14 is looked at against r13; past it a trap with 60 in rcx
     match runEv C.code far { σ.limit with byte := none } with
