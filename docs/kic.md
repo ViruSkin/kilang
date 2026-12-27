@@ -29,6 +29,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   of the store say them); `kic check prog.ki prove` prints the steps not shown and `(proof ...)` of the last
   definition. `kic hash prog.ki OUT expand` writes, after each line `name canonical-text`, a line `+` and the
   definition as written with its macros expanded. `kis` runs all of these.
+- The code of a program for Linux and its memory are two segments: the code can be read and run, not written, and the memory (from 0x7ff000 up)
+  read and written, not run. No program changes its own code, or runs its data: one that tries (`device`) is stopped by the processor.
 - Runs a program at once: `kic run prog.ki ARGS…` compiles it for the machine kic runs on (as its own ELF file
   says), writes it to `/tmp/kic-run-…`, removes the file and runs it from the open file (`execveat`): the program
   is given `prog.ki` as its name and `ARGS…`, and its exit code is that of `kic run`.

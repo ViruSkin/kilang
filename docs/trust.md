@@ -121,6 +121,8 @@ What a confirmed function still takes on trust:
 - Lean, and that `X86.lean` (708 lines) says what the processor does, `Low.lean` (199) what the source means;
 - `Read.lean` (1445 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
+- that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
+  processor see to that;
 - four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
 - the calls for sockets and `os-size`, known by their bytes too: what they answer is not said;
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;

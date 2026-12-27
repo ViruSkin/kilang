@@ -226,8 +226,8 @@
 ; Generated code. Every value is one 64-bit word; an array is the address of its length, followed
 ; by its elements. The value of an expression is left in x0 (AArch64) or a0 (RISC-V); temporaries go
 ; on the stack. Every function has a frame of 128 variables; variable k lives at offset 8k from the
-; frame register (x29 / s0). Arguments are passed in x0..x7 / a0..a7. The program is one
-; read-write-execute segment from 0x400000 to 0x42000000 (the code may take 4 MiB); arrays are allocated from 0x800000 upwards,
+; frame register (x29 / s0). Arguments are passed in x0..x7 / a0..a7. The program is two
+; segments: its code at 0x400000 (code-base), read and execute, and its memory from 0x7ff000 to 0x42000000, read and write; arrays are allocated from 0x800000 upwards,
 ; the next free address is kept in x28 / s11, and (region ...) gives back what was allocated inside it. An array or a value
 ; of new that would pass 0x40000000 (about 1 GiB) raises the error oom instead (oom-check).
 ; Errors: a call also leaves x1 / a1 = 0, or the address of the error value. After a call of a function
@@ -4486,9 +4486,9 @@ h))))))
     :body (if (and (< 1000 (len (. ks vbits))) (= (get (. ks vbits) 1000) 1)) 1342177280 4194304)))
 
 (publish (defn file-end
-    :doc "How long the file of a program of size bytes of code is: with the headers after the code, if it lies high (header)."
+    :doc "How long the file of a program of size bytes of code is: for Linux with the headers after the code (header)."
     :rgn (kz) :in ((ks (& kz kstate)) (size u64)) :out (r u64) :eff ()
-    :body (if (= (code-base ks) 1342177280) (+ (rnd size 8) 112) size)))
+    :body (if (bare ks) size (+ (rnd size 8) 112))))
 
 (publish (defn code-size
     :doc "The code is size bytes long: does it lie where it has to (code-base)? If not, it will."
@@ -4497,7 +4497,7 @@ h))))))
     :post (ok-ks ks)
     :body
     (if (or (<= size 4000000) (= (get (. ks vbits) 1000) 1)) ()
-      (if (= (deref (. ks strict)) 1) (if (> size 4194304) (borrow ks ksq (diag ksq 0 0 91 0)) ())
+      (if (= (deref (. ks strict)) 1) (if (> size 4190208) (borrow ks ksq (diag ksq 0 0 91 0)) ())
         (do (set-at (. ks vbits) 1000 1) (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1)))))))
 
 (publish (defn fn-addr
@@ -21056,7 +21056,7 @@ nf)
     :body (loop ((i (the u64 0))) (if (>= i n) () (do (set-at buf (+ at i) (cast% u8 (shr v (* 8 i)))) (recur (+ i 1)))))))
 
 (publish (defn header
-    :doc "ELF and program headers: one loadable segment from base (0x400000 on Linux) of mem bytes (up to 0x42000000 on Linux; with no operating system just the file, the RAM is there), the code starts at offset 120. skip: the segment leaves out that many bytes of the start of the file (120 on RISC-V with no operating system: qemu starts at the first byte of the RAM, so the code goes there)."
+    :doc "ELF and program headers; the code starts at offset 120. On Linux (base: code-base) two segments, so that no program writes to its code or runs its data: the code, to read and run, and the memory, to read and write, from 0x7ff000 to 0x42000000 (the 4 bytes before 0x800000 are for what dot knows of the processor). With no operating system one segment from base of mem bytes, just the file: the RAM is there. skip: the segment leaves out that many bytes of the start of the file (120 on RISC-V with no operating system: qemu starts at the first byte of the RAM, so the code goes there)."
     :rgn (b) :in ((buf (&! b (arr u8))) (machine u64) (size u64) (base u64) (mem u64) (skip u64)) :out (r unit) :eff (div)
     :body
     (do
@@ -21078,29 +21078,35 @@ nf)
       (borrow! buf bq (put-le bq 54 2 56))
       ; e_phnum
       (borrow! buf bq (put-le bq 56 2 1))
-      ; code of a program for Linux that lies high (code-base): the two headers after it (file-end), first that of the memory at 0x400000, which has no bytes in the file
-      (if (!= base 1342177280) ()
+      (if (or (= base 4194304) (= base 1342177280))
+        ; two headers after the code (file-end), the lower address first; the memory has no bytes in the file: Linux gives its pages, all zero, when they are touched
         (let ((o (rnd size 8)))
-          (do
-            (loop ((i size)) (if (>= i (+ o 112)) () (do (set-at buf i 0) (recur (+ i 1)))))
-            (borrow! buf bq (put-le bq 32 8 o)) (borrow! buf bq (put-le bq 56 2 2))
-            (borrow! buf bq (put-le bq o 4 1)) (borrow! buf bq (put-le bq (+ o 4) 4 6)) (borrow! buf bq (put-le bq (+ o 16) 8 4194304)) (borrow! buf bq (put-le bq (+ o 24) 8 4194304)) (borrow! buf bq (put-le bq (+ o 40) 8 mem)) (borrow! buf bq (put-le bq (+ o 48) 8 4096))
-            (borrow! buf bq (put-le bq (+ o 56) 4 1)) (borrow! buf bq (put-le bq (+ o 60) 4 5)) (borrow! buf bq (put-le bq (+ o 72) 8 base)) (borrow! buf bq (put-le bq (+ o 80) 8 base)) (borrow! buf bq (put-le bq (+ o 88) 8 size)) (borrow! buf bq (put-le bq (+ o 96) 8 size)) (borrow! buf bq (put-le bq (+ o 104) 8 4096)))))
-      ; p_type: load
-      (borrow! buf bq (put-le bq 64 4 1))
-      ; p_flags: read + write + execute
-      (borrow! buf bq (put-le bq 68 4 7))
-      ; p_vaddr: 0x400000
-      (borrow! buf bq (put-le bq 72 8 skip))
-      (borrow! buf bq (put-le bq 80 8 (+ base skip)))
-      ; p_paddr
-      (borrow! buf bq (put-le bq 88 8 (+ base skip)))
-      ; p_filesz
-      (borrow! buf bq (put-le bq 96 8 (- size skip)))
-      ; p_memsz: up to 0x42000000 (about 1 GiB), the rest is free memory: Linux gives pages only when they are touched
-      (borrow! buf bq (put-le bq 104 8 (- mem skip)))
-      ; p_align
-      (borrow! buf bq (put-le bq 112 8 (if (= skip 0) 4096 8))))))
+          (let ((c (+ o (the u64 (if (= base 4194304) 0 56)))) (m (+ o (the u64 (if (= base 4194304) 56 0)))))
+            (do
+              (loop ((i size)) (if (>= i (+ o 112)) () (do (set-at buf i 0) (recur (+ i 1)))))
+              (borrow! buf bq (put-le bq 32 8 o)) (borrow! buf bq (put-le bq 56 2 2))
+              ; p_type: load; p_flags: read + execute; p_vaddr, p_paddr; p_filesz, p_memsz; p_align
+              (borrow! buf bq (put-le bq c 4 1)) (borrow! buf bq (put-le bq (+ c 4) 4 5)) (borrow! buf bq (put-le bq (+ c 16) 8 base)) (borrow! buf bq (put-le bq (+ c 24) 8 base))
+              (borrow! buf bq (put-le bq (+ c 32) 8 size)) (borrow! buf bq (put-le bq (+ c 40) 8 size)) (borrow! buf bq (put-le bq (+ c 48) 8 4096))
+              ; read + write
+              (borrow! buf bq (put-le bq m 4 1)) (borrow! buf bq (put-le bq (+ m 4) 4 6)) (borrow! buf bq (put-le bq (+ m 16) 8 8384512)) (borrow! buf bq (put-le bq (+ m 24) 8 8384512))
+              (borrow! buf bq (put-le bq (+ m 40) 8 mem)) (borrow! buf bq (put-le bq (+ m 48) 8 4096)))))
+        (do
+          ; p_type: load
+          (borrow! buf bq (put-le bq 64 4 1))
+          ; p_flags: read + write + execute
+          (borrow! buf bq (put-le bq 68 4 7))
+          ; p_offset, p_vaddr
+          (borrow! buf bq (put-le bq 72 8 skip))
+          (borrow! buf bq (put-le bq 80 8 (+ base skip)))
+          ; p_paddr
+          (borrow! buf bq (put-le bq 88 8 (+ base skip)))
+          ; p_filesz
+          (borrow! buf bq (put-le bq 96 8 (- size skip)))
+          ; p_memsz
+          (borrow! buf bq (put-le bq 104 8 (- mem skip)))
+          ; p_align
+          (borrow! buf bq (put-le bq 112 8 (if (= skip 0) 4096 8))))))))
 
 
 (publish (defn sym-code
@@ -24132,7 +24138,7 @@ nf)
             (let ((size (deref (. ks outp))) (main (+ (get inf (* 12 (- nu 1))) (get inf (+ 2 (* 12 (- nu 1)))))))
               (do
                 (borrow! ks ksq (patch-main ksq main))
-                (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1103101952 0))))
+                (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1098911744 0))))
                 (if (borrow ks ksq (wr-file op (. ksq buf) (file-end ksq size) 493)) () (fail 0)))))))))))
 
 (publish (defn arg-num
@@ -24429,7 +24435,7 @@ nf)
                   (let ((main (find-main src ks total)))
                     (do
                       (patch-main ks (+ base main))
-                      (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (code-base ks))) (header (. ks buf) t497 (+ base size) cb 1103101952 0)))
+                      (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (code-base ks))) (header (. ks buf) t497 (+ base size) cb 1098911744 0)))
                       (if (wr-file outpath (. ks buf) (file-end ks (+ base size)) 493) () (fail 0))))))))))))))
 
 (publish (defn kic-main
@@ -24558,7 +24564,7 @@ nf)
                           (let ((main (borrow text src (borrow! ks ksq (find-main src ksq total)))))
                             (do
                               (borrow! ks ksq (patch-main ksq main))
-                              (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (if (bare ks) (let ((hb (the u64 (if (= (deref (. ks target)) 1) 2147483528 1075838976))) (sk (the u64 (if (= (deref (. ks target)) 1) 120 0)))) (borrow! ks ksq (header (. ksq buf) t497 size hb size sk))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1103101952 0)))))
+                              (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (if (bare ks) (let ((hb (the u64 (if (= (deref (. ks target)) 1) 2147483528 1075838976))) (sk (the u64 (if (= (deref (. ks target)) 1) 120 0)))) (borrow! ks ksq (header (. ksq buf) t497 size hb size sk))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1098911744 0)))))
                               (let ((fsize (if (and (= (get (. ks vbits) 30) 1) (not (bare ks))) (borrow text src (let ((cb (borrow ks ksq (code-base ksq))) (fe (borrow ks ksq (file-end ksq size)))) (borrow! ks ksq (sym-write src ksq total fe cb)))) (if (bare ks) size (borrow ks ksq (file-end ksq size))))))
 (let ((out (borrow outpath q (os-open q 577 493))))
                                 (if (> out 1000000)
