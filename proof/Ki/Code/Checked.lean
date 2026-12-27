@@ -440,6 +440,9 @@ theorem Rep.asked (h : Rep B ρ σ s m) (hb : σ.byte = none) {M M' : Mem} (h1 :
   exact g.name rfl 0 (by simp [IntTy.good, tu64]) (canon64 _ _)
 
 /-- The bytes that a call of the system may write lie outside of the stack. -/
+theorem words_plain {r : Reg → W} (h1 : r 0 ≠ 9) (h2 : r 0 ≠ 25) (h3 : r 0 ≠ 521) : words r = some (r 0, r 7, r 6, r 2, r 10) := by
+  simp only [words, if_neg h1, if_neg h2, if_neg h3]
+
 theorem fill_in {k : Stack} {p : W} {n N : Nat} (hn : n ≤ N) (ho : ¬ k.owns p N) (hk : guard ≤ k.lim) (M : Mem) (f : Nat → BitVec 8) (x : W)
     (h1 : k.lim ≤ x.toNat) (h2 : x.toNat < k.top) : M.fill p n f x = M x := by
   simp only [Mem.fill]; split
@@ -484,39 +487,39 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
         | none =>
           exfalso
           simp only [Mem.sys] at hs
-          rcases q3 with ((((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩ <;> subst e <;> simp at hs
+          rcases q3 with ((((((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩) | ⟨e, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩ <;> subst e <;> simp at hs
         | some p =>
           obtain ⟨w, m'⟩ := p
           refine Done.bind (runEv_ok far h hev) ?_
           rintro t ⟨h1, h2, hcode⟩
-          have e0 : t.r 0 = nr := (h1.regs _ _ q0).2.symm
+          have e0 : t.r 0 = if nr = 521 then 9 else nr := (h1.regs _ _ q0).2.symm
+          clear q0
           have e7 : t.r 7 = x := (h1.regs _ _ q7).2.symm.trans ia.2
           have hio := h1.io
-          have fin : ∀ M : Mem, t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (if t.r 0 = 25 then t.r 8 else t.r 10) = some (w, M) →
+          have fin : ∀ (M : Mem) (a b c d : W), words t.r = some (nr, a, b, c, d) → t.mem.sys nr a b c d = some (w, M) →
               (∀ x : W, B.k.lim ≤ x.toNat → x.toNat < B.k.top → M x = t.mem x) →
               (∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → M x = m' x) → M.io = m'.io →
-              ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0) ∨ t.r 0 = 25 ∧ ¬ (t.r 2 = t.r 6 ∧ t.r 10 = 3)) →
               Done C B H L ρ σ.n t (some ([.sym τ.n tu64], τ.asked nx)) (.val [w] m') := by
-            intro M hM g1 g2 g3 g4
+            intro M a b c d g4 hM g1 g2 g3
             have ⟨ag, i1, h3⟩ := h1.asked h2 g1 g2 g3 nx (BitVec.ofNat 64 nx) (M.io.os []).1 w
-            refine Done.go (.one (by simp only [step, hcode, if_neg g4, hM]; rfl)) ?_
+            refine Done.go (.one (by simp only [step, hcode, g4, hM]; rfl)) ?_
             exact Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) h3 (.cons i1 .nil)
           have told : ∀ e : Event, (t.mem.told e).io = (m.told e).io := fun e => by simp only [Mem.told, hio]
           have ans : ∀ e : Event, (t.mem.told e).answer = (m.told e).answer := fun e => by simp only [Mem.answer, told]
-          rcases q3 with ((((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩
+          rcases q3 with ((((((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩) | ⟨e, q6⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩
           · subst e
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin (t.mem.told (.close x)) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
+            refine fin (t.mem.told (.close x)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
           · subst e
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin (t.mem.told (.exit x)) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
+            refine fin (t.mem.told (.exit x)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
           · subst e
             have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
             have e2 : t.r 2 = z := (h1.regs _ _ q2).2.symm.trans ic.2
             have ho : ¬ B.k.owns y z.toNat := fun g => ho (.inl ⟨.inl rfl, g⟩)
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin ((t.mem.told (.read x z)).fill y (min z.toNat (m.told (.read x z)).answer.1.toNat) (m.told (.read x z)).answer.2)
-              (by simp [Mem.sys, e0, e7, e6, e2, ans]) ?_ ?_ (told _) (by simp [e0])
+            refine fin ((t.mem.told (.read x z)).fill y (min z.toNat (m.told (.read x z)).answer.1.toNat) (m.told (.read x z)).answer.2) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl)
+              (by simp [Mem.sys, e0, e7, e6, e2, ans]) ?_ ?_ (told _)
             · intro x' g1 g2; exact fill_in (Nat.min_le_left _ _) ho B.low _ _ x' g1 g2
             · intro x' hx
               simp only [Mem.fill]; split
@@ -527,14 +530,14 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
             have e2 : t.r 2 = z := (h1.regs _ _ q2).2.symm.trans ic.2
             have ho : ¬ B.k.owns y z.toNat := fun g => ho (.inl ⟨.inr (.inl rfl), g⟩)
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin (t.mem.told (.write x (m.bytes y z.toNat))) (by simp [Mem.sys, e0, e7, e6, e2, ans, h1.bytes ho]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
+            refine fin (t.mem.told (.write x (m.bytes y z.toNat))) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, e6, e2, ans, h1.bytes ho]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
           · subst e
             have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
             have e2 : t.r 2 = z := (h1.regs _ _ q2).2.symm.trans ic.2
             have ho : ¬ B.k.owns y z.toNat := fun g => ho (.inl ⟨.inr (.inr rfl), g⟩)
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin ((t.mem.told (.dents x z)).fill y (min z.toNat (m.told (.dents x z)).answer.1.toNat) (m.told (.dents x z)).answer.2)
-              (by simp [Mem.sys, e0, e7, e6, e2, ans]) ?_ ?_ (told _) (by simp [e0])
+            refine fin ((t.mem.told (.dents x z)).fill y (min z.toNat (m.told (.dents x z)).answer.1.toNat) (m.told (.dents x z)).answer.2) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl)
+              (by simp [Mem.sys, e0, e7, e6, e2, ans]) ?_ ?_ (told _)
             · intro x' g1 g2; exact fill_in (Nat.min_le_left _ _) ho B.low _ _ x' g1 g2
             · intro x' hx
               simp only [Mem.fill]; split
@@ -542,21 +545,24 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
               · exact h1.out x' hx
           · have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
             have e2 : t.r 2 = z := (h1.regs _ _ q2).2.symm.trans ic.2
-            have ho : ¬ B.k.owns y 4096 := fun g => ho (.inr (.inr (.inl ⟨e, g⟩)))
+            have ho : ¬ B.k.owns y 4096 := fun g => ho (.inr (.inr (.inr (.inl ⟨e, g⟩))))
             have et : t.mem.text y = m.text y := by simp only [Mem.text, h1.bytes ho]
             rcases e with e | e <;> subst e <;> simp only [Mem.sys] at hs <;> simp at hs <;> obtain ⟨rfl, rfl⟩ := hs
             · have e10 : t.r 10 = u := by
                 rcases q10 with q | q
                 · exact absurd q (by decide)
                 · exact (h1.regs _ _ q).2.symm.trans id'.2
-              refine fin (t.mem.told (.openat x (m.text y) z u)) (by simp [Mem.sys, e0, e7, e6, e2, e10, ans, et]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
-            · refine fin (t.mem.told (.unlinkat x (m.text y) z)) (by simp [Mem.sys, e0, e7, e6, e2, ans, et]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _) (by simp [e0])
+              refine fin (t.mem.told (.openat x (m.text y) z u)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, e6, e2, e10, ans, et]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
+            · refine fin (t.mem.told (.unlinkat x (m.text y) z)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, e6, e2, ans, et]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
           · subst e
             have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
-            have ho : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inl ⟨rfl, g⟩))
+            have ho : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inl ⟨.inl rfl, g⟩))
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin (if (t.mem.told (.pages x y)).answer.1 = x then (t.mem.told (.pages x y)).fill x (pages y) fun _ => 0 else t.mem.told (.pages x y))
-              (by simp [Mem.sys, e0, e7, e6, ans]) ?_ ?_ ?_ ?_
+            refine fin (if (t.mem.told (.pages x y)).answer.1 = x then (t.mem.told (.pages x y)).fill x (pages y) fun _ => 0 else t.mem.told (.pages x y)) _ _ _ _
+              (by
+                simp only [words, e0, (h1.regs _ _ q2).2.symm, (h1.regs _ _ q10).2.symm, (h1.regs _ _ q8).2.symm, (h1.regs _ _ q9).2.symm]
+                rfl)
+              (by simp [Mem.sys, e7, e6, ans]) ?_ ?_ ?_
             · intro x' g1 g2; split
               · exact fill_in (Nat.le_refl _) ho B.low _ _ x' g1 g2
               · rfl
@@ -567,18 +573,18 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
                 · exact h1.out x' hx
               · exact h1.out x' hx
             · rw [ans]; split <;> exact told _
-            · rintro (g | g)
-              · exact g.2 ⟨(h1.regs _ _ q2).2.symm, (h1.regs _ _ q10).2.symm, (h1.regs _ _ q8).2.symm, (h1.regs _ _ q9).2.symm⟩
-              · exact absurd (e0.symm.trans g.1) (by decide)
           · subst e
             have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
             have e2 : t.r 2 = y := (h1.regs _ _ q2).2.symm.trans ib.2
             have e8 : t.r 8 = u := (h1.regs _ _ q8).2.symm.trans id'.2
-            have ho1 : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inr (.inr ⟨rfl, .inl g⟩)))
-            have ho2 : ¬ B.k.owns u (pages y) := fun g => ho (.inr (.inr (.inr ⟨rfl, .inr g⟩)))
+            have ho1 : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inr (.inr (.inr ⟨rfl, .inl g⟩))))
+            have ho2 : ¬ B.k.owns u (pages y) := fun g => ho (.inr (.inr (.inr (.inr ⟨rfl, .inr g⟩))))
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
-            refine fin (if (t.mem.told (.move x y u)).answer.1 = u then (t.mem.told (.move x y u)).remap x u (pages y) (t.mem.told (.move x y u)).answer.2 else t.mem.told (.move x y u))
-              (by simp [Mem.sys, e0, e7, e6, e8, ans]) ?_ ?_ ?_ ?_
+            refine fin (if (t.mem.told (.move x y u)).answer.1 = u then (t.mem.told (.move x y u)).remap x u (pages y) (t.mem.told (.move x y u)).answer.2 else t.mem.told (.move x y u)) _ _ _ _
+              (by
+                simp only [words, e0, e2, e6, (h1.regs _ _ q10).2.symm]
+                rfl)
+              (by simp [Mem.sys, e7, e6, e8, ans]) ?_ ?_ ?_
             · intro x' g1 g2; split
               · have n1 := owned_not ho1 B.low x' g1 g2
                 have n2 := owned_not ho2 B.low x' g1 g2
@@ -596,9 +602,38 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
                   · exact h1.out x' hx
               · exact h1.out x' hx
             · rw [ans]; split <;> exact told _
-            · rintro (g | g)
-              · exact absurd (e0.symm.trans g.1) (by decide)
-              · exact g.2 ⟨e2.trans e6.symm, (h1.regs _ _ q10).2.symm⟩
+          · subst e
+            have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
+            have ho : ¬ B.k.owns y 144 := fun g => ho (.inr (.inr (.inl ⟨rfl, g⟩)))
+            simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
+            refine fin ((t.mem.told (.stat x)).fill y 144 (m.told (.stat x)).answer.2) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl)
+              (by simp [Mem.sys, e7, e6, ans]) ?_ ?_ (told _)
+            · intro x' g1 g2; exact fill_in (Nat.le_refl _) ho B.low _ _ x' g1 g2
+            · intro x' hx
+              simp only [Mem.fill]; split
+              · rfl
+              · exact h1.out x' hx
+          · subst e
+            have e6 : t.r 6 = y := (h1.regs _ _ q6).2.symm.trans ib.2
+            have e8 : t.r 8 = z := (h1.regs _ _ q8).2.symm.trans ic.2
+            have e9 : t.r 9 = u := (h1.regs _ _ q9).2.symm.trans id'.2
+            have ho : ¬ B.k.owns x (pages y) := fun g => ho (.inr (.inl ⟨.inr rfl, g⟩))
+            simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
+            refine fin (if (t.mem.told (.file x y z u)).answer.1 = x then (t.mem.told (.file x y z u)).fill x (pages y) (t.mem.told (.file x y z u)).answer.2 else t.mem.told (.file x y z u)) _ _ _ _
+              (by
+                simp only [words, e0, (h1.regs _ _ q2).2.symm, (h1.regs _ _ q10).2.symm]
+                rfl)
+              (by simp [Mem.sys, e7, e6, e8, e9, ans]) ?_ ?_ ?_
+            · intro x' g1 g2; split
+              · exact fill_in (Nat.le_refl _) ho B.low _ _ x' g1 g2
+              · rfl
+            · intro x' hx
+              rw [ans]; split
+              · simp only [Mem.fill]; split
+                · rfl
+                · exact h1.out x' hx
+              · exact h1.out x' hx
+            · rw [ans]; split <;> exact told _
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 
@@ -771,11 +806,11 @@ theorem put_ok {H : Hand} {L : Option Loop} {a : Atom} {env : List Tm} {r : Opti
             simp only [show BitVec.ofNat 64 (2 ^ 8 - 1) = 255#64 from rfl] at g9
             simp only [g9, hj, decide_true, Bool.and_true] at e9
             simp only [BitVec.getLsbD_setWidth, e9]
-          have hs : t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (if t.r 0 = 25 then t.r 8 else t.r 10) = some ((t.mem.told (.write 2 [x.setWidth 8])).answer.1, t.mem.told (.write 2 [x.setWidth 8])) := by
+          have hs : t.mem.sys (t.r 0) (t.r 7) (t.r 6) (t.r 2) (t.r 10) = some ((t.mem.told (.write 2 [x.setWidth 8])).answer.1, t.mem.told (.write 2 [x.setWidth 8])) := by
             simp [Mem.sys, e0, e7, e2, hat, Mem.bytes, eb]
           have ⟨ag, _, h3⟩ := h1.asked h2 (M := t.mem.told (.write 2 [x.setWidth 8])) (M' := m.told (.write 2 [x.setWidth 8])) (fun _ _ _ => rfl) (fun x hx => h1.out x hx)
             (by simp only [Mem.told, h1.io]) nx (BitVec.ofNat 64 nx) ((t.mem.told (.write 2 [x.setWidth 8])).io.os []).1 (t.mem.told (.write 2 [x.setWidth 8])).answer.1
-          refine Done.go (.one (by simp only [step, hcode, if_neg (show ¬ (t.r 0 = 9 ∧ ¬ (t.r 2 = 3 ∧ t.r 10 = 0x4032 ∧ t.r 8 = -1 ∧ t.r 9 = 0) ∨ t.r 0 = 25 ∧ ¬ (t.r 2 = t.r 6 ∧ t.r 10 = 3)) by simp [e0]), hs]; rfl)) ?_
+          refine Done.go (.one (by simp only [step, hcode, words_plain (show t.r 0 ≠ 9 by simp [e0]) (show t.r 0 ≠ 25 by simp [e0]) (show t.r 0 ≠ 521 by simp [e0]), hs]; rfl)) ?_
           exact Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) h3 .nil
         · exact absurd hw (by simp)
       · exact absurd hw (by simp)
@@ -1232,6 +1267,20 @@ theorem pieceTy_out (k : Nat) (w : W) : (pieceTy k).canon w = pieceOut k w := by
   · rename_i h; exact canon_signed (pieceTy_good k) h w
   · rename_i h; exact canon_unsigned (pieceTy_good k) (by simpa [pieceTy] using h) w
 
+theorem after_io (m : Mem) (k lo hi : Nat) : (m.after k lo hi).io = m.io := by
+  unfold Mem.after; split <;> rfl
+
+theorem after_in {m : Mem} {k lo hi : Nat} {x : W} (h1 : lo ≤ x.toNat) (h2 : x.toNat < hi) : m.after k lo hi x = m x := by
+  unfold Mem.after; split
+  · simp only [h1, h2, and_self, ite_true]
+  · rfl
+
+theorem after_out {m m' : Mem} {k lo hi : Nat} {x : W} (ha : m.answer = m'.answer) (h : True → m x = m' x) (hx : ¬ (lo ≤ x.toNat ∧ x.toNat < hi)) :
+    m.after k lo hi x = m'.after k lo hi x := by
+  unfold Mem.after; split
+  · simp only [if_neg hx, ha]
+  · exact h trivial
+
 theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : List Tm} {r : Option (List Tm × Sym)}
     (hw : walk C H L (.piece k as) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) :
     Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.piece k as)) := by
@@ -1253,7 +1302,7 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
       rw [Option.bind_eq_some_iff] at ho
       obtain ⟨q, h4, ho⟩ := ho
       have hat := off_at h1.sp ho (h1.regs 4 q h4)
-      by_cases hf : (t.r 4).toNat < B.k.lim + 64
+      by_cases hf : (t.r 4).toNat < B.k.lim + 256
       · exact .fault ⟨t, .refl _, .inl (by simp only [step, hcode, hf, ite_true])⟩
       · have eargs : (pieceRegs k).map t.r = as.map (Atom.eval ews) := by
           rw [← hn] at iv
@@ -1281,16 +1330,16 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
         have hl := h1.low
         have ol : τ.low - guard ≤ o := by simpa [Sym.near] using ol
         have ho0 : ((t.r 4).toNat : Int) = B.sp.toNat + o := by rw [hat]; exact at_nat B (by omega) (by omega)
-        refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := m.told (.piece k (as.map (Atom.eval ews))))
+        refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := (m.told (.piece k (as.map (Atom.eval ews)))).after k B.k.lim B.k.top)
           (o := o) (lo := (t.r 4).toNat) h1 h1 rfl hbp (by omega) (by omega) ag rfl (by simp) (by simp)
           (by intro u e; cases e; simp only [ite_true, hans]; exact i1) (by intro _ e; exact absurd e (by simp))
           (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 14 u e)) (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 15 u e))
-          (by omega) (by intro x g1 g2; simp only [show ¬ x.toNat < (t.r 4).toNat by omega, and_false, ite_false]; rfl)
+          (by omega) (by intro x g1 g2; simp only [show ¬ x.toNat < (t.r 4).toNat by omega, and_false, ite_false]; exact after_in (by omega) g2)
           (by
             intro x hx
             have := B.k.lim
             have g : ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat) := by omega
-            simp only [g, ite_false]; exact h1.out x hx) hio) (.cons i1 .nil)
+            simp only [g, ite_false]; exact after_out hans (fun _ => h1.out x hx) hx) (by rw [after_io]; exact hio)) (.cons i1 .nil)
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 

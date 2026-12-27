@@ -40,8 +40,6 @@ structure Tab where
   nums : Std.HashMap String Nat := {}
   vals : Std.HashMap String Nat := {}
   strs : Std.HashMap (String × Nat) (List Nat) := {}
-  /-- the functions in which a region is not given back where that is not plain from the text (a guess: it is looked at) -/
-  keeps : Std.HashSet String := {}
   /-- the bytes of the frames of the copies of the functions (a guess: it is looked at) -/
   frames : Std.HashMap (String × Nat) Nat := {}
 
@@ -294,19 +292,23 @@ def unquote (w : String) : Option (List UInt8) :=
     | c :: r => do return c :: (← go r)
   match w.toUTF8.toList with | 34 :: r => go r | _ => none
 
-/-- Do these bytes lie at the address a of the file, after their number? -/
-def Tab.holds (t : Tab) (a : Nat) (bs : List UInt8) : Bool :=
+/-- Do these bytes lie at the address a of the file, after the number n? -/
+def Tab.holds (t : Tab) (a n : Nat) (bs : List UInt8) : Bool :=
   let byte (i : Nat) : Option UInt8 := if a < t.base then none else t.file[a - t.base + i]?
-  (List.range 8).all (fun i => byte i == some (UInt8.ofNat (bs.length / 256 ^ i % 256))) && bs.zipIdx.all fun (b, i) => byte (8 + i) == some b
+  (List.range 8).all (fun i => byte i == some (UInt8.ofNat (n / 256 ^ i % 256))) && bs.zipIdx.all fun (b, i) => byte (8 + i) == some b
+
+/-- An array of n elements that lies in the file with these bytes: its address. -/
+def written (n : Nat) (bs : List UInt8) (p : Nat) : M Atom := do
+  let s ← get
+  let t ← read
+  let some a := ((t.strs.getD (s.name, s.copy) []).find? fun a => s.last < a && t.holds a n bs) | throw s!"where the string at {p} lies"
+  set { s with last := a }
+  return .lit (BitVec.ofNat 64 a)
 
 /-- A string is the address of an array of bytes that lies in the file. -/
 def string (w : String) (p : Nat) : M Atom := do
   let some bs := unquote w | throw s!"the string at {p}"
-  let s ← get
-  let t ← read
-  let some a := ((t.strs.getD (s.name, s.copy) []).find? fun a => s.last < a && t.holds a bs) | throw s!"where the string at {p} lies"
-  set { s with last := a }
-  return .lit (BitVec.ofNat 64 a)
+  written bs.length bs p
 
 def size (t : Ty) (p : Nat) : M Nat := do
   match lay (← read).types t with | some (s, _) => return s | none => throw s!"the layout of a type at {p}"
@@ -445,12 +447,46 @@ def heapFor (n : Atom) (size : Nat) (p : Nat) : M Atom := do
   run (.ite c x (.ret []))
   return h
 
-/-- Does the text take memory of a region that begins outside of it? What it calls is not looked at. -/
-partial def outside (rs : List String) : S → Bool
-  | .l (.a "region" _ :: r :: xs) _ => xs.any (outside (r.word :: rs))
-  | .l (.a "new" _ :: r :: xs) _ | .l (.a "new-arr" _ :: r :: xs) _ => !rs.contains r.word || xs.any (outside rs)
-  | .l xs _ => xs.any (outside rs)
-  | _ => false
+/-- The region of what an expression refers to, if that is plain to see: its name, or nothing for what is made before; `bs`: the names given
+since, each with its region. -/
+partial def rgnOf (bs : List (String × Option String)) : S → Option String
+  | .a w _ => (bs.lookup w).getD (some "")
+  | .l (.a h _ :: xs) _ =>
+    if h = "new" || h = "new-arr" || h = "map-file" then xs.head?.map S.word
+    else if h = "." then xs.head?.bind (rgnOf bs)
+    else if h = "the" || h = "do" then xs.getLast?.bind (rgnOf bs)
+    else if h = "if" then xs[1]?.bind (rgnOf bs)
+    else none
+  | _ => none
+
+/-- Does the text take memory of a region that begins outside of it, itself or in what it calls? `rs`: the regions that begin in it. -/
+partial def outside (t : Tab) (rs : List String) (bs : List (String × Option String)) (s : S) : Bool :=
+  let all (bs : List (String × Option String)) (xs : List S) := xs.any (outside t rs bs)
+  match s with
+  | .a _ _ => false
+  | .l (.a "region" _ :: r :: xs) _ => xs.any (outside t (r.word :: rs) bs)
+  | .l [.a "let" _, .l vs _, b] _ | .l (.a "loop" _ :: .l vs _ :: b :: _) _ =>
+    let (bs', any) := vs.foldl (fun (bs, any) v => match v with | .l [.a n _, e] _ => ((n, rgnOf bs e) :: bs, any || outside t rs bs e) | _ => (bs, any)) (bs, false)
+    any || all bs' (b :: (if s.head = "loop" then s.kids.drop 3 else []))
+  | .l (.a "match" _ :: e :: arms) _ =>
+    let r := rgnOf bs e
+    outside t rs bs e || arms.any fun a => all ((((a.kids.headD default).words).map (·, r)) ++ bs) (a.kids.drop 1)
+  | .l [.a h _, p, .a b _, e] _ =>
+    if h = "borrow" || h = "borrow!" then outside t rs ((b, rgnOf bs p) :: bs) e else call t rs bs s
+  | _ => call t rs bs s
+where
+  call (t : Tab) (rs : List String) (bs : List (String × Option String)) (s : S) : Bool :=
+    let out (r : Option String) : Bool := match r with | some r => !rs.contains r | none => false
+    let xs := s.kids.drop 1
+    let f := match s.kids.headD default with | .l (.a "rgn" _ :: f :: _) _ => f.word | h => h.word
+    let here := if f = "new" || f = "new-arr" || f = "map-file" then out (xs.head?.map S.word) else if f = "grow!" then out (xs.head?.bind (rgnOf bs)) else
+      match ((t.fns.get? f).map (·.d)).orElse fun _ => t.gens.get? f with
+      | none => false
+      | some d =>
+        let as := (((d.field ":eff").map S.kids).getD []).filterMap fun e => if e.head = "alloc" then some ((e.kids.drop 1).map S.word) else none
+        let ps := ((d.field ":in").map S.kids).getD []
+        as.flatten.any fun a => (xs.zip ps).any fun (x, p) => (p.kids.getD 1 default).words.contains a && out (rgnOf bs x)
+    here || xs.any (outside t rs bs)
 
 def atomOf (v : Val) (p : Nat) : M Atom := match v.a with | some a => return a | none => throw s!"no value at {p}"
 
@@ -497,6 +533,55 @@ def floatOp (w : String) (as : List Atom) (p : Nat) : M Exp := do
 
 /-- The end of the names of the operations in `floats` for the type. -/
 def floatName : Ty → Option String | .float => some "f64" | .name "float32" _ => some "f32" | _ => none
+
+/-- A new array of n elements v in the memory of regions: its address. `grown`: for `grow!`, which takes no new pages from the system for zeros. -/
+def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom := do
+  let some x := v.a | throw s!"the elements at {p₀}"
+  let z ← size v.ty p₀
+  let h ← heapFor n z p₀
+  run (.store u64 h n)
+  let q ← plus h 8
+  -- count elements from p on: where they end
+  let fill (count p x : Atom) : M Atom := do
+    let m := (← get).n
+    let (b, _) ← closed do
+      modify fun s => { s with n := m + 2 }
+      let (one, _) ← closed do
+        put (.var (m + 1)) x v.ty p₀
+        let p ← plus (.var (m + 1)) z
+        let c ← push (.arith .wsub u64 .kept (.var m) (lit 1))
+        return (.recur [c, p], ())
+      return (.ite (.var m) one (.ret [.var (m + 1)]), ())
+    push (.loop [u64, u64] [count, p] b)
+  let fast := !grown && (v.ty == .int u64 || v.ty == .int ⟨7, false⟩)
+  let (n, p, x) ← if !(fast && x == .lit 0) then pure (n, q, x) else do
+    -- many zeros: new pages from the system, and the ends by hand
+    let sh (o : Op) (a : Atom) (k : Nat) : M Atom := if k = 0 then pure a else push (.arith o u64 .kept a (lit k))
+    let page (a : Atom) := do sh .shl (← sh .shr (← sh .shl (← sh .shr a 12) 12) 12) 12
+    let (k, big) := if z = 1 then (0, 18) else (3, 15)
+    let c ← sh .shr n big
+    let m := (← get).n
+    let c ← push (.ite x (.ret [lit 0]) (.ret [c]))
+    let (some', _) ← closed do
+      let a ← page (← plus q 4095)
+      let b ← page (← push (.arith .wadd u64 .kept q (← sh .shl n k)))
+      let w ← push (.sys 9 a (← push (.arith .wsub u64 .kept b a)) (lit 0) (lit 0))
+      let d ← push (.arith .wsub u64 .kept w a)
+      let n ← push (.load u64 h)
+      let (y, _) ← closed do
+        let _ ← fill (← sh .shr (← push (.arith .wsub u64 .kept a q)) k) q (lit 0)
+        let e ← push (.arith .wadd u64 .kept q (← sh .shl n k))
+        return (.ret [← sh .shr (← push (.arith .wsub u64 .kept e b)) k, b, lit 0], ())
+      return (.ite d (.ret [n, q, lit 0]) y, ())
+    let _ := m
+    run (.ite c some' (.ret [n, q, x]))
+    let m := (← get).n
+    modify fun s => { s with n := m + 3 }
+    pure (.var m, .var (m + 1), .var (m + 2))
+  let p ← fill n p x
+  let p ← push (.arith .band u64 .kept (← plus p 15) (lit (-16)))
+  modify fun s => { s with hp := some p }
+  return h
 
 mutual
 partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
@@ -761,6 +846,14 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
     | none => go (ps.zip fs) env
   | _ => throw s!"the pattern at {s.pos}"
 
+/-- The place of the field f of the struct that c refers to, and its type. -/
+partial def fieldAt (env : Vars) (c f : S) (p : Nat) : M (Atom × Ty) := do
+  let (a, t) ← ref env c
+  let .name n as := t | throw s!"a field of what at {p}"
+  let some (false, [(_, fs, _)]) := shape (← read).types n as | throw s!"the layout of {n} at {p}"
+  let some (u, o) := fs.lookup f.word | throw s!"the field at {p}"
+  return (← plus a o, u)
+
 partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   match s with
   | .a w _ =>
@@ -894,7 +987,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     if s0.hp.isNone then throw s!"a region at {s.pos}"
     let v ← value env b want
     -- what was taken from the region is free again, unless there is something of another region above
-    if v.ty != .never && !outside [r.word] b && !(← read).keeps.contains s0.name then modify fun s => { s with hp := s0.hp }
+    if v.ty != .never && !outside (← read) [r.word] [] b then modify fun s => { s with hp := s0.hp }
     return { x := .ret v.a.toList, ty := v.ty }
   | "new", [_, e] =>
     let v ← value env e .unk
@@ -904,55 +997,22 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     modify fun s => { s with hp := some c }
     if let some x := v.a then put h x v.ty s.pos
     return { x := .ret [h], ty := .ref v.ty }
+  | "arr-of", u :: xs =>
+    let u ← tyM u
+    let z ← size u s.pos
+    let bs ← xs.mapM fun x => do
+      let k ← match u with
+        | .bool => if x.word = "true" then pure 1 else if x.word = "false" then pure 0 else throw s!"an element at {x.pos}"
+        | .int t => match x.word.toInt? with
+          | some k => if t.has k then pure (BitVec.ofInt 64 k).toNat else throw s!"an element at {x.pos}"
+          | none => throw s!"an element at {x.pos}"
+        | _ => match (if floatName u = some "f64" then floatBits x.word else none) with | some b => pure b | none => throw s!"an element at {x.pos}"
+      return (List.range z).map fun i => UInt8.ofNat (k / 256 ^ i % 256)
+    return { x := .ret [← written xs.length bs.flatten s.pos], ty := .ref (.arr u) }
   | "new-arr", [_, n, e] =>
     let n ← number env n (.int u64)
     let v ← value env e .unk
-    let some x := v.a | throw s!"the elements at {s.pos}"
-    let z ← size v.ty s.pos
-    let h ← heapFor n z s.pos
-    run (.store u64 h n)
-    let q ← plus h 8
-    -- count elements from p on: where they end
-    let fill (count p x : Atom) : M Atom := do
-      let m := (← get).n
-      let (b, _) ← closed do
-        modify fun s => { s with n := m + 2 }
-        let (one, _) ← closed do
-          put (.var (m + 1)) x v.ty s.pos
-          let p ← plus (.var (m + 1)) z
-          let c ← push (.arith .wsub u64 .kept (.var m) (lit 1))
-          return (.recur [c, p], ())
-        return (.ite (.var m) one (.ret [.var (m + 1)]), ())
-      push (.loop [u64, u64] [count, p] b)
-    let fast := v.ty == .int u64 || v.ty == .int ⟨7, false⟩
-    let (n, p, x) ← if !(fast && x == .lit 0) then pure (n, q, x) else do
-      -- many zeros: new pages from the system, and the ends by hand
-      let sh (o : Op) (a : Atom) (k : Nat) : M Atom := if k = 0 then pure a else push (.arith o u64 .kept a (lit k))
-      let page (a : Atom) := do sh .shl (← sh .shr (← sh .shl (← sh .shr a 12) 12) 12) 12
-      let (k, big) := if z = 1 then (0, 18) else (3, 15)
-      let c ← sh .shr n big
-      let m := (← get).n
-      let c ← push (.ite x (.ret [lit 0]) (.ret [c]))
-      let (some', _) ← closed do
-        let a ← page (← plus q 4095)
-        let b ← page (← push (.arith .wadd u64 .kept q (← sh .shl n k)))
-        let w ← push (.sys 9 a (← push (.arith .wsub u64 .kept b a)) (lit 0) (lit 0))
-        let d ← push (.arith .wsub u64 .kept w a)
-        let n ← push (.load u64 h)
-        let (y, _) ← closed do
-          let _ ← fill (← sh .shr (← push (.arith .wsub u64 .kept a q)) k) q (lit 0)
-          let e ← push (.arith .wadd u64 .kept q (← sh .shl n k))
-          return (.ret [← sh .shr (← push (.arith .wsub u64 .kept e b)) k, b, lit 0], ())
-        return (.ite d (.ret [n, q, lit 0]) y, ())
-      let _ := m
-      run (.ite c some' (.ret [n, q, x]))
-      let m := (← get).n
-      modify fun s => { s with n := m + 3 }
-      pure (.var m, .var (m + 1), .var (m + 2))
-    let p ← fill n p x
-    let p ← push (.arith .band u64 .kept (← plus p 15) (lit (-16)))
-    modify fun s => { s with hp := some p }
-    return { x := .ret [h], ty := .ref (.arr v.ty) }
+    return { x := .ret [← newArr n v s.pos], ty := .ref (.arr v.ty) }
   -- of more than two: the first two, then the next
   | "and", [a] | "or", [a] => ex env a .bool
   | "and", a :: b :: c :: r | "or", a :: b :: c :: r => ex env (.l (h :: .l [h, a, b] s.pos :: c :: r) s.pos) .bool
@@ -1092,11 +1152,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     put (← place a i (← size u s.pos)) x u s.pos
     return { x := .ret [], ty := .unit }
   | ".", [p, f] =>
-    let (a, t) ← ref env p
-    let .name n as := t | throw s!"a field of what at {s.pos}"
-    let some (false, [(_, fs, _)]) := shape (← read).types n as | throw s!"the layout of {n} at {s.pos}"
-    let some (u, o) := fs.lookup f.word | throw s!"the field at {s.pos}"
-    let a ← plus a o
+    let (a, u) ← fieldAt env p f s.pos
     -- a field that is a reference is read; so is the address of an array
     match u with
     | .ref _ => return { x := .load u64 a, ty := u }
@@ -1105,6 +1161,81 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "deref", [p] =>
     let (a, t) ← ref env p
     fetch a t s.pos
+  | "set!", [.l [.a "." _, c, f] _, x] =>
+    -- of a field that holds an array the address is written, and is not read before
+    let (a, u) ← fieldAt env c f s.pos
+    match u with
+    | .arr _ => put a (← number env x (.ref u)) (.ref u) s.pos
+    | .ref u => put (← push (.load u64 a)) (← number env x u) u s.pos
+    | _ => put a (← number env x u) u s.pos
+    return { x := .ret [], ty := .unit }
+  | "grow!", [.l [.a "." _, c, f] _, n, x] =>
+    let (q, u) ← fieldAt env c f s.pos
+    let .arr e := u | throw s!"grow! of what at {s.pos}"
+    let n ← number env n (.int u64)
+    let v ← value env x e
+    if v.ty != e then throw s!"the elements at {s.pos}"
+    let z ← size e s.pos
+    let b ← newArr n v s.pos true
+    let hp := (← get).hp.getD b
+    let a ← push (.load u64 q)
+    let l ← push (.load u64 a)
+    let c ← push (.cmp .gt u64 n l)
+    let bytes (n : Atom) := op .wmul n (lit z)
+    let past (a k : Atom) := do push (.arith .band u64 .kept (← plus (← op .wadd a k) 15) (lit (-16)))
+    let (x, _) ← closed do
+      -- the old elements to the start of the new array
+      let k ← bytes l
+      let a8 ← plus a 8
+      let b8 ← plus b 8
+      run (.move b8 a8 k)
+      let c ← push (.cmp .eq u64 (← past a8 k) b)
+      let (last, _) ← closed do
+        -- nothing lies between the two: the new one moves down onto the old one
+        let k ← bytes n
+        run (.move a8 b8 k)
+        run (.store u64 a n)
+        return (.ret [← past a8 k], ())
+      let (between, _) ← closed do
+        run (.store u64 q b)
+        return (.ret [hp], ())
+      return (.ite c last between, ())
+    -- where it is long enough the new one is given back
+    let h ← push (.ite c x (.ret [b]))
+    modify fun s => { s with hp := some h }
+    return { x := .ret [], ty := .unit }
+  | "map-file", [_, f, o, n] =>
+    let f ← number env f (.int u64)
+    let o ← number env o (.int u64)
+    let n ← number env n (.int u64)
+    let some h := (← get).hp | throw s!"the memory of a region at {s.pos}"
+    let above ← plus h 16
+    let none' : Exp := .bind (.store u64 h (lit 0)) (.ret [h, above])
+    let when (c : Atom) (yes : M Exp) : M Exp := do
+      let (x, _) ← closed do return (← yes, ())
+      return .ite c x none'
+    let w ← push (.sys 5 f h (lit 0) (lit 0))
+    let (x, _) ← closed do
+      let l ← push (.load u64 (← plus h 48))
+      return (← when (← push (.cmp .le u64 o l)) do
+        let l ← op .wsub l o
+        when (← push (.cmp .le u64 n l)) (when n do
+          -- the bytes lie at the same place in a page as in the file, their number before them
+          let page ← push (.arith .band u64 .kept (← plus h 4103) (lit (-4096)))
+          let d ← push (.arith .band u64 .kept o (lit 4095))
+          let q ← op .wadd page d
+          let e ← op .wadd q n
+          let top ← push .heapEnd
+          when (← push (.cmp .le u64 e top)) do
+            let w ← push (.sys 521 page (← op .wadd n d) f (← op .wsub o d))
+            when (← push (.cmp .eq u64 w page)) do
+              let a ← op .wsub q (lit 8)
+              run (.store u64 a n)
+              return .ret [a, ← push (.arith .band u64 .kept (← plus e 15) (lit (-16)))]), ())
+    let m := (← get).n
+    run (.ite w none' x)
+    modify fun s => { s with n := m + 2, hp := some (.var (m + 1)) }
+    return { x := .ret [.var m], ty := .ref (.arr (.int ⟨7, false⟩)) }
   | "set!", [p, x] =>
     let (a, t) ← ref env p
     put a (← number env x t) t s.pos
@@ -1137,6 +1268,37 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let a ← number env x (.int u64)
     let _ ← push (.sys (if w = "os-close" then 3 else 231) a (lit 0) (lit 0) (lit 0))
     return { x := .ret [], ty := .unit }
+  -- the registers of a device are told as memory
+  | "device", [_, .l [.a u _, t, a] _, b] =>
+    let t ← tyM t
+    let a ← number env a (.int u64)
+    ex ((u, { a := some a, ty := .ref t }) :: env) b want
+  | "mmio-load", [p] =>
+    let (a, t) ← ref env p
+    fetch a t s.pos
+  | "mmio-store", [p, x] =>
+    let (a, t) ← ref env p
+    put a (← number env x t) t s.pos
+    return { x := .ret [], ty := .unit }
+  | "hw-time", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
+  | "hw-hart", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
+  | "hw-user", [x] => return { x := ← floatOp w [(← elem env x).1] s.pos, ty := .int u64 }
+  | "hw-wait", _ | "hw-alarm", _ =>
+    let _ ← push (← floatOp w (← xs.mapM fun x => number env x (.int u64)) s.pos)
+    return { x := .ret [], ty := .unit }
+  | "hw-call", [n, x, y] =>
+    let n ← number env n (.int u64)
+    let x ← number env x (.int u64)
+    return { x := ← floatOp w [n, x, ← number env y (.int u64)] s.pos, ty := .int u64 }
+  | "hw-start", [h, x, i] =>
+    let h ← number env h (.int u64)
+    let (x, _) ← elem env x
+    return { x := ← floatOp w [h, x, ← number env i (.int u64)] s.pos, ty := .int u64 }
+  | "os-sock", [] => return { x := ← floatOp "os-sock" [] s.pos, ty := .int u64 }
+  | "os-take", [x] | "os-size", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
+  | "os-serve", [x, y] =>
+    let x ← number env x (.int u64)
+    return { x := ← floatOp w [x, ← number env y (.int u64)] s.pos, ty := .int u64 }
   | "os-clock", [] => return { x := .piece 1 [], ty := .int u64 }
   | "os-spawn", [a, b] | "os-exec", [a, b] =>
     let a ← if w = "os-exec" then number env a (.int u64) else do pure (← elem env a).1

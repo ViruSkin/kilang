@@ -504,6 +504,9 @@ structure Loop where
   n : Nat
   ts : List IntTy
 
+/-- The number of a call as it stands in rax (`words`). -/
+def asked (nr : W) : W := if nr = 521 then 9 else nr
+
 def argRegs : List Reg := [0, 3, 6, 7, 8, 9, 10, 12]
 
 /-- Where parameter i of k is at the entry: a register, or its distance from the stack pointer. -/
@@ -771,10 +774,12 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
   | .sys nr a b c d, env, σ =>
     match atomT env a, atomT env b, atomT env c, atomT env d, runEv C.code far σ with
     | some a, some b, some c, some d, some (.sys nx σ) =>
-      if σ.reg 0 == some (.lit nr) && σ.reg 7 == some a && (nr = 3 || nr = 231 || (nr = 0 || nr = 1 || nr = 217) && σ.reg 6 == some b && σ.reg 2 == some c ||
+      if σ.reg 0 == some (.lit (asked nr)) && σ.reg 7 == some a && (nr = 3 || nr = 231 || (nr = 0 || nr = 1 || nr = 217) && σ.reg 6 == some b && σ.reg 2 == some c ||
           (nr = 257 || nr = 263) && σ.reg 6 == some b && σ.reg 2 == some c && (nr = 263 || σ.reg 10 == some d) ||
           nr = 9 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4032) && σ.reg 8 == some (.lit (-1)) && σ.reg 9 == some (.lit 0) ||
-          nr = 25 && σ.reg 6 == some b && σ.reg 2 == some b && σ.reg 10 == some (.lit 3) && σ.reg 8 == some d) then
+          nr = 25 && σ.reg 6 == some b && σ.reg 2 == some b && σ.reg 10 == some (.lit 3) && σ.reg 8 == some d ||
+          nr = 5 && σ.reg 6 == some b ||
+          nr = 521 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x12) && σ.reg 8 == some c && σ.reg 9 == some d) then
         some (some ([.sym σ.n tu64], σ.asked nx))
       else none
     | _, _, _, _, _ => none

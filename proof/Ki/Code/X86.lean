@@ -20,6 +20,10 @@ inductive Event where
   | openat (dir : W) (path : List (BitVec 8)) (flags mode : W)
   | unlinkat (dir : W) (path : List (BitVec 8)) (flags : W)
   | dents (fd n : W)
+  /-- how large an open file is and more -/
+  | stat (fd : W)
+  /-- n bytes of an open file from o on, as pages at a place that the program names -/
+  | file (a n fd o : W)
   /-- the pages of n bytes from a on moved to d -/
   | move (a n d : W)
   /-- a piece of code of `pieces`, with the words it was given -/
@@ -80,7 +84,7 @@ def Mem.text (m : Mem) (a : W) : List (BitVec 8) := (m.bytes a 4096).takeWhile (
 def pages (n : W) : Nat := (n.toNat + 4095) / 4096 * 4096
 
 /-- The calls of the system: 1 write, 0 read, 3 close, 231 exit, 217 getdents64, 257 openat,
-263 unlinkat, 9 mmap, 25 mremap; of others nothing is said. 9 is asked for as in `step`: new pages
+263 unlinkat, 5 fstat, 9 mmap, 25 mremap; of others nothing is said. 521 stands for 9 with a file: see `words`; the pages at a are then what the system says. 9 is asked for as in `step`: new pages
 of zeros in place of what is at a. Where they are there the answer is a, and with any other answer nothing has changed. So is 25: the pages of b bytes at a
 are moved to d; what a program would find at a after that is not said (there is nothing: it would be stopped). The system writes no more than it says and
 than it was given room for. That `exit` does not come back is not said: the program would go on. -/
@@ -92,6 +96,8 @@ def Mem.sys (m : Mem) (nr a b c d : W) : Option (W × Mem) :=
   else if nr = 217 then let m := m.told (.dents a c); some (m.answer.1, m.fill b (min c.toNat m.answer.1.toNat) m.answer.2)
   else if nr = 257 then let m := m.told (.openat a (m.text b) c d); some (m.answer.1, m)
   else if nr = 263 then let m := m.told (.unlinkat a (m.text b) c); some (m.answer.1, m)
+  else if nr = 5 then let m := m.told (.stat a); some (m.answer.1, m.fill b 144 m.answer.2)
+  else if nr = 521 then let m := m.told (.file a b c d); some (m.answer.1, if m.answer.1 = a then m.fill a (pages b) m.answer.2 else m)
   else if nr = 9 then let m := m.told (.pages a b); some (m.answer.1, if m.answer.1 = a then m.fill a (pages b) fun _ => 0 else m)
   else if nr = 25 then let m := m.told (.move a b d); some (m.answer.1, if m.answer.1 = d then m.remap a d (pages b) m.answer.2 else m)
   else none
@@ -213,7 +219,13 @@ The first of them that runs (but `dot-f32`) asks the processor what it can do an
 `par-start`, `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
 nothing but to take down how much memory a may take, and then this thread runs a itself, then b. `par-start` is given the bytes of the frame,
 which it copies for a thread. That a thread that runs a at the same time as b comes to the same is taken for
-granted: the types keep a and b from writing what the other reads. -/
+granted: the types keep a and b from writing what the other reads.
+
+`os-sock`, `os-serve`, `os-take`: the calls of the system for a server (socket and setsockopt; rt_sigaction, bind and listen; accept), with what they
+read put on the stack; `os-size`: fstat with its 144 bytes there.
+
+`hw-wait` to `hw-call`: what a program with no operating system under it (`x86_64-efi`) asks of its loader (examples/x86/boot.s), by a number from 4096 on. But for
+`hw-time` and `hw-alarm` they change memory (`wilds`): `hw-user` runs a program of the user. -/
 def floats : List FloatOp := [
   ⟨"add-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f58d00f28c266480f7ec0"⟩,
   ⟨"sub-f64", [3, 0], 63, false, "66480f6ec066480f6ecb0f28d1f20f5cd00f28c266480f7ec0"⟩,
@@ -346,13 +358,31 @@ def floats : List FloatOp := [
      3c0000000f05488b442428644889042508000000"⟩,
   ⟨"par-wait", [], 63, false, "4c8b24244d85e40f848d000000498b9c24e8ffff00498dbc24f0ffff004885db751c498dbc24f4ffff008b1785d2745b31f64531d2b8ca0000000f05ebec0f314189c18b17f7c201000000\
      7436f3900f314429c83da086010072e8b801000000ba03000000f00fb117a9010000007413ba0300000031f64531d2b8ca0000000f05ebc0c70300000000eb0f4c89e7be00000041b80b00\
-     00000f05"⟩]
+     00000f05"⟩,
+  ⟨"os-sock", [], 63, false, "b802000000bb01000000be00000000b929000000565741524889f24989fa4889de4889c789c80f05415a5f5e4989c1bf01000000488d6424f048893c244c89c8bb01000000be0200000048\
+     89e741b804000000b936000000565741524889f24989fa4889de4889c789c80f05415a5f5e4883c4104c89c8"⟩,
+  ⟨"os-serve", [3, 0], 63, false, "4989c24989dcbf01000000ba00000000488d6424f048891424ba000000004889542408488d6424f048893c24ba000000004889542408b80d0000004889e3be00000000bf08000000b90d00\
+     0000565741524889f24989fa4889de4889c789c80f05415a5f5e4883c4204c89d04c89e3488d6424f048890424ba0000000048895424084989d94c89c84889e3be10000000b93100000056\
+     5741524889f24989fa4889de4889c789c80f05415a5f5e4883c4104883f8007c254c89c8bb80000000b932000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-take", [0], 63, false, "bb00000000be00000000b92b000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-size", [0], 63, false, "4881eca00000004889e3b905000000565741524889f24989fa4889de4889c789c80f05415a5f5e4883f8007c07488b442430eb0748c7c0ffffffff4881c4a0000000"⟩,
+  ⟨"hw-wait", [], 63, false, "b900100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-time", [], 63, false, "b901100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-alarm", [0], 63, false, "b903100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-user", [0], 63, false, "b904100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-start", [0, 3, 6], 63, false, "b905100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-hart", [0], 63, false, "b906100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"hw-call", [0, 3, 6], 63, false, "b900110000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩]
 
 /-- The bytes that must come after a piece, for it jumps into them, by its name in `floats`. -/
 def nexts : List (String × String) := [
   ("par-start", "5041554156415731c05050eb144531e44883ec104c892424e9"),
   ("par-done", "4883c410415f415e415d58e9"),
   ("par-wait", "4883c410")]
+
+/-- The pieces after which nothing is known of the memory but for the stack: it is as the world says. -/
+def wilds : List String := ["hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call"]
+def wild (k : Nat) : Bool := match floats[k - 4]? with | some f => 4 ≤ k && wilds.contains f.name | none => false
 
 /-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/
 def pieceTop (k : Nat) : Nat × Bool :=
@@ -363,6 +393,10 @@ def pieceRegs (k : Nat) : List Reg :=
 /-- What it gives, where the world answers w: as many bits of w as the type of its answer has. -/
 def pieceOut (k : Nat) (w : W) : W :=
   if (pieceTop k).2 then (w <<< (63 - (pieceTop k).1)).sshiftRight (63 - (pieceTop k).1) else w &&& BitVec.ofNat 64 (2 ^ ((pieceTop k).1 + 1) - 1)
+
+/-- The memory after piece k, whose stack lies from lo up to hi. -/
+def Mem.after (m : Mem) (k lo hi : Nat) : Mem :=
+  if wild k then { m with byte := fun x => if lo ≤ x.toNat ∧ x.toNat < hi then m x else m.answer.2 x.toNat } else m
 
 structure State where
   pc : Nat
@@ -409,6 +443,17 @@ def mulhs (a b : W) : W := BitVec.ofInt 64 (a.toInt * b.toInt / 2 ^ 64)
 /-- w bytes made 64 bits wide. -/
 def widen (w : Nat) (sx : Bool) (v : W) : W :=
   if sx then (v <<< (64 - 8 * w)).sshiftRight (64 - 8 * w) else v &&& BitVec.ofNat 64 (2 ^ (8 * w) - 1)
+
+/-- The number and the four words of a call of the system, from the registers. A mmap is to be read and written (3), at that place, and of no file
+(0x4032, -1, 0) or, private to the program, of a file (0x12): then its number is 521 and the last words are the file and where in it. For 25: as many
+bytes as before, to the place in r8 (3). -/
+def words (r : Reg → W) : Option (W × W × W × W × W) :=
+  if r 0 = 9 then
+    if r 2 = 3 ∧ r 10 = 0x4032 ∧ r 8 = -1 ∧ r 9 = 0 then some (9, r 7, r 6, r 2, r 10)
+    else if r 2 = 3 ∧ r 10 = 0x12 then some (521, r 7, r 6, r 8, r 9) else none
+  else if r 0 = 25 then if r 2 = r 6 ∧ r 10 = 3 then some (25, r 7, r 6, r 2, r 8) else none
+  else if r 0 = 521 then none
+  else some (r 0, r 7, r 6, r 2, r 10)
 
 def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
   match code s.pc with
@@ -471,22 +516,23 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
       if k.faults a then .fault else .next { s with pc := nx, r := put s.r d (ld s.mem a 8) }
     | .absload d a => if k.faults a then .fault else .next { s with pc := nx, r := put s.r d (widen 8 false (ld s.mem a 8)) }
     | .test32 d => .next { s with pc := nx, fl := some { Flags.logic (s.r d &&& 0xffffffff#64) with sf := (s.r d).getLsbD 31 } }
-    -- the answer is in rax; rsp, rbp and r13 to r15 are as they were; it takes up to 64 bytes of the stack
+    -- the answer is in rax; rsp, rbp and r13 to r15 are as they were; it takes up to 256 bytes of the stack
     | .piece i =>
-      if (s.r 4).toNat < k.lim + 64 then .fault else
+      if (s.r 4).toNat < k.lim + 256 then .fault else
       let m := s.mem.told (.piece i ((pieceRegs i).map s.r))
       .next { pc := nx, fl := none
               r := fun x => if x = 0 then pieceOut i m.answer.1 else if x = 4 ∨ x = 5 ∨ 13 ≤ x.val then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
-              mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m x } }
+              mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m.after i k.lim k.top x } }
     | .movs =>
       if k.faultsIn (s.r 7) (s.r 1).toNat || k.faultsIn (s.r 6) (s.r 1).toNat then .fault else
       .next { s with pc := nx, r := put (put (put s.r 7 (s.r 7 + s.r 1)) 6 (s.r 6 + s.r 1)) 1 0, mem := s.mem.move (s.r 1).toNat (s.r 7) (s.r 6) }
-    -- for 9: to be read and written (3), at that place, of no file (0x4032, -1, 0); for 25: as many bytes as before, to the place in r8 (3)
     | .sys =>
-      if s.r 0 = 9 ∧ ¬ (s.r 2 = 3 ∧ s.r 10 = 0x4032 ∧ s.r 8 = -1 ∧ s.r 9 = 0) ∨ s.r 0 = 25 ∧ ¬ (s.r 2 = s.r 6 ∧ s.r 10 = 3) then .bad else
-      match s.mem.sys (s.r 0) (s.r 7) (s.r 6) (s.r 2) (if s.r 0 = 25 then s.r 8 else s.r 10) with
+      match words s.r with
       | none => .bad
-      | some (w, m) => .next { s with pc := nx, r := put (put (put s.r 1 (BitVec.ofNat 64 nx)) 11 (m.io.os []).1) 0 w, mem := m }
+      | some (nr, a, b, c, d) =>
+        match s.mem.sys nr a b c d with
+        | none => .bad
+        | some (w, m) => .next { s with pc := nx, r := put (put (put s.r 1 (BitVec.ofNat 64 nx)) 11 (m.io.os []).1) 0 w, mem := m }
 
 /-! ### The bytes -/
 
@@ -505,7 +551,7 @@ def hex (s : String) : List Nat :=
 where d (c : Char) : Nat := if c.toNat < 58 then c.toNat - 48 else c.toNat - 87
 
 /-- Pieces that kic writes as they are, known by their bytes: what they do is not looked at. It is taken for granted that each of them gives
-an answer in rax and changes no memory of the program but the 64 bytes under its stack: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
+an answer in rax and changes no memory of the program but the 256 bytes under its stack: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
 (execveat), 3 the bits of an f64 to those of the f32 next to it (cvtsd2ss);
 from 4 on `floats`. -/
 def pieces : List (List Nat) :=

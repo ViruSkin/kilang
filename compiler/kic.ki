@@ -17705,7 +17705,7 @@ r))))))))))))))))
                         (expect src pe))))))))))))))
 
 (publish (defn map-file-arm
-    :doc "The code of map-file for arm64 (and x86-64, which translates it); fd, off, n are variables nl to nl + 2, where the bytes begin nl + 3. fstat into the free memory; a check that fails makes the length mapped 0, so that mmap fails; then the length before the bytes, or an empty array."
+    :doc "The code of map-file for arm64; fd, off, n are variables nl to nl + 2, where the bytes begin nl + 3. fstat into the free memory; a check that fails makes the length mapped 0, so that mmap fails; then the length before the bytes, or an empty array."
     :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -17764,6 +17764,22 @@ r))))))))))))))))
                   (borrow! ks ksq (emit4 ksq 2432697216))
                   (borrow! ks ksq (emit4 ksq 4177526815))
                   (borrow! ks ksq (emit4 ksq 2432713628))))))
+
+(publish (defn map-file-x86
+    :doc "The code of map-file for x86-64, as map-file-arm (examples/grow.s): fd, off, n are variables nl to nl + 2. The end of the room is that of the thread."
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (borrow! ks ksq (pin ksq nl 3))
+      ; ldr x3, [fd]; ldr x4, [fd]; ldr x5, [off]; ldr x7, [n]
+      (borrow! ks ksq (emit4 ksq (bit-or 4181722019 (shl nl 10))))
+      (borrow! ks ksq (emit4 ksq (bit-or 4181722020 (shl nl 10))))
+      (borrow! ks ksq (emit4 ksq (bit-or 4181722021 (shl (+ nl 1) 10))))
+      (borrow! ks ksq (emit4 ksq (bit-or 4181722023 (shl (+ nl 2) 10))))
+      (borrow! ks ksq (xtick ksq 1))
+      (borrow! ks ksq (xn ksq 24578525516 8)) (borrow! ks ksq (xn ksq 5292984931797435663 8)) (borrow! ks ksq (xn ksq 7743870536072054667 8)) (borrow! ks ksq (xn ksq 7167413082313468236 8)) (borrow! ks ksq (xn ksq 13802769102997325133 8)) (borrow! ks ksq (xn ksq 65162865857794055 8)) (borrow! ks ksq (xn ksq 9315918520267046896 8)) (borrow! ks ksq (xn ksq 2057379769616433122 8)) (borrow! ks ksq (xn ksq 10036381871292369431 8)) (borrow! ks ksq (xn ksq 4127549058485593348 8)) (borrow! ks ksq (xn ksq 5265891645725898689 8)) (borrow! ks ksq (xn ksq 4683743612527890729 8)) (borrow! ks ksq (xn ksq 2735584929911482 8)) (borrow! ks ksq (xn ksq 8500607278147108864 8)) (borrow! ks ksq (xn ksq 2344489710191986706 8)) (borrow! ks ksq (xn ksq 16682257774079151438 8)) (borrow! ks ksq (xn ksq 14497641944052460528 8)) (borrow! ks ksq (xn ksq 4722966307309896 7)))))
 
 (publish (defn map-file-rv
     :doc "The code of map-file for riscv64; fd, off, n are variables nl to nl + 2, where the bytes begin nl + 3. fstat into the free memory, the checks, mmap, the length before the bytes; or an empty array."
@@ -17869,7 +17885,7 @@ r))))))))))))))))
             (let ((pe (let ((q1 (borrow! ks ksq (mf-arg src ksq g (skip-ws src xe) nl)))) (let ((q2 (borrow! ks ksq (mf-arg src ksq g q1 (+ nl 1))))) (borrow! ks ksq (mf-arg src ksq g q2 (+ nl 2)))))))
               (do
                 (borrow! ks ksq (add-local ksq (+ nl 3) 0 0 1))
-              (if (!= (deref (. ks target)) 1) (borrow! ks ksq (map-file-arm ksq nl)) (borrow! ks ksq (map-file-rv ksq nl)))
+              (if (= (deref (. ks target)) 2) (borrow! ks ksq (map-file-x86 ksq nl)) (if (= (deref (. ks target)) 1) (borrow! ks ksq (map-file-rv ksq nl)) (borrow! ks ksq (map-file-arm ksq nl))))
                 (set! (. ks ty) 11)
                 (set! (. ks rgn) ri)
                 (set! (. ks szlast) 0)
@@ -18929,6 +18945,10 @@ r))))))))))))))))
       (do
         (borrow! ks ksq (pop-arg ksq 1))
         (borrow! ks ksq (pop-arg ksq 2))
+        (if (= (deref (. ks target)) 2)
+          ; x86-64: the same with rep movsb, examples/grow.s
+          (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 4128683253252918088 8)) (borrow! ks ksq (xn ksq 6119203911162492867 8)) (borrow! ks ksq (xn ksq 52347238737938761 7)) (borrow! ks ksq (xn ksq s 4)) (borrow! ks ksq (xn ksq 5317254790244370764 8)) (borrow! ks ksq (xn ksq 5478761494890443149 8)) (borrow! ks ksq (xn ksq 17358143213601186957 8)) (borrow! ks ksq (xn ksq 5261740125775832307 8)) (borrow! ks ksq (xn ksq 795205108361 5)) (borrow! ks ksq (xn ksq s 4)) (borrow! ks ksq (xn ksq 5245197196208015688 8)) (borrow! ks ksq (xn ksq 5478762594418847885 8)) (borrow! ks ksq (xn ksq 17358143213601252493 8)) (borrow! ks ksq (xn ksq 16683951066643539187 8)))
+        (do
         ; ldr x3, [x2]; ldr x4, [x3]; cmp x1, x4; b.hi +3; mov x28, x0 / ld a3, 0(a2); ld a4, 0(a3); bltu a4, a1, +12; addi s11, a0, 0
         (if arm (do (borrow! ks ksq (emit4 ksq 4181721155)) (borrow! ks ksq (emit4 ksq 4181721188)) (borrow! ks ksq (emit4 ksq 3942907967)) (borrow! ks ksq (emit4 ksq 1409286248)) (borrow! ks ksq (emit4 ksq 2852127740))) (do (borrow! ks ksq (emit4 ksq 407171)) (borrow! ks ksq (emit4 ksq 440067)) (borrow! ks ksq (emit4 ksq 12019299)) (borrow! ks ksq (emit4 ksq 331155))))
         (let ((j1 (deref (. ks outp))))
@@ -18948,7 +18968,7 @@ r))))))))))))))))
                 (let ((done (deref (. ks outp))))
                   (do
                     (borrow! ks ksq (patch-jmp ksq j1 done))
-                    (borrow! ks ksq (patch-jmp ksq j2 done))))))))))))
+                    (borrow! ks ksq (patch-jmp ksq j2 done))))))))))))))
 
 (publish (defn gen-grow
     :doc "The form (grow! (. c f) n x), from just after its first word (e); g is gen. The array in the field f of the unique borrow c gets n elements if it has fewer, the new ones x, in the region of c: in place when it was the last thing allocated (emit-grow), as Rust does."

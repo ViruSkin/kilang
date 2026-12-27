@@ -74,7 +74,7 @@ inductive Exp where
   | sys (nr : W) (a b c d : Atom)
   /-- The n bytes from s on go to d on (`Mem.move`). -/
   | move (d s n : Atom)
-  /-- Piece k of `pieces`: nothing is said of what it does but that it was run with these words and gave an answer. -/
+  /-- Piece k of `pieces`: nothing is said of what it does but that it was run with these words and gave an answer, and of the memory after it only what `Mem.after` says. -/
   | piece (k : Nat) (as : List Atom)
   /-- The memory for values of structs and enums has grown: if it is used up, the machine stops here. -/
   | room
@@ -146,10 +146,10 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .loop ts inits body =>
       if inits.length = ts.length then evalLoop k P f env m ts (canons ts (inits.map (Atom.eval env))) body else .stuck
     | .recur args => .recur (args.map (Atom.eval env)) m
-    | .piece k as => let m := m.told (.piece k (as.map (Atom.eval env))); .val [pieceOut k m.answer.1] m
+    | .piece n as => let m := m.told (.piece n (as.map (Atom.eval env))); .val [pieceOut n m.answer.1] (m.after n k.lim k.top)
     | .sys nr a b c d =>
-      -- the bytes that `write` gives, those that `read` and `getdents64` take, the pages that `mmap` makes, those that `mremap` moves, the name of a file
-      if (nr = 0 ∨ nr = 1 ∨ nr = 217) ∧ k.owns (b.eval env) (c.eval env).toNat ∨ nr = 9 ∧ k.owns (a.eval env) (pages (b.eval env)) ∨
+      -- the bytes that `write` gives, those that `read` and `getdents64` take, those of `fstat`, the pages that `mmap` makes, those that `mremap` moves, the name of a file
+      if (nr = 0 ∨ nr = 1 ∨ nr = 217) ∧ k.owns (b.eval env) (c.eval env).toNat ∨ (nr = 9 ∨ nr = 521) ∧ k.owns (a.eval env) (pages (b.eval env)) ∨ nr = 5 ∧ k.owns (b.eval env) 144 ∨
           (nr = 257 ∨ nr = 263) ∧ k.owns (b.eval env) 4096 ∨
           nr = 25 ∧ (k.owns (a.eval env) (pages (b.eval env)) ∨ k.owns (d.eval env) (pages (b.eval env))) then .wrong
       else match m.sys nr (a.eval env) (b.eval env) (c.eval env) (d.eval env) with | none => .stuck | some (w, m) => .val [w] m

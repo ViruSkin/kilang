@@ -102,7 +102,7 @@ ki-check code prog prog.txt prog.why            # exit 0: every function; 1: one
 ~~~
 
 No test is run. The program is not changed: the file without `names` holds the same bytes, but for the header. `sh examples/build.sh`
-does this for `kic` and `kis` each time it builds them: all 932 functions of `kic` and all 226 of `kis` are confirmed, in about 15
+does this for `kic` and `kis` each time it builds them: all 933 functions of `kic` and all 226 of `kis` are confirmed, in about 15
 seconds. So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
 
 What the instructions do is written down in `proof/Ki/Code/X86.lean`, what the source means, with its words of 64 bits, its memory and
@@ -112,16 +112,22 @@ same calls of the system in the same order; or it stops for want of memory. It r
 out, and the hints it takes, need no trust.
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
-files, `slice`, `split`, `dot`, `par`. What it cannot read it names, and leaves out of the count:
-`grow!`, `box`, `map-file`, sockets, a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
+files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
+What it cannot read it names, and leaves out of the count: `box`, a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
 left out too.
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (662 lines) says what the processor does, `Low.lean` (199) what the source means;
-- `Read.lean` (1283 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (708 lines) says what the processor does, `Low.lean` (199) what the source means;
+- `Read.lean` (1445 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
+- the calls for sockets and `os-size`, known by their bytes too: what they answer is not said;
+- a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
+- of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`
+  and others) nothing is said of what the memory holds, but for the stack. The registers of a device are told as if they were memory: that each `mmio-load` and `mmio-store`
+  is there, at its address and in its place, is what the checker looks at; that a device answers otherwise than memory, that two addresses may be one place, and what other
+  processors do meanwhile is not in the proof;
 - the operations on numbers with a point: each is a few instructions known by their bytes (`floats` in `X86.lean`: 65 of them, for `+ - * /`,
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
