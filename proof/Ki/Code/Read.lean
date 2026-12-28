@@ -133,6 +133,8 @@ def genNames (d : S) : List String := ((d.field ":gen").map fun g => g.kids.map 
 /-- The names of types that are other names (`:body` no struct and no enum) are gone, and type parameters are what `sub` says; what is
 not known is `unk`. -/
 partial def resolve (types : Std.HashMap String S) (sub : List (String × Ty) := []) : Ty → Ty
+  -- a string is an array of bytes
+  | .str => .arr (.int ⟨7, false⟩)
   | .ref t => .ref (resolve types sub t)
   | .arr t => .arr (resolve types sub t)
   | .own t => .own (resolve types sub t)
@@ -494,7 +496,9 @@ where
       | some d =>
         let as := (((d.field ":eff").map S.kids).getD []).filterMap fun e => if e.head = "alloc" then some ((e.kids.drop 1).map S.word) else none
         let ps := ((d.field ":in").map S.kids).getD []
-        as.flatten.any fun a => (xs.zip ps).any fun (x, p) => (p.kids.getD 1 default).words.contains a && out (rgnOf bs x)
+        -- the regions that are named, ((rgn f g) x)
+        let gs := match s.kids.headD default with | .l (.a "rgn" _ :: _ :: gs) _ => ((((d.field ":rgn").map S.kids).getD []).map S.word).zip (gs.map S.word) | _ => []
+        as.flatten.any fun a => out (gs.lookup a) || (xs.zip ps).any fun (x, p) => (p.kids.getD 1 default).words.contains a && out (rgnOf bs x)
     here || xs.any (outside t rs bs)
 
 def atomOf (v : Val) (p : Nat) : M Atom := match v.a with | some a => return a | none => throw s!"no value at {p}"
@@ -614,7 +618,7 @@ partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
       match v.a with | some a => return { v with a := some (← fresh a v.ty s.pos) } | none => return v
     if w = "true" then return { a := some (.lit 1), ty := .bool }
     if w = "false" then return { a := some (.lit 0), ty := .bool }
-    if w.startsWith "\"" then return { a := some (← string w s.pos), ty := .ref .str }
+    if w.startsWith "\"" then return { a := some (← string w s.pos), ty := .ref (.arr (.int ⟨7, false⟩)) }
     if let some f := (← read).fns.get? w then return ← fnVal f want s.pos
     if let some d := (← read).gens.get? w then
       let (ps, o) := polyTy (← read).types d
@@ -842,6 +846,7 @@ partial def whole (a k r : Atom) (z : Nat) : M Unit := do
 /-- The sum of products over n elements of type u from a[i] and b[j] on. -/
 partial def dot (u : Ty) (a i b j n : Atom) (p : Nat) : M R := do
   if u == f32 then return { x := ← floatOp "dot-f32" [← from' a i 2, ← from' b j 2, n] p, ty := f32 }
+  if u == f64 then return { x := ← floatOp "dot-f64" [← from' a i 3, ← from' b j 3, n] p, ty := f64 }
   must (← push (.cmp .le u64 n (lit 65536)))
   return { x := ← floatOp "dot-i8" [← from' a i 0, ← from' b j 0, n] p, ty := .int ⟨31, true⟩ }
 
@@ -957,6 +962,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       | _ => throw s!"let at {s.pos}"
     ex e b want
   | "do", _ => body env xs want
+  -- steps of a proof: nothing is run
+  | "assert", _ | "admit", _ | "unfold", _ | "use", _ | "intro", _ | "inst", _ | "witness", _ | "obtain", _ => return { x := .ret [], ty := .unit }
   | "the", [u, x] =>
     let u ← tyM u
     let v ← value env x u

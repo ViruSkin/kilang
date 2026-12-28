@@ -74,7 +74,7 @@
   c))
 
 (publish (defn mat-row
-  :doc "c[ci + j] += x b[bi + j] for j below n: the inner step of mat-mul, mat-elim and mat-back."
+  :doc "c[ci + j] += x b[bi + j] for j below n: a multiple of one row taken onto another."
   :rgn (r s) :in ((c (&! r (arr f64))) (ci u64) (b (& s (arr f64))) (bi u64) (x f64) (n u64)) :out (u unit) :eff ()
   :body
   ; asked once here, so that no step of the loop has to
@@ -82,39 +82,20 @@
     (loop ((j (the u64 0))) :inv (<= j n) :dec ((- n j))
       (when (< j n) (set-at c (+ ci j) (+ (get c (+ ci j)) (* x (get b (+ bi j))))) (recur (+ j 1)))))))
 
-(publish (defn mat-row4
-  :doc "c[ci + j] += w b[bi + j] + x b[bi + m + j] + y b[bi + 2 m + j] + z b[bi + 3 m + j] for j below m: four rows of b at once."
-  :rgn (r s) :in ((c (&! r (arr f64))) (ci u64) (b (& s (arr f64))) (bi u64) (w f64) (x f64) (y f64) (z f64) (m u64)) :out (u unit) :eff ()
-  :body
-  (let n (len b))
-  (if (or (> ci (len c)) (> m (- (len c) ci)) (> bi n) (> m (- n bi)) (> m (- (- n bi) m)) (> m (- (- (- n bi) m) m)) (> m (- (- (- (- n bi) m) m) m))) (set-at c (len c) x)
-    (do
-      (let b1 (+ bi m))
-      (let b2 (+ b1 m))
-      (let b3 (+ b2 m))
-      (loop ((j (the u64 0))) :inv (<= j m) :dec ((- m j))
-        (when (< j m)
-          (set-at c (+ ci j) (+ (get c (+ ci j)) (+ (+ (* w (get b (+ bi j))) (* x (get b (+ b1 j)))) (+ (* y (get b (+ b2 j))) (* z (get b (+ b3 j)))))))
-          (recur (+ j 1))))))))
-
-(publish (defn mat-mul :doc "The product a b; raises mat-fail if a has not as many columns as b rows." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (c (&! r mat)) :eff (div (alloc r) (err oom) (err mat-fail))
+(publish (defn mat-mul :doc "The product a b; raises mat-fail if a has not as many columns as b rows." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (c (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
   :body
   (let n (mat-rows a))
   (let k (mat-cols a))
   (let m (mat-cols b))
   (when (!= k (mat-rows b)) (raise (mat-fail 1)))
   (let c (mat-new r n m))
-  (loop ((i (the u64 0)))
-    (when (< i n)
-      (let ai (* i k))
-      (loop ((l (the u64 0)))
-        (cond ((<= (+ l 4) k)
-                (mat-row4 (. c data) (* i m) (. b data) (* l m) (get (. a data) (+ ai l)) (get (. a data) (+ ai (+ l 1))) (get (. a data) (+ ai (+ l 2))) (get (. a data) (+ ai (+ l 3))) m)
-                (recur (+ l 4)))
-              ((< l k)
-                (mat-row (. c data) (* i m) (. b data) (* l m) (get (. a data) (+ ai l)) m)
-                (recur (+ l 1)))))
-      (recur (+ i 1))))
+  (region t
+    ; the columns of b as rows, so that each number is a dot of two rows
+    (let f (mat-flip t b))
+    (loop ((i (the u64 0)))
+      (when (< i n)
+        (loop ((j (the u64 0))) (when (< j m) (set-at (. c data) (+ (* i m) j) (dot (. a data) (* i k) (. f data) (* j k) k)) (recur (+ j 1))))
+        (recur (+ i 1)))))
   c))
 
 (publish (defn mat-add :doc "a = a + k b, in place; raises mat-fail if they are not of one size." :rgn (r s) :in ((a (&! r mat)) (b (& s mat)) (k f64)) :out (u unit) :eff (div (err mat-fail))
@@ -125,72 +106,67 @@
 (publish (defn mat-scale :doc "m = k m, in place." :rgn (r) :in ((m (&! r mat)) (k f64)) :out (u unit) :eff (div)
   :body (loop ((i (the u64 0))) (when (< i (len (. m data))) (set-at (. m data) i (* k (get (. m data) i))) (recur (+ i 1))))))
 
-(publish (defn mat-elim
-  :doc "Gauss: a (n times n) becomes a triangle with zeros below the corners' line, and b (n rows) goes along with it. Result: 1 or -1 (an odd number of rows changed places), 0 if a is singular, as far as rounding lets one see."
-  :rgn (r s) :in ((a (&! r mat)) (b (&! s mat))) :out (sign i64) :eff (div heap (err oom))
+(publish (defn mat-factor
+  :doc "a (n times n) with its rows in the order that comes to stand in row = l u: l a triangle with zeros above and ones at the corners' line (row i from i n on, only what is left of that line is written), u one with zeros below it, column j from j n on (what is below that line is of no use). l and u hold n n numbers, row n. Result: 1 or -1 (an odd number of rows changed places), 0 if a is singular, as far as rounding lets one see."
+  :rgn (s r) :in ((a (& s mat)) (l (&! r (arr f64))) (u (&! r (arr f64))) (row (&! r (arr u64)))) :out (sign i64) :eff (div)
   :body
   (let n (mat-rows a))
-  (let m (mat-cols b))
-  (region t
-    ; below what a pivot counts as 0: the greatest number of its column, times n times the grain of f64
-    (let tiny (new-arr t n (the f64 0.0)))
-    (let ra (new-arr t n (the f64 0.0)))
-    (let rb (new-arr t m (the f64 0.0)))
-    (loop ((i (the u64 0)))
-      (when (< i (* n n))
-        (let x (* (float-abs (get (. a data) i)) (* (cast f64 n) 0.00000000000000022204460492503131)))
-        (let j (mod i n))
-        (when (> x (get tiny j)) (set-at tiny j x))
-        (recur (+ i 1))))
-    (loop ((c (the u64 0)) (sign (the i64 1)))
-      (if (>= c n) sign
-        (do
-          ; the row with the greatest number in column c comes up
-          (let p (loop ((i (+ c 1)) (p c)) (if (>= i n) p (recur (+ i 1) (if (> (float-abs (get (. a data) (+ (* i n) c))) (float-abs (get (. a data) (+ (* p n) c)))) i p)))))
-          (let top (get (. a data) (+ (* p n) c)))
-          (if (not (> (float-abs top) (get tiny c))) 0
-            (do
-              (when (!= p c)
-                (loop ((j (the u64 0))) (when (< j n) (let x (get (. a data) (+ (* c n) j))) (set-at (. a data) (+ (* c n) j) (get (. a data) (+ (* p n) j))) (set-at (. a data) (+ (* p n) j) x) (recur (+ j 1))))
-                (loop ((j (the u64 0))) (when (< j m) (let x (get (. b data) (+ (* c m) j))) (set-at (. b data) (+ (* c m) j) (get (. b data) (+ (* p m) j))) (set-at (. b data) (+ (* p m) j) x) (recur (+ j 1)))))
-              ; the row that is taken off the others, apart
-              (loop ((j (the u64 0))) (when (< j n) (set-at ra j (get (. a data) (+ (* c n) j))) (recur (+ j 1))))
-              (loop ((j (the u64 0))) (when (< j m) (set-at rb j (get (. b data) (+ (* c m) j))) (recur (+ j 1))))
-              (loop ((i (+ c 1)))
-                (when (< i n)
-                  (let k (/ (get (. a data) (+ (* i n) c)) top))
-                  (when (!= k 0.0)
-                    (set-at (. a data) (+ (* i n) c) 0.0)
-                    (mat-row (. a data) (+ (* i n) (+ c 1)) ra (+ c 1) (- 0.0 k) (- n (+ c 1)))
-                    (mat-row (. b data) (* i m) rb 0 (- 0.0 k) m))
-                  (recur (+ i 1))))
-              (recur (+ c 1) (if (= p c) sign (- 0 sign)))))))))))
+  (loop ((i (the u64 0)))
+    (when (< i n)
+      (set-at row i i)
+      (loop ((j (the u64 0))) (when (< j n) (set-at u (+ (* j n) i) (get (. a data) (+ (* i n) j))) (recur (+ j 1))))
+      (recur (+ i 1))))
+  (loop ((j (the u64 0)) (sign (the i64 1)))
+    (if (>= j n) sign
+      (do
+        (let c (* j n))
+        ; below tiny a pivot counts as 0: the greatest number of its column, times n times the grain of f64
+        (let tiny (loop ((i (the u64 0)) (x (the f64 0.0))) (if (>= i n) (* x (* (cast f64 n) 0.00000000000000022204460492503131)) (recur (+ i 1) (float-max x (float-abs (get u (+ c i))))))))
+        (loop ((i (the u64 1)))
+          (when (< i n) (set-at u (+ c i) (- (get u (+ c i)) (dot l (* i n) u c (if (< i j) i j)))) (recur (+ i 1))))
+        (let p (loop ((i (+ j 1)) (p j)) (if (>= i n) p (recur (+ i 1) (if (> (float-abs (get u (+ c i))) (float-abs (get u (+ c p)))) i p)))))
+        (let top (get u (+ c p)))
+        (if (not (> (float-abs top) tiny)) 0
+          (do
+            (when (!= p j)
+              (let k (get row j)) (set-at row j (get row p)) (set-at row p k)
+              (loop ((i (the u64 0))) (when (< i j) (let x (get l (+ (* j n) i))) (set-at l (+ (* j n) i) (get l (+ (* p n) i))) (set-at l (+ (* p n) i) x) (recur (+ i 1))))
+              (loop ((i j)) (when (< i n) (let x (get u (+ (* i n) j))) (set-at u (+ (* i n) j) (get u (+ (* i n) p))) (set-at u (+ (* i n) p) x) (recur (+ i 1)))))
+            (loop ((i (+ j 1))) (when (< i n) (set-at l (+ (* i n) j) (/ (get u (+ c i)) top)) (recur (+ i 1))))
+            (recur (+ j 1) (if (= p j) sign (- 0 sign))))))))))
 
 (publish (defn mat-back
-  :doc "u x = b for a triangle u (n times n, zeros below, none at the corners' line): x comes to stand in the first n rows of b."
-  :rgn (s r) :in ((a (& s mat)) (b (&! r mat))) :out (u unit) :eff (div heap (err oom))
+  :doc "u x = y for a triangle u with zeros below the corners' line, row i from i n on: x comes to stand in y, n = (len y)."
+  :rgn (s r) :in ((u (& s (arr f64))) (y (&! r (arr f64)))) :out (z unit) :eff (div)
   :body
-  (let n (mat-cols a))
-  (let m (mat-cols b))
-  (region t
-    (let row (new-arr t m (the f64 0.0)))
-    ; row l of b is done: it is taken off the rows above it
-    (loop ((e n))
-      (when (> e 0)
-        (let l (- e 1))
-        (let d (get (. a data) (+ (* l n) l)))
-        (loop ((j (the u64 0))) (when (< j m) (let x (/ (get (. b data) (+ (* l m) j)) d)) (set-at (. b data) (+ (* l m) j) x) (set-at row j x) (recur (+ j 1))))
-        (loop ((i (the u64 0))) (when (< i l) (mat-row (. b data) (* i m) row 0 (- 0.0 (get (. a data) (+ (* i n) l))) m) (recur (+ i 1))))
-        (recur l))))))
+  (let n (len y))
+  (loop ((e n))
+    (when (> e 0)
+      (let i (- e 1))
+      (set-at y i (/ (- (get y i) (dot u (+ (* i n) e) y e (- n e))) (get u (+ (* i n) i))))
+      (recur i)))))
 
 (publish (defn mat-solve :doc "The x with a x = b, for each column of b; a has as many columns as rows. Raises mat-fail: 1 sizes, 2 a is singular." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (x (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
   :body
-  (when (or (!= (mat-rows a) (mat-cols a)) (!= (mat-rows a) (mat-rows b))) (raise (mat-fail 1)))
-  (let x (mat-copy r b))
+  (let n (mat-rows a))
+  (let m (mat-cols b))
+  (when (or (!= n (mat-cols a)) (!= n (mat-rows b))) (raise (mat-fail 1)))
+  (let x (mat-new r n m))
   (region t
-    (let w (mat-copy t a))
-    (when (= (mat-elim w x) 0) (raise (mat-fail 2)))
-    (mat-back w x))
+    (let l (new-arr t (* n n) (the f64 0.0)))
+    (let c (new-arr t (* n n) (the f64 0.0)))
+    (let row (new-arr t n (the u64 0)))
+    (when (= (mat-factor a l c row) 0) (raise (mat-fail 2)))
+    ; u row by row
+    (let w (new-arr t (* n n) (the f64 0.0)))
+    (loop ((i (the u64 0))) (when (< i n) (loop ((j i)) (when (< j n) (set-at w (+ (* i n) j) (get c (+ (* j n) i))) (recur (+ j 1)))) (recur (+ i 1))))
+    (let y (new-arr t n (the f64 0.0)))
+    (loop ((j (the u64 0)))
+      (when (< j m)
+        (loop ((i (the u64 0))) (when (< i n) (set-at y i (- (get (. b data) (+ (* (get row i) m) j)) (dot l (* i n) y 0 i))) (recur (+ i 1))))
+        (mat-back w y)
+        (loop ((i (the u64 0))) (when (< i n) (set-at (. x data) (+ (* i m) j) (get y i)) (recur (+ i 1))))
+        (recur (+ j 1)))))
   x))
 
 (publish (defn mat-inverse :doc "The matrix that times a is mat-one. To solve a x = b take mat-solve: it is quicker and nearer." :rgn (r s) :in ((a (& s mat))) :out (x (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
@@ -201,10 +177,12 @@
   (let n (mat-rows a))
   (when (!= n (mat-cols a)) (raise (mat-fail 1)))
   (region t
-    (let w (mat-copy t a))
-    (let e (mat-new t n 0))
-    (let sign (mat-elim w e))
-    (loop ((i (the u64 0)) (d (cast f64 sign))) (if (>= i n) d (recur (+ i 1) (* d (get (. w data) (+ (* i n) i)))))))))
+    (let l (new-arr t (* n n) (the f64 0.0)))
+    (let u (new-arr t (* n n) (the f64 0.0)))
+    (let row (new-arr t n (the u64 0)))
+    (let sign (mat-factor a l u row))
+    (if (= sign 0) 0.0
+      (loop ((i (the u64 0)) (d (cast f64 sign))) (if (>= i n) d (recur (+ i 1) (* d (get u (+ (* i n) i))))))))))
 
 (publish (defn mat-fit
   :doc "Least squares: the x for which a x is nearest to b, a with at least as many rows as columns (each row a measurement, each column a quantity; a column of ones for the constant). Raises mat-fail: 1 sizes, 2 the columns depend on each other."
@@ -216,31 +194,40 @@
   (when (or (!= rows (mat-rows b)) (< rows n)) (raise (mat-fail 1)))
   (let x (mat-new r n m))
   (region t
-    ; the columns of a made upright to each other, those of b with them (Gram, Schmidt, a step at a time)
-    (let q (mat-copy t a))
-    (let c (mat-copy t b))
-    (let u (mat-new t n n))
+    ; the columns of a made upright to each other, those of b with them (Gram, Schmidt, a step at a time); they lie here as rows
+    (let q (mat-flip t a))
+    (let c (mat-flip t b))
+    (let u (new-arr t (* n n) (the f64 0.0)))
+    (let z (new-arr t (* n m) (the f64 0.0)))
+    (let e (new-arr t rows (the f64 0.0)))
     (loop ((k (the u64 0)))
       (when (< k n)
+        (let kr (* k rows))
         (let was (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i rows) (f64-sqrt s) (do (let v (get (. a data) (+ (* i n) k))) (recur (+ i 1) (+ s (* v v)))))))
-        (let d (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i rows) (f64-sqrt s) (do (let v (get (. q data) (+ (* i n) k))) (recur (+ i 1) (+ s (* v v)))))))
+        (let d (f64-sqrt (dot (. q data) kr (. q data) kr rows)))
         (when (not (> d (* was 0.0000000000001))) (raise (mat-fail 2)))
-        (set-at (. u data) (+ (* k n) k) d)
-        (loop ((i (the u64 0))) (when (< i rows) (set-at (. q data) (+ (* i n) k) (/ (get (. q data) (+ (* i n) k)) d)) (recur (+ i 1))))
+        (set-at u (+ (* k n) k) d)
+        (loop ((i (the u64 0))) (when (< i rows) (set-at e i (/ (get (. q data) (+ kr i)) d)) (recur (+ i 1))))
         (loop ((j (+ k 1)))
           (when (< j n)
-            (let s (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i rows) s (recur (+ i 1) (+ s (* (get (. q data) (+ (* i n) k)) (get (. q data) (+ (* i n) j))))))))
-            (set-at (. u data) (+ (* k n) j) s)
-            (loop ((i (the u64 0))) (when (< i rows) (set-at (. q data) (+ (* i n) j) (- (get (. q data) (+ (* i n) j)) (* s (get (. q data) (+ (* i n) k))))) (recur (+ i 1))))
+            (let s (dot e 0 (. q data) (* j rows) rows))
+            (set-at u (+ (* k n) j) s)
+            (mat-row (. q data) (* j rows) e 0 (- 0.0 s) rows)
             (recur (+ j 1))))
         (loop ((j (the u64 0)))
           (when (< j m)
-            (let s (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i rows) s (recur (+ i 1) (+ s (* (get (. q data) (+ (* i n) k)) (get (. c data) (+ (* i m) j))))))))
-            (set-at (. x data) (+ (* k m) j) s)
-            (loop ((i (the u64 0))) (when (< i rows) (set-at (. c data) (+ (* i m) j) (- (get (. c data) (+ (* i m) j)) (* s (get (. q data) (+ (* i n) k))))) (recur (+ i 1))))
+            (let s (dot e 0 (. c data) (* j rows) rows))
+            (set-at z (+ (* k m) j) s)
+            (mat-row (. c data) (* j rows) e 0 (- 0.0 s) rows)
             (recur (+ j 1))))
         (recur (+ k 1))))
-    (mat-back u x))
+    (let y (new-arr t n (the f64 0.0)))
+    (loop ((j (the u64 0)))
+      (when (< j m)
+        (loop ((i (the u64 0))) (when (< i n) (set-at y i (get z (+ (* i m) j))) (recur (+ i 1))))
+        (mat-back u y)
+        (loop ((i (the u64 0))) (when (< i n) (set-at (. x data) (+ (* i m) j) (get y i)) (recur (+ i 1))))
+        (recur (+ j 1)))))
   x))
 
 (publish (defn mat-eigen

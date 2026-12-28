@@ -6349,6 +6349,21 @@ h))))))
               (set! (. ks nwrite) (+ (deref (. ks nwrite)) 1))
               (set-at (. ks cwr) id (deref (. ks nwrite))))))))))
 
+(publish (defn pl-has
+    :doc "Is the polynomial number i made from variable v or its length, or from an application that no longer means what it meant (apps, see app-kill)?"
+    :rgn (r s) :in ((w (& r (arr u64))) (apps (& s (arr u64))) (i u64) (v u64)) :out (h bool) :eff (div)
+    :body
+    (let b (+ 52292 (* 66 i)))
+    (loop ((j (the u64 0)))
+      (if (>= j (get w b)) false
+        (if (loop ((m (get w (+ b (+ 3 (* 2 j))))))
+              (let x (-% (bit-and m 16383) 1))
+              (cond ((= m 0) false)
+                    ((or (= x v) (= x (+ 4096 v))) true)
+                    ((and (>= x 8193) (< x 8225) (= (get apps (* 14 (- x 8193))) 0) (!= (get apps (+ 1 (* 14 (- x 8193)))) 2001)) true)
+                    (else (recur (shr m 14)))))
+          true (recur (+ j 1)))))))
+
 (publish (defn app-kill
     :doc "Applications of a defspec that no longer mean the same number are not found any more (what was said of them stays true of the number they were). mode 0: variable v is entered anew, so those made from it, its length or its array; mode 1: the array of variable v is written to; mode 2: any array may have been written to. And those made from an application that went."
     :rgn (kz) :in ((ks (&! kz kstate)) (mode u64) (v u64)) :out (r unit) :eff (div)
@@ -6370,7 +6385,7 @@ h))))))
                                                                  (and (= k 2) (= mode 0) (or (= x v) (= x (+ 4096 v))))
                                                                  (and (= k 2) (>= x 8193) (< x 8225) (= (get (. ks apps) (* 14 (- x 8193))) 0) (!= (get (. ks apps) (+ 1 (* 14 (- x 8193)))) 2001)))
                                                            1 h)))))))))
-                (if (= hit 1) (set-at (. ks apps) b 0) ()))
+                (if (or (= hit 1) (and (= (get (. ks apps) (+ b 1)) 2002) (pl-has (. ks targs) (. ks apps) (get (. ks apps) (+ b 4)) (if (= mode 0) v 1000000000)))) (set-at (. ks apps) b 0) ()))
               ())
             (recur (+ i 1))))))))
 
@@ -9681,6 +9696,112 @@ pt
     :body
     (if (or (= a 4611686018427387904) (= b 4611686018427387904)) 4611686018427387904 (let ((s (+ (cast% i64 a) (cast% i64 b)))) (if (or (>= s 1152921504606846976) (<= s -1152921504606846976)) 4611686018427387904 (cast% u64 s))))))
 
+; ---- polynomials in proofs ----
+; What the facts say of nodes are differences. A term with a product, or a difference of two nodes, is brought to a polynomial over nodes
+; written in one way only, so that a b = b a and a (b + c) = a b + a c need no proof; the polynomial without its constant is a node of its
+; own (an entry of apps with 2002 for the defspec and, as its first argument, the number of the polynomial). Where a comparison does not
+; follow from the differences, pl-solve tries whether the facts, their products and squares, each a polynomial, leave no other way
+; (Fourier, Motzkin; whole numbers, so that a bound is cut to a multiple). What it finds is true; it does not find everything.
+; In targs: from 52290 on the number of polynomials kept (52290) and whether one with a product was met (52291), then 66 words for each of at most 4096; from
+; 330000 on slots of 66 words for work (64); from 336000 on columns, from 340000 rows of 42 words. A polynomial: how many
+; terms (at most 32), the constant, then for each term its factor and its product of nodes: up to four of 14 bits, node plus 1, the
+; greatest in the lowest bits; terms in ascending order of these. Numbers lie strictly between -2^60 and 2^60; 2^62 is none.
+
+(publish (defn pl-times
+    :doc "The product of two numbers strictly between -2^60 and 2^60; 2^62 when it is not."
+    :in ((a u64) (b u64)) :out (r u64) :eff ()
+    :body
+    (let x (if (slt a 0) (sneg a) a))
+    (let y (if (slt b 0) (sneg b) b))
+    (cond ((or (= x 0) (= y 0)) 0)
+          ((or (>= x 1152921504606846976) (>= y 1152921504606846976)) 4611686018427387904)
+          ((> x (/ 1152921504606846975 y)) 4611686018427387904)
+          (else (*% a b)))))
+
+(publish (defn pl-mono
+    :doc "The product of two products of nodes; 2^62 if it has more than four."
+    :in ((a u64) (b u64)) :out (r u64) :eff (div)
+    :body
+    (loop ((m a) (b b))
+      (let f (bit-and b 16383))
+      (cond ((= f 0) m)
+            ((!= (shr m 42) 0) 4611686018427387904)
+            (else
+              (let i (loop ((i (the u64 0))) (if (and (< i 42) (>= (bit-and (shr m i) 16383) f)) (recur (+ i 14)) i)))
+              (recur (bit-or (bit-or (bit-and m (-% (shl 1 i) 1)) (shl f i)) (shl (shr m i) (+ i 14))) (shr b 14)))))))
+
+(publish (defn pl-zero
+    :doc "The polynomial at p is the number c."
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (c u64)) :out (u unit) :eff ()
+    :body (set-at w p 0) (set-at w (+ p 1) c)))
+
+(publish (defn pl-put
+    :doc "Add k times the product m of nodes (0: k itself) to the polynomial at p. false if there is no room or a number is too large."
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (k u64) (m u64)) :out (ok bool) :eff (div)
+    :body
+    (let n (get w p))
+    (cond ((= k 0) true)
+          ((or (= k 4611686018427387904) (= m 4611686018427387904)) false)
+          ((= m 0) (let c (off-add (get w (+ p 1)) k)) (set-at w (+ p 1) c) (!= c 4611686018427387904))
+          (else
+            (let i (loop ((i (the u64 0))) (if (and (< i n) (< (get w (+ p (+ 3 (* 2 i)))) m)) (recur (+ i 1)) i)))
+            (let q (+ p (+ 2 (* 2 i))))
+            (cond ((and (< i n) (= (get w (+ q 1)) m))
+                    (let c (off-add (get w q) k))
+                    (set-at w q c)
+                    (when (= c 0)
+                      (loop ((j (+ i 1))) (when (< j n) (let e (+ p (+ 2 (* 2 j)))) (set-at w (- e 2) (get w e)) (set-at w (- e 1) (get w (+ e 1))) (recur (+ j 1))))
+                      (set-at w p (- n 1)))
+                    (!= c 4611686018427387904))
+                  ((>= n 32) false)
+                  (else
+                    (loop ((j n)) (when (> j i) (let e (+ p (+ 2 (* 2 j)))) (set-at w e (get w (- e 2))) (set-at w (+ e 1) (get w (- e 1))) (recur (- j 1))))
+                    (set-at w q k)
+                    (set-at w (+ q 1) m)
+                    (set-at w p (+ n 1))
+                    true))))))
+
+(publish (defn pl-add
+    :doc "Add k times the polynomial at q to that at p; false as pl-put says."
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (q u64) (k u64)) :out (ok bool) :eff (div)
+    :body
+    (loop ((i (the u64 0)) (ok (pl-put w p (pl-times k (get w (+ q 1))) 0)))
+      (if (or (not ok) (>= i (get w q))) ok
+        (recur (+ i 1) (pl-put w p (pl-times k (get w (+ q (+ 2 (* 2 i))))) (get w (+ q (+ 3 (* 2 i))))))))))
+
+(publish (defn pl-mul
+    :doc "The polynomial at r becomes the product of those at p and q; false as pl-put says."
+    :rgn (z) :in ((w (&! z (arr u64))) (r u64) (p u64) (q u64)) :out (ok bool) :eff (div)
+    :body
+    (pl-zero w r 0)
+    (loop ((i (the u64 0)) (ok (pl-add w r q (get w (+ p 1)))))
+      (if (or (not ok) (>= i (get w p))) ok
+        (do
+          (let k (get w (+ p (+ 2 (* 2 i)))))
+          (let m (get w (+ p (+ 3 (* 2 i)))))
+          (recur (+ i 1)
+            (loop ((j (the u64 0)) (ok (pl-put w r (pl-times k (get w (+ q 1))) m)))
+              (if (or (not ok) (>= j (get w q))) ok
+                (recur (+ j 1) (pl-put w r (pl-times k (get w (+ q (+ 2 (* 2 j))))) (pl-mono m (get w (+ q (+ 3 (* 2 j)))))))))))))))
+
+(publish (defn pl-keep
+    :doc "The number of the polynomial at p, without its constant, among those kept; 2^62 if there is no room."
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64)) :out (i u64) :eff (div)
+    :body
+    (let n (get w p))
+    (let c (get w 52290))
+    (loop ((i (the u64 0)))
+      (let b (+ 52292 (* 66 i)))
+      (cond ((>= i 4096) 4611686018427387904)
+            ((>= i c)
+              (set-at w b n)
+              (set-at w (+ b 1) 0)
+              (loop ((j (the u64 0))) (when (< j (* 2 n)) (set-at w (+ b (+ 2 j)) (get w (+ p (+ 2 j)))) (recur (+ j 1))))
+              (set-at w 52290 (+ i 1))
+              i)
+            ((and (= (get w b) n) (loop ((j (the u64 0))) (if (>= j (* 2 n)) true (if (= (get w (+ b (+ 2 j))) (get w (+ p (+ 2 j)))) (recur (+ j 1)) false)))) i)
+            (else (recur (+ i 1)))))))
+
 (publish (defn ty-hi
     :doc "The greatest value of a narrow integer type; 2^62 for the 64-bit ones."
     :in ((t u64)) :out (r u64) :eff ()
@@ -11248,6 +11369,390 @@ pt
          (let ((ab (the u64 (if (= pend (+ x 1)) (deref (. ks sfab)) 0))))
            (borrow! ks ksq (sa-hide ksq n ty ab p)))))))))
 
+(publish (defn pl-node
+    :doc "Add k times node x to the polynomial at p of targs: a node that stands for a sum or a polynomial (and still means it) as that, zero as nothing. false as pl-put says."
+    :rgn (kz) :in ((ks (&! kz kstate)) (p u64) (x u64) (k u64)) :out (ok bool) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= x 8192) true
+      (do
+        (let b (if (and (>= x 8193) (< x 8225)) (* 14 (- x 8193)) 0))
+        (let d (if (and (>= x 8193) (< x 8225) (= (get (. ks apps) b) 1)) (get (. ks apps) (+ b 1)) 0))
+        (cond ((= d 2002) (let i (get (. ks apps) (+ b 4))) (pl-add (. ks targs) p (+ 52292 (* 66 i)) k))
+              ((and (= d 3000) (< (get (. ks apps) (+ b 3)) x) (< (get (. ks apps) (+ b 6)) x))
+                (let y (get (. ks apps) (+ b 3)))
+                (let z (get (. ks apps) (+ b 6)))
+                (let one (pl-node ks p y k))
+                (if one (pl-node ks p z k) false))
+              (else (pl-put (. ks targs) p k (+ x 1))))))))
+
+(publish (defn pl-copy
+    :doc "The polynomial at q becomes the one at p."
+    :rgn (r) :in ((w (&! r (arr u64))) (q u64) (p u64)) :out (u unit) :eff (div)
+    :body
+    (loop ((j (the u64 0))) (when (< j 66) (set-at w (+ q j) (get w (+ p j))) (recur (+ j 1))))))
+
+(publish (defn pl-in
+    :doc "Is node a (plus 1) among those of the products of the polynomial at p?"
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (a u64)) :out (h bool) :eff (div)
+    :body
+    (loop ((j (the u64 0)) (m (the u64 0)))
+      (cond ((!= m 0) (if (= (bit-and m 16383) a) true (recur j (shr m 14))))
+            ((>= j (get w p)) false)
+            (else (recur (+ j 1) (get w (+ p (+ 3 (* 2 j))))))))))
+
+(publish (defn pl-sub
+    :doc "In the polynomial at p the one at d is put for node a (plus 1). false, and p as it was, if there is no room. (Slots 56 to 59 are used.)"
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (a u64) (d u64)) :out (ok bool) :eff (div)
+    :body
+    (if (not (pl-in w p a)) true
+      (do
+        (let s (the u64 333696))
+        (let t (+ s 66))
+        (let u (+ t 66))
+        (let v (+ u 66))
+        (pl-zero w s (get w (+ p 1)))
+        (let fine (loop ((i (the u64 0)))
+          (if (>= i (get w p)) true
+            (do
+              (pl-zero w t (get w (+ p (+ 2 (* 2 i)))))
+              (let ok (loop ((m (get w (+ p (+ 3 (* 2 i))))))
+                (if (= m 0) true
+                  (do
+                    (let f (bit-and m 16383))
+                    (pl-zero w u 0)
+                    (let o1 (if (= f a) (pl-add w u d 1) (pl-put w u 1 f)))
+                    (let o2 (if o1 (pl-mul w v t u) false))
+                    (pl-copy w t v)
+                    (if o2 (recur (shr m 14)) false)))))
+              (let o3 (if ok (pl-add w s t 1) false))
+              (if o3 (recur (+ i 1)) false)))))
+        (when fine (pl-copy w p s))
+        fine))))
+
+(publish (defn pl-subs
+    :doc "Each node known to be a polynomial (pl-defs) is put so in the polynomial at p. false if there is no room."
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64)) :out (ok bool) :eff (div)
+    :body
+    (loop ((i (the u64 0)))
+      (if (or (>= i (get w 337199)) (>= i 12)) true
+        (if (pl-sub w p (get w (+ 337200 i)) (+ 332904 (* 66 i))) (recur (+ i 1)) false)))))
+
+(publish (defn pl-defs
+    :doc "The nodes that the facts say are equal to another, plus a number: at 337199 of targs how many, from 337200 on which (plus 1), and in the slots from 44 on what they are, at most 12; none of them is among the nodes of these."
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (set-at (. ks targs) 337199 0)
+    (loop ((i (the u64 0)))
+      :inv (ok-ks ks)
+      (let n (get (. ks targs) 337199))
+      (when (and (< i 400) (< i (deref (. ks nfact))) (< n 12))
+        (let x (get (. ks facts) (* 4 i)))
+        (let y (get (. ks facts) (+ 1 (* 4 i))))
+        (let c (get (. ks facts) (+ 2 (* 4 i))))
+        (let b (if (and (>= y 8193) (< y 8225)) (* 14 (- y 8193)) 0))
+        (let whole (if (and (>= y 8193) (< y 8225)) (or (!= (get (. ks apps) b) 1) (= (get (. ks apps) (+ b 1)) 2002) (= (get (. ks apps) (+ b 1)) 3000)) false))
+        ; x - y <= c, and y - x <= -c
+        (when (and (= (get (. ks facts) (+ 3 (* 4 i))) 0) (!= y 8192) (!= x y) (not whole))
+          (when (sle (bound ks y x nl) (sneg c))
+            (let d (+ 332904 (* 66 n)))
+            (pl-zero (. ks targs) d (sneg c))
+            (let o1 (pl-node ks d x 1))
+            (let o2 (if o1 (pl-subs (. ks targs) d) false))
+            (when (and o2 (not (pl-in (. ks targs) d (+ y 1))))
+              (loop ((j (the u64 0)))
+                :inv (ok-ks ks)
+                (when (and (< j n) (< j 12)) (let o (pl-sub (. ks targs) (+ 332904 (* 66 j)) (+ y 1) d)) (recur (+ j 1))))
+              (set-at (. ks targs) (+ 337200 n) (+ y 1))
+              (set-at (. ks targs) 337199 (+ n 1)))))
+        (recur (+ i 1))))))
+
+(publish (defn pl-row
+    :doc "The polynomial at p of w, which is not negative, becomes row number n; its products of nodes, and the nodes of these, become columns if grow is 1. false if there is no room for a column, or grow is 0 and one is not there. (At 336000 how many columns, then what they stand for; a row at 340000 + 42 n: the constant, then the factor of each column.)"
+    :rgn (r) :in ((w (&! r (arr u64))) (p u64) (n u64) (grow u64)) :out (ok bool) :eff (div)
+    :body
+    (let b (+ 340000 (* 42 n)))
+    (loop ((j (the u64 0))) (when (< j 42) (set-at w (+ b j) 0) (recur (+ j 1))))
+    (set-at w b (get w (+ p 1)))
+    (loop ((i (the u64 0)))
+      (if (>= i (get w p)) true
+        (do
+          (let m (get w (+ p (+ 3 (* 2 i)))))
+          (let c (get w 336000))
+          (let j (loop ((j (the u64 0))) (if (or (>= j c) (= (get w (+ 336001 j)) m)) j (recur (+ j 1)))))
+          (cond ((< j c) (set-at w (+ b (+ 1 j)) (get w (+ p (+ 2 (* 2 i))))) (recur (+ i 1)))
+                ((or (= grow 0) (>= c 40)) false)
+                (else
+                  (set-at w (+ 336001 c) m)
+                  (set-at w 336000 (+ c 1))
+                  ; the nodes of a product
+                  (when (!= (shr m 14) 0)
+                    (loop ((m m))
+                      (when (!= m 0)
+                        (let f (bit-and m 16383))
+                        (let c (get w 336000))
+                        (let j (loop ((j (the u64 0))) (if (or (>= j c) (= (get w (+ 336001 j)) f)) j (recur (+ j 1)))))
+                        (when (and (>= j c) (< c 40)) (set-at w (+ 336001 c) f) (set-at w 336000 (+ c 1)))
+                        (recur (shr m 14)))))
+                  (recur i))))))))
+
+(publish (defn pl-poly
+    :doc "Row number n as a polynomial at p."
+    :rgn (r) :in ((w (&! r (arr u64))) (n u64) (p u64)) :out (ok bool) :eff (div)
+    :body
+    (let b (+ 340000 (* 42 n)))
+    (pl-zero w p (get w b))
+    (loop ((j (the u64 0)) (ok true))
+      (if (or (not ok) (>= j (get w 336000))) ok
+        (recur (+ j 1) (pl-put w p (get w (+ b (+ 1 j))) (get w (+ 336001 j))))))))
+
+(publish (defn pl-tidy
+    :doc "Row number n divided by what divides all its factors, the constant cut to a whole number. 0: it says nothing; 1: it does; 2: it cannot be (0 >= 1)."
+    :rgn (r) :in ((w (&! r (arr u64))) (n u64)) :out (k u64) :eff (div)
+    :body
+    (let b (+ 340000 (* 42 n)))
+    (let g (loop ((j (the u64 1)) (g (the u64 0)))
+      (if (or (> j 40) (= g 1)) g
+        (recur (+ j 1) (loop ((x (do (let c (get w (+ b j))) (if (slt c 0) (sneg c) c))) (y g)) (if (= x 0) y (recur (mod y x) x)))))))
+    (cond ((= g 0) (if (slt (get w b) 0) 2 0))
+          ((= g 1) 1)
+          (else
+            (loop ((j (the u64 1))) (when (<= j 40) (set-at w (+ b j) (cast% u64 (/ (cast% i64 (get w (+ b j))) (cast% i64 g)))) (recur (+ j 1))))
+            (let c (get w b))
+            (set-at w b (if (slt c 0) (sneg (/ (+% (sneg c) (- g 1)) g)) (/ c g)))
+            1))))
+
+(publish (defn pl-none
+    :doc "Can the rows from f up to n not all be? The columns go one by one: each row with a factor above 0 is added to each with one below, so that the column falls out. Rows are appended and moved; at most 480."
+    :rgn (r) :in ((w (&! r (arr u64))) (n u64)) :out (none bool) :eff (div)
+    :body
+    ; at 336100 for each row: 0 if it is gone
+    (loop ((i (the u64 0)) (k (the u64 0)))
+      (if (< i n)
+        (do (let t (pl-tidy w i)) (set-at w (+ 336100 i) (if (= t 1) 1 0)) (recur (+ i 1) (if (= t 2) 2 k)))
+        (if (= k 2) true
+          (loop ((n n))
+            ; the column that costs least
+            (let best (loop ((j (the u64 1)) (best (the u64 0)) (cost (the u64 1000000)))
+              (if (> j 40) best
+                (do
+                  (let pn (loop ((i (the u64 0)) (pn (the u64 0)))
+                    (if (>= i n) pn
+                      (do (let c (get w (+ 340000 (+ (* 42 i) j))))
+                          (recur (+ i 1) (if (or (= c 0) (= (get w (+ 336100 i)) 0)) pn (if (slt c 0) (+ pn 65536) (+ pn 1))))))))
+                  (let a (mod pn 65536))
+                  (let b (shr pn 16))
+                  (let c (* a b))
+                  (if (and (!= pn 0) (< c cost)) (recur (+ j 1) j c) (recur (+ j 1) best cost))))))
+            (if (= best 0) false
+              (do
+                ; two rows that say the column is just so much: then only these two are added to the others
+                (let eq (loop ((i (the u64 0)))
+                  (if (>= i n) 0
+                    (if (or (= (get w (+ 336100 i)) 0) (= (get w (+ 340000 (+ (* 42 i) best))) 0) (slt (get w (+ 340000 (+ (* 42 i) best))) 0)) (recur (+ i 1))
+                      (do
+                        (let k (loop ((k (the u64 0)))
+                          (if (>= k n) k
+                            (if (and (= (get w (+ 336100 k)) 1)
+                                     (loop ((j (the u64 0))) (if (> j 40) true (if (= (get w (+ 340000 (+ (* 42 i) j))) (sneg (get w (+ 340000 (+ (* 42 k) j))))) (recur (+ j 1)) false))))
+                              k (recur (+ k 1))))))
+                        (if (< k n) (+ 1 (+ i (* 1024 k))) (recur (+ i 1))))))))
+                (let ei (if (= eq 0) 0 (mod (- eq 1) 1024)))
+                (let ek (if (= eq 0) 0 (/ (- eq 1) 1024)))
+                ; 1: a row that cannot be was found; 2: no room
+                (let end (loop ((i (the u64 0)) (k (the u64 0)) (m n) (out (the u64 0)))
+                  (cond ((!= out 0) (+ out (* 4 m)))
+                        ((>= i n) (* 4 m))
+                        ((or (>= k n) (= (get w (+ 336100 i)) 0) (= (get w (+ 340000 (+ (* 42 i) best))) 0) (slt (get w (+ 340000 (+ (* 42 i) best))) 0)) (recur (+ i 1) 0 m 0))
+                        ((or (= (get w (+ 336100 k)) 0) (not (slt (get w (+ 340000 (+ (* 42 k) best))) 0)) (and (!= eq 0) (!= i ei) (!= k ek))) (recur i (+ k 1) m 0))
+                        ((>= m 480) (recur i k m 2))
+                        (else
+                          (let ci (get w (+ 340000 (+ (* 42 i) best))))
+                          (let ck (sneg (get w (+ 340000 (+ (* 42 k) best)))))
+                          (let fine (loop ((j (the u64 0)))
+                            (if (> j 40) true
+                              (do
+                                (let x (pl-times ck (get w (+ 340000 (+ (* 42 i) j)))))
+                                (let y (pl-times ci (get w (+ 340000 (+ (* 42 k) j)))))
+                                (let z (off-add x y))
+                                (set-at w (+ 340000 (+ (* 42 m) j)) z)
+                                (if (= z 4611686018427387904) false (recur (+ j 1)))))))
+                          (let t (if fine (pl-tidy w m) 0))
+                          (cond ((= t 2) (recur i k m 1))
+                                ((= t 0) (recur i (+ k 1) m 0))
+                                (else
+                                  ; one with the same factors: the lesser constant is what counts
+                                  (let s (loop ((s n))
+                                    (if (>= s m) s
+                                      (if (loop ((j (the u64 1))) (if (> j 40) true (if (= (get w (+ 340000 (+ (* 42 s) j))) (get w (+ 340000 (+ (* 42 m) j)))) (recur (+ j 1)) false))) s (recur (+ s 1))))))
+                                  (when (and (< s m) (slt (get w (+ 340000 (* 42 m))) (get w (+ 340000 (* 42 s))))) (set-at w (+ 340000 (* 42 s)) (get w (+ 340000 (* 42 m)))))
+                                  (set-at w (+ 336100 m) 1)
+                                  (recur i (+ k 1) (if (< s m) m (+ m 1)) 0)))))))
+                (cond ((= (mod end 4) 1) true)
+                      ((= (mod end 4) 2) false)
+                      (else
+                        ; those with the column go, the others move up
+                        (let m (/ end 4))
+                        (recur (loop ((i (the u64 0)) (o (the u64 0)))
+                          (if (>= i m) o
+                            (if (or (= (get w (+ 336100 i)) 0) (!= (get w (+ 340000 (+ (* 42 i) best))) 0)) (recur (+ i 1) o)
+                              (do
+                                (when (!= i o) (loop ((j (the u64 0))) (when (<= j 40) (set-at w (+ 340000 (+ (* 42 o) j)) (get w (+ 340000 (+ (* 42 i) j)))) (recur (+ j 1)))))
+                                (set-at w (+ 336100 o) 1)
+                                (recur (+ i 1) (+ o 1)))))))))))))))))
+
+(publish (defn pl-share
+    :doc "Have two products of nodes a node in common?"
+    :in ((a u64) (b u64)) :out (r bool) :eff (div)
+    :body
+    (loop ((x a) (y b))
+      (cond ((= x 0) false) ((= y 0) (recur (shr x 14) b)) ((= (bit-and x 16383) (bit-and y 16383)) true) (else (recur x (shr y 14)))))))
+
+(publish (defn pl-try
+    :doc "Does x - y <= c (ne = 0), or that x - y is not c (ne = 1), follow from the facts in force, taken as polynomials? Only asked where one with a product or a difference is among the nodes. First from the facts, then from their products and squares too, as far as these have no other products than are there already; last, if there are few, with any. The nodes of pl-defs are what these are. wide = 1: facts are looked at that share a node with what is there, not only a product."
+    :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (y u64) (c u64) (ne u64) (wide u64) (nl u64)) :out (r bool) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let any (loop ((i (the u64 0))) (if (or (>= i (deref (. ks napp))) (>= i 32)) false (if (and (= (get (. ks apps) (* 14 i)) 1) (or (= (get (. ks apps) (+ 1 (* 14 i))) 2002) (and (= (get (. ks targs) 52291) 1) (= (get (. ks apps) (+ 1 (* 14 i))) 3000)))) true (recur (+ i 1))))))
+    (if (or (not any) (= c 4611686018427387904)) false
+      (do
+        (let p (the u64 332640))
+        ; it is not so: x - y - c - 1 is not negative
+        (set-at (. ks targs) 336000 0)
+        (pl-zero (. ks targs) p (if (= ne 1) (sneg c) (sneg (off-add c 1))))
+        (let g1 (pl-node ks p x 1))
+        (let g2 (if (if g1 (pl-node ks p y 18446744073709551615) false) (pl-subs (. ks targs) p) false))
+        (if (not g2) false
+          (if (not (pl-row (. ks targs) p 0 1)) false
+            (do
+              ; the facts that speak of what is in a column already, until there are no more; from 336700 on: which were taken
+              (let nf (deref (. ks nfact)))
+              (loop ((i (the u64 0))) (when (< i 400) (set-at (. ks targs) (+ 336700 i) 0) (recur (+ i 1))))
+              ; that x - y is c is two rows
+              (let two (if (= ne 0) false
+                (do
+                  (pl-zero (. ks targs) p c)
+                  (let g3 (pl-node ks p x 18446744073709551615))
+                  (let g4 (if (if g3 (pl-node ks p y 1) false) (pl-subs (. ks targs) p) false))
+                  (if g4 (pl-row (. ks targs) p 1 1) false))))
+              (let n (loop ((i (the u64 0)) (n (the u64 (if two 2 1))) (new false) (round (the u64 0)))
+                :inv (ok-ks ks)
+                (cond ((or (>= i nf) (>= i 400)) (if (and new (< round 6)) (recur 0 n false (+ round 1)) n))
+                      ((or (>= n 90) (= (get (. ks targs) (+ 336700 i)) 1)) (recur (+ i 1) n new round))
+                      (else
+                        (let gx (get (. ks facts) (* 4 i)))
+                        (let gy (get (. ks facts) (+ 1 (* 4 i))))
+                        (let gc (get (. ks facts) (+ 2 (* 4 i))))
+                        ; that they do not differ by gc tells something where that is the most or the least they can: 1 and 2
+                        (let ne (if (= (get (. ks facts) (+ 3 (* 4 i))) 0) (the u64 0)
+                          (if (= (bound ks gx gy nl) gc) 1 (if (= (bound ks gy gx nl) (sneg gc)) 2 3))))
+                        (let fx (if (= ne 2) gy gx))
+                        (let fy (if (= ne 2) gx gy))
+                        (pl-zero (. ks targs) p (cond ((= ne 0) gc) ((= ne 1) (off-add gc 18446744073709551615)) (else (off-add (sneg gc) 18446744073709551615))))
+                        (let f1 (pl-node ks p fy 1))
+                        (let f2 (if (if f1 (pl-node ks p fx 18446744073709551615) false) (pl-subs (. ks targs) p) false))
+                        (let near (if (or (not f2) (= ne 3)) false
+                          (loop ((j (the u64 0)))
+                            (if (>= j (get (. ks targs) p)) false
+                              (do (let m (get (. ks targs) (+ p (+ 3 (* 2 j)))))
+                                  (if (loop ((k (the u64 0))) (if (>= k (get (. ks targs) 336000)) false (if (or (= (get (. ks targs) (+ 336001 k)) m) (and (= wide 1) (pl-share (get (. ks targs) (+ 336001 k)) m))) true (recur (+ k 1))))) true (recur (+ j 1))))))))
+                        (if (not near) (recur (+ i 1) n new round)
+                          (do
+                            (set-at (. ks targs) (+ 336700 i) 1)
+                            (if (pl-row (. ks targs) p n 1) (recur (+ i 1) (+ n 1) true round) (recur (+ i 1) n new round))))))))
+              ; between which numbers each node lies
+              (let n (loop ((j (the u64 0)) (n n))
+                :inv (ok-ks ks)
+                (if (or (>= j (get (. ks targs) 336000)) (>= n 118)) n
+                  (do
+                    (let m (get (. ks targs) (+ 336001 j)))
+                    (if (or (!= (shr m 14) 0) (= m 0)) (recur (+ j 1) n)
+                      (do
+                        (let lo (bound ks 8192 (- m 1) nl))
+                        (let hi (bound ks (- m 1) 8192 nl))
+                        (pl-zero (. ks targs) p lo)
+                        (let o1 (if (= lo 4611686018427387904) false (pl-put (. ks targs) p 1 m)))
+                        (let n1 (if o1 (if (pl-row (. ks targs) p n 0) (+ n 1) n) n))
+                        (pl-zero (. ks targs) p hi)
+                        (let o2 (if (= hi 4611686018427387904) false (pl-put (. ks targs) p 18446744073709551615 m)))
+                        (recur (+ j 1) (if o2 (if (pl-row (. ks targs) p n1 0) (+ n1 1) n1) n1))))))))
+              ; and those that are something else here
+              (let n (loop ((j (the u64 0)) (n n))
+                :inv (ok-ks ks)
+                (if (or (>= j (get (. ks targs) 337199)) (>= j 12) (>= n 118)) n
+                  (do
+                    (let a (get (. ks targs) (+ 337200 j)))
+                    (let lo (if (= a 0) 4611686018427387904 (bound ks 8192 (- a 1) nl)))
+                    (let hi (if (= a 0) 4611686018427387904 (bound ks (- a 1) 8192 nl)))
+                    (pl-zero (. ks targs) p lo)
+                    (let o1 (if (= lo 4611686018427387904) false (pl-add (. ks targs) p (+ 332904 (* 66 j)) 1)))
+                    (let n1 (if o1 (if (pl-row (. ks targs) p n 0) (+ n 1) n) n))
+                    (pl-zero (. ks targs) p hi)
+                    (let o2 (if (= hi 4611686018427387904) false (pl-add (. ks targs) p (+ 332904 (* 66 j)) 18446744073709551615)))
+                    (recur (+ j 1) (if o2 (if (pl-row (. ks targs) p n1 0) (+ n1 1) n1) n1))))))
+              ; the rows are kept aside: they are asked twice (from 365000 on)
+              (loop ((i (the u64 0))) (when (< i (* 42 n)) (set-at (. ks targs) (+ 365000 i) (get (. ks targs) (+ 340000 i))) (recur (+ i 1))))
+              (if (pl-none (. ks targs) n) true
+                (loop ((stage (the u64 0)))
+                  :inv (ok-ks ks)
+                  (loop ((i (the u64 0))) (when (< i (* 42 n)) (set-at (. ks targs) (+ 340000 i) (get (. ks targs) (+ 365000 i))) (recur (+ i 1))))
+                  (let q (+ p 66))
+                  (let r (+ q 66))
+                  ; (u - v)^2, (u + v)^2 and u^2 for each product of two nodes
+                  (let n2 (loop ((j (the u64 0)) (n2 n))
+                    (if (or (>= j (get (. ks targs) 336000)) (>= n2 240)) n2
+                      (do
+                        (let m (get (. ks targs) (+ 336001 j)))
+                        (let u (bit-and m 16383))
+                        (let v (shr m 14))
+                        (if (or (= v 0) (!= (shr v 14) 0)) (recur (+ j 1) n2)
+                          (if (= u v)
+                            (do (pl-zero (. ks targs) r 0) (let o (pl-put (. ks targs) r 1 m)) (recur (+ j 1) (if (pl-row (. ks targs) r n2 0) (+ n2 1) n2)))
+                            (do
+                              (let n3 (loop ((s (the u64 0)) (n3 n2))
+                                (if (>= s 2) n3
+                                  (do
+                                    (pl-zero (. ks targs) r 0)
+                                    (let o1 (pl-put (. ks targs) r 1 (pl-mono u u)))
+                                    (let o2 (pl-put (. ks targs) r 1 (pl-mono v v)))
+                                    (let o3 (pl-put (. ks targs) r (if (= s 0) 2 (sneg 2)) m))
+                                    (recur (+ s 1) (if (pl-row (. ks targs) r n3 0) (+ n3 1) n3))))))
+                              (recur (+ j 1) n3))))))))
+                  ; each two of the rows
+                  (let n4 (loop ((i (the u64 0)) (j (the u64 0)) (m n2))
+                    (cond ((or (>= i n) (>= m 240)) m)
+                          ((> j i) (recur (+ i 1) 0 m))
+                          (else
+                            (let o1 (pl-poly (. ks targs) i p))
+                            (let o2 (pl-poly (. ks targs) j q))
+                            (let o3 (if (and o1 o2 (!= (get (. ks targs) p) 0) (!= (get (. ks targs) q) 0)) (pl-mul (. ks targs) r p q) false))
+                            (let o4 (if o3 (pl-row (. ks targs) r m stage) false))
+                            (recur i (+ j 1) (if o4 (+ m 1) m))))))
+                  (if (and (!= n4 n) (pl-none (. ks targs) n4)) true
+                    ; once more, few facts may bring products that are not there
+                    (if (and (= stage 0) (<= n 16)) (recur 1) false)))))))))))
+
+(publish (defn pl-solve
+    :doc "Does x - y <= c (ne = 0), or that x - y is not c (ne = 1), follow from the facts in force, taken as polynomials (pl-try)? Then once more, with what is equal to something put as that, and with more facts."
+    :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (y u64) (c u64) (ne u64) (nl u64)) :out (r bool) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    ; a program that does not speak of products: there is nothing here to find
+    (if (= (get (. ks targs) 52291) 0) false
+    (do
+    (set-at (. ks targs) 337199 0)
+    (let r (pl-try ks x y c ne 0 nl))
+    (if r true
+      (do
+        (pl-defs ks nl)
+        (let r (if (= (get (. ks targs) 337199) 0) false (pl-try ks x y c ne 0 nl)))
+        (if r true (pl-try ks x y c ne 1 nl))))))))
+
 (publish (defn node-diff
     :doc "x - y, if the facts in force say exactly what it is; two applications of the same defspec, both still meaning what they meant, to arguments known to be equal (the same array or number, or nodes plus numbers known to be equal) are equal. 2^62 if not known."
     :rgn (kz) :in ((ks (&! kz kstate)) (x u64) (y u64) (nl u64)) :out (r u64) :eff (div)
@@ -11283,10 +11788,13 @@ pt
                             (if (and (or (= k1 1) (= k1 2)) (or (= k2 1) (= k2 2)) (slt c1 1152921504606846976) (slt (sneg 1152921504606846976) c1) (slt c2 1152921504606846976) (slt (sneg 1152921504606846976) c2))
                               (let ((n1 (the u64 (if (= k1 2) x1 8192))) (n2 (the u64 (if (= k2 2) x2 8192))))
                                 (let ((u2 (borrow! ks ksq (bound ksq n1 n2 nl))))
+                                  (if (and (= (get (. ks targs) 52291) 1) (or (>= n1 8193) (>= n2 8193)) (or (= u2 4611686018427387904) (not (sle u2 (-% c2 c1)))))
+                                    ; a program that speaks of products: it may follow all the same
+                                    (if (and (pl-solve ks n1 n2 (-% c2 c1) 0 nl) (pl-solve ks n2 n1 (-% c1 c2) 0 nl)) (recur (+ j 1)) (the u64 4611686018427387904))
                                   (if (and (!= u2 4611686018427387904) (sle u2 (-% c2 c1)))
                                     (let ((w2 (borrow! ks ksq (bound ksq n2 n1 nl))))
                                       (if (and (!= w2 4611686018427387904) (sle w2 (-% c1 c2))) (recur (+ j 1)) (the u64 4611686018427387904)))
-                                    (the u64 4611686018427387904))))
+                                    (the u64 4611686018427387904)))))
                               (the u64 4611686018427387904)))))))
                   4611686018427387904)))
               4611686018427387904)))))))
@@ -11356,6 +11864,193 @@ pt
           ())
         res)))))
 
+(publish (deftype term-fn
+    :doc "The type of spec-term: it is given on to pl-term, which it calls."
+    :body (-> (s2 k2) ((src (& s2 (arr u8))) (ks (&! k2 kstate)) (pos u64) (nl u64)) (r unit) (div io) :pre (and (ok-st ks) (ok-ks ks)) :post (ok-ks ks))))
+
+(publish (defn pl-term
+    :doc "The term written at pos as a polynomial in slot lv of targs: + - * of two terms, the and cast as what is in them, anything else as spec-term (f) says. false if it cannot be said so."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (f term-fn) (pos u64) (nl u64) (lv u64)) :out (ok bool) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let p1 (skip-ws src (+ pos 1)))
+    (let w (if (= (peek src pos) 40) (word src p1 (sym-end src p1)) 0))
+    (let a1 (skip-ws src (sym-end src p1)))
+    (let p (+ 330000 (* 66 lv)))
+    (cond ((>= lv 30) false)
+          ((or (= w 1953718627) (= w 6645876)) (pl-term src ks f (skip-ws src (skip-form src a1)) nl lv))
+          ((or (= w 42) (= w 43) (= w 45))
+            (let a2 (skip-ws src (skip-form src a1)))
+            (if (or (= (peek src a2) 41) (!= (peek src (skip-ws src (skip-form src a2))) 41)) false
+              (do
+                (let o1 (pl-term src ks f a1 nl lv))
+                (let o2 (if o1 (pl-term src ks f a2 nl (+ lv 1)) false))
+                (cond ((not o2) false)
+                      ((= w 42)
+                        (let o3 (pl-mul (. ks targs) (+ p 132) p (+ p 66)))
+                        (pl-zero (. ks targs) p 0)
+                        (if o3 (pl-add (. ks targs) p (+ p 132) 1) false))
+                      (else (pl-add (. ks targs) p (+ p 66) (if (= w 43) 1 18446744073709551615)))))))
+          (else
+            ; what stands in the terms of a defspec there takes slots from lv on
+            (let was (get (. ks targs) 336099))
+            (set-at (. ks targs) 336099 lv)
+            (f src ks pos nl)
+            (set-at (. ks targs) 336099 was)
+            (let pr (cell-prom ks))
+            (let k (deref (. ks trk)))
+            (let a (deref (. ks tra)))
+            (let c (deref (. ks trc)))
+            (cond ((or (= k 1) (= k 2))
+                    (pl-zero (. ks targs) p c)
+                    (if (= k 1) true (pl-node ks p a 1)))
+                  (else false))))))
+
+(publish (defn pl-known
+    :doc "The polynomial in slot lv of targs as what is known of a term (trk to trc): a number, a node plus a number, or the node of the polynomial."
+    :rgn (kz) :in ((ks (&! kz kstate)) (lv u64) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let p (+ 330000 (* 66 lv)))
+    (let n (get (. ks targs) p))
+    (let c (get (. ks targs) (+ p 1)))
+    (let m (get (. ks targs) (+ p 3)))
+    (set! (. ks trk) 0)
+    (set! (. ks tra) 0)
+    (set! (. ks trc) 0)
+    (cond ((= n 0) (set! (. ks trk) 1) (set! (. ks trc) c))
+          ((and (= n 1) (= (get (. ks targs) (+ p 2)) 1) (< m 16384)) (set! (. ks trk) 2) (set! (. ks tra) (-% m 1)) (set! (. ks trc) c))
+          (else
+            (let i (pl-keep (. ks targs) p))
+            (when (!= i 4611686018427387904)
+              (loop ((j (the u64 0))) (when (< j 12) (set-at (. ks syms) (+ 2200 j) 0) (recur (+ j 1))))
+              (set-at (. ks syms) 2200 1)
+              (set-at (. ks syms) 2202 i)
+              (let nd (app-intern ks 2002 nl))
+              (when (!= nd 1000000000) (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) c)))))))
+
+(publish (defn pl-star
+    :doc "Is there a form in src from p to e that begins with *, / or mod?"
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
+    :body
+    (loop ((i p))
+      (if (>= i e) false
+        (if (!= (peek src i) 40) (recur (+ i 1))
+          (do
+            (let h (skip-ws src (+ i 1)))
+            (let w (word src h (sym-end src h)))
+            (if (or (= w 42) (= w 47) (= w 6582125)) true (recur (+ i 1)))))))))
+
+(publish (defn pl-spec
+    :doc "The term (+ a b), (- a b) or (* a b) at pos, as a polynomial: what is known of it goes to trk to trc."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (f term-fn) (pos u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (set-at (. ks targs) 52291 1)
+    (let lv (get (. ks targs) 336099))
+    (if (pl-term src ks f pos nl lv) (pl-known ks lv nl)
+      (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0)))))
+
+(publish (defn pl-divide
+    :doc "The quotient (w = 47) or the rest of x + ca and y + cb, nodes plus numbers (8192 for none), the first known to be not below 0, the second above 0: two nodes q and r, of which a = b q + r, 0 <= r < b and 0 <= q <= a come into force. What is known of the result goes to trk to trc."
+    :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (x u64) (ca u64) (y u64) (cb u64) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((j (the u64 0))) (when (< j 12) (set-at (. ks syms) (+ 2200 j) 0) (recur (+ j 1))))
+    (set-at (. ks syms) 2200 (if (= x 8192) 1 2))
+    (set-at (. ks syms) 2201 (if (= x 8192) 0 x))
+    (set-at (. ks syms) 2202 ca)
+    (set-at (. ks syms) 2203 (if (= y 8192) 1 2))
+    (set-at (. ks syms) 2204 (if (= y 8192) 0 y))
+    (set-at (. ks syms) 2205 cb)
+    (let q (app-intern ks 2003 nl))
+    (let r (if (= q 1000000000) q (app-intern ks 2004 nl)))
+    (let lv (get (. ks targs) 336099))
+    (let p (+ 330000 (* 66 lv)))
+    (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0)
+    (when (and (!= r 1000000000) (< lv 30))
+      (pl-zero (. ks targs) p cb)
+      (pl-zero (. ks targs) (+ p 66) 0)
+      (let o1 (pl-node ks p y 1))
+      (let o2 (pl-node ks (+ p 66) q 1))
+      (let o3 (if (and o1 o2) (pl-mul (. ks targs) (+ p 132) p (+ p 66)) false))
+      (pl-zero (. ks targs) p 0)
+      (let o4 (if o3 (pl-add (. ks targs) p (+ p 132) 1) false))
+      (let o5 (if o4 (pl-node ks p r 1) false))
+      (if o5 (pl-known ks lv nl) (set! (. ks trk) 0))
+      (when (= (deref (. ks trk)) 2)
+        (let n (deref (. ks tra)))
+        (let d (off-add ca (sneg (deref (. ks trc)))))
+        (when (!= d 4611686018427387904)
+          (when (not (sle (bound ks n x nl) d)) (push-edge ks n x d))
+          (when (not (sle (bound ks x n nl) (sneg d))) (push-edge ks x n (sneg d))))
+        (when (not (sle (bound ks 8192 q nl) 0)) (push-edge ks 8192 q 0))
+        (when (not (sle (bound ks 8192 r nl) 0)) (push-edge ks 8192 r 0))
+        (when (not (sle (bound ks q x nl) ca)) (push-edge ks q x ca))
+        (when (not (sle (bound ks r y nl) (-% cb 1))) (push-edge ks r y (-% cb 1)))
+        (set! (. ks tra) (if (= w 47) q r))
+        (set! (. ks trc) 0)))))
+
+(publish (defn pl-quot
+    :doc "The term (/ a b) or (mod a b) at pos: pl-divide, where a is known to be not below 0 and b above 0; else nothing is known of it."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (f term-fn) (w u64) (pos u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (set-at (. ks targs) 52291 1)
+    (let a1 (skip-ws src (sym-end src (skip-ws src (+ pos 1)))))
+    (f src ks a1 nl)
+    (let p1 (cell-prom ks))
+    (let ka (deref (. ks trk))) (let xa (if (= ka 2) (deref (. ks tra)) 8192)) (let ca (deref (. ks trc)))
+    (f src ks (skip-ws src (skip-form src a1)) nl)
+    (let p2 (cell-prom ks))
+    (let kb (deref (. ks trk))) (let xb (if (= kb 2) (deref (. ks tra)) 8192)) (let cb (deref (. ks trc)))
+    (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0)
+    (when (and (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2)))
+      (when (and (sle (bound ks 8192 xa nl) ca) (sle (bound ks 8192 xb nl) (-% cb 1)))
+        (if (and (= ka 1) (= kb 1))
+          (do (set! (. ks trk) 1) (set! (. ks trc) (if (= w 47) (/ ca cb) (mod ca cb))))
+          (pl-divide ks w xa ca xb cb nl))))))
+
+(publish (defn pl-code
+    :doc "What is known of the result of w (- * / mod) in the code, which was checked to fit its type: for a program that speaks of products or quotients in its conditions (52291 of targs), of two whole numbers x + ca and y + cb; un: their type has no sign."
+    :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (x u64) (ca u64) (y u64) (cb u64) (un bool) (nl u64)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (= (get (. ks targs) 52291) 1)
+      (let lv (get (. ks targs) 336099))
+      (let p (+ 330000 (* 66 lv)))
+      (set! (. ks trk) 0)
+      (if (or (= w 47) (= w 6582125))
+        (when (and un (or (!= x 8192) (!= y 8192)) (or (!= y 8192) (slt 0 cb))) (pl-divide ks w x ca y cb nl))
+        (do
+          (pl-zero (. ks targs) p ca)
+          (pl-zero (. ks targs) (+ p 66) cb)
+          (let o1 (pl-node ks p x 1))
+          (let o2 (pl-node ks (+ p 66) y 1))
+          (let o3 (cond ((not (and o1 o2)) false)
+                        ((= w 45) (pl-add (. ks targs) p (+ p 66) 18446744073709551615))
+                        (else
+                          (let o (pl-mul (. ks targs) (+ p 132) p (+ p 66)))
+                          (pl-zero (. ks targs) p 0)
+                          (if o (pl-add (. ks targs) p (+ p 132) 1) false))))
+          (when o3 (pl-known ks lv nl))))
+      (let k (deref (. ks trk)))
+      (let a (deref (. ks tra)))
+      (let c (deref (. ks trc)))
+      (when (or (= k 1) (= k 2)) (sym-set ks k a c))
+      ; between which numbers it lies, if arith0 found that (ivkeep), is known of the node from here on
+      (when (and (= k 2) (= (deref (. ks ivk)) 1) (= (deref (. ks ivkeep)) 1))
+        (let lo (off-add c (sneg (deref (. ks ivlo)))))
+        (let hi (if (>= (deref (. ks ivhi)) 1152921504606846975) 4611686018427387904 (off-add (deref (. ks ivhi)) (sneg c))))
+        (when (and (!= lo 4611686018427387904) (not (sle (bound ks 8192 a nl) lo))) (push-edge ks 8192 a lo))
+        (when (and (!= hi 4611686018427387904) (not (sle (bound ks a 8192 nl) hi))) (push-edge ks a 8192 hi))))))
+
 (publish (defn arith-raw
     :doc "The operator w (+ - * / mod) on two values of type tj (ty: unlit), whose check was shown needless: without it, unless it is kept (kept)."
     :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (tj u64) (ty u64)) :out (r unit) :eff (div io)
@@ -11393,6 +12088,7 @@ pt
                           (let ((x (the u64 (if (= ka 2) xa 8192))))
                             (let ((y (the u64 (if (= kb 2) xb 8192))))
                               (let ((c (the u64 (if (= w 43) (off-add ca cb) (off-add ca (sneg cb))))))
+                                (do
                                 (if (and (!= c 4611686018427387904) (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2)))
                                   (if (= w 43)
                                     (if (and (= ka 2) (= kb 2))
@@ -11401,7 +12097,8 @@ pt
                                     (if (and (= w 45) (= kb 1))
                                       (borrow! ks ksq (sym-set ksq ka x c))
                                       ()))
-                                  ())))))
+                                  ())
+                                (if (and (or (= w 42) (and (= w 45) (= kb 2))) (or (= ka 1) (= ka 2)) (or (= kb 1) (= kb 2))) (pl-code ks w x ca y cb (is-unsigned ty) nl) ()))))))
                         (if (or (not (is-int ty)) (= kb 0) (= kb 3) (and (or (= ka 0) (= ka 3)) (not (or (= w 47) (= w 6582125)))))
                       (do
                         (borrow! ks ksq (binop-t ksq w tj))
@@ -11436,7 +12133,7 @@ pt
                                         (let ((nd (borrow! ks ksq (app-intern ksq (+ 3000 (+ (* 16384 (if (< x y) x y)) (if (< x y) y x))) nl)))) (if (= nd 1000000000) () (borrow! ks ksq (sym-set ksq 2 nd c))))
                                         (borrow! ks ksq (sym-set ksq (the u64 (if (and (= ka 1) (= kb 1)) 1 2)) (the u64 (if (= ka 2) x y)) c)))
                                       (if (= kb 2)
-                                        ()
+                                        (pl-code ks w x ca y cb (is-unsigned ty) nl)
                                         (borrow! ks ksq (sym-set ksq ka x c))))))))
                             (if ; a product with a small number
                               (= w 42)
@@ -11444,13 +12141,15 @@ pt
                                 (let ((ox (the u64 (if (= ka 1) y x))))
                                   (let ((oc (the u64 (if (= ka 1) cb ca))))
                                     (if (and (!= ka 1) (!= kb 1))
-                                      (borrow! ks ksq (binop-t ksq w tj))
+                                      (do (borrow! ks ksq (binop-t ksq w tj)) (pl-code ks w x ca y cb (is-unsigned ty) nl))
                                       (let ((ok (borrow! ks ksq (mul-ok ksq k ox oc ty nl))))
+                                        (do
                                         (if ok
                                           (do
                                             (set! (. ks proved) (+ (deref (. ks proved)) 1))
                                             (borrow! ks ksq (arith-raw ksq w tj ty)))
-                                          (borrow! ks ksq (binop-t ksq w tj))))))))
+                                          (borrow! ks ksq (binop-t ksq w tj)))
+                                        (pl-code ks w x ca y cb (is-unsigned ty) nl)))))))
                               (if (is-cmp w)
                                 (do
                                   (borrow! ks ksq (binop-t ksq w tj))
@@ -11468,7 +12167,8 @@ pt
                                       ; the rest of an unsigned number divided by a number written out lies below that number
                                       (if (and (= w 6582125) (is-unsigned ty) (= kb 1) (!= cb 0) (< cb 1152921504606846975))
                                         (do (set! (. ks ivk) 1) (set! (. ks ivkeep) 1) (set! (. ks ivlo) 0) (set! (. ks ivhi) (- cb 1)))
-                                        ())))
+                                        ())
+                                      (pl-code ks w x ca y cb (is-unsigned ty) nl)))
                                   (borrow! ks ksq (binop-t ksq w tj)))))))))))))))))))))
 
 (publish (defn mask-of
@@ -11580,8 +12280,9 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if ; inside the body of a defspec the names are its parameters, and stand for what it was applied to
-(= (deref (. ks inspec)) 1)
+    (if ; inside the body of a defspec the names are its parameters, and stand for what it was applied to; but for one bound by the formula that is its body (qb), where it is written in that formula
+ (and (= (deref (. ks inspec)) 1)
+  (not (and (!= (deref (. ks qb)) 0) (> p (deref (. ks qb))) (< p (skip-form src (skip-ws src (skip-form src (deref (. ks qb)))))) (< (qb-index src (deref (. ks qb)) p n) 8))))
 (if (= (deref (. ks specin)) 0)
 (do
                 (set! (. ks trk) 0)
@@ -11787,6 +12488,8 @@ pt
                             (set! (. ks trc) 0))))
                       (if (or (= w 1953718627) (= w 6645876))
                         (borrow! ks ksq (spec-term src ksq (skip-ws src (skip-form src a1)) nl))
+                        (if (or (= w 42) (and (or (= w 43) (= w 45)) (pl-star src pos (skip-form src pos))))
+                          (pl-spec src ks spec-term pos nl)
                         (if (or (= w 43) (= w 45))
                           (do
                             (borrow! ks ksq (spec-term src ksq a1 nl))
@@ -11810,14 +12513,16 @@ pt
                                                       (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0))
                                                       (do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) c))))
                                                 (if (or (not kn) (= c 4611686018427387904) (!= (peek src (skip-ws src (skip-form src a2))) 41) (and (= kb 2) (or (= ka 2) (= w 45))))
+                                                  (if (and kn (= w 45) (!= c 4611686018427387904)) (pl-spec src ks spec-term pos nl)
                                                   (do
                                                     (set! (. ks trk) 0)
                                                     (set! (. ks tra) 0)
-                                                    (set! (. ks trc) 0))
+                                                    (set! (. ks trc) 0)))
                                                   (do
                                                     (set! (. ks trk) (the u64 (if (and (= ka 1) (= kb 1)) 1 2)))
                                                     (set! (. ks tra) (the u64 (if (= ka 2) xa xb)))
                                                     (set! (. ks trc) c)))))))))))))))
+(if (or (= w 47) (= w 6582125)) (pl-quot src ks spec-term w pos nl)
 ; a defspec applied to at most four terms, each a number, a variable or an array: a number of its own, the same
 ; wherever the same application is written while nothing it is made from changes
 (let ((sd (borrow! ks ksq (find-spec src ksq p1 (- e1 p1)))))
@@ -11854,7 +12559,7 @@ pt
 (let ((nd (borrow! ks ksq (app-intern ksq sd nl))))
 (if (= nd 1000000000)
 (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0))
-(do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) 0))))))))))))))))))))))))))))))))))))))))))))))
+(do (set! (. ks trk) 2) (set! (. ks tra) nd) (set! (. ks trc) 0))))))))))))))))))))))))))))))))))))))))))))))))
 
 (publish (defn neg-cmp
     :doc "The comparison that holds when w does not."
@@ -11898,7 +12603,7 @@ pt
         (let ((c (get (. ks cfacts) (+ b 2))))
           (let ((b1 (let ((st (the u64 (if (= (get (. ks cfacts) (+ b 3)) 0) 0 1)))) (let ((d0 (borrow! ks ksq (fact-direct ksq x y c st)))) (if (!= d0 4611686018427387904) d0 (borrow! ks ksq (bound ksq x y nl)))))))
             (if (= (get (. ks cfacts) (+ b 3)) 0)
-              (if (and (!= b1 4611686018427387904) (sle b1 c)) 1 0)
+              (if (or (and (!= b1 4611686018427387904) (sle b1 c)) (pl-solve ks x y c 0 nl)) 1 0)
               (if (and (!= b1 4611686018427387904) (slt b1 c))
                 1
                 (let ((b2 (borrow! ks ksq (bound ksq y x nl))))
@@ -11906,7 +12611,7 @@ pt
                     ; or it is in force as it is (kind 1), or said of nodes known to differ from x and y by exact numbers
                   (loop ((i (the u64 0))) :inv (ok-ks ks)
                     (if (or (>= i (deref (. ks nfact))) (>= i 400))
-                      (the u64 0)
+                      (the u64 (if (pl-solve ks x y c 1 nl) 1 0))
                       (let ((b (* 4 i)))
                         (if (!= (get (. ks facts) (+ b 3)) 1)
                           (recur (+ i 1))
@@ -12069,7 +12774,7 @@ pt
                   1000000000
                   (borrow! ks ksq (app-intern ksq (+ 1000 q2) nl)))))))))))
 
-(publish (defn q-holds
+(publish (defn q-holds1
     :doc "Does it follow from the facts in force that the formula of node nd holds (neg = 0: nd >= 1), or that it does not (neg = 1: nd <= 0)?"
     :rgn (kz) :in ((ks (&! kz kstate)) (nd u64) (neg u64) (nl u64)) :out (r u64) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
@@ -12085,6 +12790,23 @@ pt
             (set! (. ks ncf) 0)
             (set! (. ks condnew) 0)
             res))))))
+
+(publish (defn q-holds
+    :doc "q-holds1 of node nd, or else of one for the same formula whose values are known by now to be equal to those of nd."
+    :rgn (kz) :in ((ks (&! kz kstate)) (nd u64) (neg u64) (nl u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let r (q-holds1 ks nd neg nl))
+    (if (or (= r 1) (< nd 8193) (>= nd 8225)) r
+      (loop ((i (the u64 0)))
+        :inv (ok-ks ks)
+        (if (or (>= i (deref (. ks napp))) (>= i 32)) 0
+          (if (and (!= (+ 8193 i) nd) (= (get (. ks apps) (* 14 i)) 1) (= (get (. ks apps) (+ 1 (* 14 i))) (get (. ks apps) (+ 1 (* 14 (- nd 8193))))))
+            (if (= (node-diff ks (+ 8193 i) nd nl) 0)
+              (if (= (q-holds1 ks (+ 8193 i) neg nl) 1) 1 (recur (+ i 1)))
+              (recur (+ i 1)))
+            (recur (+ i 1))))))))
 
 (publish (defn cmp-nodes
     :doc "The comparison op of two terms, each a number (kind 1) or a node plus a number (2), the first as ka, xa, ca say, the second as trk to trc. mode 0: 1 if it follows from the facts in force; else it comes into force."
@@ -13102,35 +13824,6 @@ r))))))))))))))))
           (set-at (. ks fpostbad) idx 1)
           (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1)))))))
 
-(publish (defn post-leaf
-    :doc "The expression just compiled gives the result of the function: :post must follow for it from the facts in force here."
-    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
-    :pre (and (ok-st ks) (ok-ks ks))
-    :post (ok-ks ks)
-    :body
-    (let ((f (deref (. ks curfn))))
-      (if (or (= (get (. ks fpost) f) 0) (= (deref (. ks ty)) 5))
-        ()
-        (do
-          (set! (. ks nmode) 2)
-          (set! (. ks lv0) 0)
-          (set! (. ks lvn) 0)
-          (set! (. ks argn) (bit-and (borrow ks ksq (fn-params (. ksq funs) f)) 65535))
-          (set! (. ks resname) (get (. ks fres) f))
-          ; nothing else known of it, but it lies between two numbers: kind 4, as in save-sym
-          (let ((iv (and (= (deref (. ks symk)) 0) (= (deref (. ks ivk)) 1) (is-int (deref (. ks ty))))))
-            (do
-              (set! (. ks resk) (if iv 4 (deref (. ks symk))))
-              (set! (. ks resa) (if iv (deref (. ks ivlo)) (deref (. ks syma))))
-              (set! (. ks resc) (if iv (deref (. ks ivhi)) (deref (. ks symc))))))
-          (let ((ok (let ((t466 (get (. ks fpost) f))) (borrow! ks ksq (spec-walk src ksq t466 nl 0 0)))))
-            (do
-              (set! (. ks nmode) 0)
-              (set! (. ks resname) 0)
-              (if (= ok 0)
-                (let ((t467 (+ (* 2 f) (deref (. ks copy))))) (borrow! ks ksq (post-fail ksq t467)))
-                ()))))))))
-
 (publish (defn let-post
     :doc "Variable n has just got the result of a call: :post of the function called holds for it, if that was shown."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div io)
@@ -14051,23 +14744,6 @@ r))))))))))))))))
         (if (and (!= want 0) (!= got 0) (!= got want)) (borrow ks ksq (diag ksq 3 p want got)) ())
         got))))
 
-(publish (defn assert-at
-    :doc "The form (assert p) at pos, p at a: if p follows from the facts in force, it comes into force as it is written. It is counted in the copy of a function that trusts :pre, for the other copy knows less."
-    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (a u64) (nl u64)) :out (r unit) :eff (div io)
-    :pre (and (ok-st ks) (ok-ks ks))
-    :post (ok-ks ks)
-    :body
-    (let ((ok (do (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq a nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq a nl 0 0 3)))) ())) ()) (borrow! ks ksq (spec-walk src ksq a nl 0 0)))))
-      (do
-        (if (= (deref (. ks copy)) 0) (set! (. ks nassert) (+% (deref (. ks nassert)) 1)) ())
-        (if (= ok 1)
-          (do
-            (if (= (deref (. ks copy)) 0) (set! (. ks nshown) (+% (deref (. ks nshown)) 1)) ())
-            (let ((r (borrow! ks ksq (spec-walk src ksq a nl 0 1)))) ()))
-          (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1) (= (deref (. ks copy)) 0))
-            (borrow ks ksq (proof-warn ksq 0 pos))
-            ()))))))
-
 (publish (defn spec-tycheck
     :doc "The type written at tp in a defspec, a lemma or a quantifier (its :in, or the :out of a defspec) must name types, as Rust checks it; int and (arr int) are not read."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (tp u64)) :out (r unit) :eff (div io)
@@ -14367,6 +15043,97 @@ r))))))))))))))))
                                   (borrow! ks ksq (push-fact ksq gb nd (sneg gl) 0 nl))))
                               ())))))))))))))))
 
+(publish (defn unfold-more
+    :doc "The unfolds kept (at 2400 of syms) are made again, where more is known; nothing is counted or reported."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let uc (get (. ks syms) 2399))
+    ; the names in them are those of this place, not of a condition that is read (nmode)
+    (let nm (deref (. ks nmode)))
+    (let rn (deref (. ks resname)))
+    (set! (. ks nmode) 0)
+    (set! (. ks resname) 0)
+    (loop ((u (the u64 0))) :inv (ok-ks ks)
+      (when (and (< u uc) (< u 8))
+        (let ap (get (. ks syms) (+ 2400 u)))
+        (when (< ap (len src)) (unfold-at src ks ap ap nl 1))
+        (recur (+ u 1))))
+    (set! (. ks nmode) nm)
+    (set! (. ks resname) rn)))
+
+(publish (defn unfold-keep
+    :doc "The application at a is unfolded: it is kept (at 2400 of syms, the last 8; their number at 2399), for unfold-more."
+    :rgn (kz) :in ((ks (&! kz kstate)) (a u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let uc (get (. ks syms) 2399))
+    (set-at (. ks syms) (+ 2400 (bit-and uc 7)) a)
+    (set-at (. ks syms) 2399 (if (< uc 1000000000) (+ uc 1) uc))))
+
+(publish (defn spec-again
+    :doc "Does the condition at pos follow? If not at once, then with the unfolds made again in this place: 1 if so."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (nl u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let r (spec-walk src ks pos nl 0 0))
+    (if (or (= r 1) (= (get (. ks syms) 2399) 0)) r
+      (do (unfold-more src ks nl) (spec-walk src ks pos nl 0 0)))))
+
+(publish (defn post-leaf
+    :doc "The expression just compiled gives the result of the function: :post must follow for it from the facts in force here."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((f (deref (. ks curfn))))
+      (if (or (= (get (. ks fpost) f) 0) (= (deref (. ks ty)) 5))
+        ()
+        (do
+          (set! (. ks nmode) 2)
+          (set! (. ks lv0) 0)
+          (set! (. ks lvn) 0)
+          (set! (. ks argn) (bit-and (borrow ks ksq (fn-params (. ksq funs) f)) 65535))
+          (set! (. ks resname) (get (. ks fres) f))
+          ; nothing else known of it, but it lies between two numbers: kind 4, as in save-sym
+          (let ((iv (and (= (deref (. ks symk)) 0) (= (deref (. ks ivk)) 1) (is-int (deref (. ks ty))))))
+            (do
+              (set! (. ks resk) (if iv 4 (deref (. ks symk))))
+              (set! (. ks resa) (if iv (deref (. ks ivlo)) (deref (. ks syma))))
+              (set! (. ks resc) (if iv (deref (. ks ivhi)) (deref (. ks symc))))))
+          (let ((ok (let ((t466 (get (. ks fpost) f)))
+                (let ((o1 (borrow! ks ksq (spec-walk src ksq t466 nl 0 0))))
+                  (if (or (= o1 1) (= (get (. ks syms) 2399) 0)) o1
+                      (do
+                        (unfold-more src ks nl)
+                        (borrow! ks ksq (spec-walk src ksq t466 nl 0 0))))))))
+            (do
+              (set! (. ks nmode) 0)
+              (set! (. ks resname) 0)
+              (if (= ok 0)
+                (let ((t467 (+ (* 2 f) (deref (. ks copy))))) (borrow! ks ksq (post-fail ksq t467)))
+                ()))))))))
+
+(publish (defn assert-at
+    :doc "The form (assert p) at pos, p at a: if p follows from the facts in force, it comes into force as it is written. It is counted in the copy of a function that trusts :pre, for the other copy knows less."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (a u64) (nl u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((ok (do (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq a nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq a nl 0 0 3)))) ())) ()) (spec-again src ks a nl))))
+      (do
+        (if (= (deref (. ks copy)) 0) (set! (. ks nassert) (+% (deref (. ks nassert)) 1)) ())
+        (if (= ok 1)
+          (do
+            (if (= (deref (. ks copy)) 0) (set! (. ks nshown) (+% (deref (. ks nshown)) 1)) ())
+            (let ((r (borrow! ks ksq (spec-walk src ksq a nl 0 1)))) ()))
+          (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1) (= (deref (. ks copy)) 0))
+            (borrow ks ksq (proof-warn ksq 0 pos))
+            ()))))))
+
 (publish (defn dec-walk
     :doc "The form at p in the body of defspec d: may the defspec be unfolded? Every head must be an operator, d itself or a defspec before it; where d is applied to itself its :pre must follow for the new arguments and the term of its :dec must be less than it is for the parameters and not negative, under the conditions of the ifs around. 1 if so."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (nl u64) (d u64)) :out (r u64) :eff (div io)
@@ -14397,7 +15164,7 @@ r))))))))))))))))
                                     (borrow! ks ksq (cell-pop ksq))
                                     (bit-and r0 (bit-and r1 r2)))))))))))
 (let ((sd (borrow! ks ksq (find-spec src ksq p1 (- e1 p1)))))
-                    (let ((hok (the u64 (if (or (is-cmp w) (= w 43) (= w 45) (= w 6581857) (= w 29295) (= w 7630702) (= w 7234924) (= w 7628135) (= w 6645876) (= w 1953718627) (<= sd d)) 1 0))))
+                    (let ((hok (the u64 (if (or (is-cmp w) (= w 43) (= w 45) (= w 42) (= w 47) (= w 6582125) (= w 6581857) (= w 29295) (= w 7630702) (= w 7234924) (= w 7628135) (= w 6645876) (= w 1953718627) (<= sd d)) 1 0))))
                       (let ((sub (loop ((z a) (acc (the u64 1))) :inv (ok-ks ks)
                                    (let ((f (skip-ws src z)))
                                      (if (= (peek src f) 41)
@@ -14563,7 +15330,7 @@ r))))))))))))))))
                   (set! (. ks resname) 0)
                   (let ((pre (get (. ks lems) (+ 3 (* 8 li)))))
                     (let ((post (get (. ks lems) (+ 4 (* 8 li)))))
-                      (let ((ok (the u64 (if (= pre 0) 1 (borrow! ks ksq (spec-walk src ksq pre nl 0 0))))))
+                      (let ((ok (the u64 (if (= pre 0) 1 (spec-again src ks pre nl)))))
 (let ((okd (the u64 (if (= self 0)
 1
 (do
@@ -14622,6 +15389,34 @@ r))))))))))))))))
           (if (or (= (peek src q) 41) (= (peek src q) 0) (= acc 1)) acc (recur (skip-form src q) (form-mentions src q bl)))))
       (if (< (qb-index src bl p (- (sym-end src p) p)) 8) 1 0))))
 
+(publish (defn q-def
+    :doc "The quantified formula that a step of a proof names by the form at p: p itself if it is one (q-shape); if it is a defspec applied whose body is one, that body, the terms it is applied to being noted at 4090000 of syms and specin set: its names are to be read with inspec = 1 then. 0: neither."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (want u64) (n u64) (nl u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= (q-shape src p want n) 1) p
+      (if (!= (peek src p) 40) 0
+        (do
+          (let h (skip-ws src (+ p 1)))
+          (let e (sym-end src h))
+          (let d (if (= (peek src h) 40) 1000000000 (find-spec src ks h (- e h))))
+          (if (>= d 900) 0
+            (do
+              (let b (skip-ws src (get (. ks dspec) (+ 2 (* 3 d)))))
+              (if (= (q-shape src b want n) 0) 0
+                (do
+                  (loop ((z e) (j (the u64 0))) :inv (ok-ks ks)
+                    (let q (skip-ws src z))
+                    (when (and (!= (peek src q) 41) (!= (peek src q) 0) (< j 64))
+                      (spec-term src ks q nl)
+                      (set-at (. ks syms) (+ 4090000 (* 3 j)) (deref (. ks trk)))
+                      (set-at (. ks syms) (+ 4090001 (* 3 j)) (deref (. ks tra)))
+                      (set-at (. ks syms) (+ 4090002 (* 3 j)) (deref (. ks trc)))
+                      (recur (skip-form src q) (+ j 1))))
+                  (set! (. ks specin) (get (. ks dspec) (+ 1 (* 3 d))))
+                  b)))))))))
+
 (publish (defn inst-at
     :doc "(inst Q t*) (want 0) or (witness Q t*) (want 1) at pos, Q at a. inst: if Q, a forall, is known to hold, its body holds for the terms t*. witness: if the body of Q, an exists, holds for t*, so does Q. Neither says anything of a formula that cannot be said (quant-node). One not of this shape is a step that is not shown."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (a u64) (nl u64) (want u64)) :out (r unit) :eff (div io)
@@ -14639,15 +15434,16 @@ r))))))))))))))))
                   ())
                 (skip-ws src (skip-form src a)))))
       (let ((nt (loop ((z ts) (n (the u64 0))) :inv (ok-ks ks) (let ((q (skip-ws src z))) (if (or (= (peek src q) 41) (= (peek src q) 0)) n (recur (skip-form src q) (+ n 1)))))))
-        (if (or (= (q-shape src a want nt) 0) (> nt 64))
+        (let ((qa (the u64 (if (> nt 64) 0 (q-def src ks a want nt nl)))))
+        (if (= qa 0)
           (if (= (deref (. ks copy)) 0)
                 (do
                   (set! (. ks nassert) (+% (deref (. ks nassert)) 1))
                   (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1)) (borrow ks ksq (proof-warn ksq (the u64 (if (= want 0) 12 13)) pos)) ()))
                 ())
-          (let ((b (skip-ws src (sym-end src (skip-ws src (+ a 1))))))
+          (let ((b (skip-ws src (sym-end src (skip-ws src (+ qa 1))))))
             (let ((bd (skip-ws src (skip-form src b))))
-              (let ((nd (borrow! ks ksq (quant-node src ksq want b bd nl))))
+              (let ((nd (do (if (!= qa a) (set! (. ks inspec) 1) ()) (let ((x (quant-node src ks want b bd nl))) (do (set! (. ks inspec) 0) x)))))
                 (if (or (= nd 1000000000) (and (= want 0) (= (borrow! ks ksq (q-holds ksq nd 0 nl)) 0)))
                   ()
                   (do
@@ -14661,14 +15457,26 @@ r))))))))))))))))
                               (set-at (. ks syms) (+ 4094001 (* 3 j)) (deref (. ks tra)))
                               (set-at (. ks syms) (+ 4094002 (* 3 j)) (deref (. ks trc)))
                             (recur (skip-form src t) (+ j 1))))))
+                    ; the terms of the defspec once more: those of t* may have been written over them
+                    (let ((again (q-def src ks a want nt nl))) (if (!= qa a) (set! (. ks inspec) 1) ()))
                     (set! (. ks qb) b)
                     (if (= want 0)
                       (let ((r (borrow! ks ksq (spec-walk src ksq bd nl 0 1))))
-                        (set! (. ks qb) 0))
-                      (let ((h (borrow! ks ksq (spec-walk src ksq bd nl 0 0))))
+                        (do (set! (. ks inspec) 0) (set! (. ks qb) 0)))
+                      (let ((h (let ((h1 (borrow! ks ksq (spec-walk src ksq bd nl 0 0))))
+                                 (if (or (= h1 1) (= (get (. ks syms) 2399) 0)) h1
+                                   ; with the unfolds made again in this place
+                                   (do
+                                     (set! (. ks inspec) 0)
+                                     (set! (. ks qb) 0)
+                                     (unfold-more src ks nl)
+                                     (let ((again (q-def src ks a want nt nl))) (if (!= qa a) (set! (. ks inspec) 1) ()))
+                                     (set! (. ks qb) b)
+                                     (spec-walk src ks bd nl 0 0))))))
                         (do
+                          (set! (. ks inspec) 0)
                           (set! (. ks qb) 0)
-                          (if (= h 1) (borrow! ks ksq (push-fact ksq 8192 nd 18446744073709551615 0 nl)) ()))))))))))))))
+                          (if (= h 1) (borrow! ks ksq (push-fact ksq 8192 nd 18446744073709551615 0 nl)) ())))))))))))))))
 
 (publish (defn lemma-walk
     :doc "A form of the body of a lemma at p, a proof: (), (do f*), (if c f f), (assert p), (use L t*), (unfold e), (inst Q t*), (witness Q t*), (intro ((x T)*) f), (obtain ((x T)*) Q f). tl = 1: the body ends with it, so where it ends the condition at post must follow (lembad is set if it does not). Result: 0 if there is a form here that is not one of these."
@@ -14728,6 +15536,7 @@ r))))))))))))))))
                                     (do
                                       (if (= (deref (. ks copy)) 0) (borrow! ks ksq (unfold-shape src ksq a)) ()) (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq a nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq a nl 0 0 0)))) ())) ())
                                       (borrow! ks ksq (unfold-at src ksq q a nl 0))
+                                      (unfold-keep ks a)
                                       1)
                                     (if (or (= w 1953721961) (= w 32496501803739511))
                                       (do (borrow! ks ksq (inst-at src ksq q a nl (the u64 (if (= w 1953721961) 0 1)))) 1)
@@ -14763,7 +15572,8 @@ r))))))))))))))))
                                           (= w 121398885638767)
                                           (let ((qp (skip-ws src (skip-form src a))))
                                             (let ((body (skip-ws src (skip-form src qp))))
-                                              (if (= (q-shape src qp 1 (count-forms src (+ a 1))) 0)
+                                              (let ((qa (q-def src ks qp 1 (count-forms src (+ a 1)) nl)))
+                                              (if (= qa 0)
                                                 (do
                                                   (if (= (deref (. ks copy)) 0)
                 (do
@@ -14771,9 +15581,9 @@ r))))))))))))))))
                   (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1)) (borrow ks ksq (proof-warn ksq 14 q)) ()))
                 ())
                                                   (borrow! ks ksq (lemma-walk src ksq body nl post tl)))
-                                                (let ((qb2 (skip-ws src (sym-end src (skip-ws src (+ qp 1))))))
+                                                (let ((qb2 (skip-ws src (sym-end src (skip-ws src (+ qa 1))))))
                                                   (let ((qbd (skip-ws src (skip-form src qb2))))
-                                                    (let ((nd (borrow! ks ksq (quant-node src ksq 1 qb2 qbd nl))))
+                                                    (let ((nd (do (if (!= qa qp) (set! (. ks inspec) 1) ()) (let ((x (quant-node src ks 1 qb2 qbd nl))) (do (set! (. ks inspec) 0) x)))))
                                                       (let ((held (the u64 (if (= nd 1000000000) 0 (borrow! ks ksq (q-holds ksq nd 0 nl))))))
                                                         (do
                                                           (if (= (deref (. ks copy)) 0)
@@ -14800,8 +15610,8 @@ r))))))))))))))))
                               (set-at (. ks syms) (+ 4094002 (* 3 j)) (deref (. ks trc)))
                                                                             (recur (skip-form src x) (+ j 1))))))
                                                                     (set! (. ks qb) qb2)
-                                                                    (let ((r (borrow! ks ksq (spec-walk src ksq qbd (+ nl m) 0 1))))
-                                                                      (set! (. ks qb) 0)))
+                                                                    (let ((r (do (if (!= qa qp) (set! (. ks inspec) 1) ()) (spec-walk src ks qbd (+ nl m) 0 1))))
+                                                                      (do (set! (. ks inspec) 0) (set! (. ks qb) 0))))
                                                                   ())
                                                                 (let ((r (borrow! ks ksq (lemma-walk src ksq body (+ nl m) post tl))))
                                                                   (let ((lp (last-assert src body)))
@@ -14812,12 +15622,14 @@ r))))))))))))))))
                                                                         (borrow! ks ksq (cell-pop ksq))
                                                                         (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j m) () (do (borrow! ks ksq (app-kill ksq 0 (+ nl j))) (recur (+ j 1)))))
                                                                         (if (= keep 1) (let ((r2 (borrow! ks ksq (spec-walk src ksq lp nl 0 1)))) ()) ())
-                                                                        r)))))))))))))))
+                                                                        r))))))))))))))))
                                           ; another form: a term, which a proof does not take; its type is unit, as Rust says, or it is wrong (E-TYPE-MISMATCH)
                                           (do (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq q nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq q nl 0 0 4)))) ())) ()) 0))))))))))))))
                 (do
-                  (if (and (= tl 1) (= known 1) (!= w 28516) (!= w 26217) (!= post 0))
-                    (if (= (borrow! ks ksq (spec-walk src ksq post nl 0 0)) 1) () (set! (. ks lembad) 1))
+                  (if (and (= tl 1) (= known 1) (!= w 28516) (!= w 26217) (!= post 0)
+                           ; the body of an obtain has shown it already, unless a name in it is one of the new variables there
+                           (not (and (= w 121398885638767) (<= (count-forms src (+ a 1)) 8) (= (form-mentions src post a) 0))))
+                    (if (= (spec-again src ks post nl) 1) () (set! (. ks lembad) 1))
                     ())
                   known)))))))))
 
@@ -14916,15 +15728,8 @@ r))))))))))))))))
           (if (!= c 0)
             (do
               (let ((rr (borrow! ks ksq (spec-walk src ksq c nl neg 1)))) ())
-              ; the unfolds kept (at 2400 of syms) are made again, where more is known; nothing is counted or reported
-              (let ((uc (get (. ks syms) 2399)))
-                (loop ((u (the u64 0))) :inv (ok-ks ks)
-                  (if (or (>= u uc) (>= u 8))
-                    ()
-                    (let ((ap (get (. ks syms) (+ 2400 u))))
-                      (do
-                        (if (< ap (len src)) (borrow! ks ksq (unfold-at src ksq ap ap nl 1)) ())
-                        (recur (+ u 1)))))))
+              ; the unfolds kept are made again, where more is known
+              (unfold-more src ks nl)
               (borrow! ks ksq (spec-term src ksq v nl))
               (if (!= (deref (. ks trk)) 0)
                 (do
@@ -14939,8 +15744,8 @@ r))))))))))))))))
           (set! (. ks argp) (+ 212992 rb))
           (set! (. ks argn) (+ (deref (. ks lpvar)) (deref (. ks lpcnt))))
           (let ((ok (let ((t (bit-and (deref (. ks inv)) 4294967295)) (tv (shr (deref (. ks inv)) 32)))
-                      (let ((o1 (the u64 (if (= t 0) 1 (borrow! ks ksq (spec-walk src ksq t nl 0 0))))))
-                        (let ((o2 (the u64 (if (= tv 0) 1 (borrow! ks ksq (spec-walk src ksq tv nl 0 0))))))
+                      (let ((o1 (the u64 (if (= t 0) 1 (spec-again src ks t nl)))))
+                        (let ((o2 (the u64 (if (= tv 0) 1 (spec-again src ks tv nl)))))
                           (bit-or (bit-and o1 1) (shl (bit-and o2 1) 1)))))))
             (do
               (set! (. ks nmode) 0)
@@ -14971,12 +15776,12 @@ r))))))))))))))))
           (expect src pa))))))
 
 (publish (defn dot-args5
-    :doc "(dot a i b j n): a, i, b, j saved, n at hand; stop (3) unless n <= (len a), i <= (len a) - n, n <= (len b) and j <= (len b) - n; then x2 / a2 the address of a[i], x3 / a3 that of b[j], x4 / a4 n (as emit-dot has them). k: 0 elements of 4 bytes, 1 of one byte. The code is in examples/dot.s."
+    :doc "(dot a i b j n): a, i, b, j saved, n at hand; stop (3) unless n <= (len a), i <= (len a) - n, n <= (len b) and j <= (len b) - n; then x2 / a2 the address of a[i], x3 / a3 that of b[j], x4 / a4 n (as emit-dot has them). k: 0 elements of 4 bytes, 1 of one byte, 3 of 8. The code is in examples/dot.s."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((sh (the u64 (if (= k 1) 0 2))))
+    (let ((sh (the u64 (if (= k 1) 0 (if (= k 3) 3 2)))))
       (if (!= (deref (. ks target)) 1)
         (do
             (borrow! ks ksq (emit4 ksq 4165011427))
@@ -16039,8 +16844,21 @@ r))))))))))))))))
           (borrow! ks ksq (emit4 ksq 33887507))
           (borrow! ks ksq (emit4 ksq 33903891)))))))
 
+(publish (defn dot-f64
+    :doc "The loop of dot over f64: x2, x3 the first elements, x4 how many (as emit-dot has them); the bits of the sum into x0. Eight sums, sum k of the products for i = k mod 8 below n - n mod 8; ((s0 + s4) + (s2 + s6)) + ((s1 + s5) + (s3 + s7)); then the rest one by one. The code is in examples/dot-f64.s."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((tg (deref (. ks target))))
+      (do
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "4d89c14983e1f80f57c00f57c90f57d20f57db31c04c39c87354660f1024c6660f102cc7660f59e5660f58c4660f1064c610660f106cc710660f59e5660f58cc660f1064c620660f106cc720660f59e5660f58d4660f1064c630660f106cc730660f59e5660f58dc4883c008eba7660f58c2660f58cb660f58c1660f28c8660f15c9f20f58c14c39c07313f20f1024c6f20f5924c7f20f58c448ffc0ebe866480f7ec0"
+          (if (= tg 0) "86f07d9200e4006f01e4006f02e4006f03e4006f050080d2bf0006ebe20100544414c1ac7044c1ac461cc1ac724cc1ac84dc706ea5dc716ec6dc726ee7dc736e00d4644e21d4654e42d4664e63d4674ea5200091f1ffff1700d4624e21d4634e00d4614e00d8707ebf0004ebe2000054448440fc658440fc8408651e0028641ea5040091f9ffff170000669e"
+            "137887ff530000f2d30000f2530100f2d30100f2530200f2d30200f2530300f2d30300f29307000063fa0709073e060087be0600537ede135370c003073e860087be8600537ede13d3f0c003073e060187be0601537ede135371c103073e860187be8601537ede13d3f1c103073e060287be0602537ede135372c203073e860287be8602537ede13d3f2c203073e060387be0603537ede135373c303073e860387be8603537ede13d3f3c3031306060493860604938787006ff01ff753704002d3f0500253716102d3f1710253702002d3f030025370100263f2e702073e060087be0600537ede135370c0031306860093868600938717006ff01ffe530500e2"))))))))
+
 (publish (defn emit-dot
-    :doc "(dot a b) or (dot a i b j n): k = 0 the sum of products over arrays of f32, k = 1 over arrays of i8 (dot-i8). (dot a b): a saved, b at hand, stopping (3) if they are not as long; five = 1: a, i, b, j saved, n at hand (dot-args5). For f32: stopping (3) if they are not as long: lane k (on the stack) the sum of the products for i = k mod 4 below n - n mod 4, then (s0 + s1) + (s2 + s3), then the rest one by one, as Rust's ki_dot does. x2, x3 the elements, x4 n, x6 n - n mod 4, x5 i."
+    :doc "(dot a b) or (dot a i b j n): k = 0 the sum of products over arrays of f32, k = 1 over arrays of i8 (dot-i8), k = 3 of f64 (dot-f64). (dot a b): a saved, b at hand, stopping (3) if they are not as long; five = 1: a, i, b, j saved, n at hand (dot-args5). For f32: stopping (3) if they are not as long: lane k (on the stack) the sum of the products for i = k mod 4 below n - n mod 4, then (s0 + s1) + (s2 + s3), then the rest one by one, as Rust's ki_dot does. x2, x3 the elements, x4 n, x6 n - n mod 4, x5 i."
     :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (five u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -16074,6 +16892,8 @@ r))))))))))))))))
                 (borrow! ks ksq (emit4 ksq 8717971))))))
         (if (= k 1)
           (borrow! ks ksq (dot-i8 ksq))
+        (if (= k 3)
+          (borrow! ks ksq (dot-f64 ksq))
         (do
         (if (!= (deref (. ks target)) 1)
           (do
@@ -16264,20 +17084,20 @@ r))))))))))))))))
             (borrow! ks ksq (emit4 ksq 4165011425)))
           (do
             (borrow! ks ksq (emit4 ksq 91395))
-            (borrow! ks ksq (emit4 ksq 16843027)))))))))
+            (borrow! ks ksq (emit4 ksq 16843027))))))))))
 
 (publish (defn dot-arg
-    :doc "Is what was just compiled (at p) a borrow of an array of f32 or of i8, as dot takes? Its kind: 0 f32, 1 i8, 2 neither (said as Rust says it). want: the kind of the first array, which the second must have (2: any)."
+    :doc "Is what was just compiled (at p) a borrow of an array of f32 or of i8, as dot takes? Its kind: 0 f32, 1 i8, 3 f64, 2 none of them (said as Rust says it). want: the kind of the first array, which the second must have (2: any)."
     :rgn (kz) :in ((ks (&! kz kstate)) (p u64) (want u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (let ((ta (deref (. ks ty))))
-      (let ((k (the u64 (if (and (is-array ta) (= (elv (elem-of ta)) 19)) 0 (if (and (is-array ta) (= (elv (elem-of ta)) 8)) 1 2)))))
+      (let ((k (the u64 (if (and (is-array ta) (= (elv (elem-of ta)) 19)) 0 (if (and (is-array ta) (= (elv (elem-of ta)) 8)) 1 (if (and (is-array ta) (= (elv (elem-of ta)) 18)) 3 2))))))
         (do
           (if (= k 2)
             (if (= ta 6) (borrow ks ksq (diag ksq 32 p 1 0)) (borrow ks ksq (diag ksq 3 p 999999993 ta)))
-            (if (and (!= want 2) (!= k want)) (borrow ks ksq (diag ksq 3 p (mk-arr (the u64 (if (= want 1) 8 19)) 0) ta)) ()))
+            (if (and (!= want 2) (!= k want)) (borrow ks ksq (diag ksq 3 p (mk-arr (the u64 (if (= want 1) 8 (if (= want 3) 18 19))) 0) ta)) ()))
           k)))))
 
 (publish (defn dot-index
@@ -16355,7 +17175,7 @@ r))))))))))))))))
                       (expect src pn))))))))))))
 
 (publish (defn gen-dotp
-    :doc "(dot a b) or (dot a i b j n), from e on: the sum of products over two borrows of arrays of f32 (an f32) or of i8 (an i32), the whole arrays or n elements from a[i] and from b[j] (emit-dot)."
+    :doc "(dot a b) or (dot a i b j n), from e on: the sum of products over two borrows of arrays of f32 (an f32), f64 (an f64) or i8 (an i32), the whole arrays or n elements from a[i] and from b[j] (emit-dot)."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64)) :out (r u64) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -16380,9 +17200,9 @@ r))))))))))))))))
                         (let ((k2 (borrow! ks ksq (dot-arg ksq (skip-ws src pi) k)))) ())
                         (let ((pn (if (= na 5) (let ((pj (do (borrow! ks ksq (push ksq)) (borrow! ks ksq (dot-index src ksq g pb nl 0))))) (borrow! ks ksq (dot-index src ksq g pj nl 1))) pb)))
                           (do
-                            (borrow! ks ksq (emit-dot ksq (the u64 (if (= k 1) 1 0)) (the u64 (if (= na 5) 1 0))))
+                            (borrow! ks ksq (emit-dot ksq (the u64 (if (= k 2) 0 k)) (the u64 (if (= na 5) 1 0))))
                             (set! (. ks symk) 0)
-                            (set! (. ks ty) (the u64 (if (= k 1) 14 19)))
+                            (set! (. ks ty) (the u64 (if (= k 1) 14 (if (= k 3) 18 19))))
                             (expect src pn)))))))))))))))))
 
 (publish (defn par-go
@@ -20785,10 +21605,10 @@ q)
                                   (let ((ge (borrow! ks ksq (gens-at src ksq fst)))) (do (set-at (. ks fgens) nf (deref (. ks ngen))) (recur ge)))
                                   (if ; :post Q
                                     (= kw 500152889402)
-                                    (do (set-at (. ks fpost) nf fst) (recur (skip-form src fst)))
+                                    (do (set-at (. ks fpost) nf fst) (if (pl-star src fst (skip-form src fst)) (set-at (. ks targs) 52291 1) ()) (recur (skip-form src fst)))
                                     (if ; :pre P
                                       (= kw 1701998650)
-                                      (do (set-at (. ks fpre) nf fst) (recur (skip-form src fst)))
+                                      (do (set-at (. ks fpre) nf fst) (if (pl-star src fst (skip-form src fst)) (set-at (. ks targs) 52291 1) ()) (recur (skip-form src fst)))
                                       (if (= kw 7235898)
                                         (do (set-at (. ks fins) nf fst) (recur (borrow! ks ksq (params src ksq fst nf))))
                                         (if ; :out (r T)
@@ -25337,7 +26157,7 @@ nf)
 (let ((frs (new-arr g 64192 (the u64 0))))
 (let ((dist (new-arr g 8300 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 800 (the u64 0))))
-(let ((targs (new-arr g 52290 (the u64 0))))
+(let ((targs (new-arr g 370000 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 20374712 (the u64 0))))
 (let ((text2 (new-arr g 67108864 (the u8 0))))
@@ -25431,7 +26251,7 @@ nf)
                               (let ((fsize (if (and (= (get (. ks vbits) 30) 1) (not (bare ks))) (borrow text src (let ((cb (borrow ks ksq (code-base ksq))) (fe (borrow ks ksq (file-end ksq size)))) (borrow! ks ksq (sym-write src ksq total fe cb)))) (if (bare ks) size (borrow ks ksq (file-end ksq size))))))
 (let ((out (borrow outpath q (os-open q 577 493))))
                                 (if (> out 1000000)
-                                  (fail 0)
+                                  (do (say "kic: cannot write the program: is there such a directory, and is the file not running?") (os-put 10) (fail 0))
                                   (do
                                     (let ((fsize (if (= (deref (. ks pmode)) 4) (loop ((i (the u64 0))) (if (or (>= i (len (. ks text))) (= (get (. ks text) i) 0)) i (recur (+ i 1)))) fsize))) (loop ((at (the u64 0))) (if (>= at fsize) () (let ((k (borrow ks ksq (if (= (deref (. ksq pmode)) 4) (os-write out (. ksq text) at (- fsize at)) (os-write out (. ksq buf) at (- fsize at)))))) (if (or (= k 0) (> k 1073741824)) (fail 0) (recur (+ at k)))))))
                                     (os-close out)

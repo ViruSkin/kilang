@@ -215,10 +215,10 @@ above 2^63, turns it (`cvtsi2sd`) and doubles it. To a whole number (`cvttsd2si`
 its nearest number: for the narrow types by a comparison with each end and `cmov`. The names with `-lit`: the same with a in rax and b in rbx, for a
 that is written out: b is computed first.
 
-`dot-f32` and `dot-i8` are the loops of `dot`: given the addresses of the first elements of a and of b, and how many there are, they read that
+`dot-f32`, `dot-f64` and `dot-i8` are the loops of `dot`: given the addresses of the first elements of a and of b, and how many there are, they read that
 much memory and give the sum. `dot-q8` and `dot-q4`: the addresses of the elements of a and b, those of their scales, and the number of blocks;
 `dot-gguf`: the addresses of the first block of a, of the elements of b and of their scales, the number of blocks, the bytes of a block of a and its type.
-The first of them that runs (but `dot-f32`) asks the processor what it can do and keeps that in the 4 bytes at 0x7ffffc, which are no memory of the program.
+The first of them that runs (but `dot-f32` and `dot-f64`) asks the processor what it can do and keeps that in the 4 bytes at 0x7ffffc, which are no memory of the program.
 
 `par-start`, `par-cells` (where the memory for the cells of `box` of a is), `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
 nothing but to take down how much memory a may take, and then this thread runs a itself, then b. `par-start` is given the bytes of the frame,
@@ -325,6 +325,7 @@ def floats : List FloatOp := [
      090f59c10f58d84983c104e9d1ffffff0f1f40000f111c248b04248b5c2404660f6ec0660f6ecb0f28d1f30f58d00f28c2660f7ec08904248b4424088b5c240c660f6ec0660f6ecb0f28d1\
      f30f58d00f28c28b1c24660f6ecb0f28d1f30f58d00f28c2660f7ec08904244d39c10f92c20fb6c24885c00f843f000000428b048e428b1c8f660f6ec0660f6ecb0f28d1f30f59d00f28c2\
      8b1c24660f6ecb0f28d1f30f58d00f28c2660f7ec08904244983c101e9b3ffffff0f1f40008b0424488b1c24488d642410"⟩,
+  ⟨"dot-f64", [6, 7, 8], 63, false, "4d89c14983e1f80f57c00f57c90f57d20f57db31c04c39c87354660f1024c6660f102cc7660f59e5660f58c4660f1064c610660f106cc710660f59e5660f58cc660f1064c620660f106cc720660f59e5660f58d4660f1064c630660f106cc730660f59e5660f58dc4883c008eba7660f58c2660f58cb660f58c1660f28c8660f15c9f20f58c14c39c07313f20f1024c6f20f5924c7f20f58c448ffc0ebe866480f7ec0"⟩,
   ⟨"dot-i8", [6, 7, 8], 31, true, "8b0425fcff7f0085c075564989c94989d341ba01000000b8010000000fa281e10000001881f900000018752431c90f01d083e00683f8067517b80700000031c90fa2f7c320000000740641\
      ba0200000044891425fcff7f004489d04c89c94c89da83f80275524d89c24983e2e0c5e1efdb4531c94d39d17330c4a27d20040ec4a27d200c0fc5fdf5c1c4a27d204c0e10c4a27d20540f\
      10c5f5f5cac5e5fed8c5e5fed94983c120ebcbc4e37d39d901c5e1fed9c5f877eb614d89c24983e2f0660fefdb4531c94d39d1734ef3420f6f040ef3420f6f0c0f660f6fd0660f60d2660f\

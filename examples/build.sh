@@ -9,9 +9,10 @@ out=target/build
 mkdir -p "$out"
 xz -dc bin/kic-seed-x86_64.xz > "$out/seed"; chmod +x "$out/seed"
 "$out/seed" x86_64 compiler/kic.ki "$out/kic1"
-"$out/kic1" x86_64 compiler/kic.ki "$out/kic"
+# into files of their own first: kic and kis may be running
+"$out/kic1" x86_64 compiler/kic.ki "$out/kic.new"; mv -f "$out/kic.new" "$out/kic"
 cmp -s "$out/kic1" "$out/kic" || { "$out/kic" x86_64 compiler/kic.ki "$out/kic2"; cmp "$out/kic" "$out/kic2"; }
-"$out/kic" x86_64 compiler/kis.ki "$out/kis"
+"$out/kic" x86_64 compiler/kis.ki "$out/kis.new"; mv -f "$out/kis.new" "$out/kis"
 echo "built: $out/kic, $out/kis"
 check=${KI_CHECK:-proof/.lake/build/bin/ki-check}
 [ -x "$check" ] || check=$(command -v ki-check || true)

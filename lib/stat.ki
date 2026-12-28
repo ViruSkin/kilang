@@ -14,7 +14,7 @@
 
 (publish (defn stat-co :doc "The sum of (a[i] - mean a) (b[i] - mean b)." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
   :body
-  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (let n (if (= (len a) (len b)) (len a) (- (len a) (+ (len a) 1))))
   (let ma (stat-mean a))
   (let mb (stat-mean b))
   (loop ((i (the u64 0)) (s (the f64 0.0)) (da (the f64 0.0)) (db (the f64 0.0)))

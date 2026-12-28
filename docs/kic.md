@@ -275,8 +275,13 @@ Both refuse the same programs with the same code, except:
   the form of the top that is wrong; `:line` and `:column` stay where Rust says them.
 - **Warnings** (`W-…`) are given by `kic check` only, not by a build.
 - **Store operations** are not `kic`'s: `kis` (docs/kis.md) does them; `kic` reports `E-OP-UNKNOWN`.
-- **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor; `kic`'s works
-  on differences and keeps those checks. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
+- **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor. `kic` brings terms with `*` to polynomials
+  over the nodes its facts speak of (`pl-term`, kept as nodes of their own, so that equal polynomials are one node), and where the
+  differences do not settle a comparison `pl-solve` looks for a contradiction in its opposite: facts as rows, elimination column by column with whole
+  numbers (Fourier, Motzkin), then with squares and products of rows, then with equalities put in. Bounds: 32 terms, products of 4 nodes, 40
+  columns, 480 rows, 32 applications in a function; past them the step is just not shown. It is asked only in programs that have a product, quotient or rest in
+  a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
+  check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
 - **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call

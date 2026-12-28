@@ -328,12 +328,15 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
   shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. The effects are `(alloc r)` and `fs`; with
   `slice-as` the bytes are numbers in place (a file of weights). Not with no operating system.
-- A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` as long as each other (else an abort, as an index out
+- A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` (or `(arr f64)`, `(arr i8)`: below) as long as each other (else an abort, as an index out
   of the array is; `prove` asks `(= (len a) (len b))`) — is the `f32` sum of `a[i] b[i]`, added in a fixed order so that every
   implementation gives the same bits, and the machine can do four at a time: with `m` the length less its rest after division
   by 4, lane `k` is the sum, from the first on, of the products for `i < m` with `i mod 4 = k` (each product rounded, then
   added: no fused multiply-add); then `(s0 + s1) + (s2 + s3)`; then the products from `m` on are added one by one.
   A sum written as a loop is not the same number. `dot` is a word of the language (no name for anything else).
+  Over `(arr f64)` (both arrays, `kic` only) it is the `f64` sum in eight lanes: `m` is the length less its rest after division by 8,
+  lane `k` the sum of the products for `i < m` with `i mod 8 = k`; then `((s0 + s4) + (s2 + s6)) + ((s1 + s5) + (s3 + s7))`; then the
+  products from `m` on one by one. It is some ten times quicker than a loop: `lib/mat.ki` rests on it.
   Over `(arr i8)` (both arrays) `(dot a b)` is the `i32` sum of the products, exact, so in any order; the arrays may have
   at most 65536 elements (else an abort), so that it always fits. `(dot a i b j n)` is the same over the `n` elements
   from `a[i]` and from `b[j]` (`i`, `j`, `n` of type `u64`; the lanes of `f32` counted from `a[i]`, as if those `n` were
@@ -356,7 +359,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   elements of `b`; each `*` and `+` rounded to `f32`, `d` and `m` made `f32` exactly. Q4_0 and Q8_0 so give the bits that nine
   operands give with the scales unpacked. Another `t`, `n` no multiple of 32, or a block, an element or a scale outside its
   array is an abort. A row of a matrix: `(dot f (+ o (* i row)) t xq 0 xs 0 n)`, `row` its bytes, `n / 32` times 18, 20 or 34.
-  Over `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
+  Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
@@ -454,14 +457,14 @@ The type parameter is inferred from the arguments. A function value is the name 
 
 `(prove f)` checks `:pre`/`:post`, the absence of overflows and out-of-bounds array access, and loop termination.
 What is not proved gives the warning `W-PROOF-UNPROVED` with the goal (`:goal`) and the known facts (`:known`);
-such checks stay in the code and run at run time — this is normal. The solver is linear: of a product of two unknowns
+such checks stay in the code and run at run time — this is normal. What `kic` shows of products is at the end of section 6. The solver of the Rust implementation is linear: of a product of two unknowns
 it knows only that it is not negative when both are not, and that it grows with a factor (`i n <= m n` for `i <= m`,
 `i n + n <= m n` for `i < m`, with `n >= 0`); `(* i i) >= i` and the like are not shown. Nor is what is not in the facts:
 that a loop counter does not exceed its bound is told to it by an invariant `:inv`. How to prove — section 6 and example 10.1.
 
 An index of a matrix kept row after row, `(+ (* i n) j)` with `i < m`, `j < n` and `(= (len w) (* m n))` in the facts, is
-shown by the Rust implementation. `kic` keeps the check there; for code without checks in
-both, keep the start of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits,
+shown by the Rust implementation, and by `kic` where the function says it in a `:pre`; for code without checks
+in any case, keep the start of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits,
 `(<= (+ ro n) (len a))` (an `if`, or `:pre` of a function for the row): then `(+ ro j)` with `j < n` is shown and the inner
 loop has no checks.
 
@@ -866,6 +869,27 @@ Refinements to the table above, adopted during implementation:
   the names and values of free variables; the names of bound variables must match literally;
 - a value behind `&!` (including an array element) is treated as unknown at every read; for the duration of a `borrow` the array is seen as immutable, and facts about its elements live only until the end of that borrow; after `borrow!` the variable is unknown;
 - floating-point numbers are opaque: nothing is proved about them (`(= x x)` is not derived).
+
+**Products, quotients, divisibility (`kic` only).** A term with `*` is brought to a polynomial over whole numbers written in one way,
+so what follows by opening brackets needs no lemma: `(= (* a b) (* b a))`, `(= (* a (+ b c)) (+ (* a b) (* a c)))`. Beyond that `kic`
+finds what follows from the facts in force, their products two by two and squares: `(<= 0 (* a a))`; `(<= (* a c) (* b c))` from
+`(<= a b)` and `(<= 0 c)`; `(< (+ (* y w) x) (* w h))` from `(< x w)` and `(< y h)`; that `2 a = 2 b + 1` cannot be. Where `a >= 0`
+and `b > 0` are known, `(/ a b)` and `(mod a b)` stand for `q` and `r` with `a = b q + r`, `0 <= r < b`, `0 <= q <= a`; elsewhere
+nothing is known of them. In a function whose program speaks of products in its conditions, the results of `*`, `/` and `mod` in the
+code are known so too. It does not find everything: a proof by cases is written with `if` (`(if (< b c) () (if (< c b) () ()))` as
+the body of a lemma), a longer way with `assert` on the way. In `(witness F t…)`, `(inst F t…)` and `(obtain (…) F body)` the formula
+`F` may be a `defspec` applied whose body is that quantifier: `(witness (math-divides d (* d x)) x)`.
+
+`lib/math.ki` holds definitions and proved lemmas to `use`: powers, sums, factorials, divisibility, quotients, the greatest common
+divisor. A function that computes it, shown to do so:
+
+~~~lisp
+(import math)
+(defn gcd :in ((a u64) (b u64)) :out (r u64) :eff () :post (= r (math-gcd a b)) :body
+  (loop ((x a) (y b)) :inv (= (math-gcd x y) (math-gcd a b)) :dec (y)
+    (do (unfold (math-gcd x y))
+      (if (= y 0) x (recur y (mod x y))))))
+~~~
 
 Status `verified`: all proof obligations of the definition are proved and it contains no `admit`. This is partial
 correctness: if the function returned a result, `:post` holds.

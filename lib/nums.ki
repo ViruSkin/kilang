@@ -56,28 +56,28 @@
           (let t (+ s x))
           (recur (+ i 1) t (+ c (if (>= (float-abs s) (float-abs x)) (+ (- s t) x) (+ (- x t) s)))))))))
 
-(publish (defn nums-dot :doc "The sum of the products a[i] b[i]." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
-  :body
-  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
-  (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i n) s (recur (+ i 1) (+ s (* (get a i) (get b i))))))))
+(publish (defn nums-dot :doc "The sum of the products a[i] b[i]: (dot a b) of the language." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff () :body (dot a b)))
 
 (publish (defn nums-norm :doc "The length of the vector a: the root of the sum of the squares." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div)
   :body
-  ; by the greatest, so that no square is too large or too small
-  (let m (loop ((i (the u64 0)) (m (the f64 0.0))) (if (>= i (len a)) m (recur (+ i 1) (float-max m (float-abs (get a i)))))))
-  (if (or (= m 0.0) (float-is-inf m)) m
-    (loop ((i (the u64 0)) (s (the f64 0.0)))
-      (if (>= i (len a)) (* m (f64-sqrt s))
-        (do (let x (/ (get a i) m)) (recur (+ i 1) (+ s (* x x)))))))))
+  (let q (dot a a))
+  (if (and (> q 0.000000000000000000000000000001) (< q 1000000000000000000000000000000.0)) (f64-sqrt q)
+    (do
+      ; by the greatest, so that no square is too large or too small
+      (let m (loop ((i (the u64 0)) (m (the f64 0.0))) (if (>= i (len a)) m (recur (+ i 1) (float-max m (float-abs (get a i)))))))
+      (if (or (= m 0.0) (float-is-inf m) (!= q q)) (if (!= q q) q m)
+        (loop ((i (the u64 0)) (s (the f64 0.0)))
+          (if (>= i (len a)) (* m (f64-sqrt s))
+            (do (let x (/ (get a i) m)) (recur (+ i 1) (+ s (* x x)))))))))))
 
 (publish (defn nums-add :doc "a = a + k b." :rgn (r s) :in ((a (&! r (arr f64))) (b (& s (arr f64))) (k f64)) :out (u unit) :eff (div)
   :body
-  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (let n (if (= (len a) (len b)) (len a) (- (len a) (+ (len a) 1))))
   (loop ((i (the u64 0))) (when (< i n) (set-at a i (+ (get a i) (* k (get b i)))) (recur (+ i 1))))))
 
 (publish (defn nums-mul :doc "a[i] = a[i] b[i] for every i." :rgn (r s) :in ((a (&! r (arr f64))) (b (& s (arr f64)))) :out (u unit) :eff (div)
   :body
-  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (let n (if (= (len a) (len b)) (len a) (- (len a) (+ (len a) 1))))
   (loop ((i (the u64 0))) (when (< i n) (set-at a i (* (get a i) (get b i))) (recur (+ i 1))))))
 
 (publish (defn nums-scale :doc "a = k a + c." :rgn (r) :in ((a (&! r (arr f64))) (k f64) (c f64)) :out (u unit) :eff (div)

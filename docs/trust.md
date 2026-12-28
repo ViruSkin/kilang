@@ -77,7 +77,7 @@ So its search and its rules need no trust, and neither does the prover of `kic`:
 
 It takes no fact from `kic`. A check that the list does not name counts as left out; a function that it cannot read, or that is called
 and not in the list, is a refusal. What it cannot show it reports; that is no proof of a mistake, but it is worth a look.
-It confirms every check left out in `kic` itself (11550) and in `kis`. Not shown: what needs that arrays of different types are different arrays, and (it takes too long) programs at
+It confirms every check left out in `kic` itself (12741) and in `kis`. Not shown: what needs that arrays of different types are different arrays, and (it takes too long) programs at
 the limits of size, with 1000 variables or 250 loops in each other.
 
 What a program confirmed by `ki-check` still takes on trust:

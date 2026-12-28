@@ -14,6 +14,7 @@ definition in it is named with the module's name in front.
 | `file` | whole files — `file-read`, `file-write`, `file-append`, `file-exists`, `file-remove` (raise `file-fail`), and the arguments of the program: `file-args`, `file-arg` |
 | `dec` | exact decimals, for money: an `i64` that counts the last digit — `dec-parse`, `dec-add`, `dec-div`, `dec-mul` (rounded) |
 | `num` | whole numbers — `num-gcd`, `num-lcm`, `num-pow`, `num-pow-mod`, `num-inv-mod`, `num-sqrt`, `num-is-prime` (exact for every `u64`), `num-factor`, `num-choose`, `num-mod`, `num-abs`, `num-min`, `num-max` |
+| `math` | for proofs, nothing of it runs — definitions `math-pow`, `math-tri`, `math-squares`, `math-geo`, `math-fact`, `math-divides`, `math-gcd` and proved lemmas on them, on products, quotients and rests: `(use math-pow-add b m n)`, `math-cancel`, `math-div-is`, `math-tri-is`, `math-divides-add`, `math-mod-divides`, `math-gcd-divides`, `math-gcd-greatest` … |
 | `nums` | arrays of `f64` as vectors — `nums-of` (from text), `nums-new`, `nums-range`, `nums-copy`, `nums-sum`, `nums-dot`, `nums-norm`, `nums-add`, `nums-mul`, `nums-scale`, `nums-map`, `nums-running`, `nums-most`, `nums-least`, `nums-sort`, `nums-text` |
 | `mat` | matrices of `f64` — `mat-of` (from text), `mat-mul`, `mat-add`, `mat-flip`, `mat-solve`, `mat-inverse`, `mat-det`, `mat-fit` (least squares), `mat-eigen` (symmetric), `mat-text` |
 | `stat` | statistics — `stat-mean`, `stat-var`, `stat-dev`, `stat-median`, `stat-quantile`, `stat-corr`, `stat-line` (the line through points), `stat-counts` |
