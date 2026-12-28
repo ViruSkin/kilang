@@ -108,7 +108,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for, `S N` where in the text
   what kic has added begins (its types have the first numbers, which errors carry). `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
   What it is worth: docs/trust.md.
-- **`ki-check code FILE TEXT LIST`** compares the machine code of a program for x86-64 (written with `names`) with its source
+- **`ki-check code FILE TEXT LIST`** compares the machine code of a program (written with `names`; for x86-64, AArch64 or RISC-V) with its source
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
   `proof/Ki/Code/` does not know is refused there: `examples/build.sh` then says so.
 - **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and

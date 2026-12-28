@@ -19,11 +19,18 @@ check=${KI_CHECK:-proof/.lake/build/bin/ki-check}
 if ! { [ -n "$check" ] && "$check" code 2>&1 | grep -q 'FILE TEXT LIST'; }; then
   echo "the machine code: NOT COMPARED with the source, there is no ki-check of 0.23 or later (cd proof && lake build, or the release)"; exit 0
 fi
+# confirm TARGET PROGRAM NAME: writes the program for TARGET to target/build/NAME.names and compares it with its source
+confirm() {
+  "$out/kic" $1 compiler/$2.ki "$out/$3.names" names
+  "$out/kic" $1 compiler/$2.ki "$out/$3.txt" why 2> "$out/$3.why"
+  "$check" code "$out/$3.names" "$out/$3.txt" "$out/$3.why" > "$out/$3.code" || { tail -20 "$out/$3.code"; echo "the machine code of $3 is not confirmed"; exit 1; }
+  echo "$3: $(tail -1 "$out/$3.code")"
+}
 for p in kic kis; do
-  # the same file with the names of its functions after it (the header of 64 bytes says where they are)
-  "$out/kic" x86_64 compiler/$p.ki "$out/$p.names" names
+  confirm x86_64 $p $p
+  # it is the same file, with the names of its functions after it (the header of 64 bytes says where they are)
   cmp -i 64 -n $(($(stat -c %s "$out/$p") - 64)) "$out/$p" "$out/$p.names"
-  "$out/kic" x86_64 compiler/$p.ki "$out/$p.txt" why 2> "$out/$p.why"
-  "$check" code "$out/$p.names" "$out/$p.txt" "$out/$p.why" > "$out/$p.code" || { tail -20 "$out/$p.code"; echo "the machine code of $p is not confirmed"; exit 1; }
-  echo "$p: $(tail -1 "$out/$p.code")"
 done
+for t in arm64 riscv64; do confirm $t kis kis-$t; done
+# the compiler itself for the other two machines: a minute more, for a release
+[ -z "$ALL" ] || for t in arm64 riscv64; do confirm $t kic kic-$t; done

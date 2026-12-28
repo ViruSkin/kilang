@@ -10,10 +10,13 @@ variable {C : Ctx} {B : Base} {ρ : Names} {σ : Sym} {s : State} {m : Mem}
 def AtHead (B : Base) (L : Loop) (ρ : Names) (t : State) (m : Mem) (ws : List W) : Prop :=
   ∃ ρ', Agree L.n ρ ρ' ∧ Are ρ' L.σ.n (fresh L.ts L.n) ws ∧ Rep B ρ' L.σ t m
 
+/-- The registers 16 to 21 hold what they held at the entry of the function, where they have the names 4 to 9. -/
+def Saved (ρ : Names) (t : State) : Prop := ∀ r : Reg, 16 ≤ r.val → r.val ≤ 21 → t.r r = ρ (r.val - 12)
+
 /-- What the machine does from s on, where the program ends with the error e: it leaves the function, or goes to the `try` around. -/
 def Thrown (C : Ctx) (B : Base) (H : Hand) (ρ : Names) (s : State) (e a : W) (m : Mem) : Prop :=
   To C.code B.k s fun t => e ≠ 0 ∧ match H with
-    | .fn r => r = true ∧ t.pc = (ρ 1).toNat ∧ t.r 4 = B.sp + 8 ∧ t.r 5 = ρ 2 ∧ t.r 3 = e ∧ t.r 14 = a ∧
+    | .fn r => r = true ∧ t.pc = (ρ 1).toNat ∧ t.r 4 = B.sp + BitVec.ofInt 64 (pad C.link) ∧ (t.r 5 = ρ 2 ∧ Saved ρ t) ∧ t.r 3 = e ∧ t.r 14 = a ∧
       (∀ x : W, B.sp.toNat ≤ x.toNat → x.toNat < B.k.top → t.mem x = B.m0 x) ∧
       (∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → t.mem x = m x) ∧ t.mem.io = m.io
     | .catch l => AtHead B l ρ t m [e, a]
@@ -52,7 +55,7 @@ theorem Done.bind {P : State → Prop} (h : To C.code B.k s P) (g : ∀ t, P t �
 
 /-- What an error needs to know where it goes has names below n. -/
 def Hand.below (n : Nat) : Hand → Prop
-  | .fn _ => 3 ≤ n
+  | .fn _ => 10 ≤ n
   | .catch l => l.n ≤ n
 
 theorem Thrown.names {ρ1 : Names} {e a : W} (ag : Agree n ρ ρ1) (hH : H.below n) (g : Thrown C B H ρ1 s e a m) : Thrown C B H ρ s e a m := by
@@ -61,7 +64,7 @@ theorem Thrown.names {ρ1 : Names} {e a : W} (ag : Agree n ρ ρ1) (hH : H.below
   | fn r =>
     simp only [Hand.below] at hH
     rintro ⟨h0, h1, h2, h3, h4, h5⟩
-    exact ⟨h0, h1, by rw [ag 1 (by omega)]; exact h2, h3, by rw [ag 2 (by omega)]; exact h4, h5⟩
+    exact ⟨h0, h1, by rw [ag 1 (by omega)]; exact h2, h3, ⟨by rw [ag 2 (by omega)]; exact h4.1, fun r r1 r2 => by rw [ag _ (by omega)]; exact h4.2 r r1 r2⟩, h5⟩
   | «catch» l =>
     rintro ⟨h0, ρ', h2, h3⟩
     exact ⟨h0, ρ', (ag.le hH).trans h2 (Nat.le_refl _), h3⟩
@@ -545,7 +548,7 @@ theorem Rep.known (h : Rep B ρ σ s m) {a : Tm} {w : W} (ha : a.eval ρ = w) : 
   { h with
     regs := by
       intro r t e
-      simp only [Sym.known, Sym.reg, List.getElem?_map] at e
+      simp only [Sym.known, Sym.reg, List.getElem?_map, List.getElem?_zipIdx] at e
       cases hr : σ.regs[r.val]? with
       | none => simp [hr] at e
       | some x =>

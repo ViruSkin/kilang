@@ -80,6 +80,8 @@ inductive Exp where
   | room
   /-- Where the memory of regions ends: the second of the words of the thread. -/
   | heapEnd
+  /-- Where the arguments of the program lie, on AArch64. -/
+  | args
   /-- The low byte of a goes out to 2, the stream of errors. -/
   | put (a : Atom)
   deriving Repr, Inhabited
@@ -158,6 +160,7 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
       else .val [] (m.move (n.eval env).toNat (d.eval env) (s.eval env))
     | .room => .val [] m
     | .heapEnd => if k.owns (m.io.thread + 8) 8 then .wrong else .val [ld m (m.io.thread + 8) 8] m
+    | .args => .val [m.io.args] m
     | .put a => .val [] (m.told (.write 2 [(a.eval env).setWidth 8]))
     | .never => .wrong
     | .raise e a => if e.eval env = 0 then .wrong else .err (e.eval env) (a.eval env) m

@@ -31,10 +31,11 @@ inductive Event where
   deriving Repr
 
 /-- What was asked so far, the last first, and what the system answers after it: a number, and the bytes of a `read`. Nothing is said of the
-answers. `thread`: where fs points, the words of the thread; it stays. `left`: what a piece of `pieces` leaves in the registers and the
+answers. `thread`: where fs points, the words of the thread; it stays. `args`: where the arguments of the program lie, on AArch64; it stays. `left`: what a piece of `pieces` leaves in the registers and the
 places of the stack that it used for itself. -/
 structure Io where
   thread : W
+  args : W
   did : List Event
   os : List Event → W × (Nat → BitVec 8)
   left : List Event → W → W
@@ -102,21 +103,26 @@ def Mem.sys (m : Mem) (nr a b c d : W) : Option (W × Mem) :=
   else if nr = 25 then let m := m.told (.move a b d); some (m.answer.1, if m.answer.1 = d then m.remap a d (pages b) m.answer.2 else m)
   else none
 
-/-- rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7, r8 to r15. -/
-abbrev Reg := Fin 16
+/-- How many registers the machine has here: those of x86-64 are the first 16, the others are for ARM (`Ki.Code.Arm`). -/
+def nregs : Nat := 33
+/-- rax 0, rcx 1, rdx 2, rbx 3, rsp 4, rbp 5, rsi 6, rdi 7, r8 to r15. On ARM: 22 is x30, the place to return to; 16 to 21 are x19 to x24, which
+a function gives back as they were. -/
+abbrev Reg := Fin 33
 
 structure Flags where
   cf : Bool
   zf : Bool
   sf : Bool
   of : Bool
+  /-- the carry as ARM has it: after a subtraction the opposite of cf -/
+  c : Bool
   deriving Repr
 
 def Flags.add (a b : W) : Flags :=
-  { cf := decide (2 ^ 64 ≤ a.toNat + b.toNat), zf := a + b == 0, sf := (a + b).msb, of := decide ((a + b).toInt ≠ a.toInt + b.toInt) }
+  { cf := decide (2 ^ 64 ≤ a.toNat + b.toNat), zf := a + b == 0, sf := (a + b).msb, of := decide ((a + b).toInt ≠ a.toInt + b.toInt), c := decide (2 ^ 64 ≤ a.toNat + b.toNat) }
 def Flags.sub (a b : W) : Flags :=
-  { cf := decide (a.toNat < b.toNat), zf := a - b == 0, sf := (a - b).msb, of := decide ((a - b).toInt ≠ a.toInt - b.toInt) }
-def Flags.logic (r : W) : Flags := { cf := false, zf := r == 0, sf := r.msb, of := false }
+  { cf := decide (a.toNat < b.toNat), zf := a - b == 0, sf := (a - b).msb, of := decide ((a - b).toInt ≠ a.toInt - b.toInt), c := !decide (a.toNat < b.toNat) }
+def Flags.logic (r : W) : Flags := { cf := false, zf := r == 0, sf := r.msb, of := false, c := false }
 
 /-- The conditions of jumps and `set`. -/
 inductive Cc where
@@ -131,6 +137,34 @@ def Cc.holds (f : Flags) : Cc → Bool
   | .s => f.sf | .ns => !f.sf
   | .l => f.sf != f.of | .ge => f.sf == f.of
   | .le => f.zf || f.sf != f.of | .g => !(f.zf || f.sf != f.of)
+
+/-- The conditions of ARM. -/
+inductive Ca where
+  | eq | ne | hs | lo | mi | pl | vs | vc | hi | ls | ge | lt | gt | le
+  deriving Repr, DecidableEq, Inhabited
+
+def Ca.holds (f : Flags) : Ca → Bool
+  | .eq => f.zf | .ne => !f.zf
+  | .hs => f.c | .lo => !f.c
+  | .mi => f.sf | .pl => !f.sf
+  | .vs => f.of | .vc => !f.of
+  | .hi => f.c && !f.zf | .ls => !(f.c && !f.zf)
+  | .ge => f.sf == f.of | .lt => f.sf != f.of
+  | .gt => !(f.zf || f.sf != f.of) | .le => f.zf || f.sf != f.of
+
+/-- Operations on two words. -/
+inductive Bin where
+  | add | sub | mul | and | or | xor | mulhu | mulhs | udiv | umod | sdiv | smod | shl | shr | sar | ins8
+  /-- the quotients of RISC-V: by 0 all ones -/
+  | udivm | sdivm
+  deriving Repr, DecidableEq, Inhabited, Hashable
+
+/-- What the flags are of: a sum, a difference, or a word. -/
+inductive Fk where
+  | add | sub | logic
+  deriving Repr, DecidableEq, Inhabited, Hashable
+
+def Fk.flags (k : Fk) (a b : W) : Flags := match k with | .add => .add a b | .sub => .sub a b | .logic => .logic a
 
 inductive Alu where
   | add | sub | and | or | xor | cmp | test
@@ -159,6 +193,8 @@ inductive Ins where
   | store (w : Nat) (a : Addr) (s : Reg)
   /-- load of 8 bytes, o after where fs points -/
   | fsload (d : Reg) (o : W)
+  /-- where the arguments of the program lie, to d (x27 of AArch64, which kic gives nothing else) -/
+  | args (d : Reg)
   | alu (o : Alu) (d s : Reg)
   | alui (o : Alu) (d : Reg) (v : W)
   | zero (d : Reg)
@@ -195,6 +231,27 @@ inductive Ins where
   | count
   /-- piece k of `pieces`, all of it -/
   | piece (k : Nat)
+  -- what the words of ARM are made of
+  /-- d := a op b; the flags stay -/
+  | bin (o : Bin) (d a b : Reg)
+  | bini (o : Bin) (d a : Reg) (v : W)
+  /-- the flags of a and b -/
+  | flag (k : Fk) (a b : Reg)
+  | flagi (k : Fk) (a : Reg) (v : W)
+  /-- the low n bits of a, made 64 bits wide with zeros or with copies of the sign; n is 8, 16 or 32 -/
+  | ext (n : Nat) (sx : Bool) (d a : Reg)
+  /-- d is 1 if the condition holds, else 0 -/
+  | cset (c : Ca) (d : Reg)
+  | jca (c : Ca) (t : Nat)
+  /-- a jump if a is 0 (z), or if it is not -/
+  | jz (z : Bool) (a : Reg) (t : Nat)
+  /-- calls: the place to return to has been put into register 22 before -/
+  | go (t : Nat)
+  | gor (a : Reg)
+  /-- back to where register 22 leads -/
+  | back
+  | svc
+  | brk
   deriving Repr, Inhabited
 
 /-- What kic writes for an operation on numbers with a point: its name, the registers of its operands, of what type the answer in rax is
@@ -418,6 +475,209 @@ def floats : List FloatOp := [
   ⟨"hw-hart", [0], 63, false, "b906100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"hw-call", [0, 3, 6], 63, false, "b900110000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩]
 
+/-- The same for AArch64: the pieces that `Arm.decode` knows by their words, with `arm` before the name. -/
+def arms : List FloatOp := [
+  ⟨"arm add-f64", [3, 0], 63, false, "0000679e2100679e2028601e0000669e"⟩,
+  ⟨"arm sub-f64", [3, 0], 63, false, "0000679e2100679e2038601e0000669e"⟩,
+  ⟨"arm mul-f64", [3, 0], 63, false, "0000679e2100679e2008601e0000669e"⟩,
+  ⟨"arm div-f64", [3, 0], 63, false, "0000679e2100679e2018601e0000669e"⟩,
+  ⟨"arm lt-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0579f9a"⟩,
+  ⟨"arm le-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0879f9a"⟩,
+  ⟨"arm gt-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0d79f9a"⟩,
+  ⟨"arm ge-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0b79f9a"⟩,
+  ⟨"arm eq-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0179f9a"⟩,
+  ⟨"arm ne-f64", [3, 0], 0, false, "0000679e2100679e2020601ee0079f9a"⟩,
+  ⟨"arm sqrt-f64", [0], 63, false, "0000679e00c0611e0000669e"⟩,
+  ⟨"arm fma-f64", [0, 3, 6], 63, false, "0000679e2100679e4200679e0008411f0000669e"⟩,
+  ⟨"arm u64-to-f64", [0], 63, false, "0000639e0000669e"⟩,
+  ⟨"arm f64-to-u8", [0], 7, false, "0000679e0000799ee00f1ff8e01f80d2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f64-to-u16", [0], 15, false, "0000679e0000799ee00f1ff8e0ff9fd2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f64-to-u32", [0], 31, false, "0000679e0000799ee00f1ff8e0ff9fd2e0ffbff2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f64-to-u64", [0], 63, false, "0000679e0000799e"⟩,
+  ⟨"arm i64-to-f64", [0], 63, false, "0000629e0000669e"⟩,
+  ⟨"arm f64-to-i8", [0], 7, true, "0000679e0000789ee00f1ff8e00f80d2e10741f83f0000eb20b0809ae00f1ff8e00f8092e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f64-to-i16", [0], 15, true, "0000679e0000789ee00f1ff8e0ff8fd2e10741f83f0000eb20b0809ae00f1ff8e0ff8f92e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f64-to-i32", [0], 31, true, "0000679e0000789ee00f1ff8e0ff9fd2e0ffaff2e10741f83f0000eb20b0809ae00f1ff8000080d20000b0f2e0ffdff2e0fffff2e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f64-to-i64", [0], 63, true, "0000679e0000789e"⟩,
+  ⟨"arm add-f32", [3, 0], 31, false, "0000271e2100271e2028201e0000261e"⟩,
+  ⟨"arm sub-f32", [3, 0], 31, false, "0000271e2100271e2038201e0000261e"⟩,
+  ⟨"arm mul-f32", [3, 0], 31, false, "0000271e2100271e2008201e0000261e"⟩,
+  ⟨"arm div-f32", [3, 0], 31, false, "0000271e2100271e2018201e0000261e"⟩,
+  ⟨"arm lt-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0579f9a"⟩,
+  ⟨"arm le-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0879f9a"⟩,
+  ⟨"arm gt-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0d79f9a"⟩,
+  ⟨"arm ge-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0b79f9a"⟩,
+  ⟨"arm eq-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0179f9a"⟩,
+  ⟨"arm ne-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0079f9a"⟩,
+  ⟨"arm sqrt-f32", [0], 31, false, "0000271e00c0211e0000261e"⟩,
+  ⟨"arm fma-f32", [0, 3, 6], 31, false, "0000271e2100271e4200271e0008011f0000261e"⟩,
+  ⟨"arm u64-to-f32", [0], 31, false, "0000239e0000261e"⟩,
+  ⟨"arm f32-to-u8", [0], 7, false, "0000271e0000399ee00f1ff8e01f80d2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f32-to-u16", [0], 15, false, "0000271e0000399ee00f1ff8e0ff9fd2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f32-to-u32", [0], 31, false, "0000271e0000399ee00f1ff8e0ff9fd2e0ffbff2e10741f83f0000eb2030809a"⟩,
+  ⟨"arm f32-to-u64", [0], 63, false, "0000271e0000399e"⟩,
+  ⟨"arm i64-to-f32", [0], 31, false, "0000229e0000261e"⟩,
+  ⟨"arm f32-to-i8", [0], 7, true, "0000271e0000389ee00f1ff8e00f80d2e10741f83f0000eb20b0809ae00f1ff8e00f8092e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f32-to-i16", [0], 15, true, "0000271e0000389ee00f1ff8e0ff8fd2e10741f83f0000eb20b0809ae00f1ff8e0ff8f92e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f32-to-i32", [0], 31, true, "0000271e0000389ee00f1ff8e0ff9fd2e0ffaff2e10741f83f0000eb20b0809ae00f1ff8000080d20000b0f2e0ffdff2e0fffff2e10741f83f0000eb20c0809a"⟩,
+  ⟨"arm f32-to-i64", [0], 63, true, "0000271e0000389e"⟩,
+  ⟨"arm f32-to-f64", [0], 63, false, "0000271e00c0221e0000669e"⟩,
+  ⟨"arm add-f64-lit", [0, 3], 63, false, "0100679e2000679e2028601e0000669e"⟩,
+  ⟨"arm sub-f64-lit", [0, 3], 63, false, "0100679e2000679e2038601e0000669e"⟩,
+  ⟨"arm mul-f64-lit", [0, 3], 63, false, "0100679e2000679e2008601e0000669e"⟩,
+  ⟨"arm div-f64-lit", [0, 3], 63, false, "0100679e2000679e2018601e0000669e"⟩,
+  ⟨"arm lt-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0579f9a"⟩,
+  ⟨"arm le-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0879f9a"⟩,
+  ⟨"arm gt-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0d79f9a"⟩,
+  ⟨"arm ge-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0b79f9a"⟩,
+  ⟨"arm eq-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0179f9a"⟩,
+  ⟨"arm ne-f64-lit", [0, 3], 0, false, "0100679e2000679e2020601ee0079f9a"⟩,
+  ⟨"arm add-f32-lit", [0, 3], 31, false, "0100271e2000271e2028201e0000261e"⟩,
+  ⟨"arm sub-f32-lit", [0, 3], 31, false, "0100271e2000271e2038201e0000261e"⟩,
+  ⟨"arm mul-f32-lit", [0, 3], 31, false, "0100271e2000271e2008201e0000261e"⟩,
+  ⟨"arm div-f32-lit", [0, 3], 31, false, "0100271e2000271e2018201e0000261e"⟩,
+  ⟨"arm lt-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0579f9a"⟩,
+  ⟨"arm le-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0879f9a"⟩,
+  ⟨"arm gt-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0d79f9a"⟩,
+  ⟨"arm ge-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0b79f9a"⟩,
+  ⟨"arm eq-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0179f9a"⟩,
+  ⟨"arm ne-f32-lit", [0, 3], 0, false, "0100271e2000271e2020201ee0079f9a"⟩,
+  ⟨"arm f64-to-f32", [0], 31, false, "0000679e0040621e0000261e"⟩,
+  ⟨"arm os-spawn", [0, 3], 63, false, "240040f925200091a400048b060080d2bf0004ebe2000054a7004039a5040091e20006aaa20000b4e60307aaf9ffff17000080923e000014e90300aaea0301aa200280d2010080d2020080\
+     d2030080d2040080d2881b80d2010000d4a00400b52bfd60d36b0100b5e00309aa210080d2020080d2080380d2010000d4e00309aa410080d2020080d2080380d2010000d4ff0740d1ed03\
+     00914c0140f94b2100916c010c8b7f010cebe20000546e014039ae000034ab8500f86e154038eeffff35f9ffff17bf0100f9630340f9620f038b42400091e00340f9e1030091a81b80d201\
+     0000d4e00f80d2c80b80d2010000d4ff4300d1e21f8052e20300b9e1030091020080d2030080d2882080d2010000d4e00340b9ff43009101184092610000b42000029102000014003c48d3"⟩,
+  ⟨"arm os-clock", [], 63, false, "ff4300d1e1030091200080d2280e80d2010000d4e00340f9e10740f9ff430091024099d24273a7f20004029b"⟩,
+  ⟨"arm os-exec", [0, 3], 63, false, "620f008b630340f9630f038b6320009164200091e00301aae10303aae30304aa040082d2282380d2010000d4"⟩,
+  ⟨"arm os-time", [], 63, false, "ff4300d1e1030091000080d2280e80d2010000d4e00340f9e10740f9ff430091024099d24273a7f20004029b"⟩,
+  ⟨"arm os-lock", [0], 63, false, "c10080d2080480d2010000d4"⟩,
+  ⟨"arm os-seek", [0, 3], 63, false, "020080d2c80780d2010000d4"⟩,
+  ⟨"arm os-cut", [0, 3], 63, false, "c80580d2010000d4"⟩,
+  ⟨"arm os-nap", [0, 3], 63, false, "ff4300d1e00300f9e10700f9e0030091010080d2a80c80d2010000d4ff430091"⟩,
+  ⟨"arm os-size", [0], 63, false, "ff8302d1e1030091080a80d2010000d41f0000f16b000054e01b40f90200001400008092ff830291"⟩,
+  ⟨"arm os-sock", [], 63, false, "400080d2210080d2020080d2c81880d2010000d4e50300aa230080d2e30f1ff8e00305aa210080d2420080d2e3030091840080d2081a80d2010000d4ff430091e00305aa"⟩,
+  ⟨"arm os-serve", [3, 0], 63, false, "e60300aae70301aa230080d2ff0f1ff8ff0700f9e30f1ff8ff0700f9a00180d2e1030091020080d2030180d2c81080d2010000d4ff830091e00306aae10307aae00f1ff8ff0700f9e50301\
+     aae00305aae1030091020280d2081980d2010000d4ff4300911f0000f1ab000054e00305aa011080d2281980d2010000d4"⟩,
+  ⟨"arm os-take", [0], 63, false, "010080d2020080d2481980d2010000d4"⟩,
+  ⟨"arm dot-f32", [6, 7, 8], 31, false, "86f47e92000080d2e00f1ff8e00700f9050080d2631c236ebf0006ebe0279f9a200100b44708058be000c03d6708058be100c03d00dc216e63d4204ea5100091f6ffff17e303803de00340\
+     b9e10740b90000271e2100271e2028201e0000261ee00300b9e00b40b9e10f40b90000271e2100271e2028201ee10340b92100271e2028201e0000261ee00300b9bf0004ebe0279f9aa001\
+     00b4407865b8617865b80000271e2100271e2008201ee10340b92100271e2028201e0000261ee00300b9a5040091f2ffff17e00340b9e10741f8"⟩,
+  ⟨"arm dot-f64", [6, 7, 8], 63, false, "86f07d9200e4006f01e4006f02e4006f03e4006f050080d2bf0006ebe20100544414c1ac7044c1ac461cc1ac724cc1ac84dc706ea5dc716ec6dc726ee7dc736e00d4644e21d4654e42d466\
+     4e63d4674ea5200091f1ffff1700d4624e21d4634e00d4614e00d8707ebf0004ebe2000054448440fc658440fc8408651e0028641ea5040091f9ffff170000669e"⟩,
+  ⟨"arm dot-i8", [6, 7, 8], 31, true, "86ec7c92631c236e050080d2bf0006eb220100544068e53c6168e53c04c0210e05c0214e8368604ea368604ea5400091f7ffff1763b8b14e6000261ebf0004ebc20000544168e5386768e5\
+     382000071ba5040091faffff17007c4093"⟩,
+  ⟨"arm dot-q8", [6, 7, 28, 24, 9], 31, false, "e703271e850200b44004c1ac6210c1ac05c0220e06c0224ea328604ec368604e25c0240e26c0244ea368604ec368604e63b8b14e63d8215ec54540bc464540bca508261ea308231ee72823\
+     1ea50400d1edffff17e000261e"⟩,
+  ⟨"arm dot-q4", [6, 7, 28, 24, 9], 31, false, "e703271e450300b44004c13c6210c1ace5e5004f011c254e00040c6f05e5004f2184256e0084256e25c0220e26c0224ea328604ec368604e05c0240e06c0244ea368604ec368604e63b8b1\
+     4e63d8215ec54540bc464540bca508261ea308231ee728231ea50400d1e7ffff17e000261e"⟩]
+
+/-- The same for RISC-V, with `rv`, for `Rv.decode`. -/
+def rvs : List FloatOp := [
+  ⟨"rv add-f64", [3, 0], 63, false, "530005f2d38005f253800002530500e2"⟩,
+  ⟨"rv sub-f64", [3, 0], 63, false, "530005f2d38005f25380000a530500e2"⟩,
+  ⟨"rv mul-f64", [3, 0], 63, false, "530005f2d38005f253800012530500e2"⟩,
+  ⟨"rv div-f64", [3, 0], 63, false, "530005f2d38005f25380001a530500e2"⟩,
+  ⟨"rv lt-f64", [3, 0], 0, false, "530005f2d38005f2539500a2"⟩,
+  ⟨"rv le-f64", [3, 0], 0, false, "530005f2d38005f2538500a2"⟩,
+  ⟨"rv gt-f64", [3, 0], 0, false, "530005f2d38005f2531510a2"⟩,
+  ⟨"rv ge-f64", [3, 0], 0, false, "530005f2d38005f2530510a2"⟩,
+  ⟨"rv eq-f64", [3, 0], 0, false, "530005f2d38005f253a500a2"⟩,
+  ⟨"rv ne-f64", [3, 0], 0, false, "530005f2d38005f253a500a213451500"⟩,
+  ⟨"rv sqrt-f64", [0], 63, false, "530005f25300005a530500e2"⟩,
+  ⟨"rv fma-f64", [0, 3, 6], 63, false, "530005f2d38005f2530106f243001012530500e2"⟩,
+  ⟨"rv u64-to-f64", [0], 63, false, "530035d2530500e2"⟩,
+  ⟨"rv f64-to-u8", [0], 7, false, "530005f2531530c2d32500a2b305b0403375b500130101ff2330a1001305f00f833501001301010163f4a50013850500"⟩,
+  ⟨"rv f64-to-u16", [0], 15, false, "530005f2531530c2d32500a2b305b0403375b500130101ff2330a100370501001305f5ff833501001301010163f4a50013850500"⟩,
+  ⟨"rv f64-to-u32", [0], 31, false, "530005f2531530c2d32500a2b305b0403375b500130101ff2330a1009702000003b5c2006f00c000ffffffff00000000833501001301010163f4a50013850500"⟩,
+  ⟨"rv f64-to-u64", [0], 63, false, "530005f2531530c2d32500a2b305b0403375b500"⟩,
+  ⟨"rv i64-to-f64", [0], 63, false, "530025d2530500e2"⟩,
+  ⟨"rv f64-to-i8", [0], 7, true, "530005f2531520c2d32500a2b305b0403375b500130101ff2330a1001305f007833501001301010163d4a50013850500130101ff2330a100130500f883350100130101016354b500138505\
+     00"⟩,
+  ⟨"rv f64-to-i16", [0], 15, true, "530005f2531520c2d32500a2b305b0403375b500130101ff2330a100378500001305f5ff833501001301010163d4a50013850500130101ff2330a1009702000003b5c2006f00c0000080ff\
+     ffffffffff83350100130101016354b50013850500"⟩,
+  ⟨"rv f64-to-i32", [0], 31, true, "530005f2531520c2d32500a2b305b0403375b500130101ff2330a1009702000003b5c2006f00c000ffffff7f00000000833501001301010163d4a50013850500130101ff2330a100970200\
+     0003b5c2006f00c00000000080ffffffff83350100130101016354b50013850500"⟩,
+  ⟨"rv f64-to-i64", [0], 63, true, "530005f2531520c2d32500a2b305b0403375b500"⟩,
+  ⟨"rv add-f32", [3, 0], 31, false, "530005f0d38005f053800000530500e0"⟩,
+  ⟨"rv sub-f32", [3, 0], 31, false, "530005f0d38005f053800008530500e0"⟩,
+  ⟨"rv mul-f32", [3, 0], 31, false, "530005f0d38005f053800010530500e0"⟩,
+  ⟨"rv div-f32", [3, 0], 31, false, "530005f0d38005f053800018530500e0"⟩,
+  ⟨"rv lt-f32", [3, 0], 0, false, "530005f0d38005f0539500a0"⟩,
+  ⟨"rv le-f32", [3, 0], 0, false, "530005f0d38005f0538500a0"⟩,
+  ⟨"rv gt-f32", [3, 0], 0, false, "530005f0d38005f0531510a0"⟩,
+  ⟨"rv ge-f32", [3, 0], 0, false, "530005f0d38005f0530510a0"⟩,
+  ⟨"rv eq-f32", [3, 0], 0, false, "530005f0d38005f053a500a0"⟩,
+  ⟨"rv ne-f32", [3, 0], 0, false, "530005f0d38005f053a500a013451500"⟩,
+  ⟨"rv sqrt-f32", [0], 31, false, "530005f053000058530500e0"⟩,
+  ⟨"rv fma-f32", [0, 3, 6], 31, false, "530005f0d38005f0530106f043001010530500e0"⟩,
+  ⟨"rv u64-to-f32", [0], 31, false, "530035d0530500e0"⟩,
+  ⟨"rv f32-to-u8", [0], 7, false, "530005f0531530c0d32500a0b305b0403375b500130101ff2330a1001305f00f833501001301010163f4a50013850500"⟩,
+  ⟨"rv f32-to-u16", [0], 15, false, "530005f0531530c0d32500a0b305b0403375b500130101ff2330a100370501001305f5ff833501001301010163f4a50013850500"⟩,
+  ⟨"rv f32-to-u32", [0], 31, false, "530005f0531530c0d32500a0b305b0403375b500130101ff2330a1009702000003b5c2006f00c000ffffffff00000000833501001301010163f4a50013850500"⟩,
+  ⟨"rv f32-to-u64", [0], 63, false, "530005f0531530c0d32500a0b305b0403375b500"⟩,
+  ⟨"rv i64-to-f32", [0], 31, false, "530025d0530500e0"⟩,
+  ⟨"rv f32-to-i8", [0], 7, true, "530005f0531520c0d32500a0b305b0403375b500130101ff2330a1001305f007833501001301010163d4a50013850500130101ff2330a100130500f883350100130101016354b500138505\
+     00"⟩,
+  ⟨"rv f32-to-i16", [0], 15, true, "530005f0531520c0d32500a0b305b0403375b500130101ff2330a100378500001305f5ff833501001301010163d4a50013850500130101ff2330a1009702000003b5c2006f00c0000080ff\
+     ffffffffff83350100130101016354b50013850500"⟩,
+  ⟨"rv f32-to-i32", [0], 31, true, "530005f0531520c0d32500a0b305b0403375b500130101ff2330a1009702000003b5c2006f00c000ffffff7f00000000833501001301010163d4a50013850500130101ff2330a100970200\
+     0003b5c2006f00c00000000080ffffffff83350100130101016354b50013850500"⟩,
+  ⟨"rv f32-to-i64", [0], 63, true, "530005f0531520c0d32500a0b305b0403375b500"⟩,
+  ⟨"rv f32-to-f64", [0], 63, false, "530005f053000042530500e2"⟩,
+  ⟨"rv add-f64-lit", [0, 3], 63, false, "d30005f2538005f253800002530500e2"⟩,
+  ⟨"rv sub-f64-lit", [0, 3], 63, false, "d30005f2538005f25380000a530500e2"⟩,
+  ⟨"rv mul-f64-lit", [0, 3], 63, false, "d30005f2538005f253800012530500e2"⟩,
+  ⟨"rv div-f64-lit", [0, 3], 63, false, "d30005f2538005f25380001a530500e2"⟩,
+  ⟨"rv lt-f64-lit", [0, 3], 0, false, "d30005f2538005f2539500a2"⟩,
+  ⟨"rv le-f64-lit", [0, 3], 0, false, "d30005f2538005f2538500a2"⟩,
+  ⟨"rv gt-f64-lit", [0, 3], 0, false, "d30005f2538005f2531510a2"⟩,
+  ⟨"rv ge-f64-lit", [0, 3], 0, false, "d30005f2538005f2530510a2"⟩,
+  ⟨"rv eq-f64-lit", [0, 3], 0, false, "d30005f2538005f253a500a2"⟩,
+  ⟨"rv ne-f64-lit", [0, 3], 0, false, "d30005f2538005f253a500a213451500"⟩,
+  ⟨"rv add-f32-lit", [0, 3], 31, false, "d30005f0538005f053800000530500e0"⟩,
+  ⟨"rv sub-f32-lit", [0, 3], 31, false, "d30005f0538005f053800008530500e0"⟩,
+  ⟨"rv mul-f32-lit", [0, 3], 31, false, "d30005f0538005f053800010530500e0"⟩,
+  ⟨"rv div-f32-lit", [0, 3], 31, false, "d30005f0538005f053800018530500e0"⟩,
+  ⟨"rv lt-f32-lit", [0, 3], 0, false, "d30005f0538005f0539500a0"⟩,
+  ⟨"rv le-f32-lit", [0, 3], 0, false, "d30005f0538005f0538500a0"⟩,
+  ⟨"rv gt-f32-lit", [0, 3], 0, false, "d30005f0538005f0531510a0"⟩,
+  ⟨"rv ge-f32-lit", [0, 3], 0, false, "d30005f0538005f0530510a0"⟩,
+  ⟨"rv eq-f32-lit", [0, 3], 0, false, "d30005f0538005f053a500a0"⟩,
+  ⟨"rv ne-f32-lit", [0, 3], 0, false, "d30005f0538005f053a500a013451500"⟩,
+  ⟨"rv f64-to-f32", [0], 31, false, "530005f253001040530500e0"⟩,
+  ⟨"rv os-spawn", [0, 3], 63, false, "83b2050013838500b3025300130e0000637e53008343030013031300b3eec301638a0e00138e03006ff09ffe1305f0ff6f0080109302050013830500130510019305000013060000930600\
+     00130700009308c00d730000006310050a93d302026396030213850200930510001306000093088001730000001385020093052000130600009308800173000000371e00003301c141130e\
+     0100833e030093038300b38ed30163f2d30303cf0300630e0f0023307e00130e8e0003cf030093831300e31c0ffe6ff01ffe23300e0083360d00939636003306dd00130606010335010093\
+     0501009308d00d730000001305f0079308e00573000000130101ff9302f00f23205100930501001306000093060000930840107300000003650100130101011373f5076306030013050308\
+     6f00c000135585001375f50f"⟩,
+  ⟨"rv os-clock", [], 63, false, "130101ff9305010013051000930810077300000003350100833581001301010137d69a3b1b0606a03305c5023305b500"⟩,
+  ⟨"rv os-exec", [0, 3], 63, false, "131535003306ad0083360d0093963600b306dd009386860013878600138505009385060093060700371700009308901173000000"⟩,
+  ⟨"rv os-time", [], 63, false, "130101ff9305010013050000930810077300000003350100833581001301010137d69a3b1b0606a03305c5023305b500"⟩,
+  ⟨"rv os-lock", [0], 63, false, "930560009308000273000000"⟩,
+  ⟨"rv os-seek", [0, 3], 63, false, "130600009308e00373000000"⟩,
+  ⟨"rv os-cut", [0, 3], 63, false, "9308e00273000000"⟩,
+  ⟨"rv os-nap", [0, 3], 63, false, "130101ff2330a1002334b1001305010093050000930850067300000013010101"⟩,
+  ⟨"rv os-size", [0], 63, false, "130101f693050100930800057300000063460500033501036f0080001305f0ff1301010a"⟩,
+  ⟨"rv os-sock", [], 63, false, "1305200093051000130600009308600c7300000093070500130101ff930610002330d10013850700930510001306200093060100130740009308000d730000001301010113850700"⟩,
+  ⟨"rv os-serve", [3, 0], 63, false, "1303050093830500130101fe930610002330d1002334010023380100233c01001305d0009305010013060000930680009308600873000000130101021305030093850300130101ff2330a1\
+     0023340100938705001385070093050100130600019308800c7300000013010101634a050013850700930500089308900c73000000"⟩,
+  ⟨"rv os-take", [0], 63, false, "93050000130600009308a00c73000000"⟩,
+  ⟨"rv dot-f32", [6, 7, 8], 31, false, "1378c7ff130101ff23300100233401009307000033b50701631405006f00c003939527003305b600072005003385b6008720050053f0001013f53700131525003305a1008720050053f000\
+     0027200500938717006ff01ffc072001008720410053f0000027200100072081008720c10053f000008720010053f000002720010033b5e700631405006f000003939527003305b6000720\
+     05003385b6008720050053f000108720010053f0000027200100938717006ff0dffc0365010013010101"⟩,
+  ⟨"rv dot-f64", [6, 7, 8], 63, false, "137887ff530000f2d30000f2530100f2d30100f2530200f2d30200f2530300f2d30300f29307000063fa0709073e060087be0600537ede135370c003073e860087be8600537ede13d3f0c0\
+     03073e060187be0601537ede135371c103073e860187be8601537ede13d3f1c103073e060287be0602537ede135372c203073e860287be8602537ede13d3f2c203073e060387be0603537e\
+     de135373c303073e860387be8603537ede13d3f3c3031306060493860604938787006ff01ff753704002d3f0500253716102d3f1710253702002d3f030025370100263f2e702073e060087\
+     be0600537ede135370c0031306860093868600938717006ff01ffe530500e2"⟩,
+  ⟨"rv dot-i8", [6, 7, 8], 31, true, "130500009307000063f2e702b305f600838505003388f60003080800b38505033b05b500938717006ff01ffe"⟩,
+  ⟨"rv dot-q8", [6, 7, 27, 2, 9], 31, false, "d30100f0638a070413080002130500008308060083820600b38858023b05150113061600938616001308f8ffe31208fe537005d087200f0007210300d3f0201053f00010d3f10100130f4f\
+     00130343009387f7ff6ff01ffb538501e01315050213550502"⟩,
+  ⟨"rv dot-q4", [6, 7, 27, 2, 9], 31, false, "d30100f0638a070613080001130500008348060093f2f800938282ff83830600b38272023b05550093d84800938888ff83830601b38878023b05150113061600938616001308f8ffe31408\
+     fc93860601537005d087200f0007210300d3f0201053f00010d3f10100130f4f00130343009387f7ff6ff01ff9538501e01315050213550502"⟩]
+
+/-- All of them: piece k is number k - 4 here. -/
+def ops : List FloatOp := floats ++ arms ++ rvs
+
 /-- The bytes that must come after a piece, for it jumps into them, by its name in `floats`. -/
 def nexts : List (String × String) := [
   ("par-start", "5041554156415731c05050eb144531e44883ec104c892424e9"),
@@ -426,14 +686,14 @@ def nexts : List (String × String) := [
 
 /-- The pieces after which nothing is known of the memory but for the stack: it is as the world says. -/
 def wilds : List String := ["box-take", "box-give", "arr-new", "arr-fill", "arr-free", "arr-grow", "hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call"]
-def wild (k : Nat) : Bool := match floats[k - 4]? with | some f => 4 ≤ k && wilds.contains f.name | none => false
+def wild (k : Nat) : Bool := match ops[k - 4]? with | some f => 4 ≤ k && wilds.contains f.name | none => false
 
 /-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/
 def pieceTop (k : Nat) : Nat × Bool :=
-  if k < 4 then (if k = 3 then 31 else 63, false) else match floats[k - 4]? with | some f => (f.top, f.signed) | none => (63, false)
+  if k < 4 then (if k = 3 then 31 else 63, false) else match ops[k - 4]? with | some f => (f.top, f.signed) | none => (63, false)
 /-- The registers in which a piece of `pieces` is given its words. -/
 def pieceRegs (k : Nat) : List Reg :=
-  if k < 4 then (match k with | 0 | 2 => [0, 3] | 3 => [0] | _ => []) else match floats[k - 4]? with | some f => f.regs | none => []
+  if k < 4 then (match k with | 0 | 2 => [0, 3] | 3 => [0] | _ => []) else match ops[k - 4]? with | some f => f.regs | none => []
 /-- What it gives, where the world answers w: as many bits of w as the type of its answer has. -/
 def pieceOut (k : Nat) (w : W) : W :=
   if (pieceTop k).2 then (w <<< (63 - (pieceTop k).1)).sshiftRight (63 - (pieceTop k).1) else w &&& BitVec.ofNat 64 (2 ^ ((pieceTop k).1 + 1) - 1)
@@ -458,6 +718,15 @@ def guard : Nat := 1048576
 def Stack.faults (k : Stack) (a : W) : Bool := decide (a.toNat < k.lim) && decide (k.lim ≤ a.toNat + guard)
 /-- Does one of n bytes from a on? -/
 def Stack.faultsIn (k : Stack) (a : W) (n : Nat) : Bool := (List.range n).any fun i => k.faults (a + BitVec.ofNat 64 i)
+
+/-- The numbers of the calls of the system on ARM and RISC-V, as those of x86-64; 600: one of which nothing is said. -/
+def nrOf (w : W) : W :=
+  if w = 63 then 0 else if w = 64 then 1 else if w = 57 then 3 else if w = 94 then 231 else if w = 61 then 217 else if w = 56 then 257
+  else if w = 35 then 263 else if w = 80 then 5 else if w = 222 then 9 else if w = 216 then 25 else 600
+
+/-- The registers of a call of the system there (l), told as those of x86-64: the number in 11 (x8), the words in x0 to x5. -/
+def sysReg (x : Reg) : Reg := if x = 7 then 0 else if x = 6 then 3 else if x = 2 then 6 else if x = 10 then 7 else if x = 8 then 8 else 9
+def view (l : Bool) (r : Reg → W) : Reg → W := fun x => if l then (if x = 0 then nrOf (r 11) else r (sysReg x)) else r x
 
 inductive Out where
   | next (s : State)
@@ -498,6 +767,18 @@ def words (r : Reg → W) : Option (W × W × W × W × W) :=
   else if r 0 = 25 then if r 2 = r 6 ∧ r 10 = 3 then some (25, r 7, r 6, r 2, r 8) else none
   else if r 0 = 521 then none
   else some (r 0, r 7, r 6, r 2, r 10)
+
+def Bin.run (o : Bin) (a b : W) : W :=
+  match o with
+  | .add => a + b | .sub => a - b | .mul => a * b | .and => a &&& b | .or => a ||| b | .xor => a ^^^ b
+  | .mulhu => Code.mulhu a b | .mulhs => Code.mulhs a b
+  | .udiv => a / b | .umod => a % b | .sdiv => a.sdiv b | .smod => a.srem b
+  | .udivm => if b = 0 then -1 else a / b | .sdivm => if b = 0 then -1 else a.sdiv b
+  | .shl => Sh.run .shl a b.toNat | .shr => Sh.run .shr a b.toNat | .sar => Sh.run .sar a b.toNat
+  | .ins8 => (a &&& ~~~255#64) ||| b
+
+/-- The registers that a piece of `pieces` leaves as they were. -/
+def held (x : Reg) : Bool := x.val = 4 || x.val = 5 || 13 ≤ x.val && x.val ≤ 21
 
 def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
   match code s.pc with
@@ -558,17 +839,43 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
     -- rcx is then the place after it, r11 the flags, of which nothing is said here (it is told as an answer of the system)
     -- the tool knows neither register after it, so nothing rests on what is said of them here
     | .count => .next { s with pc := nx, r := put (put s.r 1 0) 2 0, fl := none }
+    | .args d => .next { s with pc := nx, r := put s.r d s.mem.io.args }
     | .fsload d o =>
       let a := s.mem.io.thread + o
       if k.faults a then .fault else .next { s with pc := nx, r := put s.r d (ld s.mem a 8) }
     | .absload d a => if k.faults a then .fault else .next { s with pc := nx, r := put s.r d (widen 8 false (ld s.mem a 8)) }
     | .test32 d => .next { s with pc := nx, fl := some { Flags.logic (s.r d &&& 0xffffffff#64) with sf := (s.r d).getLsbD 31 } }
+    | .bin o d a b => .next { s with pc := nx, r := put s.r d (o.run (s.r a) (s.r b)) }
+    | .bini o d a v => .next { s with pc := nx, r := put s.r d (o.run (s.r a) v) }
+    | .flag f a b => .next { s with pc := nx, fl := some (f.flags (s.r a) (s.r b)) }
+    | .flagi f a v => .next { s with pc := nx, fl := some (f.flags (s.r a) v) }
+    | .ext n sx d a => .next { s with pc := nx, r := put s.r d (widen (n / 8) sx (s.r a)) }
+    | .cset c d =>
+      match s.fl with
+      | none => .bad
+      | some f => .next { s with pc := nx, r := put s.r d (if c.holds f then 1 else 0) }
+    | .jca c t =>
+      match s.fl with
+      | none => .bad
+      | some f => .next { s with pc := if c.holds f then t else nx }
+    | .jz z a t => .next { s with pc := if (s.r a == 0) == z then t else nx }
+    | .go t => .next { s with pc := t }
+    | .gor a => .next { s with pc := (s.r a).toNat }
+    | .back => .next { s with pc := (s.r 22).toNat }
+    | .brk => .trap
+    | .svc =>
+      match words (view true s.r) with
+      | none => .bad
+      | some (nr, a, b, c, d) =>
+        match s.mem.sys nr a b c d with
+        | none => .bad
+        | some (w, m) => .next { s with pc := nx, r := put s.r 0 w, mem := m }
     -- the answer is in rax; rsp, rbp and r13 to r15 are as they were; it takes up to 256 bytes of the stack
     | .piece i =>
       if (s.r 4).toNat < k.lim + 256 then .fault else
       let m := s.mem.told (.piece i ((pieceRegs i).map s.r))
       .next { pc := nx, fl := none
-              r := fun x => if x = 0 then pieceOut i m.answer.1 else if x = 4 ∨ x = 5 ∨ 13 ≤ x.val then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
+              r := fun x => if x = 0 then pieceOut i m.answer.1 else if held x then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
               mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m.after i k.lim k.top x } }
     | .movs =>
       if k.faultsIn (s.r 7) (s.r 1).toNat || k.faultsIn (s.r 6) (s.r 1).toNat then .fault else
@@ -603,7 +910,7 @@ where d (c : Char) : Nat := if c.toNat < 58 then c.toNat - 48 else c.toNat - 87
 /-- Pieces that kic writes as they are, known by their bytes: what they do is not looked at. It is taken for granted that each of them gives
 an answer in rax and changes no memory of the program but the 256 bytes under its stack: 0 `os-spawn` (fork, dup3, execve, wait4), 1 `os-clock` (clock_gettime), 2 `os-exec`
 (execveat), 3 the bits of an f64 to those of the f32 next to it (cvtsd2ss);
-from 4 on `floats`. -/
+from 4 on `ops`. -/
 def pieces : List (List Nat) :=
   [hex "488b0b488d53084801d14531c94839ca7314440fb61248ffc24d89d04d09c874114d89d1ebe748c7c0ffffffffe9dd0000004989c14989dab8390000000f054885\
     c00f858c0000004c89ca48c1ea2075224c89cfbe0100000031d2b8240100000f054c89cfbe0200000031d2b8240100000f054881ec001000004889e7498d720849\
@@ -611,11 +918,11 @@ def pieces : List (List Nat) :=
     0000000f05bf7f000000b8e70000000f054889c74883ec10c70424ff0000004889e631d24531d2b83d0000000f058b04244883c41089c183e17f74088d81800000\
     00eb08c1e80825ff000000", hex "4883ec104889e3b801000000b9e4000000565741524889f24989fa4889de4889c789c80f05415a5f5e488b0424488b5c24084883c410be00ca000048baffff0000\
     ffffffff4821d6ba00009a3b4809d64889c2480fafd64801da4889d0",
-   hex "488b142500008000488b0a4c8d54ca10498d72f8488d14c24889df41b800100000b8420100000f05", hex "66480f6ec0f20f5ac0660f7ec0"] ++ floats.map fun f => hex f.code
+   hex "488b142500008000488b0a4c8d54ca10498d72f8488d14c24889df41b800100000b8420100000f05", hex "66480f6ec0f20f5ac0660f7ec0"] ++ ops.map fun f => hex f.code
 
 /-- The pieces that begin with the byte c, with what must come after them and their numbers; the longer ones first, for some begin as others do. -/
 def piecesOf : Array (List (List Nat × List Nat × Nat)) :=
-  let all := pieces.zipIdx.map fun (bs, k) => (bs, if k < 4 then [] else (((floats[k - 4]?).bind fun f => nexts.lookup f.name).map hex).getD [], k)
+  let all := (pieces.take (4 + floats.length)).zipIdx.map fun (bs, k) => (bs, if k < 4 then [] else (((ops[k - 4]?).bind fun f => nexts.lookup f.name).map hex).getD [], k)
   (Array.range 256).map fun c => (all.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
 
 /-- What `(guard n m e)` has around e (examples/guard.s), with `_` where a digit differs from place to place (the line a stop tells, a distance).
@@ -649,7 +956,7 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let at' (i : Nat) : Option Nat := (b[i]?).map UInt8.toNat
   let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + (← at' (i + j))) 0
   let simm (i n : Nat) : Option W := do return (BitVec.ofNat (8 * n) (← imm i n)).signExtend 64
-  let reg (n : Nat) : Reg := Fin.ofNat 16 n
+  let reg (n : Nat) : Reg := Fin.ofNat 33 n
   if at' (p - base) == some 0x64 then
     if looks b (p - base) guardStep.toList then return (.count, p + guardStep.length / 2)
     if looks b (p - base) guardPar.toList then return (.count, p + guardPar.length / 2)

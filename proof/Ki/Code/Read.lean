@@ -42,6 +42,9 @@ structure Tab where
   strs : Std.HashMap (String × Nat) (List Nat) := {}
   /-- the bytes of the frames of the copies of the functions (a guess: it is looked at) -/
   frames : Std.HashMap (String × Nat) Nat := {}
+  /-- the machine is AArch64 or RISC-V -/
+  arm : Bool := false
+  rv : Bool := false
   /-- where in the text a `grow!` is of an array on the heap -/
   heaps : List Nat := []
   /-- the variables that `kic` frees when an error leaves the form that begins here, in this copy of a function: the name, and how many with
@@ -530,10 +533,16 @@ def floatBits (w : String) : Option Nat := do
   let r ← if e ≥ 0 then f64Bits (m * 10 ^ e.toNat) 0 else f64Bits m (-e).toNat
   return if neg then r + 2 ^ 63 else r
 
-/-- The operation on numbers with a point that `floats` has by this name. -/
+/-- The piece of code that the program has by this name (`ops`), for the machine that it is written for. -/
 def floatOp (w : String) (as : List Atom) (p : Nat) : M Exp := do
-  let some k := floats.findIdx? (·.name = w) | throw s!"the operation {w} at {p}"
+  let arm := (← read).arm
+  if !arm then if let some k := ["os-spawn", "os-clock", "os-exec", "f64-to-f32"].findIdx? (· = w) then return .piece k as
+  let w := if (← read).rv then "rv " ++ w else if arm then "arm " ++ w else w
+  let some k := ops.findIdx? (·.name = w) | throw s!"the operation {w} at {p}"
   return .piece (k + 4) as
+
+/-- Where the arguments of the program lie: how many there are, then the address of each. -/
+def argsAt : M Atom := do push (if (← read).arm then .args else .load u64 (lit 0x800000))
 
 /-- The end of the names of the operations in `floats` for the type. -/
 def floatName : Ty → Option String | .float => some "f64" | .name "float32" _ => some "f32" | _ => none
@@ -698,7 +707,7 @@ partial def real (w : String) (want : Ty) (p : Nat) : M Val := do
   match floatName want with
   | some "f64" => return { a := some b, ty := want }
   -- written as an f64, made an f32 when the program runs
-  | some _ => return { a := some (← push (.piece 3 [b])), ty := want }
+  | some _ => return { a := some (← push (← floatOp "f64-to-f32" [b] p)), ty := want }
   | none => throw s!"the type of {w} at {p}"
 
 partial def tyOf (env : Vars) (s : S) : M Ty := do
@@ -1015,7 +1024,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     -- with `:pre` shown at the call it goes to the jump before the address
     let a ← atomOf g s.pos
     let shown := (← read).claims.getD ('v', s.pos, (← get).copy) false
-    let a ← if pre = "pre" && shown then push (.arith .wsub u64 .kept a (lit 9)) else pure a
+    let a ← if pre = "pre" && shown then push (.arith .wsub u64 .kept a (lit (if (← read).arm then 4 else 9))) else pure a
     let grow ← if isName out then do pure (room (← size out s.pos)) else pure 0
     let heap := hs == .unit
     let more := if heap then [u64] else []
@@ -1344,12 +1353,16 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       -- two weights in a byte
       must (← push (.cmp .le u64 i l))
       let l ← push (.arith .wsub u64 .kept l i)
-      must (← push (.cmp .le u64 n (← push (.arith .wadd u64 .kept l l))))
+      if (← read).arm then must (← push (.cmp .ge u64 l (← push (.arith .shr u64 .kept n (lit 1)))))
+      else must (← push (.cmp .le u64 n (← push (.arith .wadd u64 .kept l l))))
     else inside i n l
     inside j n (← push (.load u64 b))
     inside si k (← push (.load u64 sa))
     inside sj k (← push (.load u64 sb))
-    let as := [← from1 a i, ← from1 b j, ← from1 sa (← op .wmul si (lit 4)), ← from1 sb (← op .wmul sj (lit 4)), k]
+    -- on AArch64 the 8 bytes of the length are added first
+    let at' (a o : Atom) : M Atom := do if (← read).arm then op .wadd (← plus a 8) o else from1 a o
+    let four (i : Atom) : M Atom := do if (← read).arm then push (.arith .shl u64 .kept i (lit 2)) else op .wmul i (lit 4)
+    let as := [← at' a i, ← at' b j, ← at' sa (← four si), ← at' sb (← four sj), k]
     return { x := ← floatOp (if half then "dot-q4" else "dot-q8") as s.pos, ty := f32 }
   | "set-at", [a, i, x] =>
     let (a, u) ← elem env a
@@ -1477,7 +1490,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     match floatName u, floatName v.ty with
     | some a, some b =>
       if a = b then return { x := .ret v.a.toList, ty := u }
-      return { x := ← (if a = "f32" then pure (.piece 3 v.a.toList) else floatOp "f32-to-f64" v.a.toList s.pos), ty := u }
+      return { x := ← floatOp (if a = "f32" then "f64-to-f32" else "f32-to-f64") v.a.toList s.pos, ty := u }
     | some a, none =>
       let .int t := v.ty | throw s!"cast at {s.pos}"
       return { x := ← floatOp s!"{if t.signed then "i64" else "u64"}-to-{a}" v.a.toList s.pos, ty := u }
@@ -1524,11 +1537,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "os-serve", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
     let x ← number env x (.int u64)
     return { x := ← floatOp w [x, ← number env y (.int u64)] s.pos, ty := .int u64 }
-  | "os-clock", [] => return { x := .piece 1 [], ty := .int u64 }
+  | "os-clock", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
   | "os-spawn", [a, b] | "os-exec", [a, b] =>
     let a ← if w = "os-exec" then number env a (.int u64) else do pure (← elem env a).1
     let b ← number env b (.int u64)
-    return { x := .piece (if w = "os-exec" then 2 else 0) [b, a], ty := .int u64 }
+    return { x := ← floatOp w [b, a] s.pos, ty := .int u64 }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
   | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }
@@ -1538,15 +1551,15 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "f32-sqrt", [x] => return { x := ← floatOp "sqrt-f32" [← number env x f32] s.pos, ty := f32 }
   | "f64-fma", [_, _, _] => return { x := ← floatOp "fma-f64" (← xs.mapM fun x => number env x f64) s.pos, ty := f64 }
   | "f32-fma", [_, _, _] => return { x := ← floatOp "fma-f32" (← xs.mapM fun x => number env x f32) s.pos, ty := f32 }
-  | "os-argc", [] => return { x := .load u64 (← push (.load u64 (lit 0x800000))), ty := .int u64 }
+  | "os-argc", [] => return { x := .load u64 (← argsAt), ty := .int u64 }
   | "os-arg", [i, j] =>
     let i ← number env i (.int u64)
     let j ← number env j (.int u64)
-    let c ← push (.load u64 (← push (.load u64 (lit 0x800000))))
+    let c ← push (.load u64 (← argsAt))
     let c ← push (.cmp .ge u64 i c)
     let (x, _) ← closed do
       let i ← plus i 1
-      let a ← push (.load u64 (lit 0x800000))
+      let a ← argsAt
       let q ← push (.load u64 (← push (.arith .wadd u64 .kept a (← push (.arith .wmul u64 .kept i (lit 8))))))
       let m := (← get).n
       let (b, _) ← closed do

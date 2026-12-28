@@ -12,14 +12,6 @@ Nothing in this file is to be trusted: `Ki.Code.Checked` shows that what `checkC
 -/
 namespace Ki.Code
 
-inductive Bin where
-  | add | sub | mul | and | or | xor | mulhu | mulhs | udiv | umod | sdiv | smod | shl | shr | sar | ins8
-  deriving Repr, DecidableEq, Inhabited, Hashable
-
-inductive Fk where
-  | add | sub | logic
-  deriving Repr, DecidableEq, Inhabited, Hashable
-
 /-- `sym n t`: the value named n; it is a number of type t as `canon` gives it. `cc`: 1 if the condition holds of the flags of the
 operation on a and b, else 0. `ext t a` is `t.canon a`. -/
 inductive Tm where
@@ -29,16 +21,6 @@ inductive Tm where
   | cc (c : Cc) (k : Fk) (a b : Tm)
   | ext (t : IntTy) (a : Tm)
   deriving Repr, DecidableEq, Inhabited, Hashable
-
-def Bin.run (o : Bin) (a b : W) : W :=
-  match o with
-  | .add => a + b | .sub => a - b | .mul => a * b | .and => a &&& b | .or => a ||| b | .xor => a ^^^ b
-  | .mulhu => Code.mulhu a b | .mulhs => Code.mulhs a b
-  | .udiv => a / b | .umod => a % b | .sdiv => a.sdiv b | .smod => a.srem b
-  | .shl => Sh.run .shl a b.toNat | .shr => Sh.run .shr a b.toNat | .sar => Sh.run .sar a b.toNat
-  | .ins8 => (a &&& ~~~255#64) ||| b
-
-def Fk.flags (k : Fk) (a b : W) : Flags := match k with | .add => .add a b | .sub => .sub a b | .logic => .logic a
 
 abbrev Names := Nat → W
 
@@ -99,6 +81,9 @@ def mkExt (F : List Fact) (t : IntTy) (a : Tm) : Tm :=
   | .bin .ins8 _ x => if t = tu8 then (if canonT F t x then x else .ext t x) else .ext t a
   | _ => .ext t a
 
+def sumT (a b : Tm) : Tm := if swapped a b then .bin .add b a else .bin .add a b
+
+/-- A sum: the number in it comes last. -/
 def mkAdd (a b : Tm) : Tm :=
   match a, b with
   | .lit x, .lit y => .lit (x + y)
@@ -106,13 +91,29 @@ def mkAdd (a b : Tm) : Tm :=
   | a, .lit d => if d = 0 then a else .bin .add a (.lit d)
   | .lit d, .bin .add x (.lit c) => if c + d = 0 then x else .bin .add x (.lit (c + d))
   | .lit d, b => if d = 0 then b else .bin .add b (.lit d)
-  | a, b => if swapped a b then .bin .add b a else .bin .add a b
+  | .bin .add x (.lit c), .bin .add y (.lit d) => if c + d = 0 then sumT x y else .bin .add (sumT x y) (.lit (c + d))
+  | .bin .add x (.lit c), b => .bin .add (sumT x b) (.lit c)
+  | a, .bin .add y (.lit d) => .bin .add (sumT a y) (.lit d)
+  | a, b => sumT a b
+
+def mkMinus (a b : Tm) : Tm := match b with | .lit d => mkAdd a (.lit (-d)) | b => .bin .sub a b
+
+/-- Is the shift by c of a number of type u blind to what lies above it? -/
+def mkShl (a b : Tm) : Tm :=
+  match a, b with
+  | .lit x, .lit c => .lit (Bin.run .shl x c)
+  | .ext u x, .lit c => if 64 ≤ c.toNat + u.bits && c.toNat < 64 then .bin .shl x (.lit c) else .bin .shl a b
+  | a, b => .bin .shl a b
+
+/-- d times a: by a power of 2 that is a shift. -/
+def mkTimes (a : Tm) (d : W) : Tm :=
+  if d = 1 then a else if d = 1#64 <<< d.toNat.log2 ∧ d.toNat.log2 < 64 then mkShl a (.lit (BitVec.ofNat 64 d.toNat.log2)) else .bin .mul a (.lit d)
 
 def mkMul (a b : Tm) : Tm :=
   match a, b with
   | .lit x, .lit y => .lit (x * y)
-  | a, .lit d => if d = 1 then a else .bin .mul a (.lit d)
-  | .lit d, b => if d = 1 then b else .bin .mul b (.lit d)
+  | a, .lit d => mkTimes a d
+  | .lit d, b => mkTimes b d
   | a, b => if swapped a b then .bin .mul b a else .bin .mul a b
 
 def mkAnd (F : List Fact) (a b : Tm) : Tm :=
@@ -131,46 +132,136 @@ def low (c : W) (signed : Bool) : Option IntTy :=
 
 def mkShr (F : List Fact) (o : Bin) (signed : Bool) (a b : Tm) : Tm :=
   match a, b with
+  -- the low bits of y were made 0 already
+  | .bin .shl (.bin .shr y (.lit e)) (.lit c), .lit d =>
+    if o = .shr ∧ c = d ∧ e = d then .bin .shr y (.lit d) else .bin o a b
   | .bin .shl x (.lit c), .lit d =>
     if c = d then match low c signed with | some t => mkExt F t x | none => .bin o a b else .bin o a b
   | .lit x, .lit c => .lit (o.run x c)
   | a, b => .bin o a b
 
-/-- Is the shift by c of a number of type u blind to what lies above it? -/
-def mkShl (a b : Tm) : Tm :=
+def Cc.neg : Cc → Cc
+  | .o => .no | .no => .o | .b => .ae | .ae => .b | .e => .ne | .ne => .e | .be => .a | .a => .be
+  | .s => .ns | .ns => .s | .l => .ge | .ge => .l | .le => .g | .g => .le
+
+/-- Is the word known not to be 0? -/
+def nzT (F : List Fact) (a : Tm) : Bool := match a with | .lit w => w != 0 | a => F.any fun f => f == .nz a || (match f with | .divs _ b => b == a | _ => false)
+
+def mkXor (a b : Tm) : Tm :=
   match a, b with
-  | .lit x, .lit c => .lit (Bin.run .shl x c)
-  | .ext u x, .lit c => if 64 ≤ c.toNat + u.bits && c.toNat < 64 then .bin .shl x (.lit c) else .bin .shl a b
-  | a, b => .bin .shl a b
+  -- 0 and 1 changed for each other
+  | .cc c k x y, .lit w => if w = 1 then .cc c.neg k x y else .bin .xor a b
+  | a, b => if swapped a b then .bin .xor b a else .bin .xor a b
 
 def mkBin (F : List Fact) (o : Bin) (a b : Tm) : Tm :=
   match o with
   | .add => mkAdd a b
-  | .sub => match b with | .lit d => mkAdd a (.lit (-d)) | b => .bin .sub a b
+  | .sub => mkMinus a b
   | .mul => mkMul a b
   | .and => mkAnd F a b
   | .shl => mkShl a b
   | .shr => mkShr F .shr false a b
   | .sar => mkShr F .sar true a b
   | .or => if swapped a b then .bin .or b a else .bin .or a b
-  | .xor => if swapped a b then .bin .xor b a else .bin .xor a b
+  | .xor => mkXor a b
+  | .udivm => .bin (if nzT F b then .udiv else .udivm) a b
+  | .sdivm => .bin (if nzT F b then .sdiv else .sdivm) a b
   | .mulhu => if swapped a b then .bin .mulhu b a else .bin .mulhu a b
   | .mulhs => if swapped a b then .bin .mulhs b a else .bin .mulhs a b
   | o => .bin o a b
 
-def Cc.neg : Cc → Cc
-  | .o => .no | .no => .o | .b => .ae | .ae => .b | .e => .ne | .ne => .e | .be => .a | .a => .be
-  | .s => .ns | .ns => .s | .l => .ge | .ge => .l | .le => .g | .g => .le
+def mkLogic (c : Cc) (a : Tm) : Tm :=
+  match c, a with
+  | .ne, .cc c' k' x y => .cc c' k' x y
+  | .e, .cc c' k' x y => .cc c'.neg k' x y
+  -- a difference is 0 where the two are the same
+  | .e, .bin .sub x y => .cc .e .sub x y
+  | .ne, .bin .sub x y => .cc .ne .sub x y
+  | .e, .bin .add x (.lit d) => .cc .e .sub x (.lit (-d))
+  | .ne, .bin .add x (.lit d) => .cc .ne .sub x (.lit (-d))
+  | c, a => .cc c .logic a (.lit 0)
+
+def mkSum (c : Cc) (a b : Tm) : Tm := if swapped a b then .cc c .add b a else .cc c .add a b
+
+/-- A term and the number in it. -/
+def Tm.split : Tm → Tm × W
+  | .bin .add p (.lit c) => (p, c)
+  | .lit c => (.lit 0, c)
+  | p => (p, 0)
+
+/-- What was added to b to make a. -/
+def sumOf (a b : Tm) : Option Tm :=
+  let (p, c) := a.split
+  let (q, d) := b.split
+  if p = q then some (.lit (c - d)) else
+  match a with
+  | .bin .add _ _ =>
+    if q = .lit 0 then some (mkAdd p (.lit (c - d))) else
+    match p with
+    | .bin .add u v => if u = q then some (mkAdd v (.lit (c - d))) else if v = q then some (mkAdd u (.lit (c - d))) else none
+    | _ => none
+  | _ => none
+
+/-- A machine without flags asks whether a sum, or a difference, with signs is too large so: is it less than the first of the two just
+where the second is less than 0 (or, of a difference, more than 0)? The two are told. -/
+def over (a b : Tm) : Option (Fk × Tm × Tm) :=
+  match a, b with
+  | .cc .l .logic q _, .cc .l .sub u v =>
+    if u = mkAdd v q then some (.add, v, q)
+    else if v = mkMinus u q then some (.sub, u, q) else none
+  | .cc .l .logic q _, .cc .g .logic v _ => if v = mkMinus (.lit 0) q then some (.sub, .lit 0, q) else none
+  | _, _ => none
+
+/-- 0 against a, said of a against 0. -/
+def Cc.zero : Cc → Option Cc
+  | .b => some .ne | .ae => some .e | .l => some .g | .ge => some .le | .e => some .e | .ne => some .ne | _ => none
+/-- The same of the two the other way round. -/
+def Cc.turn : Cc → Option Cc
+  | .a => some .b | .be => some .ae | .g => some .l | .le => some .ge | _ => none
+
+/-- Is a the same as b (c is e), or not (ne)? A number on both sides is taken together. -/
+def mkEq (c : Cc) (a b : Tm) : Tm :=
+  match b with
+  | .lit d => let (p, x) := a.split; if d - x = 0 then mkLogic c p else .cc c .sub p (.lit (d - x))
+  | b => .cc c .sub a b
+
+def mkLess (c : Cc) (a b : Tm) : Tm :=
+  match (if a = .lit 0 then c.zero else none) with
+  | some d => mkLogic d b
+  | none =>
+    if c = .b ∨ c = .ae then (match sumOf a b with | some q => mkSum c b q | none => .cc c .sub a b)
+    else if c = .e then (match over a b with | some (.add, p, q) => mkSum .no p q | some (.sub, p, q) => .cc .no .sub p q | _ => mkEq c a b)
+    else if c = .ne then (match over a b with | some (.add, p, q) => mkSum .o p q | some (.sub, p, q) => .cc .o .sub p q | _ => mkEq c a b)
+    -- 1 can be taken from all but the least
+    else if c = .no ∧ b = .lit 1 then mkEq .ne a (.lit 0x8000000000000000)
+    else if c = .o ∧ b = .lit 1 then mkEq .e a (.lit 0x8000000000000000)
+    else .cc c .sub a b
+
+/-- A difference to 0 has the flags of the word itself. -/
+def mkSub (c : Cc) (a b : Tm) : Tm :=
+  if b = .lit 0 then mkLogic (match c with | .be => .e | .a => .ne | c => c) a else mkLess c a b
 
 def mkCc (_F : List Fact) (c : Cc) (k : Fk) (a b : Tm) : Tm :=
-  match k with
-  | .logic =>
-    match c, a with
-    | .ne, .cc c' k' x y => .cc c' k' x y
-    | .e, .cc c' k' x y => .cc c'.neg k' x y
-    | c, a => .cc c .logic a (.lit 0)
-  | .add => if swapped a b then .cc c .add b a else .cc c .add a b
-  | .sub => .cc c .sub a b
+  match a, b with
+  | .lit x, .lit y => .lit (if c.holds (k.flags x y) then 1 else 0)
+  | a, b => match k with
+    | .logic => mkLogic c a
+    | .add => if c = .e ∨ c = .ne then mkLogic c (mkAdd a b) else mkSum c a b
+    | .sub => match c.turn with | some d => mkSub d b a | none => mkSub c a b
+
+/-- The condition of x86-64 that says the same of flags made by k. -/
+def Ca.on : Ca → Fk → Option Cc
+  | .eq, _ => some .e | .ne, _ => some .ne
+  | .hs, .sub => some .ae | .hs, .add => some .b
+  | .lo, .sub => some .b | .lo, .add => some .ae
+  | .mi, _ => some .s | .pl, _ => some .ns
+  | .vs, _ => some .o | .vc, _ => some .no
+  | .hi, .sub => some .a | .ls, .sub => some .be
+  | .ge, _ => some .ge | .lt, _ => some .l | .gt, _ => some .g | .le, _ => some .le
+  | _, _ => none
+
+/-- The condition c of the flags of a and b. -/
+def mkCa (F : List Fact) (c : Ca) (k : Fk) (a b : Tm) : Option Tm := (c.on k).map fun c => mkCc F c k a b
 
 /-- 1 if a is not 0, else 0. -/
 def truthy (F : List Fact) (a : Tm) : Tm := mkCc F .ne .logic a (.lit 0)
@@ -227,14 +318,17 @@ inductive Ev where
   | go (σ : Sym)
   | br (c : Tm) (yes no : Sym)
   | trap (σ : Sym)
-  | ret (σ : Sym)
-  | call (t : Nat) (nx : Nat) (σ : Sym)
-  | callr (t : Tm) (nx : Nat) (σ : Sym)
+  /-- l: the place to return to is in register 22, not in the stack -/
+  | ret (l : Bool) (σ : Sym)
+  | call (l : Bool) (t : Nat) (nx : Nat) (σ : Sym)
+  | callr (l : Bool) (t : Tm) (nx : Nat) (σ : Sym)
   | fsload (d : Reg) (o : W) (nx : Nat) (σ : Sym)
+  | args (d : Reg) (nx : Nat) (σ : Sym)
   | piece (k nx : Nat) (σ : Sym)
   | load (w : Nat) (sx : Bool) (d : Reg) (a : Tm) (σ : Sym)
   | store (w : Nat) (a v : Tm) (σ : Sym)
-  | sys (nx : Nat) (σ : Sym)
+  /-- l: with the registers and the numbers of ARM -/
+  | sys (l : Bool) (nx : Nat) (σ : Sym)
   | movs (nx : Nat) (σ : Sym)
   deriving Inhabited, Repr
 
@@ -249,8 +343,9 @@ def aluFlags (F : List Fact) (o : Alu) (a b : Tm) : Fk × Tm × Tm :=
 
 def Tm.isLit : Tm → Bool | .lit _ => true | _ => false
 
-/-- The registers that hold a hold w, once it is known to be that. -/
-def Sym.known (σ : Sym) (a : Tm) (w : W) : Sym := { σ with regs := σ.regs.map fun r => if r = some a ∧ a.isLit = false then some (.lit w) else r }
+/-- The registers that hold a hold w, once it is known to be that; but not 16 to 21, where variables lie. -/
+def Sym.known (σ : Sym) (a : Tm) (w : W) : Sym :=
+  { σ with regs := σ.regs.zipIdx.map fun (r, i) => if r = some a ∧ a.isLit = false ∧ (i < 16 ∨ 21 < i) then some (.lit w) else r }
 
 def two (f : Tm → Tm → Tm) (a b : Option Tm) : Option Tm := match a, b with | some a, some b => some (f a b) | _, _ => none
 
@@ -258,7 +353,13 @@ def two (f : Tm → Tm → Tm) (a b : Option Tm) : Option Tm := match a, b with 
 def mkWiden (F : List Fact) (w : Nat) (sx : Bool) (v : Tm) : Option Tm :=
   if w = 8 then some v else if w = 1 ∨ w = 2 ∨ w = 4 then some (mkExt F ⟨8 * w - 1, sx⟩ v) else none
 
-def nzT (F : List Fact) (a : Tm) : Bool := match a with | .lit w => w != 0 | a => F.contains (.nz a)
+
+/-- The state with the registers of a call of the system as x86-64 has them (`view`). -/
+def Sym.view (σ : Sym) (l : Bool) : Sym :=
+  if !l then σ else { σ with
+    regs := (List.finRange 33).map fun (r : Reg) =>
+      if r = 0 then match σ.reg 11 with | some (.lit w) => some (.lit (nrOf w)) | _ => none
+      else σ.reg (sysReg r) }
 
 def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
   match code σ.pc with
@@ -347,16 +448,39 @@ def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
       | none => none
       | some (k, x, y) => some (.br (mkCc F c k x y) { σ' with pc := t } σ')
     | .jmp t => some (.go { σ' with pc := t })
-    | .call t => some (.call t nx { σ with byte := none })
-    | .callr x => (σ.reg x).map fun a => .callr a nx { σ with byte := none }
-    | .ret => some (.ret { σ with byte := none })
+    | .call t => some (.call false t nx { σ with byte := none })
+    | .callr x => (σ.reg x).map fun a => .callr false a nx { σ with byte := none }
+    | .ret => some (.ret false { σ with byte := none })
     | .trap => some (.trap { σ with byte := none })
     | .absload d a => some (.load 8 false d (.lit a) σ')
     | .test32 d => some (.go { σ' with fl := (σ.reg d).bind fun x => if canonT F tu8 x then some (.logic, x, .lit 0) else none })
     | .piece k => some (.piece k nx { σ with byte := none })
     | .fsload d o => some (.fsload d o nx { σ with byte := none })
-    | .sys => some (.sys nx { σ with byte := none })
+    | .args d => some (.args d nx { σ with byte := none })
+    | .sys => some (.sys false nx { σ with byte := none })
     | .movs => some (.movs nx { σ with byte := none })
+    | .bin o d a b => some (.go (σ'.set d (two (mkBin F o) (σ.reg a) (σ.reg b))))
+    | .bini o d a v => some (.go (σ'.set d (two (mkBin F o) (σ.reg a) (some (.lit v)))))
+    | .flag k a b => some (.go { σ' with fl := match σ.reg a, σ.reg b with | some x, some y => some (k, x, y) | _, _ => none })
+    | .flagi k a v => some (.go { σ' with fl := match σ.reg a with | some x => some (k, x, .lit v) | _ => none })
+    | .ext n sx d a =>
+      match σ.reg a with
+      | none => some (.go (σ'.set d none))
+      | some x => (mkWiden F (n / 8) sx x).map fun x => .go (σ'.set d (some x))
+    | .cset c d =>
+      match σ.fl with
+      | none => none
+      | some (k, x, y) => (mkCa F c k x y).map fun x => .go (σ'.set d (some x))
+    | .jca c t =>
+      match σ.fl with
+      | none => none
+      | some (k, x, y) => (mkCa F c k x y).map fun x => .br x { σ' with pc := t } σ'
+    | .jz z a t => (σ.reg a).map fun x => .br (mkCc F (if z then .e else .ne) .logic x (.lit 0)) { σ' with pc := t } σ'
+    | .go t => some (.call true t nx { σ with byte := none })
+    | .gor a => (σ.reg a).map fun x => .callr true x nx { σ with byte := none }
+    | .back => some (.ret true { σ with byte := none })
+    | .svc => some (.sys true nx { σ with byte := none })
+    | .brk => some (.trap { σ with byte := none })
 
 def far : Nat := 100000
 
@@ -490,11 +614,15 @@ structure Ctx where
   code : Nat → Option (Ins × Nat)
   prog : List Fun
   entry : Nat → Nat
+  /-- a call puts the place to return to into register 22, not into the stack -/
+  link : Bool := false
+  /-- so far under the stack pointer a function writes first (`touches`) -/
+  dip : Nat := 16
   /-- hints: where loops begin, and which slots (by their distance from rbp) the loop that begins there writes -/
   head : Nat → Bool
   writes : Nat → List Int
   /-- the registers it changes, as far as that is known -/
-  changes : Nat → List Nat := fun _ => List.range 16
+  changes : Nat → List Nat := fun _ => List.range 33
   /-- hints: where the body of a `try` begins; where its errors go, and which slots it writes -/
   catch' : Nat → Option (Nat × List Int) := fun _ => none
   /-- a loop begins there even if the machine is there already -/
@@ -511,10 +639,13 @@ def asked (nr : W) : W := if nr = 521 then 9 else nr
 
 def argRegs : List Reg := [0, 3, 6, 7, 8, 9, 10, 12]
 
+/-- What lies in the stack over what a call puts there: the place to return to, if it is there (l: it is in register 22). -/
+def pad (l : Bool) : Int := if l then 0 else 8
+
 /-- Where parameter i of k is at the entry: a register, or its distance from the stack pointer. -/
-def argPlace (heap : Bool) (k i : Nat) : Reg ⊕ Int :=
+def argPlace (l heap : Bool) (k i : Nat) : Reg ⊕ Int :=
   if i = 0 then .inl 14 else if heap ∧ i = 1 then .inl 15
-  else if k ≤ 8 + (if heap then 2 else 1) then .inl (argRegs.getD (i - (if heap then 2 else 1)) 0) else .inr (8 + 16 * (k - 1 - i : Nat))
+  else if k ≤ 8 + (if heap then 2 else 1) then .inl (argRegs.getD (i - (if heap then 2 else 1)) 0) else .inr (pad l + 16 * (k - 1 - i : Nat))
 
 /-- Where word i of the k words of the result is. -/
 def outPlace (heap : Bool) (k i : Nat) : Reg := if heap ∧ i + 1 = k then 15 else 0
@@ -523,8 +654,8 @@ def atomT (env : List Tm) : Atom → Option Tm
   | .lit w => some (.lit w)
   | .var i => env[i]?
 
-/-- At a trap: does it end the program? That is told in one of two ways: 231 in rcx and 3 in rax, or, in code written by hand, 231 in rax (60: for want of memory). -/
-def Sym.stops (σ : Sym) : Bool := (σ.reg 0 == some (.lit 3) && σ.reg 1 == some (.lit 231)) || σ.reg 0 == some (.lit 231) || σ.reg 0 == some (.lit 60)
+/-- At a trap: does it end the program? That is told in one of two ways: 231 in rcx and 3 in rax, or, in code written by hand, 231 in rax (60: for want of memory). On ARM: 94 in x8 (93: for want of memory). -/
+def Sym.stops (σ : Sym) : Bool := σ.reg 11 == some (.lit 94) || σ.reg 11 == some (.lit 93) || (σ.reg 0 == some (.lit 3) && σ.reg 1 == some (.lit 231)) || σ.reg 0 == some (.lit 231) || σ.reg 0 == some (.lit 60)
 
 /-- At a jump that goes over a trap: `ok` is a condition under which the jump is made. -/
 def guardAt (C : Ctx) (ok : Tm → Bool) (σ : Sym) : Option Sym :=
@@ -550,11 +681,20 @@ def guardDivs (C : Ctx) (t : IntTy) (a b : Tm) (σ : Sym) : Option Sym :=
 
 def fresh (ts : List IntTy) (n : Nat) : List Tm := ts.zipIdx.map fun (t, i) => .sym (n + i) t
 
-/-- The slots of the variables of a loop: the first after that of the one before that holds what the variable begins with and that the
-loop writes. -/
-def slotsOf (σ : Sym) (ws : List Int) : Int → List Tm → List (Option Int)
+/-- The registers from 16 to 21 that hold variables of a loop: the first after the one before that holds what the variable begins with and that the
+loop changes. -/
+def heldsOf (σ : Sym) (rs : List Nat) : Nat → List Tm → List (Option Nat)
   | _, [] => []
   | o, v :: vs =>
+    let c := [16, 17, 18, 19, 20, 21].find? fun i => o < i && rs.contains i && σ.regs[i]? == some (some v)
+    c :: heldsOf σ rs (c.getD o) vs
+
+/-- The slots of the variables of a loop: the first after that of the one before that holds what the variable begins with and that the
+loop writes. -/
+def slotsOf (σ : Sym) (ws : List Int) : Int → List (Tm × Option Nat) → List (Option Int)
+  | _, [] => []
+  | o, (_, some _) :: vs => none :: slotsOf σ ws o vs
+  | o, (v, none) :: vs =>
     let c := (σ.frame.filter fun (p, x) => decide (o < p) && x == v && ws.contains p).foldl (fun m (p, _) => match m with | none => some p | some q => some (min p q)) none
     c :: slotsOf σ ws (c.getD o) vs
 
@@ -567,9 +707,11 @@ def headOf (σ : Sym) (ws : List Int) (rs : List Nat) (slots : List (Option Int)
   { pc := σ.pc
     regs := σ.regs.zipIdx.map fun (v, i) =>
       if i = 4 ∨ i = 5 then v
+      else if 16 ≤ i ∧ i ≤ 21 then
+        if rs.contains i then ((heldsOf σ rs 15 inits).zip vs).findSome? fun (j, x) => if j = some i then some x else none else v
       else if i = 14 ∨ i = 15 then v.map fun v => (lastOf v vs inits).getD v
       else if rs.contains i then
-        let free := ((slots.zip (vs.zip inits)).filter fun (o, _, x) => o.isNone && σ.regs[14]? != some (some x) && σ.regs[15]? != some (some x)).map (·.2)
+        let free := (((slots.zip (heldsOf σ rs 15 inits)).zip (vs.zip inits)).filter fun ((o, j), _, x) => o.isNone && j.isNone && σ.regs[14]? != some (some x) && σ.regs[15]? != some (some x)).map (·.2)
         v.bind fun v => lastOf v (free.map (·.1)) (free.map (·.2))
       else v
     fl := none
@@ -591,7 +733,7 @@ def Loop.same (L : Loop) (vs : List Tm) (want : Tm) (have' : Option Tm) : Bool :
 /-- Does σ, with the values vs of the variables of the loop, hold what the head of the loop asks for? The names below L.n are the same. -/
 def Loop.suits (L : Loop) (σ : Sym) (vs : List Tm) : Bool :=
   σ.pc = L.σ.pc && L.σ.fl.isNone &&
-  (List.finRange 16).all (fun r => match L.σ.reg r with | none => true | some w => L.same vs w (σ.reg r)) &&
+  (List.finRange 33).all (fun r => match L.σ.reg r with | none => true | some w => L.same vs w (σ.reg r)) &&
   L.σ.frame.all (fun (o, w) => L.same vs w (σ.slot o))
 
 def canonAll (F : List Fact) (ts : List IntTy) (vs : List Tm) : Bool :=
@@ -601,13 +743,14 @@ def canonAll (F : List Fact) (ts : List IntTy) (vs : List Tm) : Bool :=
 def Sym.limit (σ : Sym) : Sym := { σ.set 13 (some (.sym σ.n tu64)) with n := σ.n + 1 }
 
 /-- After a call of the system: the answer has the name n. -/
-def Sym.asked (σ : Sym) (nx : Nat) : Sym :=
-  { ({ σ with pc := nx, byte := none }.set 1 none |>.set 11 none).set 0 (some (.sym σ.n tu64)) with n := σ.n + 1 }
+def Sym.asked (σ : Sym) (l : Bool) (nx : Nat) : Sym :=
+  let σ' : Sym := { σ with pc := nx, byte := none }
+  { (if l then σ' else (σ'.set 1 none).set 11 none).set 0 (some (.sym σ.n tu64)) with n := σ.n + 1 }
 
 /-- The machine asks whether the word e is 0: where it goes on if not, and if it is. -/
 def jumps (C : Ctx) (e : Tm) (σ : Sym) : Option (Sym × Sym) :=
   match runEv C.code far σ with
-  | some (.br c yes no) => if c = truthy σ.facts e then some (yes, no) else none
+  | some (.br c yes no) => if c = truthy σ.facts e then some (yes, no) else if c = falsy σ.facts e then some (no, yes) else none
   | _ => none
 
 /-- The error e, not 0, is on its way: from one place where the machine asks for it to the next. -/
@@ -620,11 +763,16 @@ inductive Hand where
   | fn (raises : Bool)
   | catch (l : Loop)
 
+/-- Does it know the place to return to? -/
+def Sym.home (σ : Sym) (l : Bool) : Bool := (if l then σ.reg 22 else σ.slot 0) == some (.sym 1 tu64)
+/-- The registers 16 to 21 are as they were at the entry. -/
+def Sym.kept (σ : Sym) : Bool := [(16 : Reg), 17, 18, 19, 20, 21].all fun r => σ.reg r == some (.sym (r.val - 12) tu64)
+
 /-- Does the machine take the error e there? The memory for values is free from a on. -/
 def leaves (C : Ctx) (H : Hand) (σ : Sym) (e a : Tm) : Bool :=
   match H with
   | .fn r => r && match runEv C.code far (onWay C e far σ) with
-    | some (.ret τ) => τ.reg 4 == some (.sym 0 tu64) && τ.reg 5 == some (.sym 2 tu64) && τ.slot 0 == some (.sym 1 tu64) && τ.reg 3 == some e && τ.reg 14 == some a
+    | some (.ret l τ) => l == C.link && τ.kept && τ.reg 4 == some (.sym 0 tu64) && τ.reg 5 == some (.sym 2 tu64) && τ.home l && τ.reg 3 == some e && τ.reg 14 == some a
     | _ => false
   | .catch l => match runTo C.code (· == l.σ.pc) far (onWay C e far σ) with
     | some τ => canonAll τ.facts l.ts [e, a] && l.suits τ [e, a]
@@ -633,19 +781,21 @@ def leaves (C : Ctx) (H : Hand) (σ : Sym) (e a : Tm) : Bool :=
 /-- After a call from σ, which goes on at nx: of the registers only these are known. σ1: with the place to return to in the stack. -/
 def Sym.back (σ1 σ : Sym) (o : Int) (bp : Tm) (nx : Nat) (names : List Tm) (r0 r3 r14 r15 : Option Tm) : Sym :=
   { pc := nx
-    regs := (List.replicate 16 none).set 0 r0 |>.set 3 r3 |>.set 4 (σ.reg 4) |>.set 5 (some bp) |>.set 14 r14 |>.set 15 r15
+    regs := (List.finRange 33).map fun (r : Reg) => if r = 15 then r15 else if r = 14 then r14 else if r = 5 then some bp else if r = 4 then σ.reg 4
+      else if r = 3 then r3 else if r = 0 then r0 else if 16 ≤ r.val ∧ r.val ≤ 21 then σ.reg r else none
     fl := none, frame := σ1.frame.filter fun (p, _) => decide (o ≤ p)
     low := σ1.low, n := σ.n + names.length, facts := σ.facts }
 
 /-- A call of a function of these types with the words vs, from σ. -/
-def called (C : Ctx) (H : Hand) (sg : Sig) (vs : List Tm) (nx : Nat) (σ : Sym) : Option (Option (List Tm × Sym)) :=
+def called (C : Ctx) (H : Hand) (sg : Sig) (vs : List Tm) (l : Bool) (nx : Nat) (σ : Sym) : Option (Option (List Tm × Sym)) :=
   match (σ.reg 4).bind Tm.off, σ.reg 5 with
   | some o, some bp =>
-    if nx < 2 ^ 64 && canonAll σ.facts sg.params vs && sg.outs.all IntTy.fine &&
-        vs.zipIdx.all (fun (v, i) => match argPlace sg.heap vs.length i with
+    if l == C.link && nx < 2 ^ 64 && canonAll σ.facts sg.params vs && sg.outs.all IntTy.fine &&
+        vs.zipIdx.all (fun (v, i) => match argPlace l sg.heap vs.length i with
           | .inl r => σ.reg r == some v
-          | .inr q => σ.slot (o - 8 + q) == some v) then
-      match σ.poke (o - 8) (some (.lit (BitVec.ofNat 64 nx))) with
+          | .inr q => σ.slot (o - pad l + q) == some v) then
+      match (if l then (if o ≤ -8 && σ.near (o - C.dip) && σ.reg 22 == some (.lit (BitVec.ofNat 64 nx)) then some (σ.touch o) else none)
+          else σ.poke (o - 8) (some (.lit (BitVec.ofNat 64 nx)))) with
       | none => none
       | some σ1 =>
         let outs := fresh sg.outs σ.n
@@ -752,7 +902,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
       if canonAll σ.facts ts vs then
         let ws := match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []
         let sp := ((σ.reg 4).bind Tm.off).getD 0
-        let slots := slotsOf σ ws (-1000000000) vs
+        let slots := slotsOf σ ws (-1000000000) (vs.zip (heldsOf σ (C.changes σ.pc) 15 vs))
         let names := fresh ts σ.n
         let h := { headOf σ ws (C.changes σ.pc) slots names vs with frame := (headOf σ ws (C.changes σ.pc) slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
         -- the first round begins as every other
@@ -775,14 +925,15 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | _, _ => none
   | .sys nr a b c d, env, σ =>
     match atomT env a, atomT env b, atomT env c, atomT env d, runEv C.code far σ with
-    | some a, some b, some c, some d, some (.sys nx σ) =>
+    | some a, some b, some c, some d, some (.sys l nx υ) =>
+      let σ := υ.view l
       if σ.reg 0 == some (.lit (asked nr)) && σ.reg 7 == some a && (nr = 3 || nr = 231 || (nr = 0 || nr = 1 || nr = 217) && σ.reg 6 == some b && σ.reg 2 == some c ||
           (nr = 257 || nr = 263) && σ.reg 6 == some b && σ.reg 2 == some c && (nr = 263 || σ.reg 10 == some d) ||
           nr = 9 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4032) && σ.reg 8 == some (.lit (-1)) && σ.reg 9 == some (.lit 0) ||
           nr = 25 && σ.reg 6 == some b && σ.reg 2 == some b && σ.reg 10 == some (.lit 3) && σ.reg 8 == some d ||
           nr = 5 && σ.reg 6 == some b ||
           nr = 521 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x12) && σ.reg 8 == some c && σ.reg 9 == some d) then
-        some (some ([.sym σ.n tu64], σ.asked nx))
+        some (some ([.sym υ.n tu64], υ.asked l nx))
       else none
     | _, _, _, _, _ => none
   | .move d s n, env, σ =>
@@ -797,7 +948,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     match runEv C.code far { σ.limit with byte := none } with
     | some (.br _ yes no) =>
       match runEv C.code far no with
-      | some (.trap τ) => if τ.reg 1 == some (.lit 60) then some (some ([], yes)) else none
+      | some (.trap τ) => if τ.reg 1 == some (.lit 60) || τ.reg 11 == some (.lit 93) then some (some ([], yes)) else none
       | _ => none
     | _ => none
   | .heapEnd, _, σ =>
@@ -805,23 +956,28 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | some (.fsload d o nx σ) =>
       if o = 8 then some (some ([.sym σ.n tu64], { ({ σ with pc := nx, byte := none } : Sym).set d (some (.sym σ.n tu64)) with n := σ.n + 1 })) else none
     | _ => none
+  | .args, _, σ =>
+    match runEv C.code far σ with
+    | some (.args d nx σ) => some (some ([.sym σ.n tu64], { ({ σ with pc := nx, byte := none } : Sym).set d (some (.sym σ.n tu64)) with n := σ.n + 1 }))
+    | _ => none
   | .put a, env, σ =>
     match atomT env a, runOn C.code 9 σ with
-    | some a, some (.sys nx σ) =>
+    | some a, some (.sys l nx υ) =>
+      let σ := υ.view l
       match (σ.reg 6).bind Tm.off with
       | some o =>
         match σ.slot o with
-        | some v => if σ.reg 0 == some (.lit 1) && σ.reg 7 == some (.lit 2) && σ.reg 2 == some (.lit 1) && mkExt σ.facts tu8 v = mkExt σ.facts tu8 a then some (some ([], σ.asked nx)) else none
+        | some v => if σ.reg 0 == some (.lit 1) && σ.reg 7 == some (.lit 2) && σ.reg 2 == some (.lit 1) && mkExt σ.facts tu8 v = mkExt σ.facts tu8 a then some (some ([], υ.asked l nx)) else none
         | none => none
       | none => none
     | _, _ => none
   | .call f args, env, σ =>
     match args.mapM (atomT env), runOn C.code 9 σ, C.prog[f]? with
-    | some vs, some (.call t nx σ), some d => if t = C.entry f then called C H d.toSig vs nx σ else none
+    | some vs, some (.call l t nx σ), some d => if t = C.entry f then called C H d.toSig vs l nx σ else none
     | _, _, _ => none
   | .callv sg a args, env, σ =>
     match atomT env a, args.mapM (atomT env), runOn C.code 9 σ with
-    | some a, some vs, some (.callr x nx σ) => if x = a then called C H sg vs nx σ else none
+    | some a, some vs, some (.callr l x nx σ) => if x = a then called C H sg vs l nx σ else none
     | _, _, _ => none
   | .never, _, _ => some none
   | .raise e a, env, σ =>
@@ -839,7 +995,9 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
         let sp := ((σ.reg 4).bind Tm.off).getD 0
         let ns := fresh [tu64, tu64] σ.n
         let l : Loop := {
-          σ := { pc := q, regs := (List.replicate 16 none).set 3 ns[0]? |>.set 5 (σ.reg 5) |>.set 14 ns[1]?, fl := none
+          σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]?
+                     else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else none
+                 fl := none
                  frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !ws.contains o
                  low := σ.low, n := σ.n + 2, facts := σ.facts }
           n := σ.n, ts := [tu64, tu64] }
@@ -849,27 +1007,37 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
         | some (some (va, a)), some (some (vb, b)) => (meet C.code a b va vb).map some
         | _, _ => none
 
-/-- The state at the entry of a function: 0 the stack pointer, 1 the place to return to, 2 rbp, 3 r15, then from 4 on the parameters. -/
-def entrySym (pc : Nat) (heap : Bool) (ts : List IntTy) : Sym :=
-  let ps := fresh ts 4
+/-- The state at the entry of a function: 0 the stack pointer, 1 the place to return to, 2 rbp, 3 r15, 4 to 9 the registers 16 to 21, then from 10 on
+the parameters. -/
+def entrySym (pc : Nat) (l heap : Bool) (ts : List IntTy) : Sym :=
+  let ps := fresh ts 10
   { pc
-    regs := (List.finRange 16).map fun r => if r = 4 then some (.sym 0 tu64) else if r = 5 then some (.sym 2 tu64)
+    regs := (List.finRange 33).map fun (r : Reg) => if 16 ≤ r.val ∧ r.val ≤ 21 then some (.sym (r.val - 12) tu64) else if r = 4 then some (.sym 0 tu64) else if r = 5 then some (.sym 2 tu64)
       else if r = 15 ∧ heap = false then some (.sym 3 tu64)
-      else (ps.zipIdx.find? fun (_, i) => argPlace heap ps.length i == .inl r).map (·.1)
+      else if r = 22 then (if l then some (.sym 1 tu64) else none)
+      else (ps.zipIdx.find? fun (_, i) => argPlace l heap ps.length i == .inl r).map (·.1)
     fl := none
-    frame := (0, .sym 1 tu64) :: ps.zipIdx.filterMap fun (p, i) => match argPlace heap ps.length i with | .inr o => some (o, p) | .inl _ => none
-    low := 0, n := 4 + ps.length, facts := [] }
+    frame := (if l then [] else [(0, .sym 1 tu64)]) ++ ps.zipIdx.filterMap fun (p, i) => match argPlace l heap ps.length i with | .inr o => some (o, p) | .inl _ => none
+    low := 0, n := 10 + ps.length, facts := [] }
+
+/-- Where a call does not touch the stack: does a function do so at once, k bytes under where the stack pointer is? -/
+def touches (code : Nat → Option (Ins × Nat)) (k : Nat) (a : Nat) : Bool :=
+  8 ≤ k && k < 4096 && (
+  let at' (a : Nat) : Bool := match code a with
+    | some (.bini .sub 4 4 w, b) => w = BitVec.ofNat 64 k && match code b with | some (.store 8 { base := 4, index := none, disp := 0 } _, _) => true | _ => false
+    | _ => false
+  at' a || match code a with | some (.count, b) => at' b | _ => false)
 
 def checkFun (C : Ctx) (f : Nat) (d : Fun) : Bool :=
   d.at'.all (fun a => a == C.entry f || match C.code a with | some (.jmp t, _) => t == C.entry f | _ => false) &&
-  d.params.head? == some tu64 && d.params.all IntTy.fine && d.outs.all IntTy.fine &&
-  match walk C (.fn d.raises) none d.body (fresh d.params 4) (entrySym (C.entry f) d.heap d.params) with
+  (!C.link || touches C.code C.dip (C.entry f)) && d.params.head? == some tu64 && d.params.all IntTy.fine && d.outs.all IntTy.fine &&
+  match walk C (.fn d.raises) none d.body (fresh d.params 10) (entrySym (C.entry f) C.link d.heap d.params) with
   | none => false
   | some none => true
   | some (some (vs, σ)) =>
     match runEv C.code far σ with
-    | some (.ret σ) =>
-      σ.reg 4 == some (.sym 0 tu64) && σ.reg 5 == some (.sym 2 tu64) && σ.reg 14 == some (mkAdd (.sym 4 tu64) (.lit (BitVec.ofNat 64 d.grow))) && σ.slot 0 == some (.sym 1 tu64) &&
+    | some (.ret l σ) =>
+      l == C.link && σ.kept && σ.reg 4 == some (.sym 0 tu64) && σ.reg 5 == some (.sym 2 tu64) && σ.reg 14 == some (mkAdd (.sym 10 tu64) (.lit (BitVec.ofNat 64 d.grow))) && σ.home l &&
       canonAll σ.facts d.outs vs && (!d.raises || σ.reg 3 == some (.lit 0)) &&
       (d.heap || σ.reg 15 == some (.sym 3 tu64)) && vs.zipIdx.all (fun (v, i) => σ.reg (outPlace d.heap vs.length i) == some v)
     | _ => false

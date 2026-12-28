@@ -92,10 +92,11 @@ def EvOk (B : Base) (ρ : Names) (code : Nat → Option (Ins × Nat)) (s : State
   | .go σ => step code B.k s = .fault ∨ ∃ s', step code B.k s = .next s' ∧ Rep B ρ σ s' m
   | .br c y n => ∃ b s', Is ρ y.n c (bit b) ∧ step code B.k s = .next s' ∧ (if b then Rep B ρ y s' m else Rep B ρ n s' m)
   | .trap σ => step code B.k s = .trap ∧ Rep B ρ σ s m
-  | .ret σ => Rep B ρ σ s m ∧ ∃ nx, code s.pc = some (.ret, nx)
-  | .call t nx σ => Rep B ρ σ s m ∧ code s.pc = some (.call t, nx)
-  | .callr a nx σ => ∃ x, Rep B ρ σ s m ∧ Is ρ σ.n a (s.r x) ∧ code s.pc = some (.callr x, nx)
-  | .sys nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.sys, nx)
+  | .ret l σ => Rep B ρ σ s m ∧ ∃ nx, code s.pc = some (if l then .back else .ret, nx)
+  | .call l t nx σ => Rep B ρ σ s m ∧ code s.pc = some (if l then .go t else .call t, nx)
+  | .callr l a nx σ => ∃ x, Rep B ρ σ s m ∧ Is ρ σ.n a (s.r x) ∧ code s.pc = some (if l then .gor x else .callr x, nx)
+  | .sys l nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (if l then .svc else .sys, nx)
+  | .args d nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.args d, nx)
   | .movs nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.movs, nx)
   | .piece k nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.piece k, nx)
   | .fsload d o nx σ => Rep B ρ σ s m ∧ σ.byte = none ∧ code s.pc = some (.fsload d o, nx)
@@ -263,11 +264,16 @@ theorem mkWiden_is {F : List Fact} {n : Nat} (hF : FactsOk ρ n F) {w : Nat} {sx
       exact mkExt_is hF (good_of_width hw sx) hv
     · exact absurd e (by simp)
 
-theorem nzT_sound {F : List Fact} {n : Nat} (hF : FactsOk ρ n F) {a : Tm} {w : W} (ha : Is ρ n a w) (h : nzT F a = true) : w ≠ 0 := by
-  unfold nzT at h
-  split at h
-  · rw [← ha.2]; simpa [Tm.eval] using h
-  · rw [← ha.2]; exact (hF _ (List.contains_iff_mem.1 h)).2
+theorem mkWiden_val {F : List Fact} {n : Nat} (hF : FactsOk ρ n F) {w : Nat} {sx : Bool} {v t : Tm} (e : mkWiden F w sx v = some t) {a : W}
+    (hv : Is ρ n v a) : Is ρ n t (widen w sx a) := by
+  unfold mkWiden at e
+  split at e
+  · rename_i h; subst h; cases e; rw [widen8]; exact hv
+  · split at e
+    · rename_i _ hw; cases e
+      rw [widen_canon hw]
+      exact mkExt_is hF (good_of_width hw sx) hv
+    · exact absurd e (by simp)
 
 theorem two_is {f : Tm → Tm → Tm} {g : W → W → W} {n : Nat} {a b : Option Tm} {x y : W}
     (hf : ∀ {a b x y}, Is ρ n a x → Is ρ n b y → Is ρ n (f a b) (g x y)) (ha : ∀ t, a = some t → Is ρ n t x) (hb : ∀ t, b = some t → Is ρ n t y) :
@@ -603,6 +609,86 @@ theorem step_ok {code : Nat → Option (Ins × Nat)} (h : Rep B ρ σ s m) {ev :
     | fsload d o =>
       simp only [Option.some.injEq] at e; subst e
       exact ⟨{ h with byte := fun _ _ e => by simp at e }, rfl, hc'⟩
+    | args d =>
+      simp only [Option.some.injEq] at e; subst e
+      exact ⟨{ h with byte := fun _ _ e => by simp at e }, rfl, hc'⟩
+    | bin o d a b =>
+      simp only [Option.some.injEq] at e; subst e
+      exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (two_is (g := o.run) (fun x y => mkBin_is hF o x y) (hr a) (hr b))⟩
+    | bini o d a v =>
+      simp only [Option.some.injEq] at e; subst e
+      exact .inr ⟨_, by simp only [step, hc'] <;> rfl,
+        hp.set rfl d _ _ (two_is (g := o.run) (fun x y => mkBin_is hF o x y) (hr a) (fun t e => by cases e; exact Is.lit _))⟩
+    | flag k a b =>
+      simp only [Option.some.injEq] at e; subst e
+      refine .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.flags _ _ ?_⟩
+      intro k' x y e
+      split at e
+      · rename_i u v hu hv; cases e; exact ⟨_, _, hr a _ hu, hr b _ hv, rfl⟩
+      · exact absurd e (by simp)
+    | flagi k a v =>
+      simp only [Option.some.injEq] at e; subst e
+      refine .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.flags _ _ ?_⟩
+      intro k' x y e
+      split at e
+      · rename_i u hu; cases e; exact ⟨_, _, hr a _ hu, Is.lit v, rfl⟩
+      · exact absurd e (by simp)
+    | ext n sx d a =>
+      simp only at e
+      split at e
+      · simp only [Option.some.injEq] at e; subst e
+        exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (fun t e => by cases e)⟩
+      · rename_i x hx
+        rw [Option.map_eq_some_iff] at e
+        obtain ⟨t, ht, e⟩ := e; subst e
+        exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (fun u e => by cases e; exact mkWiden_val hF ht (hr a x hx))⟩
+    | cset c d =>
+      simp only at e
+      split at e
+      · exact absurd e (by simp)
+      · rename_i k x y hfl
+        rw [Option.map_eq_some_iff] at e
+        obtain ⟨t, ht, e⟩ := e; subst e
+        have ⟨a, b, ha, hb, hf⟩ := h.fl _ _ _ hfl
+        obtain ⟨pc, r, fl, mem⟩ := s
+        simp only at hf; subst hf
+        exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (fun u e => by cases e; exact mkCa_is ht ha hb)⟩
+    | jca c t =>
+      simp only at e
+      split at e
+      · exact absurd e (by simp)
+      · rename_i k x y hfl
+        rw [Option.map_eq_some_iff] at e
+        obtain ⟨u, hu, e⟩ := e; subst e
+        have ⟨a, b, ha, hb, hf⟩ := h.fl _ _ _ hfl
+        obtain ⟨pc, r, fl, mem⟩ := s
+        simp only at hf; subst hf
+        refine ⟨c.holds (k.flags a b), _, mkCa_is hu ha hb, by simp only [step, hc'] <;> rfl, ?_⟩
+        cases c.holds (k.flags a b)
+        · simp only [Bool.false_eq_true, ite_false]; exact hp
+        · simp only [ite_true]; exact h.pcs t
+    | jz z a t =>
+      rw [Option.map_eq_some_iff] at e
+      obtain ⟨x, hx, e⟩ := e; subst e
+      have q : (Cc.holds (Fk.flags .logic (s.r a) 0) (if z then .e else .ne)) = ((s.r a == 0) == z) := by
+        cases z <;> simp [Cc.holds, Fk.flags, Flags.logic]
+      refine ⟨(s.r a == 0) == z, _, by rw [← q]; exact mkCc_is _ .logic (hr a x hx) (Is.lit 0), by simp only [step, hc'] <;> rfl, ?_⟩
+      cases (s.r a == 0) == z
+      · simp only [Bool.false_eq_true, ite_false]; exact hp
+      · simp only [ite_true]; exact h.pcs t
+    | go t =>
+      simp only [Option.some.injEq] at e; subst e
+      exact ⟨{ h with byte := fun _ _ e => by simp at e }, hc'⟩
+    | gor x =>
+      rw [Option.map_eq_some_iff] at e; obtain ⟨a, h1, h2⟩ := e; subst h2
+      exact ⟨x, { h with byte := fun _ _ e => by simp at e }, hr x a h1, hc'⟩
+    | back =>
+      simp only [Option.some.injEq] at e; subst e
+      exact ⟨{ h with byte := fun _ _ e => by simp at e }, _, hc'⟩
+    | svc =>
+      simp only [Option.some.injEq] at e; subst e
+      exact ⟨{ h with byte := fun _ _ e => by simp at e }, rfl, hc'⟩
+    | brk => simp only [Option.some.injEq] at e; subst e; exact ⟨by simp only [step, hc'], { h with byte := fun _ _ e => by simp at e }⟩
     | trap => simp only [Option.some.injEq] at e; subst e; exact ⟨by simp only [step, hc'], { h with byte := fun _ _ e => by simp at e }⟩
 
 end Ki.Code

@@ -15,10 +15,11 @@ theorem Go.trans {code : Nat → Option (Ins × Nat)} {k : Stack} {s t u : State
 
 theorem Go.one {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} (h : Code.step code k s = .next t) : Go code k s t := .step h (.refl _)
 
-/-- The stack is used up, or the memory for values of structs and enums (a trap with 60 in rcx). -/
-def Faults (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ (step code k t = .fault ∨ step code k t = .trap ∧ t.r 1 = 60)
-/-- The program ends, with the exit code 3 (in rax), and says so: a trap with 231 in rcx. -/
-def Traps (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ step code k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60)
+/-- The stack is used up, or the memory for values of structs and enums (a trap with 60 in rcx; on AArch64 with 93 in x8). -/
+def Faults (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop := ∃ t, Go code k s t ∧ (step code k t = .fault ∨ step code k t = .trap ∧ (t.r 1 = 60 ∨ t.r 11 = 93))
+/-- The program ends, with the exit code 3 (in rax), and says so: a trap with 231 in rcx; on AArch64 with 94 in x8 (93 for want of memory). -/
+def Traps (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Prop :=
+  ∃ t, Go code k s t ∧ step code k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60 ∨ t.r 11 = 94 ∨ t.r 11 = 93)
 
 variable {code : Nat → Option (Ins × Nat)} {k : Stack} {B : Base} {ρ : Names} {σ : Sym} {s : State} {m : Mem}
 
@@ -102,7 +103,7 @@ theorem trace_ok : ∀ (f : Nat) {σ τ : Sym} {s : State}, Rep B ρ σ s m → 
 
 /-- All the states of the event have N free names on. -/
 def Ev.names (N : Nat) : Ev → Prop
-  | .go τ | .ret τ | .call _ _ τ | .callr _ _ τ | .sys _ τ | .movs _ τ | .fsload _ _ _ τ | .piece _ _ τ | .load _ _ _ _ τ | .store _ _ _ τ => τ.n = N
+  | .go τ | .ret _ τ | .call _ _ _ τ | .callr _ _ _ τ | .sys _ _ τ | .args _ _ τ | .movs _ τ | .fsload _ _ _ τ | .piece _ _ τ | .load _ _ _ _ τ | .store _ _ _ τ => τ.n = N
   | .br _ y n => y.n = N ∧ n.n = N
   | .trap τ => τ.n = N
 
@@ -127,6 +128,20 @@ theorem step_names {ev : Ev} (h : σ.step code = some ev) : ev.names σ.n := by
       all_goals first | (cases h; done) | (simp only [Option.some.injEq] at h; subst h; rfl) | skip
       rw [Option.map_eq_some_iff] at h; obtain ⟨a, h1, h2⟩ := h; subst h2; have := poke_n h1; exact this
     case callr => rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; rfl
+    case gor => rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; rfl
+    case jz => rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; exact ⟨rfl, rfl⟩
+    case ext =>
+      split at h
+      · simp only [Option.some.injEq] at h; subst h; rfl
+      · rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; rfl
+    case cset =>
+      split at h
+      · exact absurd h (by simp)
+      · rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; rfl
+    case jca =>
+      split at h
+      · exact absurd h (by simp)
+      · rw [Option.map_eq_some_iff] at h; obtain ⟨a, _, h2⟩ := h; subst h2; exact ⟨rfl, rfl⟩
     case push =>
       split at h
       · rw [Option.map_eq_some_iff] at h; obtain ⟨a, h1, h2⟩ := h; subst h2; have := poke_n h1; exact this
@@ -217,13 +232,15 @@ theorem ite_some {α : Type} {c : Prop} [Decidable c] {a : Option α} {r : α} (
   · rename_i hc; exact ⟨hc, h⟩
   · exact absurd h (by simp)
 
-theorem stops_ok {τ : Sym} {t : State} (e : τ.stops = true) (h : step code B.k t = .trap ∧ Rep B ρ τ t m) : step code B.k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60) := by
+theorem stops_ok {τ : Sym} {t : State} (e : τ.stops = true) (h : step code B.k t = .trap ∧ Rep B ρ τ t m) : step code B.k t = .trap ∧ (t.r 1 = 231 ∧ t.r 0 = 3 ∨ t.r 0 = 231 ∨ t.r 0 = 60 ∨ t.r 11 = 94 ∨ t.r 11 = 93) := by
   simp only [Sym.stops, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at e
   refine ⟨h.1, ?_⟩
-  rcases e with (e | e) | e
+  rcases e with (((e | e) | e) | e) | e
+  · exact .inr (.inr (.inr (.inl (h.2.regs 11 _ e).2.symm)))
+  · exact .inr (.inr (.inr (.inr (h.2.regs 11 _ e).2.symm)))
   · exact .inl ⟨(h.2.regs 1 _ e.2).2.symm, (h.2.regs 0 _ e.1).2.symm⟩
   · exact .inr (.inl (h.2.regs 0 _ e).2.symm)
-  · exact .inr (.inr (h.2.regs 0 _ e).2.symm)
+  · exact .inr (.inr (.inl (h.2.regs 0 _ e).2.symm))
 
 /-- After `guardAt`: the condition that was taken for `ok`, and where the machine is, if it holds; if it does not, it stops. -/
 theorem guardAt_ok {C : Ctx} {ok : Tm → Bool} {τ : Sym} (h : Rep B ρ σ s m) (e : guardAt C ok σ = some τ) :

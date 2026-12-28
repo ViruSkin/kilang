@@ -245,6 +245,8 @@ theorem swap_is {o : Bin} (hc : ∀ x y : W, o.run x y = o.run y x) {a b : Tm} {
   · rw [hc]; exact hb.bin o ha
   · exact ha.bin o hb
 
+theorem sumT_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (sumT a b) (x + y) := swap_is (o := .add) BitVec.add_comm ha hb
+
 theorem mkAdd_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkAdd a b) (x + y) := by
   unfold mkAdd
   split
@@ -280,7 +282,78 @@ theorem mkAdd_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is
     split
     · rename_i h; subst h; simpa using hb
     · exact hb.bin .add ha
-  · exact swap_is (o := .add) BitVec.add_comm ha hb
+  · rename_i u c v d
+    have ⟨hu, _, e⟩ := ha.parts
+    have ⟨hv, _, e'⟩ := hb.parts
+    subst e e'
+    show Is ρ n _ (u.eval ρ + c + (v.eval ρ + d))
+    have r : u.eval ρ + c + (v.eval ρ + d) = (u.eval ρ + v.eval ρ) + (c + d) := by ac_rfl
+    rw [r]
+    split
+    · rename_i h; rw [h]; simpa using sumT_is hu hv
+    · exact (sumT_is hu hv).bin .add (.lit _)
+  · rename_i u c _ _
+    have ⟨hu, _, e⟩ := ha.parts
+    subst e
+    show Is ρ n _ (u.eval ρ + c + y)
+    rw [show u.eval ρ + c + y = (u.eval ρ + y) + c by ac_rfl]
+    exact (sumT_is hu hb).bin .add (.lit _)
+  · rename_i v d _ _
+    have ⟨hv, _, e⟩ := hb.parts
+    subst e
+    show Is ρ n _ (x + (v.eval ρ + d))
+    rw [← BitVec.add_assoc]
+    exact (sumT_is ha hv).bin .add (.lit _)
+  · exact sumT_is ha hb
+
+theorem shl_canon {t : IntTy} (ht : t.good) (w : W) (k : Nat) (h : 64 ≤ k + t.bits) : (t.canon w) <<< k = w <<< k := by
+  apply BitVec.eq_of_toNat_eq
+  have hb : t.bits ≤ 64 := by have := good_top ht; simp [IntTy.bits]; omega
+  rw [BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
+  have e : (t.canon w).toNat % 2 ^ t.bits = w.toNat % 2 ^ t.bits := by
+    have h1 := wrap_mod t w.toNat
+    have h2 : ((t.canon w).toNat : Int) = t.val w % 2 ^ 64 := by
+      show ((BitVec.ofInt 64 (t.val w)).toNat : Int) = _
+      rw [BitVec.toNat_ofInt, Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]; rfl
+    have h3 : ((t.canon w).toNat : Int) % 2 ^ t.bits = (w.toNat : Int) % 2 ^ t.bits := by
+      rw [h2, Int.emod_emod_of_dvd _ (pow_dvd (good_top ht))]; exact h1
+    exact_mod_cast h3
+  have d : (2 : Nat) ^ 64 ∣ 2 ^ t.bits * 2 ^ k := by rw [← Nat.pow_add]; exact Nat.pow_dvd_pow 2 (by omega)
+  have g : ∀ a b : Nat, a % 2 ^ t.bits = b % 2 ^ t.bits → a * 2 ^ k % 2 ^ 64 = b * 2 ^ k % 2 ^ 64 := by
+    intro a b hab
+    have : a * 2 ^ k % (2 ^ t.bits * 2 ^ k) = b * 2 ^ k % (2 ^ t.bits * 2 ^ k) := by rw [Nat.mul_mod_mul_right, Nat.mul_mod_mul_right, hab]
+    rw [← Nat.mod_mod_of_dvd (a * 2 ^ k) d, this, Nat.mod_mod_of_dvd _ d]
+  exact g _ _ e
+
+theorem mkShl_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkShl a b) (Bin.run .shl x y) := by
+  unfold mkShl
+  split
+  · exact ⟨trivial, by rw [← ha.2, ← hb.2]; rfl⟩
+  · rename_i t z c
+    split
+    · rename_i h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      have hz : Is ρ n z (z.eval ρ) := ⟨ha.1.2, rfl⟩
+      refine (hz.bin .shl (.lit c)).to ?_
+      rw [← ha.2, ← hb.2]
+      simp only [Bin.run, Sh.run, Tm.eval, Nat.mod_eq_of_lt h.2]
+      exact (shl_canon ha.1.1 _ _ h.1).symm
+    · exact ha.bin .shl hb
+  · exact ha.bin .shl hb
+
+theorem mkTimes_is {a : Tm} {x d : W} (ha : Is ρ n a x) : Is ρ n (mkTimes a d) (x * d) := by
+  unfold mkTimes
+  split
+  · rename_i h; subst h; simpa using ha
+  split
+  · rename_i h
+    obtain ⟨h1, h2⟩ := h
+    refine (mkShl_is ha (Is.lit _)).to ?_
+    generalize d.toNat.log2 = k at h1 h2
+    subst h1
+    simp only [Bin.run, Sh.run, BitVec.toNat_ofNat]
+    rw [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mod_eq_of_lt h2, BitVec.shiftLeft_eq_mul_twoPow, BitVec.twoPow]
+  · exact ha.bin .mul (.lit _)
 
 theorem mkMul_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkMul a b) (x * y) := by
   unfold mkMul
@@ -289,16 +362,12 @@ theorem mkMul_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is
   · rename_i d _
     have hd : y = d := hb.2.symm
     subst hd
-    split
-    · rename_i h; subst h; simpa using ha
-    · exact ha.bin .mul hb
+    exact mkTimes_is ha
   · rename_i d _
     have hd : x = d := ha.2.symm
     subst hd
     rw [BitVec.mul_comm]
-    split
-    · rename_i h; subst h; simpa using hb
-    · exact hb.bin .mul ha
+    exact mkTimes_is hb
   · exact swap_is (o := .mul) BitVec.mul_comm ha hb
 
 theorem mask_is (hF : FactsOk ρ n F) {a : Tm} {x : W} (ha : Is ρ n a x) (d : W) (o : Tm) (ho : Is ρ n o (x &&& d)) :
@@ -351,11 +420,29 @@ theorem shl_shr (x : W) (k : Nat) (hk : k ≤ 63) : (x <<< k) >>> k = x &&& BitV
   have e : (2 : Nat) ^ 64 = 2 ^ (64 - k) * 2 ^ k := by rw [← Nat.pow_add]; congr 1; omega
   rw [e, Nat.mul_mod_mul_right, Nat.mul_div_cancel _ (Nat.two_pow_pos k)]
 
+theorem shr_shl_shr (x : W) (k : Nat) (hk : k ≤ 63) : ((x >>> k) <<< k) >>> k = x >>> k := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 := Nat.div_mul_le_self x.toNat (2 ^ k)
+  have hx := x.isLt
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (Nat.two_pow_pos k)]
+
 theorem mkShr_is (hF : FactsOk ρ n F) {o : Bin} {s : Bool} (ho : (o = .shr ∧ s = false) ∨ (o = .sar ∧ s = true)) {a b : Tm} {x y : W}
     (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkShr F o s a b) (o.run x y) := by
   unfold mkShr
   split
-  · rename_i z c d
+  · rename_i z e c d
+    split
+    · rename_i h
+      obtain ⟨h1, h2, h3⟩ := h
+      subst h1 h2 h3
+      have hz : Is ρ n z (z.eval ρ) := ⟨ha.1.1.1, rfl⟩
+      refine (hz.bin .shr (.lit e)).to ?_
+      rw [← ha.2, ← hb.2]
+      simp only [Bin.run, Sh.run, Tm.eval]
+      exact (shr_shl_shr _ _ (by omega)).symm
+    · exact ha.bin o hb
+  · rename_i z c d _
     split
     · rename_i hcd; subst hcd
       split
@@ -378,64 +465,8 @@ theorem mkShr_is (hF : FactsOk ρ n F) {o : Bin} {s : Bool} (ho : (o = .shr ∧ 
   · exact ⟨trivial, by rw [← ha.2, ← hb.2]; rfl⟩
   · exact ha.bin o hb
 
-theorem shl_canon {t : IntTy} (ht : t.good) (w : W) (k : Nat) (h : 64 ≤ k + t.bits) : (t.canon w) <<< k = w <<< k := by
-  apply BitVec.eq_of_toNat_eq
-  have hb : t.bits ≤ 64 := by have := good_top ht; simp [IntTy.bits]; omega
-  rw [BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq]
-  have e : (t.canon w).toNat % 2 ^ t.bits = w.toNat % 2 ^ t.bits := by
-    have h1 := wrap_mod t w.toNat
-    have h2 : ((t.canon w).toNat : Int) = t.val w % 2 ^ 64 := by
-      show ((BitVec.ofInt 64 (t.val w)).toNat : Int) = _
-      rw [BitVec.toNat_ofInt, Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide))]; rfl
-    have h3 : ((t.canon w).toNat : Int) % 2 ^ t.bits = (w.toNat : Int) % 2 ^ t.bits := by
-      rw [h2, Int.emod_emod_of_dvd _ (pow_dvd (good_top ht))]; exact h1
-    exact_mod_cast h3
-  have d : (2 : Nat) ^ 64 ∣ 2 ^ t.bits * 2 ^ k := by rw [← Nat.pow_add]; exact Nat.pow_dvd_pow 2 (by omega)
-  have g : ∀ a b : Nat, a % 2 ^ t.bits = b % 2 ^ t.bits → a * 2 ^ k % 2 ^ 64 = b * 2 ^ k % 2 ^ 64 := by
-    intro a b hab
-    have : a * 2 ^ k % (2 ^ t.bits * 2 ^ k) = b * 2 ^ k % (2 ^ t.bits * 2 ^ k) := by rw [Nat.mul_mod_mul_right, Nat.mul_mod_mul_right, hab]
-    rw [← Nat.mod_mod_of_dvd (a * 2 ^ k) d, this, Nat.mod_mod_of_dvd _ d]
-  exact g _ _ e
-
-theorem mkShl_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkShl a b) (Bin.run .shl x y) := by
-  unfold mkShl
-  split
-  · exact ⟨trivial, by rw [← ha.2, ← hb.2]; rfl⟩
-  · rename_i t z c
-    split
-    · rename_i h
-      simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have hz : Is ρ n z (z.eval ρ) := ⟨ha.1.2, rfl⟩
-      refine (hz.bin .shl (.lit c)).to ?_
-      rw [← ha.2, ← hb.2]
-      simp only [Bin.run, Sh.run, Tm.eval, Nat.mod_eq_of_lt h.2]
-      exact (shl_canon ha.1.1 _ _ h.1).symm
-    · exact ha.bin .shl hb
-  · exact ha.bin .shl hb
-
 theorem mulhu_comm (x y : W) : Code.mulhu x y = Code.mulhu y x := by simp [Code.mulhu, Nat.mul_comm]
 theorem mulhs_comm (x y : W) : Code.mulhs x y = Code.mulhs y x := by simp [Code.mulhs, Int.mul_comm]
-
-theorem mkBin_is (hF : FactsOk ρ n F) (o : Bin) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkBin F o a b) (o.run x y) := by
-  unfold mkBin
-  split
-  · exact mkAdd_is ha hb
-  · split
-    · rename_i d
-      have hd : y = d := hb.2.symm
-      subst hd
-      exact (mkAdd_is ha (.lit _)).to (by simp [Bin.run, BitVec.sub_eq_add_neg])
-    · exact ha.bin .sub hb
-  · exact mkMul_is ha hb
-  · exact mkAnd_is hF ha hb
-  · exact mkShl_is ha hb
-  · exact mkShr_is hF (.inl ⟨rfl, rfl⟩) ha hb
-  · exact mkShr_is hF (.inr ⟨rfl, rfl⟩) ha hb
-  · exact swap_is (o := .or) BitVec.or_comm ha hb
-  · exact swap_is (o := .xor) BitVec.xor_comm ha hb
-  · exact swap_is (o := .mulhu) mulhu_comm ha hb
-  · exact swap_is (o := .mulhs) mulhs_comm ha hb
-  · exact ha.bin _ hb
 
 theorem Cc.neg_holds (c : Cc) (f : Flags) : c.neg.holds f = !c.holds f := by cases c <;> simp [Cc.neg, Cc.holds] <;> cases f.sf <;> cases f.of <;> simp
 
@@ -444,33 +475,446 @@ def bit (b : Bool) : W := if b then 1 else 0
 theorem bit_ne (b : Bool) : (bit b != 0) = b := by cases b <;> rfl
 theorem bit_eq (b : Bool) : (bit b == 0) = !b := by cases b <;> rfl
 
-theorem add_flags_comm (x y : W) : Flags.add x y = Flags.add y x := by
-  simp [Flags.add, BitVec.add_comm, Nat.add_comm, Int.add_comm]
+theorem nzT_sound {F : List Fact} {n : Nat} (hF : FactsOk ρ n F) {a : Tm} {w : W} (ha : Is ρ n a w) (h : nzT F a = true) : w ≠ 0 := by
+  unfold nzT at h
+  split at h
+  · rw [← ha.2]; simpa [Tm.eval] using h
+  · rw [← ha.2]
+    obtain ⟨f, hf, e⟩ := List.any_eq_true.1 h
+    rw [Bool.or_eq_true, beq_iff_eq] at e
+    rcases e with e | e
+    · subst e; exact (hF _ hf).2
+    · split at e
+      · rw [beq_iff_eq] at e; subst e; exact (hF _ hf).2.2.1
+      · exact absurd e (by simp)
 
-theorem mkCc_is (c : Cc) (k : Fk) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkCc F c k a b) (bit (c.holds (k.flags x y))) := by
-  have cc : ∀ (c : Cc) (k : Fk) {a b : Tm} {x y : W}, Is ρ n a x → Is ρ n b y → Is ρ n (.cc c k a b) (bit (c.holds (k.flags x y))) :=
-    fun c k _ _ _ _ ha hb => ⟨⟨ha.1, hb.1⟩, by simp [Tm.eval, ha.2, hb.2, bit]⟩
-  unfold mkCc
+theorem mkMinus_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkMinus a b) (x - y) := by
+  unfold mkMinus
   split
-  · split
-    · rename_i c' k' u v
-      refine ⟨ha.1, ?_⟩
-      have := ha.2
-      simp only [Tm.eval] at this ⊢
-      rw [this, ← this]
-      show bit _ = bit (!((bit _) == 0))
-      rw [bit_eq]; simp
-    · rename_i c' k' u v
+  · rename_i d
+    have hd : y = d := hb.2.symm
+    subst hd
+    exact (mkAdd_is ha (.lit _)).to (by simp [BitVec.sub_eq_add_neg])
+  · exact ha.bin .sub hb
+
+theorem mkXor_is {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkXor a b) (x ^^^ y) := by
+  unfold mkXor
+  split
+  · rename_i c k u v w
+    split
+    · rename_i hw
+      subst hw
+      have e : y = 1 := hb.2.symm
+      subst e
       refine ⟨ha.1, ?_⟩
       have := ha.2
       simp only [Tm.eval] at this ⊢
       rw [← this, Cc.neg_holds]
-      show bit _ = bit ((bit _) == 0)
-      rw [bit_eq]
-    · exact cc c .logic (y := 0) ha (Is.lit 0)
+      cases c.holds (k.flags (u.eval ρ) (v.eval ρ)) <;> rfl
+    · exact ha.bin .xor hb
+  · exact swap_is (o := .xor) BitVec.xor_comm ha hb
+
+theorem mkBin_is (hF : FactsOk ρ n F) (o : Bin) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkBin F o a b) (o.run x y) := by
+  unfold mkBin
+  split
+  · exact mkAdd_is ha hb
+  · exact mkMinus_is ha hb
+  · exact mkMul_is ha hb
+  · exact mkAnd_is hF ha hb
+  · exact mkShl_is ha hb
+  · exact mkShr_is hF (.inl ⟨rfl, rfl⟩) ha hb
+  · exact mkShr_is hF (.inr ⟨rfl, rfl⟩) ha hb
+  · exact swap_is (o := .or) BitVec.or_comm ha hb
+  · exact mkXor_is ha hb
   · split
-    · rw [show Fk.flags .add x y = Fk.flags .add y x from add_flags_comm x y]; exact cc _ _ hb ha
-    · exact cc _ _ ha hb
-  · exact cc _ _ ha hb
+    · rename_i h
+      have h := nzT_sound hF hb h
+      exact (ha.bin .udiv hb).to (by simp only [Bin.run, h, ite_false])
+    · exact ha.bin _ hb
+  · split
+    · rename_i h
+      have h := nzT_sound hF hb h
+      exact (ha.bin .sdiv hb).to (by simp only [Bin.run, h, ite_false])
+    · exact ha.bin _ hb
+  · exact swap_is (o := .mulhu) mulhu_comm ha hb
+  · exact swap_is (o := .mulhs) mulhs_comm ha hb
+  · exact ha.bin _ hb
+
+theorem add_flags_comm (x y : W) : Flags.add x y = Flags.add y x := by
+  simp [Flags.add, BitVec.add_comm, Nat.add_comm, Int.add_comm]
+
+theorem mkLogic_is (c : Cc) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (mkLogic c a) (bit (c.holds (.logic x))) := by
+  unfold mkLogic
+  split
+  · rename_i c' k' u v
+    refine ⟨ha.1, ?_⟩
+    have := ha.2
+    simp only [Tm.eval] at this ⊢
+    rw [this, ← this]
+    show bit _ = bit (!((bit _) == 0))
+    rw [bit_eq]; simp
+  · rename_i c' k' u v
+    refine ⟨ha.1, ?_⟩
+    have := ha.2
+    simp only [Tm.eval] at this ⊢
+    rw [← this, Cc.neg_holds]
+    show bit _ = bit ((bit _) == 0)
+    rw [bit_eq]
+  · rename_i u v
+    refine ⟨ha.1, ?_⟩
+    rw [← ha.2]; rfl
+  · rename_i u v
+    refine ⟨ha.1, ?_⟩
+    rw [← ha.2]; rfl
+  · rename_i u d
+    refine ⟨⟨ha.1.1, trivial⟩, ?_⟩
+    have := ha.2
+    simp only [Tm.eval, Bin.run] at this ⊢
+    rw [← this]
+    simp [Cc.holds, Fk.flags, Flags.sub, Flags.logic, bit, BitVec.sub_eq_add_neg]
+  · rename_i u d
+    refine ⟨⟨ha.1.1, trivial⟩, ?_⟩
+    have := ha.2
+    simp only [Tm.eval, Bin.run] at this ⊢
+    rw [← this]
+    simp [Cc.holds, Fk.flags, Flags.sub, Flags.logic, bit, BitVec.sub_eq_add_neg]
+  · exact ⟨⟨ha.1, trivial⟩, by simp [Tm.eval, ha.2, bit, Fk.flags]⟩
+
+theorem sub_zero_holds (c : Cc) (x : W) : (match c with | .be => Cc.e | .a => .ne | c => c).holds (.logic x) = c.holds (.sub x 0) := by
+  cases c <;> simp [Cc.holds, Flags.logic, Flags.sub]
+
+theorem cc_is (c : Cc) (k : Fk) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (.cc c k a b) (bit (c.holds (k.flags x y))) :=
+  ⟨⟨ha.1, hb.1⟩, by simp [Tm.eval, ha.2, hb.2, bit]⟩
+
+theorem mkSum_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkSum c a b) (bit (c.holds (.add x y))) := by
+  unfold mkSum
+  split
+  · rw [add_flags_comm x y]; exact cc_is c .add hb ha
+  · exact cc_is c .add ha hb
+
+theorem less_holds (x y : W) : Cc.l.holds (.sub x y) = decide (x.toInt < y.toInt) := by
+  have h1 := x.toInt_lt; have h2 := x.le_toInt; have h3 := y.toInt_lt; have h4 := y.le_toInt
+  simp only [Cc.holds, Flags.sub]
+  rw [BitVec.msb_eq_toInt, BitVec.toInt_sub, Bool.eq_iff_iff]
+  simp only [bne_iff_ne, ne_eq, decide_eq_decide, decide_eq_true_eq, Int.bmod]
+  omega
+
+theorem split_is {a : Tm} {x : W} (ha : Is ρ n a x) : ∃ z, Is ρ n a.split.1 z ∧ x = z + a.split.2 := by
+  unfold Tm.split
+  split
+  · have ⟨hz, _, e⟩ := ha.parts
+    exact ⟨_, hz, e⟩
+  · rename_i c
+    exact ⟨0, Is.lit _, by rw [← ha.2]; simp [Tm.eval]⟩
+  · exact ⟨x, ha, by simp⟩
+
+theorem sumOf_is {a b q : Tm} {x y : W} (h : sumOf a b = some q) (ha : Is ρ n a x) (hb : Is ρ n b y) : ∃ z, Is ρ n q z ∧ x = y + z := by
+  unfold sumOf at h
+  have ⟨u, hu, eu⟩ := split_is ha
+  have ⟨v, hv, ev⟩ := split_is hb
+  generalize a.split = s at h hu eu
+  generalize b.split = t at h hv ev
+  obtain ⟨p, c⟩ := s
+  obtain ⟨r, d⟩ := t
+  simp only at h hu eu hv ev
+  subst eu ev
+  split at h
+  · rename_i g; subst g; cases h
+    have e : u = v := hu.2.symm.trans hv.2
+    subst e
+    exact ⟨_, Is.lit _, by rw [show u + d + (c - d) = u + (c - d + d) by ac_rfl, BitVec.sub_add_cancel]⟩
+  split at h
+  · split at h
+    · rename_i g; subst g; cases h
+      have e : v = 0 := hv.2.symm
+      subst e
+      exact ⟨_, mkAdd_is hu (Is.lit _), by rw [show (0 : W) + d + (u + (c - d)) = 0 + (u + (c - d + d)) by ac_rfl, BitVec.sub_add_cancel]; simp⟩
+    split at h
+    · rename_i a1 a2 _
+      have ⟨h1, h2, e⟩ := hu.parts
+      generalize a1.eval ρ = w1 at h1 e
+      generalize a2.eval ρ = w2 at h2 e
+      have e : u = w1 + w2 := e
+      subst e
+      split at h
+      · rename_i g; subst g; cases h
+        have e : v = w1 := hv.2.symm.trans h1.2
+        subst e
+        refine ⟨_, mkAdd_is h2 (Is.lit _), ?_⟩
+        rw [show v + d + (w2 + (c - d)) = v + w2 + (c - d + d) by ac_rfl, BitVec.sub_add_cancel]
+      split at h
+      · rename_i g; subst g; cases h
+        have e : v = w2 := hv.2.symm.trans h2.2
+        subst e
+        refine ⟨_, mkAdd_is h1 (Is.lit _), ?_⟩
+        rw [show v + d + (w1 + (c - d)) = w1 + v + (c - d + d) by ac_rfl, BitVec.sub_add_cancel]
+      · exact absurd h (by simp)
+    · exact absurd h (by simp)
+  · exact absurd h (by simp)
+
+theorem carry_holds (c : Cc) (hc : c = .b ∨ c = .ae) (y z : W) : c.holds (.sub (y + z) y) = c.holds (.add y z) := by
+  have : decide ((y + z).toNat < y.toNat) = decide (2 ^ 64 ≤ y.toNat + z.toNat) := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, decide_eq_true_iff, BitVec.toNat_add]; omega
+  rcases hc with h | h <;> subst h <;> simp only [Cc.holds, Flags.sub, Flags.add, this]
+
+theorem above_holds (y : W) : Cc.g.holds (.logic y) = decide ((0 : W).toInt < y.toInt) := by
+  simp only [Cc.holds, Flags.logic, BitVec.msb_eq_toInt]
+  rw [Bool.eq_iff_iff]
+  have : (y == 0) = decide (y.toInt = 0) := by
+    rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
+    constructor
+    · intro h; subst h; rfl
+    · intro h; exact BitVec.eq_of_toInt_eq h
+  rw [this]; simp; omega
+
+/-- The two conditions of a machine without flags are the same just where the sum, or the difference, is not too large. -/
+theorem over_is {a b p q : Tm} {k : Fk} {x y : W} (h : over a b = some (k, p, q)) (ha : Is ρ n a x) (hb : Is ρ n b y) :
+    ∃ u v, Is ρ n p u ∧ Is ρ n q v ∧ (k = .add ∨ k = .sub) ∧ (x == y) = !(k.flags u v).of := by
+  unfold over at h
+  split at h
+  · rename_i q' z u v
+    have hq : Is ρ n q' (q'.eval ρ) := ⟨ha.1.1, rfl⟩
+    have hu : Is ρ n u (u.eval ρ) := ⟨hb.1.1, rfl⟩
+    have hv : Is ρ n v (v.eval ρ) := ⟨hb.1.2, rfl⟩
+    have ex : x = bit (decide ((q'.eval ρ).toInt < 0)) := by
+      rw [← ha.2]; show bit _ = _; congr 1
+      simp only [Cc.holds, Fk.flags, Flags.logic, BitVec.msb_eq_toInt]; simp
+    have ey : y = bit (decide ((u.eval ρ).toInt < (v.eval ρ).toInt)) := by
+      rw [← hb.2]; show bit _ = _; congr 1; exact less_holds _ _
+    have same : ∀ s t : Bool, (bit s == bit t) = (s == t) := by intro s t; cases s <;> cases t <;> rfl
+    have q1 := (q'.eval ρ).toInt_lt; have q2 := (q'.eval ρ).le_toInt
+    have u1 := (u.eval ρ).toInt_lt; have u2 := (u.eval ρ).le_toInt
+    have v1 := (v.eval ρ).toInt_lt; have v2 := (v.eval ρ).le_toInt
+    split at h
+    · rename_i g
+      have e : u.eval ρ = v.eval ρ + q'.eval ρ := by rw [g]; exact (mkAdd_is hv hq).2
+      cases h
+      refine ⟨_, _, hv, hq, .inl rfl, ?_⟩
+      rw [ex, ey, same, e]
+      rw [e, BitVec.toInt_add] at u1 u2
+      simp only [Fk.flags, Flags.add, BitVec.toInt_add, Int.bmod]
+      rw [Bool.eq_iff_iff]
+      simp only [beq_iff_eq, decide_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not]
+      omega
+    split at h
+    · rename_i g
+      have e : v.eval ρ = u.eval ρ - q'.eval ρ := by rw [g]; exact (mkMinus_is hu hq).2
+      cases h
+      refine ⟨_, _, hu, hq, .inr rfl, ?_⟩
+      rw [ex, ey, same, e]
+      simp only [Fk.flags, Flags.sub, BitVec.toInt_sub, Int.bmod]
+      rw [Bool.eq_iff_iff]
+      simp only [beq_iff_eq, decide_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not]
+      omega
+    · exact absurd h (by simp)
+  · rename_i q' z v z'
+    have hq : Is ρ n q' (q'.eval ρ) := ⟨ha.1.1, rfl⟩
+    have ex : x = bit (decide ((q'.eval ρ).toInt < 0)) := by
+      rw [← ha.2]; show bit _ = _; congr 1
+      simp only [Cc.holds, Fk.flags, Flags.logic, BitVec.msb_eq_toInt]; simp
+    have ey : y = bit (decide ((0 : W).toInt < (v.eval ρ).toInt)) := by
+      rw [← hb.2]; show bit _ = _; congr 1; exact above_holds _
+    have same : ∀ s t : Bool, (bit s == bit t) = (s == t) := by intro s t; cases s <;> cases t <;> rfl
+    have q1 := (q'.eval ρ).toInt_lt; have q2 := (q'.eval ρ).le_toInt
+    split at h
+    · rename_i g
+      have e : v.eval ρ = 0 - q'.eval ρ := by rw [g]; exact (mkMinus_is (Is.lit 0) hq).2
+      cases h
+      refine ⟨_, _, Is.lit 0, hq, .inr rfl, ?_⟩
+      rw [ex, ey, same, e]
+      simp only [Fk.flags, Flags.sub, BitVec.toInt_sub, Int.bmod, show (0 : W).toInt = 0 from rfl]
+      rw [Bool.eq_iff_iff]
+      simp only [beq_iff_eq, decide_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not]
+      omega
+    · exact absurd h (by simp)
+  · exact absurd h (by simp)
+
+theorem zero_holds {c d : Cc} (h : c.zero = some d) (y : W) : d.holds (.logic y) = c.holds (.sub 0 y) := by
+  have l := less_holds 0 y
+  have z : (0 - y == (0 : W)) = (y == 0) := by
+    rw [Bool.eq_iff_iff]; simp only [beq_iff_eq]
+    constructor <;> intro h
+    · have := congrArg (· + y) h; simpa using this.symm
+    · subst h; rfl
+  have g := above_holds y
+  cases c <;> simp only [Cc.zero, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · simp only [Cc.holds, Flags.logic, Flags.sub]
+    rw [Bool.eq_iff_iff]; simp only [Bool.not_eq_true', beq_eq_false_iff_ne, decide_eq_true_eq, ne_eq]
+    rw [← BitVec.toNat_inj]; simp; omega
+  · simp only [Cc.holds, Flags.logic, Flags.sub]
+    rw [Bool.eq_iff_iff]; simp only [beq_iff_eq, Bool.not_eq_true', decide_eq_false_iff_not]
+    rw [← BitVec.toNat_inj]; simp
+  · simp only [Cc.holds, Flags.logic, Flags.sub, z]
+  · simp only [Cc.holds, Flags.logic, Flags.sub, z]
+  · rw [g, l]
+  · have h1 := Cc.neg_holds .g (.logic y)
+    have h2 := Cc.neg_holds .l (.sub 0 y)
+    simp only [Cc.neg] at h1 h2
+    rw [h1, h2, g, l]
+
+theorem turn_holds {c d : Cc} (h : c.turn = some d) (x y : W) : d.holds (.sub y x) = c.holds (.sub x y) := by
+  have z : (x - y == (0 : W)) = decide (x = y) := by
+    rw [Bool.eq_iff_iff]; simp only [beq_iff_eq, decide_eq_true_eq]
+    constructor <;> intro h
+    · have := congrArg (· + y) h; rwa [BitVec.sub_add_cancel, show (0 : W) + y = y from BitVec.zero_add y] at this
+    · subst h; simp
+  have a : Cc.a.holds (.sub x y) = decide (y.toNat < x.toNat) := by
+    simp only [Cc.holds, Flags.sub, z]
+    have : x = y ↔ x.toNat = y.toNat := BitVec.toNat_inj.symm
+    rw [Bool.eq_iff_iff]; simp [this]; omega
+  have g : Cc.g.holds (.sub x y) = decide (y.toInt < x.toInt) := by
+    have l := less_holds x y
+    have : Cc.g.holds (.sub x y) = !((x - y == 0) || Cc.l.holds (.sub x y)) := rfl
+    rw [this, z, l]
+    have : x = y ↔ x.toInt = y.toInt := BitVec.toInt_inj.symm
+    rw [Bool.eq_iff_iff]; simp [this]; omega
+  cases c <;> simp only [Cc.turn, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · have h1 := Cc.neg_holds .a (.sub x y)
+    simp only [Cc.neg] at h1
+    rw [h1, a]; rfl
+  · rw [a]; rfl
+  · have h1 := Cc.neg_holds .g (.sub x y)
+    have h2 := Cc.neg_holds .l (.sub y x)
+    simp only [Cc.neg] at h1 h2
+    rw [h1, h2, g, less_holds]
+  · rw [g, less_holds]
+
+theorem same_holds (x y : W) : (x - y == (0 : W)) = (x == y) := by
+  rw [Bool.eq_iff_iff]; simp only [beq_iff_eq]
+  constructor <;> intro h
+  · have := congrArg (· + y) h; rwa [BitVec.sub_add_cancel, show (0 : W) + y = y from BitVec.zero_add y] at this
+  · subst h; simp
+
+/-- A number taken from both sides leaves them as they were: the same, or not. -/
+theorem mkEq_is {c : Cc} (hc : c = .e ∨ c = .ne) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkEq c a b) (bit (c.holds (.sub x y))) := by
+  unfold mkEq
+  split
+  · rename_i d
+    have hd : y = d := hb.2.symm
+    subst hd
+    have ⟨u, hu, eu⟩ := split_is ha
+    generalize a.split = s at hu eu ⊢
+    obtain ⟨p, z⟩ := s
+    simp only at hu eu ⊢
+    subst eu
+    have e : ∀ v : W, (u + z - v == (0 : W)) = (u - (v - z) == 0) := by
+      intro v; congr 1
+      have h1 := u.isLt; have h2 := z.isLt; have h3 := v.isLt
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_sub]; omega
+    split
+    · rename_i h
+      have k : (u + z - y == (0 : W)) = (u == 0) := by rw [e y, h]; congr 1; exact BitVec.sub_zero u
+      have : c.holds (.logic u) = c.holds (.sub (u + z) y) := by
+        rcases hc with g | g <;> subst g <;> simp only [Cc.holds, Flags.logic, Flags.sub, k]
+      rw [← this]; exact mkLogic_is c hu
+    · have : c.holds (.sub u (y - z)) = c.holds (.sub (u + z) y) := by
+        rcases hc with g | g <;> subst g <;> simp only [Cc.holds, Flags.sub, e y]
+      rw [← this]; exact cc_is c .sub hu (Is.lit _)
+  · exact cc_is c .sub ha hb
+
+/-- 1 can be taken from all but the least. -/
+theorem least_holds (x : W) : Cc.no.holds (.sub x 1) = Cc.ne.holds (.sub x 0x8000000000000000) ∧ Cc.o.holds (.sub x 1) = Cc.e.holds (.sub x 0x8000000000000000) := by
+  have h1 := x.toInt_lt; have h2 := x.le_toInt
+  have key : decide ((x - 1).toInt ≠ x.toInt - (1 : W).toInt) = (x - 0x8000000000000000 == (0 : W)) := by
+    rw [same_holds, Bool.eq_iff_iff, decide_eq_true_iff, beq_iff_eq, ← BitVec.toInt_inj, BitVec.toInt_sub, show (1 : W).toInt = 1 from rfl,
+      show (0x8000000000000000 : W).toInt = -(2 ^ 63) from rfl]
+    simp only [Int.bmod]; omega
+  constructor <;> simp only [Cc.holds, Flags.sub, key]
+
+theorem mkLess_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkLess c a b) (bit (c.holds (.sub x y))) := by
+  unfold mkLess
+  split
+  · rename_i d h
+    split at h
+    · rename_i g; subst g
+      have e : x = 0 := ha.2.symm
+      subst e
+      rw [← zero_holds h]; exact mkLogic_is d hb
+    · exact absurd h (by simp)
+  split
+  · rename_i hc
+    split
+    · rename_i q h
+      obtain ⟨z, hz, e⟩ := sumOf_is h ha hb
+      subst e
+      rw [carry_holds c hc]; exact mkSum_is c hb hz
+    · exact cc_is c .sub ha hb
+  split
+  · rename_i hc
+    subst hc
+    have key : Cc.e.holds (.sub x y) = (x == y) := same_holds x y
+    split
+    · rename_i p q h
+      obtain ⟨u, v, hu, hv, _, e⟩ := over_is h ha hb
+      rw [key, e]; exact mkSum_is .no hu hv
+    · rename_i p q h
+      obtain ⟨u, v, hu, hv, _, e⟩ := over_is h ha hb
+      rw [key, e]; exact cc_is .no .sub hu hv
+    · exact mkEq_is (.inl rfl) ha hb
+  split
+  · rename_i hc
+    subst hc
+    have key : Cc.ne.holds (.sub x y) = !(x == y) := congrArg _ (same_holds x y)
+    split
+    · rename_i p q h
+      obtain ⟨u, v, hu, hv, _, e⟩ := over_is h ha hb
+      rw [key, e, Bool.not_not]; exact mkSum_is .o hu hv
+    · rename_i p q h
+      obtain ⟨u, v, hu, hv, _, e⟩ := over_is h ha hb
+      rw [key, e, Bool.not_not]; exact cc_is .o .sub hu hv
+    · exact mkEq_is (.inr rfl) ha hb
+  split
+  · rename_i hc
+    obtain ⟨g, e⟩ := hc; subst g e
+    have e : y = 1 := hb.2.symm
+    subst e
+    rw [(least_holds x).1]; exact mkEq_is (.inr rfl) ha (Is.lit _)
+  split
+  · rename_i hc
+    obtain ⟨g, e⟩ := hc; subst g e
+    have e : y = 1 := hb.2.symm
+    subst e
+    rw [(least_holds x).2]; exact mkEq_is (.inl rfl) ha (Is.lit _)
+  · exact cc_is c .sub ha hb
+
+theorem mkSub_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkSub c a b) (bit (c.holds (.sub x y))) := by
+  unfold mkSub
+  split
+  · rename_i h
+    subst h
+    have e : y = 0 := hb.2.symm
+    subst e
+    rw [← sub_zero_holds]
+    exact mkLogic_is _ ha
+  · exact mkLess_is c ha hb
+
+theorem mkCc_is (c : Cc) (k : Fk) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkCc F c k a b) (bit (c.holds (k.flags x y))) := by
+  unfold mkCc
+  split
+  · rw [← ha.2, ← hb.2]; exact Is.lit _
+  split
+  · exact mkLogic_is c ha
+  · split
+    · rename_i hc
+      have : c.holds (.logic (x + y)) = c.holds (.add x y) := by rcases hc with g | g <;> subst g <;> rfl
+      show Is ρ n _ (bit (c.holds (.add x y)))
+      rw [← this]; exact mkLogic_is c (mkAdd_is ha hb)
+    · exact mkSum_is c ha hb
+  · split
+    · rename_i d h
+      rw [show Fk.flags .sub x y = Flags.sub x y from rfl, ← turn_holds h]; exact mkSub_is d hb ha
+    · exact mkSub_is c ha hb
+
+/-- What a condition of AArch64 says of flags made by k, `Ca.on` says with those of x86-64. -/
+theorem Ca.on_holds {c : Ca} {k : Fk} {d : Cc} (h : c.on k = some d) (x y : W) : d.holds (k.flags x y) = c.holds (k.flags x y) := by
+  cases c <;> cases k <;> simp [Ca.on] at h <;> subst h <;> simp [Cc.holds, Ca.holds, Fk.flags, Flags.add, Flags.sub, Flags.logic]
+
+theorem mkCa_is {c : Ca} {k : Fk} {a b t : Tm} {x y : W} (h : mkCa F c k a b = some t) (ha : Is ρ n a x) (hb : Is ρ n b y) :
+    Is ρ n t (bit (c.holds (k.flags x y))) := by
+  simp only [mkCa, Option.map_eq_some_iff] at h
+  obtain ⟨d, hd, rfl⟩ := h
+  rw [← Ca.on_holds hd]
+  exact mkCc_is d k ha hb
 
 end Ki.Code

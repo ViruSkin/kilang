@@ -51,7 +51,7 @@ uses its own signature for each, whatever the program declares.
 - **`kic` itself.** Its checks of types, effects, linearity and regions; its prover, which decides which checks
   to leave out; its code for AArch64, RISC-V and x86-64; the code of its external functions. None of it is proved.
   Two parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
-  step leaves out a check that was needed), and, on x86-64, the machine code (a wrong instruction).
+  step leaves out a check that was needed), and the machine code (a wrong instruction).
 - **Macros and closures.** `ki-check` compares the machine code with the text of the program after its macros are expanded and its closures are written
   as functions (docs/kic.md, "Closures"). That `kic` writes that text rightly is taken on trust; the file that `kic … why` writes shows it.
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
@@ -95,7 +95,7 @@ What a program confirmed by `ki-check` still takes on trust:
 
 ## The machine code, compared with the source
 
-`ki-check code` reads the program that `kic` wrote for x86-64 and shows, function by function, that its machine code does what the
+`ki-check code` reads the program that `kic` wrote, for x86-64, AArch64 or RISC-V, and shows, function by function, that its machine code does what the
 source says:
 
 ~~~sh
@@ -106,9 +106,11 @@ ki-check code prog prog.txt prog.why            # exit 0: every function; 1: one
 
 No test is run. The program is not changed: the file without `names` holds the same bytes, but for the header. `sh examples/build.sh`
 does this for `kic` and `kis` each time it builds them: all functions of `kic`, more than 1100, and all 226 of `kis` are confirmed, in about 15
-seconds. So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
+seconds; and so are those of `kis` for AArch64 and RISC-V (with `ALL=1` before it, those of `kic` for these two as well, as is done for a release). So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
 
-What the instructions do is written down in `proof/Ki/Code/X86.lean`, what the source means, with its words of 64 bits, its memory and
+What the instructions do is written down in `proof/Ki/Code/X86.lean`: one machine of small steps, into which the bytes of x86-64 are read there, the
+words of AArch64 in `Arm.lean` and those of RISC-V in `Rv.lean`. A word that does two things (`ldr x0, [sp], #16`), or that has no flags to leave where
+another machine has them (RISC-V), is two steps or three. The proof is about that machine, so it is one for all three. What the source means, with its words of 64 bits, its memory and
 its calls of the system, in `proof/Ki/Code/Low.lean`. The theorem `Ki.Code.code_right` says: if the checker takes a program, then each of its
 functions, called at its entry with its arguments, comes to the end that the source says, with the same result, the same memory and the
 same calls of the system in the same order; or it stops for want of memory. It rests on the axioms of Lean alone. How the checker finds this
@@ -117,19 +119,20 @@ out, and the hints it takes, need no trust.
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
 What it cannot read it names, and leaves out of the count: a function with the effect `dyn`, a struct over about 2000 bytes, `print-u64`. A program can be confirmed in part; a function that calls one that is left out is
-left out too.
+left out too. For AArch64 and RISC-V it cannot read, besides: `box` and `unbox`, arrays on the heap and `grow!`, `par`, `guard`, and `dot` over numbers of 4 bits as
+they lie in a GGUF file. A program with no operating system under it is read for x86-64 only.
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (785 lines) says what the processor does, `Low.lean` (199) what the source means;
-- `Read.lean` (1575 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (1094 lines, a good part of them tables of bytes), with `Arm.lean` (252) or `Rv.lean` (219) for these machines, says what the processor does, `Low.lean` (202) what the source means;
+- `Read.lean` (1686 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
 - a function with the effect `dyn` is not read (its slot may hold anything), nor code taken in with `load-fn`;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
-- five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32;
+- five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
 - the calls for sockets, `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
@@ -148,6 +151,8 @@ What a confirmed function still takes on trust:
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That a thread which runs `a` at the same time comes to the
   same is taken from the types, which keep `a` and `b` from writing what the other reads. The proof says nothing of two threads at once;
 - the start of the program (it sets up the stack, the regions and the handler of traps), and the report of a stop;
+- on AArch64 and RISC-V: that nothing but the start of the program writes to the register that says where its arguments lie (x27, s10): every instruction that is read is
+  looked at for that, the pieces known by their bytes are not;
 - a check that stays in the code is confirmed to be there; that a check left out was not needed is what `ki-check` without `code` shows.
 
 A refusal is no proof of an error. Known to be refused with nothing wrong in them: a choice between two known numbers of type
