@@ -1518,7 +1518,7 @@
   :doc "The definition at g with the :doc of the definition at x after its name, if x has one."
   :rgn (r) :in ((st (&! r kis)) (x u64) (g u64)) :out (n u64) :eff (div)
   :body (let ((d (field-of st x ":doc")))
-    (if (or (= d 0) (< (kids st g) 2)) g
+    (if (or (= d 0) (> (field-of st g ":doc") 0) (< (kids st g) 2)) g
       (let ((o (b-open st)))
         (do (let ((a (b-copy st (kid st g 0))) (b (b-copy st (kid st g 1))) (k (b-kw st ":doc")) (v (b-copy st d))) ())
             (loop ((c (the u64 2)) (j (kid st g 2))) (if (>= c (kids st g)) () (let ((z (b-copy st j))) (recur (+ c 1) (skip st j)))))

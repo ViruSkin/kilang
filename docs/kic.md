@@ -77,6 +77,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   that it is freed with the others; `ki-check` calls it `%` (`inTurn`).
 - **Errors in separate compilation**: the number of an error of a declared type is that of the type in a whole program (`err-tag`), and in units and libraries
   one made of its name (`err-num`), for there each has its own numbering. The heads of a library say the effects that were inferred (`kl-found`).
+- **Regions**: the number of a region says which one it is in: the parameters of the function first, then each one opened (`rg-out`). `rg-fit` says whether a value of one region may stand where
+  another is asked for, `join-rg` what two paths give; `bind-region` takes for a region parameter the shortest of the regions of the arguments, but for those that must be exactly it (`rg-exact`, `rg-mark`:
+  a region given by name, what lies behind a unique borrow, function types).
 - **Borrows as type arguments**: what the type parameters of a call hold is of the region 998 of its signature (`arg-rgn`, `rg-slot`), and a type parameter in a
   copy has that region too (`parse-type`, `fnty-gen`). A field that is a borrow gives that borrow (`gen-dot`, `gen-deref`, targs 1191).
 - **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
@@ -237,6 +240,22 @@ body does to what is known of the function (`eff-more`, four words a function in
 new; then `eff-text` writes the effects in that room, and the last pass checks them as if the author had written them. A function
 that is given where a function type asks for more effects takes those (`fn-fits`). `div` is not taken in by a `:total` function, so it is reported. If the names of the effects do
 not fit in the room, the function must write its `:eff` (`E-SHAPE-FIELD`).
+
+## Closures
+
+A function with a parameter of the type `(fn (T…) R)` (bit 40 of the effects of the entry in `fnty`) is a pattern: `is-tmpl`. After the text is prepared and before the passes, `clo-pass` takes the
+closures out of it. It compiles the program once with the notes on (`clo-on`, `targs` from 400000): a pattern has only its head compiled, and a closure is compiled where it stands (`gen-clo`), for its
+types, the regions it names and the variables it uses (`has-local`, `find-region` mark them). At the end of such a call `clo-site` writes, into the upper part of `buf`:
+
+- `F%cNxI`, closure I as a function (`clo-lift`): what it takes comes first among its parameters;
+- `W%cN`, the function called without its parameters that are closures (`clo-copy`, `clo-body`): what the closures take takes their place, and `(f x)` is a call of `F%cNxI`;
+- the call of `W%cN`.
+
+`clo-write` puts them into the text, before the definition the call is in, and notes them in `xmap`; a body keeps its place, so that an error or a stop in it has the line where it was written. This is
+repeated while there are closures left (one in another, those in a pattern). Then the patterns are blanks, and the rest of `kic` and `ki-check` see ordinary functions. Their regions are `%qN` (parameters
+of F) and `%rN` (opened in F, N = 100 times the round + the number): a region of a smaller N outlives one of a greater (`made-num`, `rg-out`), and each call is checked for that (`made-order`).
+The field `:is ((name type)…)` says what the names of types and regions in the body, which is copied as it was, mean there. Names of that kind cannot be written in a source (`tops-ok`).
+`kic check` and `kic hash` also compile a pattern as it is where that can be done (`clo-alone`); `kic hash` hashes the text with its closures (`rooms-back` puts the effects found into it).
 
 ## Limits
 

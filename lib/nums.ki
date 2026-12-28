@@ -83,7 +83,7 @@
 (publish (defn nums-scale :doc "a = k a + c." :rgn (r) :in ((a (&! r (arr f64))) (k f64) (c f64)) :out (u unit) :eff (div)
   :body (loop ((i (the u64 0))) (when (< i (len a)) (set-at a i (+ (* k (get a i)) c)) (recur (+ i 1))))))
 
-(publish (defn nums-map :doc "a[i] = f(a[i]) for every i: (nums-map a float-exp)." :rgn (r) :in ((a (&! r (arr f64))) (f (-> (f64) f64 ()))) :out (u unit) :eff (div)
+(publish (defn nums-map :doc "a[i] = f(a[i]) for every i: (nums-map a (fn (x) (* x x))), (nums-map a float-exp)." :rgn (r) :in ((a (&! r (arr f64))) (f (fn (f64) f64))) :out (u unit)
   :body (loop ((i (the u64 0))) (when (< i (len a)) (set-at a i (f (get a i))) (recur (+ i 1))))))
 
 (publish (defn nums-running :doc "a[i] = a[0] + ... + a[i] for every i." :rgn (r) :in ((a (&! r (arr f64)))) :out (u unit) :eff (div)

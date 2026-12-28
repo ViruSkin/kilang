@@ -52,6 +52,8 @@ uses its own signature for each, whatever the program declares.
   to leave out; its code for AArch64, RISC-V and x86-64; the code of its external functions. None of it is proved.
   Two parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
   step leaves out a check that was needed), and, on x86-64, the machine code (a wrong instruction).
+- **Macros and closures.** `ki-check` compares the machine code with the text of the program after its macros are expanded and its closures are written
+  as functions (docs/kic.md, "Closures"). That `kic` writes that text rightly is taken on trust; the file that `kic … why` writes shows it.
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
   same byte for byte, which shows that the seed compiles `kic` as `kic` does, not that the seed is honest.
 - **The machine and Linux.** The processor runs the instructions as its manual says, and Linux behaves as it
@@ -103,7 +105,7 @@ ki-check code prog prog.txt prog.why            # exit 0: every function; 1: one
 ~~~
 
 No test is run. The program is not changed: the file without `names` holds the same bytes, but for the header. `sh examples/build.sh`
-does this for `kic` and `kis` each time it builds them: all 969 functions of `kic` and all 226 of `kis` are confirmed, in about 15
+does this for `kic` and `kis` each time it builds them: all functions of `kic`, more than 1100, and all 226 of `kis` are confirmed, in about 15
 seconds. So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
 
 What the instructions do is written down in `proof/Ki/Code/X86.lean`, what the source means, with its words of 64 bits, its memory and

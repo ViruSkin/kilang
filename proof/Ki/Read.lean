@@ -29,6 +29,39 @@ def S.size : S → Nat | .a .. => 1 | .l xs _ => xs.attach.foldl (fun n ⟨x, _�
 
 partial def S.words : S → List String | .a w _ => [w] | .l xs _ => xs.flatMap S.words
 
+/-- The type `s`, where the names in `m` mean what stands beside them. -/
+partial def S.mean (m : List (String × S)) : S → S
+  | .a w p => (m.lookup w).getD (.a w p)
+  | .l xs p => .l (xs.map (S.mean m)) p
+
+/-- The same for the types in the parameters, the result and the expressions of a definition. -/
+partial def S.means (m : List (String × S)) : S → S
+  | .a w p => .a w p
+  | .l (.a w q :: t :: xs) p =>
+    if w = "the" || w = "cast" || w = "cast%" then .l (.a w q :: t.mean m :: xs.map (S.means m)) p
+    else .l (.a w q :: (t :: xs).map (S.means m)) p
+  | .l xs p => .l (xs.map (S.means m)) p
+
+/-- A function made of a closure, or for one, has a field `:is` ((name type) ...): in its types the names mean these. The rest of the
+checker reads the function as it is without that field. -/
+partial def S.made : S → S
+  | .l (.a "publish" q :: d :: xs) p => .l (.a "publish" q :: d.made :: xs) p
+  | .l xs p =>
+    let is : Option S := (xs.zip (xs.drop 1)).findSome? fun (k, v) => if k.word = ":is" then some v else none
+    match is with
+    | some i =>
+      let m := i.kids.map fun x => ((x.kids.getD 0 default).word, x.kids.getD 1 default)
+      let ty (x : S) : S := match x with | .l (n :: t :: r) p => .l (n :: t.mean m :: r) p | x => x
+      let rec go : List S → List S
+        | .a ":is" _ :: _ :: r => go r
+        | .a ":in" q :: v :: r => .a ":in" q :: (match v with | .l ps p => .l (ps.map ty) p | v => v) :: go r
+        | .a ":out" q :: v :: r => .a ":out" q :: ty v :: go r
+        | x :: r => x.means m :: go r
+        | [] => []
+      .l (go xs) p
+    | none => .l xs p
+  | s => s
+
 partial def parse (b : ByteArray) : List S := Id.run do
   let mut stack : List (Nat × Array S) := []
   let mut cur : Array S := #[]
@@ -58,7 +91,7 @@ partial def parse (b : ByteArray) : List S := Id.run do
       let p := i
       while i < n && b.get! i > 32 && b.get! i != 40 && b.get! i != 41 && b.get! i != 59 && b.get! i != 34 do i := i + 1
       cur := cur.push (.a ((String.fromUTF8? (b.extract p i)).getD "?") p)
-  return cur.toList
+  return cur.toList.map S.made
 
 /-- A line of the list: the kind of check, its place, the copy of the function. The value: was it left out?
 Of the kind `F`: this copy of the function is in the program. -/

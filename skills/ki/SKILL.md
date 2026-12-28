@@ -91,10 +91,11 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 - **The heap**: `(box e)` makes an `(own T)`, `(unbox x)` takes the value back; a value that holds one is used exactly
   once, or thrown away with `(drop x)`; when an error passes it, `kic` frees it.
 - **Collections**: `(list-new g "")` (module `list`) and `(dict-text g (the u64 0))` (module `dict`) grow and hold anything that is
-  copied, strings too; the strings must be in the region of the collection: `(text-part g s 0 (len s))`.
+  copied, strings too; the strings must live as long as the collection (its region, or one opened outside it); copy one of an inner region first: `(text-part g s 0 (len s))`.
   Trees and other values with an `own` go in an `(own-list T)` (module `own-list`). `(at a i)` borrows an element of an array of structs.
-- **No closures.** A function value is the name of a top-level function, with type `(-> (T...) R (effects...))`.
-  There are no type classes: pass the comparison or the addition as a function.
+- **Closures** are arguments only: `(list-each l (fn (x) (list-push m (+ x k))))`; a parameter that takes one has the type `(fn (T...) R)`, with no effects named.
+  They see and change the variables around them. They are no values: not in a `let`, a struct or a result. A function value that is kept is the
+  name of a top-level function, of the type `(-> (T...) R (effects...))`. There are no type classes: pass the comparison or the addition.
 - **Names share one space.** Words of the language (`dot`, `split`, `par`, type names such as `u8`) cannot name a
   variable; a module's definitions carry its name in front (`buf-put` in `buf`). Pick another name on a
   "reserved" or shadowing error.

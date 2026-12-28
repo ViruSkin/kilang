@@ -73,3 +73,8 @@
         (recur (+% j 1))))
     (set! (. l n) (-% n 1))
     (match y (maybe.none (own-list-none)) ((maybe.some y) y)))))
+
+(publish (defn own-list-each
+  :doc "Call f with a borrow of each value of l, from the first on."
+  :rgn (r) :gen ((a lin)) :in ((l (& r (own-list a))) (f (fn ((& r a)) unit))) :out (u unit)
+  :body (loop ((i (the u64 0))) (when (< i (own-list-len l)) (f (own-list-at l i)) (recur (+ i 1))))))

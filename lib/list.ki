@@ -4,8 +4,9 @@
 ;   (do
 ;     (let l (list-new g (the i64 0)))        ; the value only says the type; the list is empty
 ;     (list-push l 7) (list-push l 5)
-;     (list-sort l less)                      ; (defn less :in ((x i64) (y i64)) :out (r bool) :eff (div) :body (< x y))
-;     (list-get l 0))                         ; 5
+;     (list-sort l (fn (x y) (< x y)))        ; or the name of a function that says so
+;     (list-each l (fn (x) (show-int x)))     ; 5 7
+;     (list-fold l (the i64 0) (fn (s x) (+ s x))))    ; 12
 
 (publish (deftype list :doc "the values data[0..n); data may be longer" :gen ((a val)) :body (struct (data (arr a)) (n u64))))
 
@@ -59,8 +60,8 @@
 (publish (defn list-clear :doc "Make l empty (its array stays)." :rgn (r) :gen ((a val)) :in ((l (&! r (list a)))) :out (u unit) :eff () :body (set! (. l n) 0)))
 
 (publish (defn list-sort
-  :doc "Sort l so that no value is less than the one before it; less says whether its first argument comes before its second. Values of which neither is less keep their order."
-  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (less (-> (a a) bool (div)))) :out (u unit) :eff (div heap (err oom))
+  :doc "Sort l so that no value is less than the one before it; (less x y) says whether x comes before y. Values of which neither is less keep their order."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (less (fn (a a) bool))) :out (u unit) :eff (div heap (err oom))
   :body
   (region g
     (do
@@ -82,3 +83,36 @@
                 (recur hi)))
             (loop ((k (the u64 0))) (when (< k n) (set-at (. l data) k (get t k)) (recur (+ k 1))))
             (recur (* w 2)))))))))
+
+(publish (defn list-each
+  :doc "Call f with each value of l, from the first on."
+  :rgn (r) :gen ((a val)) :in ((l (& r (list a))) (f (fn (a) unit))) :out (u unit)
+  :body (loop ((i (the u64 0))) (when (< i (list-len l)) (f (list-get l i)) (recur (+ i 1))))))
+
+(publish (defn list-fold
+  :doc "One value made of all of l: z, then (f z x) for the first value x, and so on with what f gave."
+  :rgn (r) :gen ((a val) (b val)) :in ((l (& r (list a))) (z b) (f (fn (b a) b))) :out (s b)
+  :body (loop ((i (the u64 0)) (s z)) (if (< i (list-len l)) (recur (+ i 1) (f s (list-get l i))) s))))
+
+(publish (defn list-find
+  :doc "The place of the first value of l for which f is true; the length if there is none."
+  :rgn (r) :gen ((a val)) :in ((l (& r (list a))) (f (fn (a) bool))) :out (i u64)
+  :body (loop ((i (the u64 0))) (if (>= i (list-len l)) i (if (f (list-get l i)) i (recur (+ i 1)))))))
+
+(publish (defn list-keep
+  :doc "Only the values of l for which f is true stay in it, in their order."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (f (fn (a) bool))) :out (u unit)
+  :body
+  (do
+    (let n (list-len l))
+    (let m (loop ((i (the u64 0)) (m (the u64 0)))
+      (if (>= i n) m
+        (do
+          (let x (list-get l i))
+          (if (f x) (do (list-set l m x) (recur (+ i 1) (+ m 1))) (recur (+ i 1) m))))))
+    (set! (. l n) m))))
+
+(publish (defn list-map
+  :doc "(f x) for each value x of l is added at the end of m: (list-map l m (fn (x) (* x 2)))."
+  :rgn (r q) :gen ((a val) (b val)) :in ((l (& r (list a))) (m (&! q (list b))) (f (fn (a) b))) :out (u unit)
+  :body (loop ((i (the u64 0))) (when (< i (list-len l)) (list-push m (f (list-get l i))) (recur (+ i 1))))))

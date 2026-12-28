@@ -134,6 +134,16 @@
         (set-at (. d hs) i (get (. d hs) e)))
       (set! (. d n) e)))))
 
+(publish (defn dict-each
+  :doc "Call f with each key of d and its value."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (f (fn (k v) unit))) :out (u unit)
+  :body (loop ((i (the u64 0))) (when (< i (dict-len d)) (f (dict-key d i) (dict-val d i)) (recur (+ i 1))))))
+
+(publish (defn dict-change
+  :doc "The value of the key x becomes what f gives for it, or for z if x is not in d yet: (dict-change d w 0 (fn (n) (+ n 1))) counts words."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v))) (x k) (z v) (f (fn (v) v))) :out (u unit)
+  :body (do (let y (f (dict-get d x z))) (dict-set d x y))))
+
 (publish (defn dict-clear
   :doc "Take every key out of d."
   :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v)))) :out (u unit) :eff (div)

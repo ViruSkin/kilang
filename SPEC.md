@@ -131,7 +131,7 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
-(extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string alone, no newline
+(extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
 (extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
 (extern os-time :in () :out (ns u64) :eff (io))                         ; kic: the time of the day: nanoseconds since 1970, UTC (lib/date.ki)
 (extern os-rm :in ((path (& (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
@@ -347,8 +347,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   a literal to it: `(run n "abc")`.
 - Memory taken in a region can run out: that is the error `oom`; `region` has the effect `heap`, `new-arr` in a region of the caller `(alloc g)`.
 - A list of the library, `(list T)`, and a table, `(dict K V)`, hold all that can be copied: numbers, strings and other shared borrows, structs and enums of them.
-  `(list-new g "")` is an empty list of strings, `(dict-text g (the u64 0))` an empty table from strings to numbers. All the strings in one are of one region: that
-  of the list, or literals; `(text-part g s 0 (len s))` copies one there. What must be used exactly once (an `own`) goes into neither: that is
+  `(list-new g "")` is an empty list of strings, `(dict-text g (the u64 0))` an empty table from strings to numbers. A collection holds what lives at least as long as it does: strings
+  of its own region, of any region opened outside it, and written out. A string of an inner region is copied into its region first: `(text-part g s 0 (len s))`. What must be used exactly once (an `own`) goes into neither: that is
   what `(own-list T)` is for (module `own-list`), a list on the heap; a table of such values is a `dict` from the keys to the places in it.
 - **The heap**, for lists and trees: `(box e)` is an `(own T)`, `(unbox x)` gives the value back and frees it. A type that holds itself does so through `own`. A value
   with an `own` in it is used exactly once on every way (`E-LIN-UNUSED`, `E-LIN-REUSE`): given on, put in another, or taken apart by `match`; to look at it, `(borrow x b (f b))`,
@@ -492,7 +492,33 @@ The type of a function value names its effects exactly, `(-> (a a) bool (div))`;
 (defn max-u :in ((x u64) (y u64)) :out (r u64) :body (max2 gt-u64 x y))
 ~~~
 
-The type parameter is inferred from the arguments. A function value is the name of a top-level function; there are no closures.
+The type parameter is inferred from the arguments. A function value is the name of a top-level function.
+
+### Closures
+
+A function that is given a piece of code says so with a parameter of the type `(fn (T…) R)`; the caller writes `(fn (x…) e)`, and `e` sees all the variables around it (`kic` only).
+
+~~~lisp
+(defn count-if :gen ((a val)) :in ((l (& (list a))) (good (fn (a) bool))) :out (n u64)
+  :body (loop ((i (the u64 0)) (n (the u64 0)))
+    (if (>= i (list-len l)) n (recur (+ i 1) (if (good (list-get l i)) (+ n 1) n)))))
+
+(count-if ages (fn (x) (> x limit)))                       ; limit is a variable here
+(list-each words (fn (w) (dict-change d w 0 (fn (n) (+ n 1)))))   ; d is changed; closures may stand in closures
+~~~
+
+- The types of `x…` come from the arguments before it and from the function's type; write `(fn ((x T)) e)` where they do not (`kic` says so).
+- `e` may do anything that is allowed where it stands: read variables, change what a `&!` refers to, raise errors. Its effects are those of the call; the type `(fn (T…) R)` names none.
+- The name of a top-level function can be given too: `(list-sort l text-less)`.
+- A closure is no value: it can only be an argument of such a parameter. It cannot be kept in a variable, a struct or a list, nor returned; the function that has it calls it,
+  gives it on by its name, or uses it in a closure of its own. For a function that is kept, use `(-> (T…) R (effects…))` and the name of a top-level function.
+- It cannot take from around it a value that must be used exactly once (an `own`): `borrow` it first. A variable lent with `&!` in the same call cannot be used in it.
+- A closure cannot call the function it stands in, nor `recur` to a loop outside it.
+- `:pre` and `:post` of the function that takes it hold as ever. One that is `:total` takes only closures that are total. What is proved of the variables around a closure (`k` is not 0)
+  is not known inside it.
+
+Nothing is made at run time: the function is compiled anew for each closure given to it, with the closure as a function of its own, and what that takes from around it as parameters. So it costs
+what the loop written by hand would.
 
 ### Four whole programs
 
@@ -742,12 +768,18 @@ Not covered: a parameter of type `T` itself, a value inside another one, a resul
 two. In a store only definitions loaded together with the `defspec` (`load`) get it; one published by itself writes it out.
 `E-INV`: another value than `true`, or a `defspec` that has not one parameter.
 
+**Which region fits.** A region opened inside another ends before it. So a shared borrow of the outer one may be given wherever a borrow of the inner one is asked for
+(`kic` only): the values of a struct, of a list or of a table, the arguments of a call with one region parameter, the branches of an `if` may come from different regions, and what is made of them
+belongs to the shortest of these. `static` outlives all, and the regions of the parameters outlive those opened in the function; of two region parameters nothing is known.
+What lies behind a unique borrow, or in a value that holds a unique borrow or an `own`, is of exactly the region its type names: a list in `g` of strings of `g` does not take a string of an inner `h`,
+and may not itself be taken for a list of strings of `h`.
+
 **Types with region parameters.** `:rgn (r…)` lets the fields name regions: a struct of borrows of a region
 other than its own. An application gives the regions first, then the type arguments: `(view q)`, `(pair q u64)`.
 A value of such a type holds the borrows it was made of: it must not outlive them (`E-RGN-ESCAPE`), and what a
-struct or an enum is made of is of one region. The same holds for an `own`, a struct or a type with type arguments that such
+struct or an enum is made of is taken to be of one region, the shortest. The same holds for an `own`, a struct or a type with type arguments that such
 a value is put into. Where two paths meet (`if`, `match`, `try`, `recur`) and where a value is stored (`set!`, `set-at`),
-the regions must be the same (`E-TYPE-MISMATCH`); a value that holds no borrow, such as `option.none`, fits any. A field of a
+a region that does not fit is `E-TYPE-MISMATCH`; a value that holds no borrow, such as `option.none`, fits any. A field of a
 type without region parameters takes only borrows of `static`. A value that holds a borrow cannot be raised.
 A field of `(&! r T)` makes the struct or the enum one that is used at most once (universe `aff`). Read through a borrow of the struct, a field keeps the region the type names, which may
 outlive the struct:
@@ -773,7 +805,7 @@ A struct is built by calling the type name, `(point 1 2)`; an enum variant is `t
 `(option.some x)`, `option.none`. A function's region parameters are inferred from the arguments; if a region
 appears only in the result, it is given explicitly: `((rgn fs-read-all r _) fb)`, where `_` means "infer".
 The value of a non-last expression in `do` must have type `unit`: a result cannot be silently discarded.
-There are no closures: a function value is a reference to a top-level definition; the environment is passed explicitly.
+A function value is a reference to a top-level definition. A closure `(fn (x…) e)` is an argument only, for a parameter of the type `(fn (T…) R)` (section 0, `kic` only).
 
 ---
 
@@ -817,7 +849,7 @@ T ::= i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | f32 | f64 | bool | unit
 
 A type parameter is declared with a universe: `:gen ((a lin))`. Polymorphism is parametric and
 compiled by monomorphization. There are no type classes: dictionaries of operations are passed as explicit arguments.
-In `kic` a type parameter may stand for a shared borrow too, `(& r str)`, `(& r T)`, `(& r (arr T))`: all such borrows a value holds are of one region. There is no
+In `kic` a type parameter may stand for a shared borrow too, `(& r str)`, `(& r T)`, `(& r (arr T))`: all such borrows a value holds are of one region, the shortest of those they were made with; written in a type they name the same one. There is no
 borrow of a borrow: where `(& r a)` or `(own a)` is asked for, `a` is no borrow; a field that is a borrow is read by `(deref (. b f))`.
 
 A function with `(a val)` is refused for a type that must be used exactly once (`E-LIN-UNIVERSE`); with `(a lin)` it takes any type, and each copy made of it is checked for the
@@ -1587,10 +1619,9 @@ Austral: an effect is a linear argument. It is even simpler, but it clutters sig
 express `div`/`admit`.
 Since there are no handlers, there is no built-in concurrency either; linearity leaves room for it (passing ownership between tasks), but it is not designed.
 
-**7. No closures and no type classes.** Both are hidden mechanics (environment capture, instance
-lookup). The cost is explicit environment structs and explicit dictionaries; higher-order
-functions become clumsy. If this gets in the way, closures should come back first, living in a
-region: `(-> r (T…) T eff)`.
+**7. Closures only as arguments, and no type classes.** Both are hidden mechanics (environment capture, instance
+lookup). A closure (0.39.0) is an argument and never a value: so nothing of it is kept, no region or effect has to be written for it, and the function
+that takes it is compiled for it. What still costs something is a function that is kept with its environment: a struct for that, and `(-> (T…) T eff)`. Type classes: explicit dictionaries.
 
 **8. Regions are explicit in signatures.** ML Kit infers them fully, but then the type of a
 function depends on its body, and locality is lost. The choice: inference inside the body,
