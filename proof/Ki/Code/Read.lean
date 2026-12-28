@@ -1424,7 +1424,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let h ← number env h (.int u64)
     let (x, _) ← elem env x
     return { x := ← floatOp w [h, x, ← number env i (.int u64)] s.pos, ty := .int u64 }
-  | "os-sock", [] => return { x := ← floatOp "os-sock" [] s.pos, ty := .int u64 }
+  | "os-sock", [] | "os-time", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
   | "os-take", [x] | "os-size", [x] | "os-lock", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
   | "os-serve", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
     let x ← number env x (.int u64)

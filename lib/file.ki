@@ -1,0 +1,107 @@
+; file: whole files, and the arguments of the program. A path is a string: "data/list.txt".
+;
+;   (region g
+;     (let s (file-read g "in.txt"))             ; raises file-fail if it cannot
+;     (file-write "out.txt" s)
+;     (file-append "out.txt" "one more line\n"))
+;
+; Each of them needs the effects (fs div heap (err oom) (err file-fail)); main may leave file-fail uncaught: the program ends with 1.
+
+(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
+(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
+(publish (extern os-size :in ((fd u64)) :out (n u64) :eff (fs)))
+(publish (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)))
+(publish (extern os-argc :in () :out (n u64) :eff (io)))
+(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+
+(publish (deftype file-fail :doc "a file that could not be read or written: the error number of Linux (2 there is none, 13 not allowed, 28 the disk is full)" :body (struct (code u64))))
+
+(publish (defn file-path
+  :doc "The path s with the 0 after it that the system asks for."
+  :rgn (r a) :in ((s (& a str))) :out (z (&! r (arr u8))) :eff (div (alloc r) (err oom))
+  :body
+  (let z (new-arr r (+ (len s) 1) (the u8 0)))
+  (loop ((i (the u64 0))) (when (< i (len s)) (set-at z i (get s i)) (recur (+ i 1))))
+  z))
+
+(publish (defn file-open
+  :doc "Open the file s with the flags of Linux: 0 to read, 577 to write it anew, 1089 to add at its end. Close it with os-close."
+  :rgn (a) :in ((s (& a str)) (flags u64)) :out (fd u64) :eff (fs div heap (err oom) (err file-fail))
+  :body
+  (region g
+    (let z (file-path g s))
+    (let fd (os-open z flags 420))
+    (if (> fd 9223372036854775807) (raise (file-fail (-% 0 fd))) fd))))
+
+(publish (defn file-read
+  :doc "All of the file, a string in the region r."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail))
+  :body
+  (let fd (file-open s 0))
+  (let size (os-size fd))
+  ; one that does not say its size (a pipe, /proc) is read to its end piece by piece, twice as much room each time
+  (region g
+    (loop ((cap (the u64 (if (or (= size 0) (> size 9223372036854775807)) 65536 (+ size 1)))) (old (new-arr g 0 (the u8 0))))
+      (let b (new-arr g cap (the u8 0)))
+      (let had (len old))
+      (loop ((i (the u64 0))) (when (< i had) (set-at b i (get old i)) (recur (+ i 1))))
+      (let n (loop ((at had))
+        (cond ((>= at cap) at)
+              (else
+                (let k (os-read fd b at (- cap at)))
+                (cond ((= k 0) at)
+                      ((> k (- cap at)) (os-close fd) (raise (file-fail (-% 0 k))))
+                      (else (recur (+ at k))))))))
+      (cond ((>= n cap) (recur (* 2 cap) b)) (else
+        (os-close fd)
+        (let d (new-arr r n (the u8 0)))
+        (loop ((i (the u64 0))) (when (< i n) (set-at d i (get b i)) (recur (+ i 1))))
+        d))))))
+
+(publish (defn file-put
+  :doc "Write all of d to the open file fd."
+  :rgn (b) :in ((fd u64) (d (& b str))) :out (u unit) :eff (fs div (err file-fail))
+  :body
+  (loop ((at (the u64 0)))
+    (when (< at (len d))
+      (let w (os-write fd d at (- (len d) at)))
+      (if (or (= w 0) (> w (- (len d) at))) (raise (file-fail (if (= w 0) 28 (-% 0 w)))) (recur (+ at w)))))))
+
+(publish (defn file-write
+  :doc "Make d what the file holds: it is made if there is none, and what it held is lost."
+  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div heap (err oom) (err file-fail))
+  :body
+  (let fd (file-open s 577))
+  (file-put fd d)
+  (os-close fd)))
+
+(publish (defn file-append
+  :doc "Add d at the end of the file, which is made if there is none."
+  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div heap (err oom) (err file-fail))
+  :body
+  (let fd (file-open s 1089))
+  (file-put fd d)
+  (os-close fd)))
+
+(publish (defn file-exists
+  :doc "Is there a file s that can be read?"
+  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
+  :body (region g (let z (file-path g s)) (let fd (os-open z 0 0)) (cond ((> fd 9223372036854775807) false) (else (os-close fd) true)))))
+
+(publish (defn file-remove
+  :doc "Remove the file s. Result: was it there, and is it gone?"
+  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
+  :body (region g (let z (file-path g s)) (= (os-rm z) 0))))
+
+(publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (io) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))
+
+(publish (defn file-arg
+  :doc "Argument i of the program, from 1 on (0 is its name), a string in the region r; an empty one if there is none."
+  :rgn (r) :in ((i u64)) :out (s (& r str)) :eff (io div (alloc r) (err oom))
+  :body
+  (let n (loop ((n (the u64 0))) (if (= (os-arg i n) 0) n (recur (+ n 1)))))
+  (let d (new-arr r n (the u8 0)))
+  (loop ((j (the u64 0))) (when (< j n) (set-at d j (os-arg i j)) (recur (+ j 1))))
+  d))

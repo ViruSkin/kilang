@@ -1,0 +1,249 @@
+; live.ki: values that live longer than the program and are worked on where they lie, and changes that are undone (kic only).
+;
+;   (import live)
+;   (deflive task (struct (id u64) (name (own (arr u8)))))
+;   (deflive tasks (enum (nil) (cons (own task) (own tasks))))
+;   (live-put tasks "/data/tasks" tasks.nil)             the value of the last form is what lies in the file from now on
+;   (with-live tasks "/data/tasks" t body)               the value of body, in which t : (&! _ tasks) is the value in the file
+;   (live-read tasks "/data/tasks" t body)               the same with t : (& _ tasks): it is only looked at
+;   (live-as tasks-1 tasks "/data/tasks" x body)         body, of the type tasks, takes the place of x : (& _ tasks-1), the value of an older type
+;
+; All or nothing: an error raised in body, or a program that ends in it (an index out of bounds, kill), leaves the value as it was before, however
+; much body has changed. Only when body is done all it changed is there, at once. So body must not change or use up what was made outside it
+; (E-GUARD): what it finds out is its value. That value is no own and holds none (E-LIVE), and no borrow of t.
+;
+; The file is mapped into memory, nothing is read or written as a whole: with-live costs what body touches, whatever the size (for each GB 2 MB are looked
+; through to find what has changed). A file on /dev/shm is in memory alone. One program at a time is in a value, the others wait for it.
+; The errors are of the type kept-bad: 1 nothing is there, 2 it is of another type, 3 it is damaged or no such thing, 4 no room or no such place,
+; 5 another was in it for 10 s (or this program is in it already), 6 its place in memory is taken.
+; It does not wait for the disk: after a power cut the value may be damaged. Up to 64 GiB; not with no operating system.
+; The types are those of deflive (lib/kept.ki); its own forms (with-kept) read and write the whole value, in a file of another kind.
+(import kept vec)
+(publish (extern os-map :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs)))
+(publish (extern os-unmap :in ((at u64) (n u64)) :out (r u64) :eff (fs)))
+(publish (extern os-save :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs)))
+(publish (extern os-time :in () :out (ns u64) :eff (io)))
+
+; The memory: the value and the state of the memory for own (examples/live.s) in 128 KiB from top on, the cells below top, downwards, up to 64 GiB.
+; The file: these 128 KiB (0 the word kilive01, 8 top, 16 how long what is said of the type is, 24 32 where a table of changes is and its length,
+; 128 the lowest cell, 1024 the value, 65536 what is said of the type), then the pieces of the memory below top: 1 MiB, 2 MiB, 4 MiB, ...
+(publish (deftype live :doc "A file open and mapped: base is 0, or how long it was before a new value was begun after its end." :body (struct (fd u64) (top u64) (base u64))))
+
+(publish (defn live-piece :doc "Which piece the byte d below top is in (d from 1)." :in ((d u64)) :out (i u64) :eff (div)
+  :body (let k (+ (/ (- d 1) 1048576) 1)) (loop ((i (the u64 0)) (k k)) (if (<= k 1) i (recur (+ i 1) (/ k 2))))))
+(publish (defn live-upto :doc "How many bytes the first i pieces have." :in ((i u64)) :out (n u64) :eff () :body (* 1048576 (- (shl 1 (if (> i 32) 32 i)) 1))))
+(publish (defn live-size :doc "How long the file is whose lowest cell is at low." :in ((top u64) (low u64)) :out (n u64) :eff (div)
+  :body (if (or (= low 0) (>= low top)) 131072 (+ 131072 (live-upto (+ 1 (live-piece (- top low))))))))
+(publish (defn live-off :doc "Where in the file the page at the address a lies." :in ((top u64) (a u64)) :out (o u64) :eff (div)
+  :body (cond ((>= a top) (- a top)) (else (let i (live-piece (- top a))) (+ (+ 131072 (live-upto i)) (- a (- top (live-upto (+ i 1)))))))))
+
+(publish (defn live-get :doc "Read the bytes of b from the place off of the file. Result: were they all there?" :rgn (b) :in ((fd u64) (off u64) (b (&! b (arr u8)))) :out (ok bool) :eff (div fs)
+  :body
+  (let s (os-seek fd off))
+  (loop ((i (the u64 0))) (cond ((>= i (len b)) true) (else (let r (os-read fd b i (- (len b) i))) (if (or (= r 0) (> r (- (len b) i))) false (recur (+ i r))))))))
+(publish (defn live-put-at :doc "Write the first n bytes of b at the place off of the file. Result: is it done?" :rgn (b) :in ((fd u64) (off u64) (b (& b (arr u8))) (n u64)) :out (ok bool) :eff (div fs)
+  :body
+  (let s (os-seek fd off))
+  (loop ((i (the u64 0))) (cond ((>= i n) true) (else (let r (os-write fd b i (- n i))) (if (or (= r 0) (> r (- n i))) false (recur (+ i r))))))))
+(publish (defn live-mem :doc "Write n bytes of the memory at a at the place off of the file. Result: is it done?" :in ((fd u64) (a u64) (n u64) (off u64)) :out (ok bool) :eff (div fs)
+  :body (loop ((i (the u64 0))) (cond ((>= i n) true) (else (let r (os-save fd (+ a i) (- n i) (+ off i))) (if (or (= r 0) (> r (- n i))) false (recur (+ i r))))))))
+(publish (defn live-word :doc "The number at p of b." :rgn (b) :in ((b (& b (arr u8))) (p u64)) :out (x u64) :eff (div)
+  :body (loop ((i (the u64 0)) (x (the u64 0))) (if (>= i 8) x (recur (+ i 1) (bit-or x (shl (cast u64 (get b (+ p i))) (* 8 i))))))))
+(publish (defn live-set-word :doc "Put the number x at p of b." :rgn (b) :in ((b (&! b (arr u8))) (p u64) (x u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i 8) (set-at b (+ p i) (cast% u8 (shr x (* 8 i)))) (recur (+ i 1))))))
+
+(publish (defn live-z :doc "The path with the 0 after it that the system asks for." :rgn (r a) :in ((path (& a str))) :out (z (&! r (arr u8))) :eff (div (alloc r) (err oom))
+  :body
+  (let z (new-arr r (+ (len path) 1) (the u8 0)))
+  (loop ((i (the u64 0))) (when (< i (len path)) (set-at z i (get path i)) (recur (+ i 1))))
+  z))
+(publish (defn live-lock :doc "The file at path, made if there is none, for this program alone." :rgn (a) :in ((path (& a str))) :out (fd u64) :eff (div fs heap (err oom) (err kept-bad))
+  :body
+  (region g
+    (let fd (os-open (live-z g path) 66 384))
+    (when (> fd 1000000) (raise (kept-bad 4)))
+    (loop ((k (the u64 0)))
+      (when (!= (os-lock fd) 0)
+        (when (>= k 5000) (os-close fd) (raise (kept-bad 5)))
+        (let x (os-nap 0 2000000))
+        (recur (+ k 1))))
+    fd)))
+
+(publish (defn live-redo
+  :doc "A program ended while it brought its changes into the file: they are all in the table at the place at, n of them (where it lies, where it goes, how long), and are brought in again."
+  :in ((fd u64) (at u64) (n u64)) :out (ok bool) :eff (div fs heap (err oom))
+  :body
+  (region g
+    (let e (new-arr g 24 (the u8 0)))
+    (let b (new-arr g 1048576 (the u8 0)))
+    (loop ((i (the u64 0)))
+      (cond ((>= i n) true)
+            ((not (live-get fd (+ at (* 24 i)) e)) false)
+            (else
+              (let from (live-word e 0))
+              (let to (live-word e 8))
+              (let m (live-word e 16))
+              (let ok (loop ((k (the u64 0)))
+                (cond ((>= k m) true)
+                      (else
+                        (let h (if (< (- m k) 1048576) (- m k) 1048576))
+                        (let r (slice b 0 h s (live-get fd (+ from k) s)))
+                        (if (and r (live-put-at fd (+ to k) b h)) (recur (+ k h)) false)))))
+              (if ok (recur (+ i 1)) false)))))))
+
+(publish (defn live-map-in
+  :doc "Map the memory of a value: 64 GiB below top that are nothing yet, the pieces of the file down to the cell low in them, and the first 128 KiB, which lie at the place head of the file. Result: is it done?"
+  :in ((fd u64) (top u64) (low u64) (head u64)) :out (ok bool) :eff (div fs)
+  :body
+  (let all (- top 68719476736))
+  (cond ((!= (os-map 18446744073709551615 all 68719607808 0) all) false)
+        (else
+          (let n (if (or (= low 0) (>= low top)) 0 (+ 1 (live-piece (- top low)))))
+          (let ok (loop ((i (the u64 0)))
+            (cond ((>= i n) true)
+                  (else
+                    (let a (- top (live-upto (+ i 1))))
+                    (if (= (os-map fd a (shl 1048576 i) (+ 131072 (live-upto i))) a) (recur (+ i 1)) false)))))
+          (if (and ok (= (os-map fd top 131072 head) top)) true (do (let u (os-unmap all 68719607808)) false))))))
+
+(publish (defn live-open
+  :doc "The value in the file at path, of the type said in shape, mapped."
+  :rgn (a) :in ((path (& a str)) (shape image)) :out (o live) :eff (div fs heap (err oom) (err kept-bad))
+  :body
+  (let r (try (region g
+    (let fd (live-lock path))
+    (let h (new-arr g 1024 (the u8 0)))
+    (let there (live-get fd 0 h))
+    (let at (live-word h 24))
+    (let bad (cond ((not there) (the u64 1))
+                   ((= (live-word h 0) 0) 1)
+                   ((= (live-word h 0) 3559088844281702763) 2)          ; kiworld1, of lib/kept.ki
+                   ((!= (live-word h 0) 3544395820347353451) 3)         ; kilive01
+                   ((= at 0) 0)
+                   ((not (live-redo fd at (live-word h 32))) 3)
+                   ((not (live-get fd 0 h)) 3)
+                   (else 0)))
+    (let top (live-word h 8))
+    (let low (live-word h 128))
+    (let n (live-word h 16))
+    (let bad (cond ((!= bad 0) bad)
+                   ((or (< top 17592186044416) (> top 140737488355328) (!= (mod top 137438953472) 68719476736)) 3)
+                   ((and (!= low 0) (or (> low top) (< low (- top 68719476736)))) 3)
+                   ((< (os-size fd) (live-size top low)) 3)
+                   ((!= n (borrow shape s (deref (. s n)))) 2)
+                   (else
+                     (let t (new-arr g n (the u8 0)))
+                     (cond ((not (live-get fd 65536 t)) 3)
+                           ((borrow shape s (loop ((i (the u64 0))) (if (>= i n) true (if (= (get t i) (get (. s b) i)) (recur (+ i 1)) false)))) 0)
+                           (else 2)))))
+    (let bad (if (and (= bad 0) (not (live-map-in fd top low 0))) 6 bad))
+    (when (!= bad 0) (os-close fd))
+    (live (if (= bad 0) fd (+ 18446744073709551600 bad)) top 0)) (catch (e oom) (live 18446744073709551604 0 0)) (catch (e kept-bad) (live (+ 18446744073709551600 (match e ((kept-bad w) w))) 0 0))))
+  (image-drop shape)
+  (match r ((live fd top base) (if (> fd 18446744073709551600) (raise (kept-bad (- fd 18446744073709551600))) r)))))
+
+(publish (defn live-begin
+  :doc "Room for a new value of the type said in shape in the open file fd: its first 128 KiB lie after the end of the file until live-save, so what is there now stays as it is."
+  :in ((fd u64) (shape image)) :out (o live) :eff (div fs io heap (err oom) (err kept-bad))
+  :body
+  (let size (os-size fd))
+  (let base (if (< size 131072) 131072 (* 4096 (/ (+ size 4095) 4096))))
+  (let n (borrow shape s (deref (. s n))))
+  (let top (+ 17660905521152 (* 137438953472 (mod (/ (*% (os-time) 11400714819323198485) 8589934592) 512))))
+  (let ok (try (region g
+    (let h (new-arr g 1024 (the u8 0)))
+    (live-set-word h 0 3544395820347353451) (live-set-word h 8 top) (live-set-word h 16 n)
+    (let c (os-cut fd (+ base 131072)))
+    (cond ((or (!= c 0) (> n 65536)) false)
+          ((not (live-put-at fd base h 1024)) false)
+          ((not (borrow shape s (live-put-at fd (+ base 65536) (. s b) n))) false)
+          (else (live-map-in fd top 0 base)))) (catch (e oom) false)))
+  (image-drop shape)
+  (when (not ok) (let c (os-cut fd size)) (os-close fd) (raise (kept-bad 4)))
+  (live fd top base)))
+
+(publish (defn live-drop :doc "The changes are gone, the file is as it was, and open to others." :in ((o live)) :out (u unit) :eff (fs)
+  :body (match o ((live fd top base) (let u (os-unmap (- top 68719476736) 68719607808)) (when (!= base 0) (let c (os-cut fd base))) (os-close fd)))))
+
+(publish (defn live-changed
+  :doc "Is the page that the word e of /proc/self/pagemap tells of another than that of the file: one of its own (bit 61 is 0), or out on the swap?"
+  :in ((e u64)) :out (r bool) :eff () :body (or (= (bit-and (shr e 61) 5) 4) (= (bit-and (shr e 62) 1) 1))))
+
+(publish (defn live-save
+  :doc "What was changed is brought into the file: first written after its end, with a table of where it goes, then to its places (live-redo ends that if this program cannot)."
+  :in ((o live)) :out (u unit) :eff (div fs heap (err oom) (err kept-bad))
+  :body
+  (match o ((live fd top base)
+    (let was (os-size fd))
+    (let ok (region g
+      (let end (* 4096 (/ (+ was 4095) 4096)))
+      (let h (new-arr g 1024 (the u8 0)))
+      ; the memory is read by way of the file
+      (cond ((not (live-mem fd top 1024 end)) false) ((not (live-get fd end h)) false) (else
+        (let low0 (live-word h 128))
+        (let low (if (or (= low0 0) (> low0 top)) top low0))
+        (let size (live-size top low))
+        (let first (/ low 4096))
+        (let cells (- (/ top 4096) first))
+        (let pages (+ cells 32))
+        ; which pages are not those of the file; if the system does not tell, all
+        (let pm (os-open (live-z g "/proc/self/pagemap") 0 0))
+        (let map (new-arr g (* 8 pages) (the u8 0)))
+        (let told (cond ((> pm 1000000) false) (else (let r (live-get pm (* 8 first) map)) (os-close pm) (and r (live-changed (live-word map (* 8 cells)))))))
+        ; runs of pages: the cells, the first 128 KiB but for their first page, that page: it ends the work, for in it the place of the table is 0 again
+        (let tab (new g (vec (new-arr g 256 (the u64 0)) 0)))
+        (let at (loop ((p (the u64 0)) (at (if (> size end) size end)))
+          (cond
+            ((or (>= p pages) (= at 0)) at)
+            (else
+              (let last (= p (- pages 1)))
+              (let q (cond ((< p cells) p) (last cells) (else (+ p 1))))
+              (let a (* 4096 (+ first q)))
+              (let to (live-off top a))
+              (let all (or (not told) (and (!= base 0) (>= q cells))))
+              ; how many pages from it on go together
+              (let m (loop ((m (the u64 0)))
+                (if (and (or (= m 0) (and (not last) (< m 4096) (< (+ q m) pages) (or (>= q cells) (< (+ q m) cells)) (= (live-off top (+ a (* 4096 m))) (+ to (* 4096 m)))))
+                         (or all (live-changed (live-word map (* 8 (+ q m))))))
+                  (recur (+ m 1)) m)))
+              (cond ((= m 0) (recur (+ p 1) at))
+                    ((not (live-mem fd a (* 4096 m) at)) 0)
+                    (else (vec-push tab at) (vec-push tab to) (vec-push tab (* 4096 m)) (vec-push tab a) (recur (+ p m) (+ at (* 4096 m)))))))))
+        (let n (/ (vec-len tab) 4))
+        (let out (new-arr g (* 24 n) (the u8 0)))
+        (loop ((i (the u64 0))) (when (< i (* 3 n)) (live-set-word out (* 8 i) (vec-get tab (+ (* 4 (/ i 3)) (mod i 3)))) (recur (+ i 1))))
+        (live-set-word h 0 3544395820347353451) (live-set-word h 24 at) (live-set-word h 32 n)
+        (cond
+          ((or (= at 0) (not (live-put-at fd at out (* 24 n)))) false)
+          ; with this it is done, whatever becomes of the program
+          ((not (live-put-at fd 0 h 40)) false)
+          (else
+            (when (loop ((i (the u64 0)))
+                    (cond ((>= i n) true)
+                          ((live-mem fd (vec-get tab (+ (* 4 i) 3)) (vec-get tab (+ (* 4 i) 2)) (vec-get tab (+ (* 4 i) 1))) (recur (+ i 1)))
+                          (else false)))
+              (let c (os-cut fd size)) ())
+            true))))))
+    (let u (os-unmap (- top 68719476736) 68719607808))
+    (when (not ok) (let c (os-cut fd (if (= base 0) was base))) ())
+    (os-close fd)
+    (when (not ok) (raise (kept-bad 4)))))))
+
+(publish (defn live-top :doc "The address of the value." :in ((o live)) :out (a u64) :eff () :body (match o ((live fd top base) top))))
+(publish (defn live-fd :doc "Its file." :in ((o live)) :out (a u64) :eff () :body (match o ((live fd top base) fd))))
+(publish (defn live-gone :doc "Its memory is given back, the file stays open." :in ((o live)) :out (u unit) :eff (fs) :body (let u (os-unmap (- (live-top o) 68719476736) 68719607808))))
+
+; ---- the forms ----
+(publish (defmacro with-live :doc "(with-live T path x body): see above." :in ((t (syn ident)) (path (syn expr)) (x (syn ident)) (body (syn expr))) :out (syn expr)
+  :body (quasi (let ((o (live-open (unq path) (kept-form (unq t)))))
+    (let ((v (live-at (unq t) (live-top o) (unq x) (unq body) (live-drop o)))) (do (live-save o) v))))))
+(publish (defmacro live-read :doc "(live-read T path x body): see above." :in ((t (syn ident)) (path (syn expr)) (x (syn ident)) (body (syn expr))) :out (syn expr)
+  :body (quasi (let ((o (live-open (unq path) (kept-form (unq t)))))
+    (let ((v (live-at (unq t) (live-top o) y (borrow y (unq x) (unq body)) (live-drop o)))) (do (live-drop o) v))))))
+(publish (defmacro live-put :doc "(live-put T path e): see above." :in ((t (syn ident)) (path (syn expr)) (e (syn expr))) :out (syn expr)
+  :body (quasi (let ((o (live-begin (live-lock (unq path)) (kept-form (unq t)))))
+    (do (live-at (unq t) (live-top o) _ (unq e) (live-drop o)) (live-save o))))))
+(publish (defmacro live-as :doc "(live-as T1 T2 path x body): see above." :in ((t1 (syn ident)) (t2 (syn ident)) (path (syn expr)) (x (syn ident)) (body (syn expr))) :out (syn expr)
+  :body (quasi (let ((o (live-open (unq path) (kept-form (unq t1)))))
+    (let ((n (live-begin (live-fd o) (kept-form (unq t2)))))
+      (do (live-at (unq t1) (live-top o) y (borrow y (unq x) (live-at (unq t2) (live-top n) _ (unq body) (live-drop n))) (live-gone o)) (live-gone o) (live-save n)))))))

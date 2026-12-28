@@ -1,0 +1,83 @@
+; list: a list that grows, of values of any one type that is copied: numbers, truth values, structs and enums of them. (Of strings: strs.)
+;
+;   (do
+;     (let l (list-new g (the i64 0)))        ; the value only says the type; the list is empty
+;     (list-push l 7) (list-push l 5)
+;     (list-sort l less)                      ; (defn less :in ((x i64) (y i64)) :out (r bool) :eff (div) :body (< x y))
+;     (list-get l 0))                         ; 5
+
+(publish (deftype list :doc "the values data[0..n); data may be longer" :gen ((a val)) :body (struct (data (arr a)) (n u64))))
+
+(publish (defn list-new
+  :doc "An empty list in the region r, of values of the type of x (x itself is not in it)."
+  :rgn (r) :gen ((a val)) :in ((x a)) :out (l (&! r (list a))) :eff ((alloc r) (err oom))
+  :body (let ((d (new-arr r 8 x))) (new r (list d 0)))))
+
+(publish (defn list-len :doc "How many values l holds." :rgn (r) :gen ((a val)) :in ((l (& r (list a)))) :out (n u64) :eff () :body (deref (. l n))))
+
+(publish (defn list-push
+  :doc "Add x at the end of l."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (x a)) :out (u unit) :eff ((alloc r) (err oom))
+  :body
+  (do
+    (let n (deref (. l n)))
+    (when (>= n (len (. l data))) (grow! (. l data) (+ (* 2 n) 8) x))
+    (set-at (. l data) n x)
+    (set! (. l n) (+ n 1)))))
+
+(publish (defn list-get
+  :doc "The value at i; i must be below the length (else the program stops, as for get past the end)."
+  :rgn (r) :gen ((a val)) :in ((l (& r (list a))) (i u64)) :out (x a) :eff ()
+  :body (get (. l data) (if (< i (deref (. l n))) i (len (. l data))))))
+
+(publish (defn list-set
+  :doc "Make the value at i x; i must be below the length."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (i u64) (x a)) :out (u unit) :eff ()
+  :body (set-at (. l data) (if (< i (deref (. l n))) i (len (. l data))) x)))
+
+(publish (defn list-remove
+  :doc "Take the value at i out of l; those after it move up. i must be below the length."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (i u64)) :out (u unit) :eff (div)
+  :body
+  (do
+    (let n (deref (. l n)))
+    (let i (if (< i n) i (len (. l data))))
+    (loop ((j i)) (when (< (+ j 1) n) (set-at (. l data) j (get (. l data) (+ j 1))) (recur (+ j 1))))
+    (set! (. l n) (- n 1)))))
+
+(publish (defn list-insert
+  :doc "Put x into l at i, before the value there (at the end if i is the length)."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (i u64) (x a)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (let n (deref (. l n)))
+    (list-push l x)
+    (loop ((j n)) (when (> j i) (set-at (. l data) j (get (. l data) (- j 1))) (recur (- j 1))))
+    (list-set l i x))))
+
+(publish (defn list-clear :doc "Make l empty (its array stays)." :rgn (r) :gen ((a val)) :in ((l (&! r (list a)))) :out (u unit) :eff () :body (set! (. l n) 0)))
+
+(publish (defn list-sort
+  :doc "Sort l so that no value is less than the one before it; less says whether its first argument comes before its second. Values of which neither is less keep their order."
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (less (-> (a a) bool (div)))) :out (u unit) :eff (div heap (err oom))
+  :body
+  (region g
+    (do
+      (let n (deref (. l n)))
+      (when (> n 1)
+        (let t (new-arr g n (get (. l data) 0)))
+        ; runs of w values, each in order, are merged two by two through t
+        (loop ((w (the u64 1)))
+          (when (< w n)
+            (loop ((lo (the u64 0)))
+              (when (< lo n)
+                (let mid (if (< (+ lo w) n) (+ lo w) n))
+                (let hi (if (< (+ mid w) n) (+ mid w) n))
+                (loop ((i lo) (j mid) (k lo))
+                  (when (< k hi)
+                    (let right (if (>= i mid) true (if (>= j hi) false (less (get (. l data) j) (get (. l data) i)))))
+                    (set-at t k (get (. l data) (if right j i)))
+                    (recur (if right i (+ i 1)) (if right (+ j 1) j) (+ k 1))))
+                (recur hi)))
+            (loop ((k (the u64 0))) (when (< k n) (set-at (. l data) k (get t k)) (recur (+ k 1))))
+            (recur (* w 2)))))))))

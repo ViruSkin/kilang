@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.31.0 — an early draft: the language and both implementations work, but much is
+Version 0.32.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.31.0/ki-0.31.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.31.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.31.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.32.0/ki-0.32.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.32.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.32.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -80,16 +80,29 @@ rules that cause most rejections. Copy the folder `skills/ki` into your tool's f
 ## Running
 
 ~~~sh
-ki run examples/echo.ki hello world    # check the file, run its main; the exit code is main's result
-ki build examples/echo.ki -o echo      # an executable
-ki check examples/echo.ki              # only check
+kic run examples/echo.ki hello world    # check the file, run its main; the exit code is main's result
+kic x86_64 examples/echo.ki echo        # an executable (also arm64, riscv64)
+kic check examples/echo.ki              # only check
 ~~~
 
-A program is a file of `(publish …)` definitions with a `main` that takes no parameters and returns the exit
+~~~lisp
+; count the words of a file
+(import text strs file)
+(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+  (region g
+    (let words (strs-words g (file-read g (file-arg g 1))))
+    (let t (text-new g))
+    (text-add-u64 t (strs-len words))
+    (text-add t " words\n")
+    (text-out (text-done g t))
+    0))
+~~~
+
+A program is a file of definitions with a `main` that takes no parameters and returns the exit
 code; input and output go through a few external functions (SPEC.md, section 0, "Running"). A file takes
 modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the program or one above it, or
-`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — an output buffer, numbers as text,
-ranges of bytes, a table, arrays that grow, JSON, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
+`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — text, lists, files, exact decimals, dates, an output buffer, numbers as text,
+ranges of bytes, a table, arrays that grow, JSON, data that outlives the program and is changed all or nothing, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
 listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, `examples/serve.ki`, a small web
 server, and `examples/llm-serve.ki`, a server with the API of OpenAI's chat completions
 (`/v1/chat/completions`, streamed or not, `/v1/models`) for a language model written in Ki, with an echo in place of
@@ -104,17 +117,17 @@ UEFI application with user mode, a timer and up to 8 processors (`examples/x86/`
 (`kic TARGET LIB OUT lib`) and programs against it (`kic TARGET SOURCE OUT with LIB`), and a library can be put
 on a library, one definition at a time (docs/kic.md).
 
-Under these commands `ki` is a store of definitions that takes operations:
+`kis` is a store of definitions that takes operations:
 
 ~~~sh
-ki -s .ki '(publish (defn inc :in ((x i64)) :out (r i64) :eff () :body (+ x 1)))' '(run inc 41)'
-ki -s .ki '(replace (@ inc :body 2) 2)' '(run inc 40)' '(get inc)'
-ki -s .ki < ops.ki                     # operations from a file
+kis -s .ki '(publish (defn inc :in ((x i64)) :out (r i64) :eff () :body (+ x 1)))'
+kis -s .ki '(replace (@ inc :body 2) 2)' '(get inc)'
+kis -s .ki < ops.ki                     # operations from a file
 ~~~
 
 The store is a directory (`-s`, default `.ki`): `objects/<hash>` with trees and the file `names`.
 Each operation is an S-expression, each answer is an S-expression. The exit code is 1 if at least one
-operation is rejected; 3 if compiled code aborted.
+operation is rejected.
 
 From the source tree:
 

@@ -1,0 +1,59 @@
+; dec: exact decimal numbers, for money above all: never use f64 for it.
+;
+; A number with p digits after the point is an i64 that counts its last digit: 12.50 with 2 digits is 1250. Numbers of the same p are
+; added, subtracted and compared as they are (+ - < =).
+;
+;   (let sum (+ (dec-parse "12.5" 2) (dec-parse "-3.07" 2)))      ; 943
+;   (dec-add t sum 2)                                              ; adds 9.43 to the text t
+
+(import text fmt bytes)
+
+(publish (defn dec-ten :doc "10 to the power p (at most 18)." :in ((p u64)) :out (r i64) :eff (div) :body (loop ((i (the u64 0)) (r (the i64 1))) (if (>= i p) r (recur (+ i 1) (* r 10))))))
+
+(publish (defn dec-parse-part
+  :doc "The number s[a..e), as 12, -3.07, +0.5 or .5, with p digits after the point; raises fmt-bad if it is none, does not fit, or has more digits after the point than p (but for zeros)."
+  :rgn (s) :in ((s (& s str)) (a u64) (e u64) (p u64)) :out (r i64) :eff (div (err fmt-bad))
+  :body
+  (let neg (and (< a e) (= (bytes-at s a) 45)))
+  (let b (if (and (< a e) (or neg (= (bytes-at s a) 43))) (+ a 1) a))
+  (loop ((i b) (v (the i64 0)) (frac false) (k (the u64 0)) (n (the u64 0)))
+    (let c (if (< i e) (bytes-at s i) 256))
+    (cond ((>= i e)
+            (cond ((= n 0) (raise (fmt-bad i)))
+                  ((< k p) (if (> v 922337203685477580) (raise (fmt-bad i)) (recur i (* v 10) frac (+ k 1) n)))
+                  (else (if neg (- 0 v) v))))
+          ((and (= c 46) (not frac)) (recur (+ i 1) v true k n))
+          ((not (bytes-is-digit c)) (raise (fmt-bad i)))
+          ((and frac (>= k p)) (if (= c 48) (recur (+ i 1) v frac k n) (raise (fmt-bad i))))
+          ((> v 922337203685477579) (raise (fmt-bad i)))
+          (else (recur (+ i 1) (+ (* v 10) (cast i64 (- c 48))) frac (if frac (+ k 1) k) (+ n 1)))))))
+
+(publish (defn dec-parse
+  :doc "The number s is, with p digits after the point (see dec-parse-part)."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (r i64) :eff (div (err fmt-bad))
+  :body (dec-parse-part s 0 (len s) p)))
+
+(publish (defn dec-add
+  :doc "Add the number v with p digits after the point to the text t: (dec-add t 5 2) adds 0.05."
+  :rgn (r) :in ((t (&! r bvec)) (v i64) (p u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let m (the u64 (if (< v 0) (-% 0 (cast% u64 v)) (cast u64 v))))
+  (let d (cast u64 (dec-ten p)))
+  (when (< v 0) (text-add t "-"))
+  (text-add-u64 t (/ m d))
+  (when (> p 0) (text-add t ".") (text-add-pad t (mod m d) p))))
+
+(publish (defn dec-div
+  :doc "a / b as a whole number, rounded to the nearest, a half away from 0: the way to take a part. With 2 digits, 7% of v is (dec-div (* v 7) 100), a third of it (dec-div v 3)."
+  :in ((a i64) (b i64)) :out (r i64) :eff ()
+  :body
+  (let q (/ a b))
+  (let m (- a (* q b)))
+  (let am (if (< m 0) (- 0 m) m))
+  (let ab (if (< b 0) (- 0 b) b))
+  (cond ((< am (- ab am)) q) ((= (< a 0) (< b 0)) (+ q 1)) (else (- q 1)))))
+
+(publish (defn dec-mul
+  :doc "a times b, where b has p digits after the point: the result has the digits of a, rounded as dec-div does. (dec-mul price amount 3) for an amount in grams as kilograms."
+  :in ((a i64) (b i64) (p u64)) :out (r i64) :eff (div)
+  :body (dec-div (* a b) (dec-ten p))))

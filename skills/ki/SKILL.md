@@ -7,13 +7,13 @@ license: Apache-2.0
 # Writing Ki
 
 Ki is a Lisp with Rust's discipline: types, effects that a function declares, unique and shared borrows,
-regions for memory, and proofs that remove run-time checks. Every program is a file of `(publish ...)` forms with
+regions for memory, and proofs that remove run-time checks. Every program is a file of definitions with
 a `main`. `SPEC.md` section 0 is the quick reference: read it once, and search the rest of `SPEC.md` by
 heading rather than reading it whole. This page adds what you would otherwise learn from failed builds.
 
 ## The loop
 
-1. Write the file. Each definition is `(publish (defn ...))`, defined before it is used.
+1. Write the file. Each definition is `(defn ...)`, defined before it is used.
 2. `kic check prog.ki` prints nothing and exits with 0 when every definition checks with no warning. Otherwise it
    prints `(rejected :diags ((diag :code E-... :line L :column C :msg ...)))` or `(report ...)` for warnings.
    Fix the first error and check again, since later errors may follow from it.
@@ -32,47 +32,44 @@ declare effects the code does not have. If you cannot meet a contract, say which
 ## A whole program
 
 ```lisp
-; sum.ki: the sum of the squares of 0..n-1, n from the first argument
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
-(publish (extern print-u64 :in ((x u64)) :out (u unit) :eff (io)))
+; count.ki: how often each word of a file occurs
+(import text strs map file)
 
-(publish (defn arg-u64 :in ((i u64)) :out (v u64) :eff (io div)
-  :body (loop ((j (the u64 0)) (v (the u64 0)))
-          (let ((c (os-arg i j)))
-            (if (or (< c 48) (> c 57)) v (recur (+ j 1) (+ (* v 10) (cast u64 (- c 48)))))))))
-
-(publish (defn fill :rgn (q) :in ((a (&! q (arr u64)))) :out (u unit) :eff ()
-  :body (loop ((i (the u64 0))) :dec ((- (len a) i))
-          (if (>= i (len a)) () (do (set-at a i (* i i)) (recur (+ i 1)))))))
-
-(publish (defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (s u64) :eff ()
-  :body (loop ((i (the u64 0)) (s (the u64 0))) :dec ((- (len a) i))
-          (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))))
-
-(publish (defn main :in () :out (code u64) :eff (io div heap (err oom))
-  :body (let ((n (if (> (os-argc) 1) (arg-u64 1) 10)))
-          (region g
-            (let ((a (new-arr g n (the u64 0))))
-              (do (borrow! a w (fill w))
-                  (let ((s (borrow a r (sum r))))
-                    (do (print-u64 s) 0))))))))
+(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+  (region g
+    (let words (strs-words g (file-read g (file-arg g 1))))
+    (strs-sort words)
+    (let t (text-new g))
+    (loop ((i (the u64 0)) (n (the u64 1)))
+      (let w (strs-get words i))
+      (cond ((>= (+ i 1) (strs-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
+            ((text-eq w (strs-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
+            (else
+              (text-add t w) (text-add t " ") (text-add-u64 t n) (text-add t "\n")
+              (recur (+ i 1) 1))))
+    (text-add t "\n")
+    (text-out (text-done g t))
+    0))
 ```
 
-`kic run sum.ki 5` prints `30`. The library has an output buffer, number formatting, JSON, HTTP and more
+`kic run count.ki FILE` prints each word and how often it occurs. The library has text, lists, files, exact decimals, dates, JSON, HTTP and more
 (`lib/README.md`); use it instead of writing these again.
+
+**Write flat.** A body (`:body`, `let`, `loop`, `region`, an arm of `cond` or `match`, `when`, `do`) is several forms done in order, and
+`(let x e)` in it names `e` for the rest of it: no nesting, few parentheses to count. `(cond (c a…) … (else z…))` instead of nested `if`s.
+`(f g x)` takes the memory of the result in the region `g`. In `lib/` and `examples/` you will also find the older nested style.
 
 ## Rules that cause most rejections
 
 - **Fixed shape.** `(defn NAME :rgn (r...) :gen ((a val)...) :in ((x T)...) :out (r T) :eff (...) :pre p :post q :dec (m) :body e)`:
   the fields in this order, the optional ones left out. `:in ()` and `:eff ()` are written even when empty.
-  At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`. A bare `(defn ...)` without `publish` is "unknown operation defn".
+  At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`.
 - **No forward references.** A function is defined before every call to it; there is no mutual recursion.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.
 - **No unary minus**: `(- 0 a)`. Negative literals are written `-4`.
-- **`if` always has an else.** In `(do e1 ... en)` every value but the last is `unit`.
+- **`if` always has an else** and takes one form in each branch; `when` and `cond` take several and need no else. In `(do e1 ... en)` every value but the last is `unit`.
 - **Effects are exact.** `E-EFF-UNDECLARED` names the one to add. `W-EFF-UNUSED` means one is declared that
   never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
   not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
@@ -154,6 +151,7 @@ leave) are in `SPEC.md` section 6.
   two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied.
 - Code that may be wrong or never end: `(try (guard steps mem e) (catch (why u64) …))`: `why` is 1 a stop (index, overflow, …), 2 memory,
   3 steps, 4 stack. `e` only computes: no `io`, and it changes nothing made outside it (`E-GUARD`).
+- Changes that are undone if something fails, and data that outlives the program: `(with-live T "path" x body)` of `lib/live.ki`.
 - Replace a function while the program runs: `(defn f … :eff (dyn) :slot true :body …)`, then `(slot! f g)` with `g` of the same type; code compiled
   later is taken in with `(load-fn T bytes)` (SPEC.md, section 9).
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)

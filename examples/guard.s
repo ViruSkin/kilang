@@ -356,23 +356,4 @@ S:  ld t0, 8(tp)
     li a7, 139
     ecall
 1:
-## x_seq
-# before par in such a program: in a guard the two branches run here one after the other (to 9 of par-pool.s)
-.intel_syntax noprefix
-.text
-    mov rcx, fs:[8]
-    cmp qword ptr [rcx+8], 0
-    .byte 0x0f, 0x85, 0xa9, 0x01, 0, 0
-## a_seq
-.text
-    mrs x9, tpidr_el0
-    ldr x9, [x9, #8]
-    ldr x9, [x9, #8]
-    cbnz x9, .+0x8c
-## r_seq
-.option norelax
-.text
-    ld t0, 8(tp)
-    ld t0, 8(t0)
-    beqz t0, .+8
-    j .+0x84
+# (what stands before par in such a program, so that in a guard its two branches run here one after the other, is x_seq, a_seq, r_seq of live.s)

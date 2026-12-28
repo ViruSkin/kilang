@@ -126,7 +126,7 @@ What a confirmed function still takes on trust:
 - a function with the effect `dyn` is not read (its slot may hold anything), nor code taken in with `load-fn`;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
-- four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
+- five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32;
 - the calls for sockets, `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they

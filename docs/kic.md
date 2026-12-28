@@ -250,6 +250,10 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 | functions with `:slot true` | 131072 |
 | stack of a `guard` | 4 MiB (then its error 4) |
 
+`(live-at T top x e c)` is what `lib/live.ki` is built on, and is meant for it alone: while `e` runs the cells of `(box e)` come from the memory below the
+address `top` (examples/live.s), and `x` is a borrow of the value at `top` + 1024 (`_` for `x`: the value of `e`, a `T`, is put there); if `e` raises an error it goes on after
+`c`. The address is taken on trust. A kept value has at most 64 GiB of cells and 64512 bytes of its own.
+
 A program with `guard` in its text counts its steps: each function a few instructions at its entry and at each round of a loop (26 % in the
 tightest loop there is). A library it is compiled against (`with`) must count them too, that is, have a `guard` in its own text; else
 `kic` says so and ends with 1.

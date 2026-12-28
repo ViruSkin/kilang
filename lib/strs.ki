@@ -1,0 +1,114 @@
+; strs: a list of strings that grows. The strings lie in the region of the list, or are literals.
+;
+;   (do
+;     (let l (strs-split g "b,a,c" 44))
+;     (strs-push l "d")
+;     (strs-sort l)
+;     (text-out (strs-join g l " ")))          ; a b c d
+
+(import text)
+
+(publish (deftype strs :doc "the strings data[0..n); data may be longer" :rgn (r) :body (struct (data (arr (& r str))) (n u64))))
+
+(publish (defn strs-new
+  :doc "An empty list in the region r."
+  :rgn (r) :in () :out (l (&! r (strs r))) :eff (div (alloc r) (err oom))
+  :body (let ((e (text-part r "" 0 0))) (let ((d (new-arr r 8 e))) (new r (strs d 0))))))
+
+(publish (defn strs-len :doc "How many strings l holds." :rgn (r q) :in ((l (& q (strs r)))) :out (n u64) :eff () :body (deref (. l n))))
+
+(publish (defn strs-push
+  :doc "Add the string s at the end of l (s itself, not a copy: it must be in the region of l, see text-part)."
+  :rgn (r) :in ((l (&! r (strs r))) (s (& r str))) :out (u unit) :eff ((alloc r) (err oom))
+  :body
+  (do
+    (let n (deref (. l n)))
+    (when (>= n (len (. l data))) (grow! (. l data) (+ (* 2 n) 8) s))
+    (set-at (. l data) n s)
+    (set! (. l n) (+ n 1)))))
+
+(publish (defn strs-get
+  :doc "The string at i; i must be below the length."
+  :rgn (r q) :in ((l (& q (strs r))) (i u64)) :out (s (& r str)) :eff ()
+  :body (get (. l data) (if (< i (deref (. l n))) i (len (. l data))))))
+
+(publish (defn strs-set
+  :doc "Make the string at i s; i must be below the length."
+  :rgn (r) :in ((l (&! r (strs r))) (i u64) (s (& r str))) :out (u unit) :eff ()
+  :body (set-at (. l data) (if (< i (deref (. l n))) i (len (. l data))) s)))
+
+(publish (defn strs-find
+  :doc "Which string of l is s: its number, or the length of l if none is."
+  :rgn (r q a) :in ((l (& q (strs r))) (s (& a str))) :out (i u64) :eff (div)
+  :body (loop ((i (the u64 0))) (cond ((>= i (deref (. l n))) i) ((text-eq (get (. l data) i) s) i) (else (recur (+ i 1)))))))
+
+(publish (defn strs-remove
+  :doc "Take the string at i out of l; those after it move up. i must be below the length."
+  :rgn (r) :in ((l (&! r (strs r))) (i u64)) :out (u unit) :eff (div)
+  :body
+  (do
+    (let n (deref (. l n)))
+    (let i (if (< i n) i (len (. l data))))
+    (loop ((j i)) (when (< (+ j 1) n) (set-at (. l data) j (get (. l data) (+ j 1))) (recur (+ j 1))))
+    (set! (. l n) (- n 1)))))
+
+(publish (defn strs-sort
+  :doc "Sort l by bytes (text-less)."
+  :rgn (r) :in ((l (&! r (strs r)))) :out (u unit) :eff (div)
+  :body
+  (do
+    (let n (deref (. l n)))
+    ; heapsort: the greatest of l[0..k) is first, then goes to its end
+    (loop ((h (/ n 2)) (k n))
+      (when (> k 1)
+        (let build (> h 0))
+        (let i (if build (- h 1) 0))
+        (let k (if build k (- k 1)))
+        (when (not build) (let x (get (. l data) 0)) (set-at (. l data) 0 (get (. l data) k)) (set-at (. l data) k x))
+        (loop ((i i))
+          (let c (+ (* 2 i) 1))
+          (when (< c k)
+            (let c (if (and (< (+ c 1) k) (text-less (get (. l data) c) (get (. l data) (+ c 1)))) (+ c 1) c))
+            (let a (get (. l data) i))
+            (let b (get (. l data) c))
+            (when (text-less a b) (set-at (. l data) i b) (set-at (. l data) c a) (recur c))))
+        (recur (if build (- h 1) 0) k))))))
+
+(publish (defn strs-split
+  :doc "The parts of s between the bytes c, copies in the region r: one more than there are c; (strs-split g s 10) the lines (an empty one after a last new line), 44 parts at commas."
+  :rgn (r a) :in ((s (& a str)) (c u64)) :out (l (&! r (strs r))) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (let l (strs-new r))
+    (loop ((p (the u64 0)))
+      (let e (bytes-find s p (len s) c))
+      (strs-push l (text-part r s p e))
+      (when (< e (len s)) (recur (+ e 1))))
+    l)))
+
+(publish (defn strs-words
+  :doc "The words of s (parted by blanks and new lines), copies in the region r."
+  :rgn (r a) :in ((s (& a str))) :out (l (&! r (strs r))) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (let l (strs-new r))
+    (loop ((p (text-word s 0)))
+      (when (< p (len s))
+        (let e (text-word-end s p))
+        (strs-push l (text-part r s p e))
+        (recur (text-word s e))))
+    l)))
+
+(publish (defn strs-join
+  :doc "The strings of l one after another with sep between them, a new string in the region r."
+  :rgn (r q o a) :in ((l (& q (strs o))) (sep (& a str))) :out (s (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (do
+      (let t (text-new g))
+      (loop ((i (the u64 0)))
+        (when (< i (deref (. l n)))
+          (when (> i 0) (text-add t sep))
+          (text-add t (get (. l data) i))
+          (recur (+ i 1))))
+      (text-done r t)))))

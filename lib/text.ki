@@ -1,0 +1,214 @@
+; text: strings of UTF-8 text: read, compared, cut, and put together.
+;
+; A string is (& r str), the same as (& r (arr u8)): a literal, a file read by file-read, an argument, a part of one of these.
+; A place in it is an offset in bytes. To put one together, make a bvec with text-new and add to it:
+;
+;   (region g
+;     (do
+;       (let t (text-new g))
+;       (text-add t "sum: ") (text-add-u64 t 42) (text-add-char t 10)
+;       (text-out (text-done g t))            ; writes it to the standard output
+;       0))
+;
+; The functions that take memory take the region first: (text-new g), (text-done g t), (text-part g s p e). Their effects are
+; (alloc g) and (err oom), under a region heap.
+
+(import vec bytes fmt)
+
+(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+
+; ---- putting text together
+
+(publish (defn text-new
+  :doc "An empty text that grows, in the region r."
+  :rgn (r) :in () :out (t (&! r bvec)) :eff ((alloc r) (err oom))
+  :body (let ((d (new-arr r 64 (the u8 0)))) (new r (bvec d 0)))))
+
+(publish (defn text-add
+  :doc "Add the string s at the end of t."
+  :rgn (r a) :in ((t (&! r bvec)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (bvec-str t s)))
+
+(publish (defn text-add-part
+  :doc "Add the bytes s[p..e) (as far as s goes)."
+  :rgn (r a) :in ((t (&! r bvec)) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (loop ((i p)) (when (and (< i e) (< i (len s))) (bvec-push t (cast u64 (get s i))) (recur (+ i 1))))))
+
+(publish (defn text-add-char
+  :doc "Add the character (code point) c in UTF-8: 10 is a new line; one that there is not becomes U+FFFD."
+  :rgn (r) :in ((t (&! r bvec)) (c u64)) :out (u unit) :eff ((alloc r) (err oom))
+  :body
+  (cond ((< c 128) (bvec-push t c))
+        ((< c 2048) (bvec-push t (bit-or 192 (shr c 6))) (bvec-push t (bit-or 128 (bit-and c 63))))
+        ((or (> c 1114111) (and (>= c 55296) (< c 57344))) (bvec-push t 239) (bvec-push t 191) (bvec-push t 189))
+        ((< c 65536) (bvec-push t (bit-or 224 (shr c 12))) (bvec-push t (bit-or 128 (bit-and (shr c 6) 63))) (bvec-push t (bit-or 128 (bit-and c 63))))
+        (else (bvec-push t (bit-or 240 (shr c 18))) (bvec-push t (bit-or 128 (bit-and (shr c 12) 63)))
+              (bvec-push t (bit-or 128 (bit-and (shr c 6) 63))) (bvec-push t (bit-or 128 (bit-and c 63)))))))
+
+(publish (defn text-add-u64
+  :doc "Add v in decimal."
+  :rgn (r) :in ((t (&! r bvec)) (v u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (loop ((d (loop ((d (the u64 1))) (if (> d (/ v 10)) d (recur (* d 10))))))
+    (when (> d 0) (bvec-push t (+ 48 (mod (/ v d) 10))) (recur (/ d 10))))))
+
+(publish (defn text-add-i64
+  :doc "Add v in decimal, with a - if it is below 0."
+  :rgn (r) :in ((t (&! r bvec)) (v i64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (cond ((< v 0) (bvec-push t 45) (text-add-u64 t (-% 0 (cast% u64 v)))) (else (text-add-u64 t (cast u64 v))))))
+
+(publish (defn text-add-pad
+  :doc "Add v in decimal with zeros before it, to at least w digits: (text-add-pad t 7 2) adds 07."
+  :rgn (r) :in ((t (&! r bvec)) (v u64) (w u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (loop ((n (loop ((x v) (n (the u64 1))) (if (< x 10) n (recur (/ x 10) (+ n 1)))))) (when (< n w) (bvec-push t 48) (recur (+ n 1))))
+    (text-add-u64 t v))))
+
+(publish (defn text-done
+  :doc "The text of t as a string, a copy in the region r; t can go on growing, or be emptied with bvec-clear."
+  :rgn (r a) :in ((t (& a bvec))) :out (s (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (let ((n (deref (. t n))))
+    (let ((d (new-arr r n (the u8 0))))
+      (do (loop ((i (the u64 0))) (when (< i n) (set-at d i (get (. t data) i)) (recur (+ i 1)))) d)))))
+
+(publish (defn text-out
+  :doc "Write the string s to the standard output, all of it and nothing after it."
+  :rgn (a) :in ((s (& a str))) :out (u unit) :eff (fs div)
+  :body
+  (loop ((at (the u64 0)))
+    (when (< at (len s))
+      (let w (os-write 1 s at (- (len s) at)))
+      (when (and (> w 0) (<= w (- (len s) at))) (recur (+ at w)))))))
+
+; ---- parts
+
+(publish (defn text-part
+  :doc "The bytes s[p..e) as a string of their own, a copy in the region r (what lies past the end of s is left out)."
+  :rgn (r a) :in ((s (& a str)) (p u64) (e u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (let e (if (< e (len s)) e (len s)))
+    (let n (if (< p e) (- e p) 0))
+    (let d (new-arr r n (the u8 0)))
+    (loop ((i (the u64 0))) (when (< i n) (set-at d i (get s (+ p i))) (recur (+ i 1))))
+    d)))
+
+(publish (defn text-word
+  :doc "Where the first word of s from the offset p on begins (words are parted by blanks and new lines); (len s) if there is none."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (cond ((>= i (len s)) (len s)) ((bytes-is-space (cast u64 (get s i))) (recur (+ i 1))) (else i)))))
+
+(publish (defn text-word-end
+  :doc "Where the word of s that begins at p ends: the words of s are (loop ((p (text-word s 0))) (when (< p (len s)) (let e (text-word-end s p)) ... s[p..e) ... (recur (text-word s e))))."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (cond ((>= i (len s)) (len s)) ((bytes-is-space (cast u64 (get s i))) i) (else (recur (+ i 1)))))))
+
+(publish (defn text-line-end
+  :doc "Where the line of s that p is in ends: at its new line (the next line begins 1 after it), or (len s)."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (cond ((>= i (len s)) (len s)) ((= (get s i) 10) i) (else (recur (+ i 1)))))))
+
+(publish (defn text-is-at
+  :doc "Does the string w stand in s at the offset p?"
+  :rgn (a b) :in ((s (& a str)) (p u64) (w (& b str))) :out (r bool) :eff (div)
+  :body
+  (if (or (> p (len s)) (> (len w) (- (len s) p))) false
+    (loop ((i (the u64 0))) (cond ((>= i (len w)) true) ((= (get s (+ p i)) (get w i)) (recur (+ i 1))) (else false))))))
+
+(publish (defn text-find
+  :doc "Where w stands in s for the first time from the offset p on; (len s) if it does not."
+  :rgn (a b) :in ((s (& a str)) (w (& b str)) (p u64)) :out (r u64) :eff (div)
+  :body (loop ((i p)) (cond ((>= i (len s)) (len s)) ((text-is-at s i w) i) (else (recur (+ i 1)))))))
+
+(publish (defn text-eq
+  :doc "Are the strings the same?"
+  :rgn (a b) :in ((x (& a str)) (y (& b str))) :out (r bool) :eff (div)
+  :body (if (= (len x) (len y)) (text-is-at x 0 y) false)))
+
+(publish (defn text-less
+  :doc "Does x come before y, compared byte by byte (for UTF-8 that is by code points)?"
+  :rgn (a b) :in ((x (& a str)) (y (& b str))) :out (r bool) :eff (div)
+  :body
+  (loop ((i (the u64 0)))
+    (cond ((>= i (len y)) false)
+          ((>= i (len x)) true)
+          ((= (get x i) (get y i)) (recur (+ i 1)))
+          (else (< (get x i) (get y i)))))))
+
+; ---- characters
+
+(publish (defn text-next
+  :doc "The offset of the character after the one at p: (loop ((p (the u64 0))) (when (< p (len s)) ... (text-char s p) ... (recur (text-next s p)))). A byte that is no UTF-8 is a character of one byte."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (r u64) :eff ()
+  :body
+  (do
+    (let c (bytes-at s p))
+    (let n (cond ((< c 194) (the u64 1)) ((< c 224) 2) ((< c 240) 3) ((< c 245) 4) (else 1)))
+    (let ok (and (or (< n 2) (= (bit-and (bytes-at s (+ p 1)) 448) 128)) (or (< n 3) (= (bit-and (bytes-at s (+ p 2)) 448) 128)) (or (< n 4) (= (bit-and (bytes-at s (+ p 3)) 448) 128))))
+    (if ok (+ p n) (+ p 1)))))
+
+(publish (defn text-char
+  :doc "The character (code point) of s at the offset p; 65533 (U+FFFD) for bytes that are no UTF-8, 0 past the end."
+  :rgn (a) :in ((s (& a str)) (p u64)) :out (c u64) :eff ()
+  :body
+  (do
+    (let c (bytes-at s p))
+    (let n (- (text-next s p) p))
+    (cond ((> c 255) 0)
+          ((= n 1) (if (< c 128) c 65533))
+          ((= n 2) (bit-or (shl (bit-and c 31) 6) (bit-and (bytes-at s (+ p 1)) 63)))
+          ((= n 3) (bit-or (shl (bit-and c 15) 12) (bit-or (shl (bit-and (bytes-at s (+ p 1)) 63) 6) (bit-and (bytes-at s (+ p 2)) 63))))
+          (else (bit-or (shl (bit-and c 7) 18) (bit-or (shl (bit-and (bytes-at s (+ p 1)) 63) 12) (bit-or (shl (bit-and (bytes-at s (+ p 2)) 63) 6) (bit-and (bytes-at s (+ p 3)) 63)))))))))
+
+(publish (defn text-chars
+  :doc "How many characters s has."
+  :rgn (a) :in ((s (& a str))) :out (n u64) :eff (div)
+  :body (loop ((p (the u64 0)) (n (the u64 0))) (if (>= p (len s)) n (recur (text-next s p) (+ n 1))))))
+
+(publish (defn text-upper
+  :doc "The character c as a capital: Latin, Greek and Cyrillic letters; any other as it is."
+  :in ((c u64)) :out (r u64) :eff ()
+  :body
+  (cond ((< c 97) c) ((<= c 122) (- c 32)) ((< c 224) c)
+        ((<= c 254) (if (= c 247) c (- c 32)))
+        ((= c 255) 376)
+        ((and (>= c 256) (<= c 311)) (if (or (= c 305) (= c 304)) c (- c (mod c 2))))
+        ((and (>= c 313) (<= c 328)) (if (= (mod c 2) 0) (- c 1) c))
+        ((and (>= c 330) (<= c 375)) (- c (mod c 2)))
+        ((and (>= c 377) (<= c 382)) (if (= (mod c 2) 0) (- c 1) c))
+        ((and (>= c 945) (<= c 971)) (if (= c 962) 931 (- c 32)))
+        ((and (>= c 1072) (<= c 1103)) (- c 32))
+        ((and (>= c 1104) (<= c 1119)) (- c 80))
+        ((or (and (>= c 1120) (<= c 1153)) (and (>= c 1162) (<= c 1215)) (and (>= c 1232) (<= c 1327))) (- c (mod c 2)))
+        (else c))))
+
+(publish (defn text-lower
+  :doc "The character c as a small letter: Latin, Greek and Cyrillic letters; any other as it is."
+  :in ((c u64)) :out (r u64) :eff ()
+  :body
+  (cond ((< c 65) c) ((<= c 90) (+ c 32)) ((< c 192) c)
+        ((<= c 222) (if (= c 215) c (+ c 32)))
+        ((and (>= c 256) (<= c 311)) (if (or (= c 305) (= c 304)) c (+ c (- 1 (mod c 2)))))
+        ((and (>= c 313) (<= c 328)) (+ c (mod c 2)))
+        ((and (>= c 330) (<= c 375)) (+ c (- 1 (mod c 2))))
+        ((= c 376) 255)
+        ((and (>= c 377) (<= c 382)) (+ c (mod c 2)))
+        ((and (>= c 913) (<= c 939)) (if (= c 930) c (+ c 32)))
+        ((and (>= c 1040) (<= c 1071)) (+ c 32))
+        ((and (>= c 1024) (<= c 1039)) (+ c 80))
+        ((or (and (>= c 1120) (<= c 1153)) (and (>= c 1162) (<= c 1215)) (and (>= c 1232) (<= c 1327))) (+ c (- 1 (mod c 2))))
+        (else c))))
+
+; ---- numbers out of text
+
+(publish (defn text-u64
+  :doc "The number that s is, in decimal digits and nothing else: raises fmt-bad (where it stops being one) otherwise. For a part of a string: fmt-parse-u64."
+  :rgn (a) :in ((s (& a str))) :out (v u64) :eff (div (err fmt-bad))
+  :body (fmt-parse-u64 s 0 (len s))))
+
+(publish (defn text-i64
+  :doc "The number that s is, as text-u64, a - before it for one below 0."
+  :rgn (a) :in ((s (& a str))) :out (v i64) :eff (div (err fmt-bad))
+  :body (fmt-parse-i64 s 0 (len s))))

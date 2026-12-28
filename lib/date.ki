@@ -1,0 +1,111 @@
+; date: days and times of the calendar. A day is an i64, the days since 1970-01-01 (below 0 before it): days are compared and subtracted as
+; numbers. A time is an i64, the seconds since then in UTC: a day of it is (date-of-time s), and local time is s + 3600 * the zone.
+;
+;   (let d (date-parse "2026-12-28"))
+;   (date-add t (+ d 7))                       ; adds 2027-01-04 to the text t
+;   (text-add t (date-weekday-name d))         ; Monday
+;   (match (date-parts d) ((ymd y m day) ...))
+
+(import text fmt bytes)
+
+(publish (extern os-time :in () :out (ns u64) :eff (io)))
+
+(publish (deftype ymd :doc "a day of the calendar: month and day from 1" :body (struct (y i64) (m u64) (d u64))))
+
+(publish (defn date-floor :doc "a / b rounded down (b above 0)." :in ((a i64) (b i64)) :out (r i64) :eff () :body (let q (/ a b)) (if (< (- a (* q b)) 0) (- q 1) q)))
+
+(publish (defn date-make
+  :doc "The day y-m-d as days since 1970-01-01; a day past the end of the month counts on into the next."
+  :in ((y i64) (m u64) (d u64)) :out (r i64) :eff ()
+  :body
+  ; years that begin in March, in rounds of 400 years
+  (let y (if (<= m 2) (- y 1) y))
+  (let era (date-floor y 400))
+  (let yoe (- y (* era 400)))
+  (let mp (cast i64 (mod (+ m 9) 12)))
+  (let doy (- (+ (/ (+ (* 153 mp) 2) 5) (cast i64 d)) 1))
+  (let doe (+ (- (+ (* yoe 365) (/ yoe 4)) (/ yoe 100)) doy))
+  (- (+ (* era 146097) doe) 719468)))
+
+(publish (defn date-parts
+  :doc "The day n as year, month and day."
+  :in ((n i64)) :out (r ymd) :eff ()
+  :body
+  (let z (+ n 719468))
+  (let era (date-floor z 146097))
+  (let doe (- z (* era 146097)))
+  (let yoe (/ (- (+ (- doe (/ doe 1460)) (/ doe 36524)) (/ doe 146096)) 365))
+  (let doy (- doe (- (+ (* 365 yoe) (/ yoe 4)) (/ yoe 100))))
+  (let mp (/ (+ (* 5 doy) 2) 153))
+  (let m (if (< mp 10) (+ mp 3) (- mp 9)))
+  (ymd (+ (+ yoe (* era 400)) (the i64 (if (<= m 2) 1 0))) (cast u64 m) (cast u64 (+ (- doy (/ (+ (* 153 mp) 2) 5)) 1)))))
+
+(publish (defn date-month-days
+  :doc "How many days month m of the year y has."
+  :in ((y i64) (m u64)) :out (n u64) :eff ()
+  :body
+  (cond ((= m 2) (if (and (= (mod y 4) 0) (or (!= (mod y 100) 0) (= (mod y 400) 0))) 29 28))
+        ((or (= m 4) (= m 6) (= m 9) (= m 11)) 30)
+        (else 31))))
+
+(publish (defn date-add-months
+  :doc "The day n months after d (before it for n below 0); the last day of the month if that month has no such day: a month after January 31 is February 28 or 29."
+  :in ((d i64) (n i64)) :out (r i64) :eff ()
+  :body
+  (match (date-parts d)
+    ((ymd y m day)
+      (let k (+ (+ (* y 12) (- (cast i64 m) 1)) n))
+      (let y2 (date-floor k 12))
+      (let m2 (cast u64 (+ (- k (* y2 12)) 1)))
+      (let last (date-month-days y2 m2))
+      (date-make y2 m2 (if (< day last) day last))))))
+
+(publish (defn date-parse-part
+  :doc "The day written YYYY-MM-DD in s[a..e); raises fmt-bad if it is none (2026-02-30 too)."
+  :rgn (r) :in ((s (& r str)) (a u64) (e u64)) :out (d i64) :eff (div (err fmt-bad))
+  :body
+  (when (or (< e a) (!= (- e a) 10) (!= (bytes-at s (+ a 4)) 45) (!= (bytes-at s (+ a 7)) 45)) (raise (fmt-bad a)))
+  (let y (cast i64 (fmt-parse-u64 s a (+ a 4))))
+  (let m (fmt-parse-u64 s (+ a 5) (+ a 7)))
+  (let d (fmt-parse-u64 s (+ a 8) e))
+  (when (or (< m 1) (> m 12)) (raise (fmt-bad (+ a 5))))
+  (when (or (< d 1) (> d (date-month-days y m))) (raise (fmt-bad (+ a 8))))
+  (date-make y m d)))
+
+(publish (defn date-parse
+  :doc "The day the string s is: YYYY-MM-DD and nothing else; raises fmt-bad if it is none."
+  :rgn (r) :in ((s (& r str))) :out (d i64) :eff (div (err fmt-bad))
+  :body (date-parse-part s 0 (len s))))
+
+(publish (defn date-add
+  :doc "Add the day d to the text t as YYYY-MM-DD."
+  :rgn (r) :in ((t (&! r bvec)) (d i64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (match (date-parts d)
+    ((ymd y m day)
+      (when (< y 0) (text-add t "-"))
+      (text-add-pad t (cast u64 (if (< y 0) (- 0 y) y)) 4)
+      (text-add t "-") (text-add-pad t m 2)
+      (text-add t "-") (text-add-pad t day 2)))))
+
+(publish (defn date-weekday :doc "The day of the week of d: 1 Monday to 7 Sunday." :in ((d i64)) :out (w u64) :eff () :body (let k (+ d 3)) (cast u64 (+ (- k (* 7 (date-floor k 7))) 1))))
+
+(publish (defn date-weekday-name
+  :doc "The English name of the day of the week of d."
+  :in ((d i64)) :out (s (& static str)) :eff ()
+  :body (match (date-weekday d) (1 "Monday") (2 "Tuesday") (3 "Wednesday") (4 "Thursday") (5 "Friday") (6 "Saturday") (_ "Sunday"))))
+
+(publish (defn date-now :doc "The time now: seconds since 1970, UTC." :in () :out (s i64) :eff (io) :body (cast i64 (/ (os-time) 1000000000))))
+
+(publish (defn date-of-time :doc "The day of the time s." :in ((s i64)) :out (d i64) :eff () :body (date-floor s 86400)))
+
+(publish (defn date-add-time
+  :doc "Add the time s to the text t as YYYY-MM-DDTHH:MM:SS."
+  :rgn (r) :in ((t (&! r bvec)) (s i64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let d (date-of-time s))
+  (let k (cast u64 (- s (* d 86400))))
+  (date-add t d)
+  (text-add t "T") (text-add-pad t (/ k 3600) 2)
+  (text-add t ":") (text-add-pad t (mod (/ k 60) 60) 2)
+  (text-add t ":") (text-add-pad t (mod k 60) 2)))

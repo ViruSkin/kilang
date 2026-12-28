@@ -40,33 +40,63 @@ Cross-cutting principles from which all decisions follow:
 ## 0. Quick reference: writing a program
 
 This section is a digest of the rules you need to write and run a program. Details and
-rationale are in sections 1–9. Everything shown here has been checked on `target/debug/ki`.
+rationale are in sections 1–9.
 
-### Running
+### Running, and how a program looks
 
-A program is a file of definitions, each wrapped in `publish`. The program starts at `main`, which takes no
-parameters and returns the exit code (an integer, `bool` or `unit`):
+A program is a file of definitions: `defn`, `deftype`, `extern` … at the top level (`(publish (defn …))`, as in the library, says the same). It starts at `main`, which takes no
+parameters and returns the exit code (an integer, `bool` or `unit`). `(import NAME …)` takes modules of the library
+(`lib/README.md` lists them, each says at its top how to use it): text, files, lists, exact decimals, dates, JSON are there, so write only
+what is not.
 
 ~~~lisp
-; hello.ki
-(publish (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io)))
-(publish (defn main :in () :out (code u64) :eff (io) :body (do (print-str "hello") 0)))
+; count.ki: how often each word of a file occurs
+(import text strs map file)
+
+(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+  (region g
+    (let words (strs-words g (file-read g (file-arg g 1))))
+    (strs-sort words)
+    (let t (text-new g))
+    (loop ((i (the u64 0)) (n (the u64 1)))
+      (let w (strs-get words i))
+      (cond ((>= (+ i 1) (strs-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
+            ((text-eq w (strs-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
+            (else
+              (text-add t w) (text-add t " ") (text-add-u64 t n) (text-add t "\n")
+              (recur (+ i 1) 1))))
+    (text-add t "\n")
+    (text-out (text-done g t))
+    0))
 ~~~
 
 ~~~sh
-ki run hello.ki [ARG...]      # check every definition, then run main (JIT); the exit code is main's result
-ki build hello.ki -o hello    # the same, compiled to an executable (links with cc)
-ki check hello.ki             # only check; errors and warnings go to stderr
+kic run count.ki FILE          # compile it and run it; the exit code is main's result
+kic x86_64 count.ki count      # an executable for Linux (also arm64, riscv64)
+kic check count.ki             # only check: every error, with its place
 ~~~
 
-A refused definition stops `ki run`/`ki build` with its report (exit code 1); warnings are shown and do
-not stop. An abort exits with code 3, an error that `main` raises with code 1. A program built by `kic` says on the
+**Write flat, with few parentheses.** A body — of `:body`, `let`, `loop`, `region`, `borrow`, an arm of `match` or `cond`, `catch`, `when`, `do` —
+is several forms done in order; the value of the last is its value, the others must give `unit`. In a body
+
+- `(let x e)` names the value of `e` for the rest of the body: no nesting. (`(let ((x e) (y f)) body…)` and `(let x e body…)` are the forms with a body of their own.)
+- `(cond (c a…) (c2 b…) … (else z…))` is the first arm whose condition holds (without `else`: `()` if none does);
+  `(when c a…)` is `(if c (do a…) ())`. `(if c a b)` takes exactly three forms
+  (but `(if c a (let x e) b…)` may go on as a body after `a`).
+- `(f g x)` names the region `g` in which `f` takes memory, for a function that has region parameters: `(text-new g)`,
+  `(file-read g "a.txt")` (short for `((rgn f g) x)`).
+
+These are written out as `let`, `do`, `if` and `rgn` before anything else looks at the program; `cond`, `when` and `else` are words of the language.
+
+`(& r str)` and `(& r (arr u8))` are one type: text is bytes that nobody writes. A literal is a string of any region. A new array that is
+not written any more is given on as it is where a shared one is asked for (`(& r T)` for a `(&! r T)` that is used up there).
+
+A refused definition stops `kic` with its report (exit code 1). An abort exits with code 3, an error that `main` raises with code 1. A program built by `kic` says on the
 error stream where it aborted: `ki: stopped (exit 3) at line N` (the line of the innermost form, as reports count lines;
 ` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N` (memory, or threads that
 cannot be made). A function marked `:total true` has no stop of the first kind (see "Defining a function").
 
-**Input and output** go through these external functions; declare the ones the program uses (with
-`publish`, as above). Failure is a result above `i64::MAX`. Each stays within the arrays it is given: `os-read`,
+**Input and output** go through these external functions, which the modules `file`, `text`, `net` wrap; to use one yourself declare it. Failure is a result above `i64::MAX`. Each stays within the arrays it is given: `os-read`,
 `os-write` and `os-dents` with `at` and `n` not within the array, and `os-open`, `os-rm` and `os-spawn` whose path or
 strings do not end within it, give 2^64 - 1 and make no system call. What a program takes on trust (`admit`,
 `device`) is listed by `kic check prog.ki trust` (docs/trust.md). `kic TARGET prog.ki OUT doubt` builds the program with
@@ -96,6 +126,7 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
 (extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
+(extern os-time :in () :out (ns u64) :eff (io))                         ; kic: the time of the day: nanoseconds since 1970, UTC (lib/date.ki)
 (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
 (extern os-exec :in ((fd u64) (from u64)) :out (r u64) :eff (fs))      ; become the program in open file fd, with arguments from - 1 on
 (extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)) ; kic: run cmd (path, args, each 0-ended, then a 0), output to out; its exit code
@@ -142,32 +173,10 @@ space. The externs a module uses are declared in it; the program may declare the
 
 `E-IMPORT-MISSING`: no such file. `E-IMPORT-CYCLE`: modules import each other. `E-IMPORT-SHAPE`: an import that
 names nothing, or a name with other characters. An error in a module is reported with its line in the module and,
-from `kic`, the field `:module NAME`. `import` is for files (`ki run`, `ki build`, `ki check`, `kic`), not for
-operations on a store.
+from `kic`, the field `:module NAME`. `import` is for files (`kic`), not for operations on a store.
 
-**The store.** Under the commands above, `ki` is a store of definitions that takes operations — `publish`,
-`run`, `prove`, the tree edits of section 8. `ki run` uses a store in memory; with `-s` it is a directory:
-
-~~~sh
-ki -s store < prog.ki      # store — the store directory (created automatically)
-~~~
-
-~~~lisp
-(publish (defn add1 :in ((x u64)) :out (r u64) :eff () :body (+ x 1)))
-(run add1 41)          ; → (returned 42)
-(prove add1)           ; → :status verified or unverified with W-PROOF-UNPROVED
-~~~
-
-- The reply to `publish` is `(result :hash … :status checked :bound (name) :diags ())`. If `:diags` contains an error
-  (`:severity error`), the name is **not** bound, and later calls to this function will give "unknown name".
-  An error has a code (`E-…`), a node address `(@ #hash :body 2 1)` (child numbers from the root of the field), and often `:fixes`.
-- Every definition is wrapped in `publish`: a bare `(defn …)` is an error "unknown operation defn".
-- A function must be published before it is called (there is no mutual recursion).
-- `run` accepts only numbers (including negative numbers and numbers with a decimal point), `true`/`false` and strings.
-  To test a function over a struct or an array, write a wrapper with numeric parameters.
-- Replies of the operation `run`: `(returned v)`; `(raised type value)` — an unhandled error; `(aborted :code N :msg …)` —
-  an abort (overflow, division by zero, out-of-bounds array access). An abort ends the
-  whole `ki` process: operations after it in the same input are not executed.
+**The store.** Definitions can also be kept in a store, by hash, and edited there as trees: `kis` ([docs/kis.md](docs/kis.md), section 8).
+In a program a function stands before those that call it (there is no mutual recursion).
 
 ### Defining a function
 
@@ -234,9 +243,10 @@ you write them yourself.
 ### Control flow
 
 ~~~lisp
-(let ((x e1) (y e2)) body)        ; binding
+(let ((x e1) (y e2)) body…)       ; binding; (let x e) in a body binds x for the rest of it
 (do e1 e2 … en)                    ; the values e1…e(n-1) must be of type unit
 (if c a b)                         ; the else branch is required
+(cond (c a…) … (else z…))          ; and (when c a…)
 (loop ((i (the u64 0)) (acc (the u64 0))) :dec ((- n i))
   (if (>= i n) acc (recur (+ i 1) (+ acc i))))
 ~~~
@@ -408,6 +418,21 @@ one has left. A `par` in it runs its branches one after the other. In a program 
 round; other programs pay nothing. A library must have a `guard` in it for a program with a `guard` to be compiled against it. Not with no operating system, not with `unit`,
 and not directly in a branch of `par` (put it in a function).
 
+**All or nothing, and data that outlives the program** (`kic` only; `lib/live.ki`). A value of a type declared by `deflive` lies in a file and is
+worked on there, as in memory, with nothing read or written as a whole:
+
+~~~lisp
+(import live)
+(deflive tasks (enum (nil) (cons u64 (own (arr u8)) (own tasks))))     ; numbers, bool, unit, own, and types of deflive
+(live-put tasks "/data/tasks" tasks.nil)                                ; what lies there from now on
+(with-live tasks "/data/tasks" t (do (add t 1 "one") (count t)))        ; t : (&! _ tasks); the value of the body
+~~~
+
+If the body raises an error, or the program ends in it, the value is as it was before: nothing is changed in part. Like that of `guard`, the body
+changes nothing made outside it (`E-GUARD`), so all it did is gone with it; it may do `io` and `fs`, which are not undone. Its value holds no
+`own` (`E-LIVE`) and no borrow of `t`. With a path on `/dev/shm` this is a transaction on data in memory. `live-read` only looks, `live-as` turns a value of an older type into a
+new one. One program at a time is in a value. The errors are of the type `kept-bad` (`lib/live.ki` lists them).
+
 ### Effects
 
 `:eff` lists everything that can happen: `div` (may not terminate), `heap` (takes memory),
@@ -469,6 +494,22 @@ Definition forms use named fields in a fixed order:
   :post (and (<= lo r) (<= r hi))
   :body (if (< x lo) lo (if (> x hi) hi x)))
 ~~~
+
+**Forms written out before the check** (`kic` only). In a file, after the macros are expanded and before anything is checked:
+
+| Written | Read as |
+|---|---|
+| `(let x e)` in a body | `(let ((x e)) …)` around the rest of the body; `()` if nothing follows |
+| `(let x e a…)` | `(let ((x e)) a…)` |
+| several forms as a body (`:body`, `let`, `loop`, `region`, `borrow`, `borrow!`, `slice`, `slice-as`, `split`, `catch`, an arm of `match`) | `(do …)` of them |
+| `(cond (c a…) … (else z…))` | `(if c (do a…) …)`; `()` for a missing `else` |
+| `(when c a…)` | `(if c (do a…) ())` |
+| `(if c a (let x e) b…)` | `(if c a (let ((x e)) b…))` |
+| `(f g x…)`, `g` a region, `f` with region parameters | `((rgn f g) x…)` |
+| `(defn …)`, `(deftype …)`, `(extern …)`, `(defspec …)`, `(deflemma …)` at the top level | `(publish …)` of it |
+
+Reports give the places of the text as it was written; hashes, proofs and libraries see the forms of the right column. In the body of a macro, and in a function called
+while macros are expanded, they are not known. A variable may be named by a word that the language knows only at the head of a form (`len`, `dot`, `val`), a definition may not.
 
 **Holes.** `(hole)` or `(hole T)` is a legal node. A tree with holes is stored as a draft and is
 type-checked (for each hole, the expected type and context are reported), but it is not compiled or published.
@@ -1405,16 +1446,17 @@ scheduler of the OS, not by the language.
    program (docs/kic.md, "Units"); and a library compiled once, against whose heads many programs are compiled and
    linked (`kic ... lib`, `kic ... with LIB`; docs/kic.md, "Libraries");
    a function can be compiled while the program runs, loaded into it and put in the place of another (`load-fn`, `slot!`, section 9).
-3. **Recoverable faults** are there since 0.28 for computations (`guard`: a budget of steps and of memory). What is missing: a transaction, that is, a
-   computation that changes data outside it and is rolled back.
+3. **Recoverable faults** are there since 0.28 for computations (`guard`: a budget of steps and of memory). A computation that changes data and is
+   undone if it fails is `with-live` (section 0): the data lies in a file, or in memory on `/dev/shm`.
 4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
    (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
    region ends. What lives long and changes in size is kept in `(own T)` and `(own (arr T))`, freed one by one (`unbox`, section on the heap).
    A value that outlives the program: `lib/kept.ki`, `(deflive T body)` and `(with-kept T "path" b body)`: programs share it one at a time,
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
-   What is missing: working on it where it lies, without reading and writing the whole of it each time.
-5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
-   sockets — enough to write a server or a utility on Linux and so to try the language on real work.
+   `lib/live.ki` works on it where
+   it lies: 536 MB of records are opened, changed and closed in 5 ms.
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
+   write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),
 the network stack, snapshots of the world, journals and the agent loop belong there.
