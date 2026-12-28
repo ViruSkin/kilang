@@ -255,6 +255,9 @@ types, the regions it names and the variables it uses (`has-local`, `find-region
 repeated while there are closures left (one in another, those in a pattern). Then the patterns are blanks, and the rest of `kic` and `ki-check` see ordinary functions. Their regions are `%qN` (parameters
 of F) and `%rN` (opened in F, N = 100 times the round + the number): a region of a smaller N outlives one of a greater (`made-num`, `rg-out`), and each call is checked for that (`made-order`).
 The field `:is ((name type)…)` says what the names of types and regions in the body, which is copied as it was, mean there. Names of that kind cannot be written in a source (`tops-ok`).
+What the facts say, where the closure stands, of the integers it takes and of the lengths of the arrays (`clo-facts`: the bounds of each, and of each two of them) is
+written into `:pre` of `F%cNxI` and of `W%cN`; so it is proved at the call and known inside, and `ki-check` sees conditions like any others. A round is repeated until its passes find nothing
+new, as a first pass believes more of a loop than may hold.
 `kic check` and `kic hash` also compile a pattern as it is where that can be done (`clo-alone`); `kic hash` hashes the text with its closures (`rooms-back` puts the effects found into it).
 
 ## Limits
@@ -301,10 +304,20 @@ Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
 the emitted code stays within 128 MiB, and a program within 131069 definitions.
 
+## Any order of definitions
+
+The first pass (`program-heads`) goes over the names of the types, then their fields, then checks them (`types-pass`, `fin-type`: no type holds itself by
+value), and reads the heads of all functions without their bodies. Then come the passes over the bodies. In each, `rec-edge` notes who calls whom, and
+at its end `rec-cycles` (Tarjan) gives the functions that reach each other one class. A call within a class is a recursion: `meas-down` compares the `:dec` of the
+one called, its parameters replaced by the arguments, with that of the caller, in lexicographic order; without `:dec` in both the effect is `div`. A function of
+the class used as a value gives `div`, too. A call of a later function goes to where that lay in the pass before: while one is called and any
+function moves (`rec-moved`, `rec-still`), there is one more pass. `drop%T` functions may call later ones the same way. `kic hash` takes groups with `cn-cycle`.
+
 ## Known differences from the Rust implementation
 
 Both refuse the same programs with the same code, except:
 
+- **Any order of definitions** (above), closures and what else SPEC marks as `kic` only: Rust, frozen at 0.7, refuses them.
 - **Order of two errors.** When a program has two errors, the two implementations may report a different one
   first (their passes are ordered differently): macro names before macro bodies, function conditions before
   lemmas, names before types in conditions.

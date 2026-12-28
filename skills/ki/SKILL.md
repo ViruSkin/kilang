@@ -70,7 +70,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 - **Fixed shape.** `(defn NAME :in ((x T)...) :out (r T) :body e...)`, with
   `:rgn (r...) :gen ((a val)...)` before `:in` and `:eff (...) :pre p :post q :dec (m)` after `:out` where wanted, in this order. `:in ()` is written even when empty.
   At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`.
-- **No forward references.** A function is defined before every call to it; there is no mutual recursion.
+- **Any order.** Functions and types may stand in any order and name each other. Only a macro stands before its uses.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.

@@ -183,7 +183,20 @@ names nothing, or a name with other characters. An error in a module is reported
 from `kic`, the field `:module NAME`. `import` is for files (`kic`), not for operations on a store.
 
 **The store.** Definitions can also be kept in a store, by hash, and edited there as trees: `kis` ([docs/kis.md](docs/kis.md), section 8).
-In a program a function stands before those that call it (there is no mutual recursion).
+Functions and types stand in any order, and may name each other:
+
+~~~lisp
+(defn main :in () :out (r u64) :body (run (stmt.many (box (stmt.show (expr.num 5))) (box stmt.end))))
+(deftype stmt :body (enum (end) (show expr) (many (own stmt) (own stmt))))
+(deftype expr :body (enum (num u64) (block (own stmt))))
+(defn run :in ((s stmt)) :out (r u64) :body (match s (stmt.end 0) ((stmt.show e) (value e)) ((stmt.many a b) (+ (run (unbox a)) (run (unbox b))))))
+(defn value :in ((e expr)) :out (r u64) :body (match e ((expr.num n) n) ((expr.block b) (run (unbox b)))))
+~~~
+
+Only a macro stands before its uses, after the functions its body calls. One name for two definitions is `E-NAME-TWICE`.
+A type that holds itself by value, also through others, is `E-TYPE-INFINITE`: put an `own` between.
+Functions that call each other have `div`, unless each has `:dec` and at each call among them the `:dec` of the one called
+is shown to be less than that of the caller. A store (`kis`) still takes a definition only after those it names.
 
 ### Defining a function
 
@@ -206,7 +219,7 @@ The order of the fields is fixed; `:in ()` is written when there are no paramete
 
 The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
-`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns.
+`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`.
 `kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
 a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" below; if it calls a function that is
 not `:total`, or one whose `:pre` is not shown at that call; if it calls through a function value; and if it
@@ -508,14 +521,15 @@ A function that is given a piece of code says so with a parameter of the type `(
 ~~~
 
 - The types of `x…` come from the arguments before it and from the function's type; write `(fn ((x T)) e)` where they do not (`kic` says so).
+- The body may be several forms done in order, as that of a function.
 - `e` may do anything that is allowed where it stands: read variables, change what a `&!` refers to, raise errors. Its effects are those of the call; the type `(fn (T…) R)` names none.
 - The name of a top-level function can be given too: `(list-sort l text-less)`.
 - A closure is no value: it can only be an argument of such a parameter. It cannot be kept in a variable, a struct or a list, nor returned; the function that has it calls it,
   gives it on by its name, or uses it in a closure of its own. For a function that is kept, use `(-> (T…) R (effects…))` and the name of a top-level function.
 - It cannot take from around it a value that must be used exactly once (an `own`): `borrow` it first. A variable lent with `&!` in the same call cannot be used in it.
-- A closure cannot call the function it stands in, nor `recur` to a loop outside it.
-- `:pre` and `:post` of the function that takes it hold as ever. One that is `:total` takes only closures that are total. What is proved of the variables around a closure (`k` is not 0)
-  is not known inside it.
+- A closure may call the function it stands in; it cannot `recur` to a loop outside it.
+- `:pre` and `:post` of the function that takes it hold as ever. One that is `:total` takes only closures that are total. What is proved around a closure of the numbers it takes
+  and of the lengths of its arrays (`k` is not 0, `i` is less than `(len a)`) is known inside it.
 
 Nothing is made at run time: the function is compiled anew for each closure given to it, with the closure as a function of its own, and what that takes from around it as parameters. So it costs
 what the loop written by hand would.
@@ -812,7 +826,7 @@ A function value is a reference to a top-level definition. A closure `(fn (x…)
 ## 2. Content addressing
 
 - **Definition hash** = BLAKE3-256 of the canonical serialization of the *core* tree (after macro expansion), where local names are replaced by de Bruijn indices, references to other definitions by their hashes, and `:doc` and names are excluded. Renaming changes nothing; the pattern `_`, which binds nothing, is distinct from an erased binding name. The exception is `extern`: its name is part of the hash, because it is the symbol it links against; two `extern`s with the same signature are different definitions.
-- Mutually recursive definitions are hashed as a group: `#g….0`, `#g….1`.
+- Mutually recursive definitions are hashed as a group: each is written with `%g` for those of the group and hashed, which gives their order; then all are written in this order with `%g.I` for the I-th, and `g` is the hash of that. The hash of the I-th is that of the text `#g.I`. So neither names nor the order of the text matter.
 - Each definition has two hashes: **sig** (types, effects, contract) and **impl** (sig + body). Code refers to impl; the proofs of callers depend only on sig (except where `unfold` is used).
 - **Names** live separately: a namespace is a map `name → hash`, the only mutable structure. Each agent has its own branch; merging branches is the union of the maps. Only one conflict is possible: one name → different hashes, and it is reported as structured data.
 - Definitions are immutable and append-only. "Change a function" = write a new one and redirect the name. The old version stays alongside as long as something refers to it.
