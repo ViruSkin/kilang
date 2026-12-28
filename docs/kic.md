@@ -293,7 +293,7 @@ arm go (`sto-tidy`), if there is another. The regions of such an `F%cNxI` are `%
 | memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails about 768 MiB, and with no operating system about 1 GiB |
 | memory for struct and enum values (then exit 3) | 32 MiB |
 | memory for the cells of `box` in use at one time (then exit 3) | 48 GiB after that for arrays, given as it is touched; where the 176 GiB cannot be had 256 MiB; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536 |
-| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split`, and 992 MiB for its cells of `box` |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB, 128 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split`, mapped on their own (1 GiB where that `mmap` fails), and 992 MiB for its cells of `box` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
 | functions with `:slot true` | 131072 |
 | stack of a `guard` | 4 MiB (then its error 4) |
@@ -317,7 +317,11 @@ value), and reads the heads of all functions without their bodies. Then come the
 at its end `rec-cycles` (Tarjan) gives the functions that reach each other one class. A call within a class is a recursion: `meas-down` compares the `:dec` of the
 one called, its parameters replaced by the arguments, with that of the caller, in lexicographic order; without `:dec` in both the effect is `div`. A function of
 the class used as a value gives `div`, too. A call of a later function goes to where that lay in the pass before: while one is called and any
-function moves (`rec-moved`, `rec-still`), there is one more pass. `drop%T` functions may call later ones the same way. `kic hash` takes groups with `cn-cycle`.
+function moves (`rec-moved`, `rec-still`), there is one more pass.
+
+What a pass took on trust and does not hold (an invariant, a `:post`, a cell a loop does not change) is counted in `ngiven`; `defn-settle` compiles the function again in its place until it asks for nothing new,
+and `copies-asked` compiles at the end of a pass the second copies (those that do not trust `:pre`) its calls have asked for, from the last function to the first. So the number of passes does not grow with the depth of the calls. The bounds `bf` found are kept for as long as the facts, the types and the applications they came from are the same (`bf-same`, `targs` from 3170000 on).
+`drop%T` functions may call later ones the same way. `kic hash` takes groups with `cn-cycle`.
 
 ## Known differences from the Rust implementation
 

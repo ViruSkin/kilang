@@ -219,7 +219,7 @@ The order of the fields is fixed; `:in ()` is written when there are no paramete
 
 The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
-`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`.
+`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`. `(/ n 10)` and `(shr n 1)` are known to be less than an `n` above 0 (any number written out from 2 on, a shift from 1 on; `n` with no sign), `(+% i 1)` to be `i + 1` where `i` is below something.
 `kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
 a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" below; if it calls a function that is
 not `:total`, or one whose `:pre` is not shown at that call; if it calls through a function value; and if it
@@ -378,7 +378,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
 - A file as an array, read as it is needed: `(map-file r fd off n)` is a new `(&! r (arr u8))` holding the `n` bytes of the open file
   `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
-  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. The effects are `(alloc r)` and `fs`; with
+  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 128 GiB in all, in a thread of `par` too. The effects are `(alloc r)` and `fs`; with
   `slice-as` the bytes are numbers in place (a file of weights). Not with no operating system.
 - A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` (or `(arr f64)`, `(arr i8)`: below) as long as each other (else an abort, as an index out
   of the array is; `prove` asks `(= (len a) (len b))`) — is the `f32` sum of `a[i] b[i]`, added in a fixed order so that every
@@ -423,7 +423,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
-  of 16 MiB, 1 GiB for its regions and the parts `r` of `split`, and 992 MiB for `box`, pages given as they are touched): `a` goes to one that is free, which
+  of 16 MiB, 128 GiB for its regions and the parts `r` of `split`, as the first thread has (1 GiB where the system has no such room), and 992 MiB for `box`, pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
   thread is made for that `par` only; if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
   same result (so a branch must not wait for the other). Not with no operating system (it stops with 3). In `kic` a `par` written
@@ -1139,7 +1139,7 @@ Refinements to the table above, adopted during implementation:
 so what follows by opening brackets needs no lemma: `(= (* a b) (* b a))`, `(= (* a (+ b c)) (+ (* a b) (* a c)))`. Beyond that `kic`
 finds what follows from the facts in force, their products two by two and squares: `(<= 0 (* a a))`; `(<= (* a c) (* b c))` from
 `(<= a b)` and `(<= 0 c)`; `(< (+ (* y w) x) (* w h))` from `(< x w)` and `(< y h)`; that `2 a = 2 b + 1` cannot be. Where `a >= 0`
-and `b > 0` are known, `(/ a b)` and `(mod a b)` stand for `q` and `r` with `a = b q + r`, `0 <= r < b`, `0 <= q <= a`; elsewhere
+and `b > 0` are known, `(/ a b)` and `(mod a b)` stand for `q` and `r` with `a = b q + r`, `0 <= r < b`, `0 <= q <= a` (`q < a`, if `a > 0` and `b > 1`); elsewhere
 nothing is known of them. In a function whose program speaks of products in its conditions, the results of `*`, `/` and `mod` in the
 code are known so too. It does not find everything: a proof by cases is written with `if` (`(if (< b c) () (if (< c b) () ()))` as
 the body of a lemma), a longer way with `assert` on the way. In `(witness F t…)`, `(inst F t…)` and `(obtain (…) F body)` the formula
