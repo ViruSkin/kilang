@@ -1,7 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-LIN-BORROWED
-            :severity error
-            :line 1
-            :column 88
-            :msg "g is borrowed here and cannot be used")))

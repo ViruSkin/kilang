@@ -1,2 +1,0 @@
-examples/kic-tests/ovf-i8-neg.ki
-examples/kic-tests/ovf-i8.ki

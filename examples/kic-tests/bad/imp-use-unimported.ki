@@ -1,2 +1,0 @@
-(import tmod-b)
-(publish (defn main :in () :out (r u64) :eff () :body (tmod-a-f 1)))

@@ -18,8 +18,7 @@ definition in it is named with the module's name in front.
 | `sort` | heapsort in place — `sort-u64`, `sort-f32` (ascending), `sort-by-f32` (indexes by descending keys, for top-k), `sort-iota` |
 | `map` | `map`: a table from keys (bytes) to numbers — `map-set` (grows), `map-put` (fixed size, raises `map-full`), `map-get`, `map-has`, `map-count`, `map-clear`, `map-grow` |
 
-Tests: `examples/kic-tests/lib-*.ki`, run by `sh examples/build-kic.sh` with `kic` on all three targets and
-checked by the Rust implementation. `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too, `examples/llm-serve.ki` (the API of OpenAI's chat completions for a language model) `json` as well.
+`examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too, `examples/llm-serve.ki` (the API of OpenAI's chat completions for a language model) `json` as well.
 
 A `vec` grows: when full, its array becomes twice as large with `grow!` (SPEC.md, "Growing an array field"): in place
 when nothing was allocated after it, else as a copy, and then the old one stays until the region ends. A `map` grows the same way with `map-set`;

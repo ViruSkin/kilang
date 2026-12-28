@@ -1,9 +1,11 @@
+# A worker has 0x7f000000 bytes: 16 MiB, 1 GiB for arrays, and from 0x41000000 on the memory of (box e) (box.s).
 # The code that kic emits for (par a b) (par-go, par-end, par-wait in kic.ki), for the three targets.
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,-c,-relax, and GNU as for x86-64;
 # On x86-64 the state of a worker is 0 done, 1 to run, 2 done and the worker sleeps, 3 to run and who waits for it sleeps: each
 # looks for 100000 ticks of the counter of the processor (some 30 us) before it sleeps, and is woken only if it does.
 # If there is no thread to be had (no room for its memory, or clone makes none), this one runs a itself, on its own stack with a
-# copy of the frame, as the worker would have it, with the state 5: the end of its memory for arrays no further than 1 GiB, as a worker has:
+# copy of the frame, as the worker would have it, with the state 5: the end of its memory for arrays no further than 1 GiB, as a worker has
+# (the record of a guard, guard.s, lies there: none; in a guard the end stays where it is):
 # a ends by coming back (to BK0, the registers as they
 # were), and 0 for the base of the worker says that there is nobody to wait for. Then b.
 # J1 and JW are the jumps kic fills in (J1: over the worker's code to b; JW: back to WL, the worker's wait);
@@ -29,7 +31,7 @@ P:
     ldr x7, [x9, #8]
     cbnz x7, 6f
 4:  mov x0, #0
-    movz x1, #0x4100, lsl #16
+    movz x1, #0x7f00, lsl #16
     mov x2, #3
     movz x3, #0x4022
     movn x4, #0
@@ -40,7 +42,7 @@ P:
     b.ge 5f
     b 8f
 NO: mov x0, x7
-    movz x1, #0x4100, lsl #16
+    movz x1, #0x7f00, lsl #16
     mov x8, #215
     svc #0
 8:  cbz x9, 9f
@@ -54,10 +56,13 @@ NO: mov x0, x7
     mrs x2, tpidr_el0
     ldr x3, [x2, #8]
     stp x0, x3, [sp, #80]
+    ldr x4, [x3, #8]
+    cbnz x4, 1f
     movz x4, #0x4000, lsl #16
     add x4, x28, x4
     cmp x4, x3
     b.hs 1f
+    str xzr, [x4, #8]
     str x4, [x2, #8]
 1:  mov x3, sp
     sub sp, sp, #1056
@@ -80,7 +85,7 @@ BK0: mov x7, #0
     movk x10, #0xfbe0
     add x1, x7, x10
     str x9, [x1, #1032]
-    movz x10, #0x4100, lsl #16
+    movz x10, #0x40ff, lsl #16
     add x10, x7, x10
     str x10, [x1, #1048]
     add x4, x1, #1044
@@ -207,7 +212,7 @@ JW: .skip 4
     stlr wzr, [x9]
     b 4f
 3:  mov x0, x7
-    movz x1, #0x4100, lsl #16
+    movz x1, #0x7f00, lsl #16
     mov x8, #215
     svc #0
 4:
@@ -230,7 +235,7 @@ P:
     ld t2, 8(t3)
     bnez t2, 6f
 4:  li a0, 0
-    lui a1, 0x41000
+    lui a1, 0x7f000
     li a2, 3
     lui a3, 4
     addi a3, a3, 0x22
@@ -241,7 +246,7 @@ P:
     bgez a0, 5f
     j 8f
 NO: mv a0, t2
-    lui a1, 0x41000
+    lui a1, 0x7f000
     li a7, 215
     ecall
 8:  beqz t3, 9f
@@ -264,9 +269,12 @@ SQ: addi sp, sp, -96
     sd t5, 80(sp)
     ld a3, 8(tp)
     sd a3, 88(sp)
+    ld a4, 8(a3)
+    bnez a4, 1f
     lui a4, 0x40000
     add a4, s11, a4
     bgeu a4, a3, 1f
+    sd zero, 8(a4)
     sd a4, 8(tp)
 1:  mv a3, sp
     addi sp, sp, -1056
@@ -289,7 +297,7 @@ SQ: addi sp, sp, -96
     addi t4, t4, -1056
     add a1, t2, t4
     sd t3, 1032(a1)
-    lui t4, 0x41000
+    lui t4, 0x40ff0
     add t4, t2, t4
     sd t4, 1048(a1)
     addi a4, a1, 1044
@@ -439,7 +447,7 @@ JW: .skip 8
     sw zero, 0(t3)
     j 4f
 3:  mv a0, t2
-    lui a1, 0x41000
+    lui a1, 0x7f000
     li a7, 215
     ecall
 4:
@@ -465,7 +473,7 @@ P:  # edx: the bytes of the frame
     test r12, r12
     jnz 6f
 4:  xor edi, edi
-    mov esi, 0x41000000
+    mov esi, 0x7f000000
     mov edx, 3
     mov r10d, 0x4022
     mov r8, -1
@@ -477,7 +485,7 @@ P:  # edx: the bytes of the frame
     mov r12, rax
     lea rsi, [r12+0xfffbe0]
     mov [rsi+1032], rbx
-    lea rax, [r12+0x41000000]
+    lea rax, [r12+0x40ff0000]
     mov [rsi+1048], rax
     lea r10, [rsi+1044]
     mov dword ptr [r10], 1
@@ -540,16 +548,19 @@ WL: lea rdi, [r12+0xfffff0]
     lea r15, [r12+0x1000000]
     jmp qword ptr [r12+0xffffe0]
 NO: mov rdi, r12
-    mov esi, 0x41000000
+    mov esi, 0x7f000000
     mov eax, 11
     syscall
 8:  test rbx, rbx
     jz 9f
     mov dword ptr [rbx], 0
 9:  mov rax, fs:[8]
+    cmp qword ptr [rax+8], 0
+    jnz 1f
     lea rdi, [r15+0x40000000]
     cmp rdi, rax
     jae 1f
+    mov qword ptr [rdi+8], 0
     mov fs:[8], rdi
 1:
 # no thread: a here, on the same frame; par-end comes back to BK0
@@ -588,7 +599,7 @@ E:
     jz 1f
     # to WL, which lies this far before E
     mov rax, [r12+0xffffe0]
-    sub rax, 201
+    sub rax, 216
     jmp rax
 1:  xor edi, edi
     mov eax, 60
@@ -644,7 +655,7 @@ JB: .skip 5
 2:  mov dword ptr [rbx], 0
     jmp 4f
 3:  mov rdi, r12
-    mov esi, 0x41000000
+    mov esi, 0x7f000000
     mov eax, 11
     syscall
 4:

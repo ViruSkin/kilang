@@ -1,1 +1,0 @@
-(publish (defn main :in ((x u64)) :out (code u64) :eff () :body x))

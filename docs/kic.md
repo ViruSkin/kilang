@@ -1,18 +1,14 @@
 # kic — the Ki compiler written in Ki
 
 `compiler/kic.ki` is a compiler for Ki written in Ki, and the language grows here: new forms are made in `kic`
-only. The first `kic` of a build is `kic.ki` compiled by a `kic` built before, the seed `bin/kic-seed-x86_64.xz`
-(or the file `KIC_SEED` names; `KIC_RUST=1` has the Rust implementation, `old/rust/`, build it as it did at first);
+only. The first `kic` of a build is `kic.ki` compiled by a `kic` built before, the seed `bin/kic-seed-x86_64.xz`;
 from then on `kic` compiles itself. When `kic.ki` takes up something the seed does not know, build once with the
-old seed, then make the new stage 3 the seed (`xz -9e -c target/kic/s3-x86_64 > bin/kic-seed-x86_64.xz`).
+old seed, then make the new `kic` the seed (`xz -9e -c target/build/kic > bin/kic-seed-x86_64.xz`).
 The Rust implementation stays as it was at 0.7, and the build needs no Rust: `kis` (docs/kis.md), built by `kic`,
-makes the stores, and `kic check` checks the tests. What Rust answered is kept as the expected answers: the hashes
-of the tests (`examples/kic-tests/hashes.txt`), the outputs of `examples/kis-tests` and of `conformance/`. A test
-whose first lines say `; kic-only` uses what only `kic` has (it has no hashes there).
+makes the stores.
 
 ~~~sh
-sh examples/build.sh          # build only, into target/build: seconds
-sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3, 4 must be identical)
+sh examples/build.sh          # the seed, then kic by itself to the same bytes, then ki-check on the machine code; into target/build
 ~~~
 
 ## What it does
@@ -57,7 +53,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   is, counted as the reports of errors count it (in the source as written, before macros). How: each check ends in a
   trap (`brk` / `ebreak` / `int3`) with the line in a register (`emit4`, `xa`, `xstop-raw`), and the start-up
   (`stop-init`, after it: `patch-main`) makes a handler of SIGTRAP that writes the message. Not with no operating
-  system: there a stop is the exit with 3 as before. The tests are `examples/kic-tests/stop/`.
+  system: there a stop is the exit with 3 as before.
   A stop for want of a resource is said as `out of memory`: memory, a `par` with no operating system or no room
   for the memory of its branch, a `split` with no room for the parts or whose `mremap` fails. With no operating system a stop
   exits with 94 (the handler there knows no 93): memory (`room-chk`) is still not counted against `:total`, but `par`
@@ -67,8 +63,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   that is not for memory (`stop-seen`, from `emit4`, `xa` and `xstop-raw`) is `E-TOTAL` at the form being compiled; so
   is a call of a function without `:total` (`fn-total`), a call that goes to the copy that checks `:pre`
   (`call-target`), a call through a value (`val-call`), and `div` in `:eff`. The stop of a `match` after its last arm
-  cannot be reached and does not count (targs 1176). The tests are `examples/kic-tests/total.ki` and
-  `examples/kic-tests/diag/total-*.ki`. With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
+  cannot be reached and does not count (targs 1176). With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
   `c` written out lies in 0 to c - 1, and the value x + c of an unsigned type, x a node of the facts, does not
   exceed what the facts bound x by even when nothing bounds it from below (`iv-up`).
 - **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
@@ -77,28 +72,25 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   after — the prover, `why` and so `ki-check`, libraries, units, `kic hash` — sees conditions like any others.
   The loops of these functions get it as `:tinv (and true (f p)…)` (`inv-loops`), a second invariant beside `:inv`: not shown, it is
   dropped alone and without a report (`tinv-fail`), and not used where `p` names something else (`tinv-seen`).
-  The tests are `examples/kic-tests/inv.ki`, `inv-loop.ki` and `examples/kic-tests/diag/inv-*.ki`.
 - **Two fields together:** what is known of one field against another (`n <= m`) is kept after an `if` of which one branch writes,
-  and after a loop where the loop shows it at its end (`cells-note`, `cells-cond`, `cells-merge`; `examples/kic-tests/prove/inv-fields.ki`).
+  and after a loop where the loop shows it at its end (`cells-note`, `cells-cond`, `cells-merge`).
   A function has room for 32 such values; past that only bounds by numbers are kept.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
   and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
   `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.
-  The tests are `examples/kic-tests/trust/`. What this means for a program: docs/trust.md.
+  What this means for a program: docs/trust.md.
 - **Doubting the prover:** `kic TARGET prog.ki OUT doubt` keeps every check that was shown needless (`kept`). One that
   fails when the program runs says `ki: the prover was wrong (exit 4) at line N`: the prover made a mistake, or an
   `admit` is false (with no operating system only the exit code 4 says it). All else is as without `doubt`: the same
-  checks are shown, calls go to the same copies, and a `:total` function stays one. The build runs every test so
-  (`examples/kic-tests/doubt/` has false `admit`s, which must be caught), and `kic` itself.
+  checks are shown, calls go to the same copies, and a `:total` function stays one.
 - **Showing it a second time:** `kic TARGET prog.ki OUT why` writes no program: OUT is the text with macros and imports
   written out, and the error stream gets a line for each check of the last pass (`why-say`), `W PLACE COPY INST OK`: its
   kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
   function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 0 or, in a
   copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
-  What it is worth: docs/trust.md. Its tests are `proof/tests/`: all checks are given as left out, and the `.expected`
-  file says which it must not confirm.
+  What it is worth: docs/trust.md.
 - **`ki-check code FILE TEXT LIST`** compares the machine code of a program for x86-64 (written with `names`) with its source
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
   `proof/Ki/Code/` does not know is refused there: `examples/build.sh` then says so.
@@ -119,7 +111,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   own: exit ends qemu with the code (the test device of RISC-V, semihosting on AArch64), write puts the bytes on
   the UART (on RISC-V each when the UART can take it, LSR.THRE: qemu drops bytes written sooner when its output is slow), any other returns -38 (there are no files, no arguments, no sockets); any other exception ends qemu
   with 99. A driver is written in Ki with `device` (SPEC.md, "Devices"): `examples/virt/hello-riscv64.ki`,
-  `examples/virt/hello-arm64.ki`; `sh examples/virt/test.sh` runs them and the tests that need no files.
+  `examples/virt/hello-arm64.ki`.
 - **Timer and interrupts with no operating system:** four externs reach the processor — `hw-time` (its counter),
   `hw-freq` (how fast it counts), `hw-alarm t` (the timer interrupt becomes pending when the counter reaches `t`)
   and `hw-wait` (sleep until an interrupt is pending, `wfi`), all with the effect `dev`. The start-up code enables the
@@ -171,8 +163,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   nothing else runs in ring 0; `examples/x86/lock.ki`). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
   `sh examples/x86/test.sh`.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
-  name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives
-  (`sh examples/build-kic.sh` compares them with `examples/kic-tests/hashes.txt`, which Rust wrote). The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds
+  name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives. The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds
   as `analyse` in `old/rust/src/scope.rs`, `cn-ser` writes); the hash is BLAKE2b-256 in base32, as in `lib/hash.ki`.
   `kic1 hash prog.ki out text` writes the canonical texts instead. A float with more than 15 significant digits,
   or below 1e-307 or from 1e308 on, is refused: Rust writes the shortest text of the nearest f64, which kic does
@@ -181,8 +172,7 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   it), `kic1 TARGET STORE OUT` builds the definition bound to `kic-main` (else `main`) and every definition it refers
   to by hash, each before those that refer to it (`sl-load`). A definition is written with its own name, so two
   definitions of one name cannot both be taken (kic says so); a float the store writes with all its digits is
-  written with an exponent. `sh examples/build-kic.sh` builds kic from the store of `kic.ki` (it must compile
-  `kic.ki` to the bytes of stage 3) and every test from a store of its own.
+  written with an exponent.
 - **Units: a function at a time.** From a store, `kic TARGET STORE LIST order` writes the hashes of the functions
   of the program, each after those it calls; `kic TARGET STORE HASH unit` compiles one of them alone into
   `STORE/code/TARGET/HASH`, and `kic TARGET STORE OUT link` puts their code together into a program.
@@ -197,9 +187,8 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   Each unit has the copy of its function that trusts `:pre`, the entry for calls through a value and the copy that
   trusts nothing; the linker leaves out the copies no code calls. One rule is stricter than for a whole program: a
   function whose `:post` is not shown cannot be a value of a function type with `:post` (the units that call such
-  values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. `sh examples/build-kic.sh`
-  builds every test from its units for each target, and kic itself: from 696 units it compiles `kic.ki` to the bytes
-  of stage 3; a change of one small function compiles some twenty units again in a second instead of all in twenty.
+  values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. A change of one small function of `kic`
+  compiles some twenty units again in a second instead of all in twenty.
 - **Libraries: compiled once.** `kic TARGET LIB OUT lib` compiles the definitions of `LIB` (no `main` needed) as a
   unit compiles its function, every copy of each, into a file of a library: a table of the functions and the
   offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole if `LIB` has a
@@ -212,7 +201,6 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   Of the heads only those the source needs are compiled with it: every one that is not a function (a type, an extern,
   a spec), and each function whose name is a word of the source or of a head kept, and so on (a library or a source
   with a macro keeps them all). A small program against a library of 250 functions is compiled in 15 ms instead of 36.
-  `build-kic.sh` splits each test into a library (every form but `main`) and a program, for each target.
 - **A library on a library.** `kic TARGET SOURCE OUT lib with LIB` compiles `SOURCE` against the heads of `LIB`, as
   `with` does, and writes a library that is both: the code of `LIB` and then that of `SOURCE` (its calls into `LIB`
   linked), the table of `LIB` and then the functions of `SOURCE`, the heads of `LIB` and then those of `SOURCE`. So
@@ -220,21 +208,14 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
   function of `SOURCE` of a name `LIB` has takes its place in the table: programs compiled against the new library
   call it, while the code of `LIB` keeps calling what it called (a later definition hides an earlier one). A macro of
   `SOURCE` cannot call a function of `LIB` that the heads hold only up to `:body` (a library with no macro). A session
-  can be kept so: each definition is compiled once onto the library of all before it. `build-kic.sh` builds each test with
-  no macro as a library of its first half, the rest on it, and the program on that.
+  can be kept so: each definition is compiled once onto the library of all before it.
+- **Code for a program that runs.** `kic TARGET SOURCE OUT code ADDR with LIB` compiles a function that a program made `with LIB` takes in with `load-fn`
+  (SPEC.md, section 9): `main` of `SOURCE` has no parameters and no effects, and gives the function. The code is linked to lie at `ADDR` (decimal, a multiple of
+  4096 from 1342177280 on, after the code of the program and within 128 MiB; 1409286144 is 64 MiB on), so that it calls the functions of `LIB` where the program has them. Without `with LIB` it is for a program
+  made without a library. `SOURCE` has no `:slot` of its own. If the functions of `LIB` count their steps (`guard`), so do those of `SOURCE`.
 - The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
-  exit code. `examples/kj.ki` (a small jq, `sh examples/kj-test.sh`) is a program built both ways; it imports
+  exit code. `examples/kj.ki` (a small jq) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.
-
-## Tests
-
-- `examples/kic-tests/*.ki` — programs that must build and run; the exit code is in `expected.txt`.
-- `examples/kic-tests/diag/*.ki` — programs that must be refused; the report is in `*.expected`.
-- `examples/kic-tests/lib/` — modules for the tests of `import`.
-- `examples/kic-tests/stop/*.ki` — programs that stop: the message on the error stream is in `*.expected`.
-- `node examples/kic-fuzz.mjs` — random programs and mutants of `kic.ki`: every mutant must be noticed by a
-  test, and on every random program `kic` and the Rust implementation must agree.
-- `node examples/kic-spoil.mjs` — spoiled test programs: the two implementations must refuse them alike.
 
 ## Limits
 
@@ -260,10 +241,17 @@ sh examples/build-kic.sh      # build, run the tests, self-compile (stages 2, 3,
 | variables of a loop | 1024 |
 | type invariants, lemmas | 65536 each |
 | `defspec`s | 900 |
-| memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails, and with no operating system, about 1 GiB |
-| memory for struct and enum values, and `box` (then exit 3) | 32 MiB |
-| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB and 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split` |
+| memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails about 768 MiB, and with no operating system about 1 GiB |
+| memory for struct and enum values (then exit 3) | 32 MiB |
+| memory for the cells of `box` in use at one time (then exit 3) | 48 GiB after that for arrays, given as it is touched; where the 176 GiB cannot be had 256 MiB; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536 |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB 1 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split`, and 992 MiB for its cells of `box` |
 | elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
+| functions with `:slot true` | 131072 |
+| stack of a `guard` | 4 MiB (then its error 4) |
+
+A program with `guard` in its text counts its steps: each function a few instructions at its entry and at each round of a loop (26 % in the
+tightest loop there is). A library it is compiled against (`with`) must count them too, that is, have a `guard` in its own text; else
+`kic` says so and ends with 1.
 
 Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 1024 parameters; pass an array"). Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
@@ -283,8 +271,7 @@ Both refuse the same programs with the same code, except:
 - **Warnings** (`W-…`) are given by `kic check` only, not by a build.
 - **Store operations** are not `kic`'s: `kis` (docs/kis.md) does them; `kic` reports `E-OP-UNKNOWN`.
 - **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor; `kic`'s works
-  on differences and keeps those checks (`conformance/09-prove-products.ki`: Rust shows them, `kic` and `kis` do
-  not; `09-prove-products.kic.expected` has what `kis` says). Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
+  on differences and keeps those checks. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
 - **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call

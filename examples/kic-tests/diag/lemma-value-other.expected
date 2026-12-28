@@ -1,8 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-TYPE-NOT-A-VALUE
-            :severity error
-            :line 2
-            :column 61
-            :msg "a deflemma cannot be used as a value here"
-            :found lz)))

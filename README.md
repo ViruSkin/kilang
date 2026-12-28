@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.27.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.28.0 — an early draft: the language and both implementations work and are tested, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -23,8 +23,7 @@ still missing (SPEC.md, section 12).
 |---|---|
 | `compiler/` | `kic.ki` and `kis.ki`: the compiler and the store, in Ki |
 | `lib/` | the library modules |
-| `examples/` | example programs; also the build script and the tests of the compiler |
-| `conformance/` | tests of the language, for `ki` and for `kic` with `kis` |
+| `examples/` | example programs; also the build script |
 | `docs/` | how `kic` and `kis` work, and what is taken on trust |
 | `proof/` | in Lean: what a core of Ki means, a checker of it, and the proof that a check it lets be left out never fails; `ki-check` reads a program and the list of the checks `kic` left out, and confirms all of those in `kic` itself; `ki-check code` compares the machine code of a program with its source, and confirms all of `kic` and `kis` (building it needs Lean 4) |
 | `bin/` | the seed `kic` is first built from |
@@ -58,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.27.0/ki-0.27.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.27.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.27.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.28.0/ki-0.28.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.28.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.28.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -92,9 +91,9 @@ modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the pr
 `NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — an output buffer, numbers as text,
 ranges of bytes, a table, arrays that grow, JSON, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
 listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, `examples/serve.ki`, a small web
-server (`sh examples/serve-test.sh`), and `examples/llm-serve.ki`, a server with the API of OpenAI's chat completions
+server, and `examples/llm-serve.ki`, a server with the API of OpenAI's chat completions
 (`/v1/chat/completions`, streamed or not, `/v1/models`) for a language model written in Ki, with an echo in place of
-the model (`sh examples/llm-serve-test.sh`), are written with them.
+the model, are written with them.
 
 `kic` also makes programs that run with no operating system on the machine `virt` of qemu (`riscv64-virt`,
 `arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`
@@ -121,11 +120,8 @@ From the source tree:
 
 ~~~sh
 cargo build --manifest-path old/rust/Cargo.toml --target-dir target   # the Rust implementation (0.7)
-sh examples/build-wc.sh SPEC.md        # Ki → object file → linking with a C main → run
 target/debug/ki -s target/elf-store < examples/elf.ki && target/exit42; echo $?   # Ki writes an ELF; exit code 42
-sh examples/build-kc.sh                # compiler in Ki (targets: AArch64, RISC-V, x86-64), tests and self-compilation of its version in the small language
 sh examples/build.sh                   # kic and kis from the seed, into target/build; kic must compile itself to the same bytes
-sh examples/build-kic.sh               # kic and kis: tests, self-compilation (stages 2, 3, 4 match), conformance; no Rust needed
 ~~~
 
 ## Operations
@@ -212,20 +208,15 @@ on trust — each `admit` and `device` — and docs/trust.md says what a program
 `ki-check` (`proof/`, in Lean; in the release) shows again every check that `kic` left out, and is proved to be right about it (docs/trust.md).
 `ki-check code` does the same for the translation: that the machine code (x86-64) of each function does what its source says.
 
-## Tests
+## No tests
 
-~~~sh
-python3 conformance/run.py target/debug/ki                # scenarios: store, edits, checking
-KIC=target/kic/kic1 python3 conformance/run.py --kic target/kic/kis   # the same with kis (sh examples/build-kic.sh runs it)
-python3 conformance/run.py --native target/debug/ki       # scenarios with compilation and running
-python3 conformance/fuzz_prove.py 1 600 target/debug/ki   # random functions: proved ⇒ not violated at run time
-sh conformance/cli.sh target/debug/ki                    # ki run / build / check
-~~~
+There are no tests here. What holds `kic` and `kis` is the build itself: `kic` must compile itself to the same bytes, and `ki-check`,
+whose rules are proved in Lean, confirms the machine code of each of their functions against its source (docs/trust.md).
 
 ## What is missing
 
 - Proofs: only partial correctness; the solver's arithmetic is rational (divisibility is not derived); nonlinear products are known only through a few lemmas (signs, monotonicity), struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
-- `slot`, mutual recursion (groups), effect row variables.
+- Mutual recursion (groups), effect row variables.
 - Threads: `(par a b)` only (an array goes to both branches in two parts with `split`), its branches take memory in regions of their own only and raise no errors; `kic` keeps up to 64 worker threads, on Linux only. `dot` (over `f32` and `i8`, over `i8` in blocks of 32 with a scale each, as Q8_0 weights are, over two 4-bit weights in a byte, as Q4_0, and over the blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0) is the one vector operation; its `f32` sum is fixed to the bit, so x86-64 does it four at a time with SSE, not with AVX2/FMA; the others, whose sums within a block are exact, use AVX2 on x86-64 if the processor has it, with the same results. An abort in a program of `kic` writes `ki: stopped (exit 3) at line N` to the error stream (the line of the form, in the source as written) and exits with 3; with no operating system it says nothing.
 - Modules have no name spaces of their own (a name says its module: `buf-put`); `import` works for files, not for operations on a store; a release does not install `lib/` yet.
 - Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.

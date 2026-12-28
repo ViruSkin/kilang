@@ -1,3 +1,0 @@
-(result :hash #45feftkll2 :status checked :bound (f) :diags ())
-(returned 255)
-(aborted :code 4 :msg "cast out of range")

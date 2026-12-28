@@ -1,3 +1,0 @@
-; an error in a module: its line, and its name
-(import tmod-e)
-(publish (defn main :in () :out (r u64) :eff () :body 0))

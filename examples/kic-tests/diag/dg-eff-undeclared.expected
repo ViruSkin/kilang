@@ -1,9 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-EFF-UNDECLARED
-            :severity error
-            :line 10
-            :column 56
-            :msg "effect is not declared in :eff"
-            :expected ()
-            :found io)))

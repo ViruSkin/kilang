@@ -65,6 +65,8 @@ def regsOf : Ins → List Nat
   | .pop d => [d.val, 4]
   | .xchg d s => [d.val, s.val]
   | .push _ => [4]
+  | .count => [1, 2]
+  | .land => []
   | .mulu _ | .muls _ | .divu _ | .divs _ | .cqo => [0, 2]
   | .sys => [0, 1, 11]
   | .movs => [1, 6, 7]
@@ -87,11 +89,26 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
     | _ => none).eraseDups, (ins.toList.flatMap fun (p, i) => if h ≤ p && p ≤ l then regsOf i else []).eraseDups,
     !(back.toList.any fun (g, _) => h < g && g ≤ l) || ins.any fun (p, i) => match i with | .jmp t | .jcc _ t => t = h && p < h | _ => false)
 
+/-- The same for a guard at i: its body begins after the nop that follows `guardEnter`, and its errors go to its `guardLand`. -/
+def guards (ins : Array (Nat × Ins)) (i : Nat) : Option (Nat × Nat × List Int) := do
+  let (_, .piece k) ← ins[i]? | none
+  if !(floats[k - 4]?).any (·.name == "guard-enter") then none
+  let (q, _) ← ins[i + 2]?
+  let rec go : List (Nat × Ins) → Nat → List Int → Option (Nat × List Int)
+    | [], _, _ => none
+    | (p, .land) :: r, n, ws => if n = 0 then some (p, ws.eraseDups) else go r (n - 1) ws
+    | (_, .piece j) :: r, n, ws => go r (if j = k then n + 1 else n) ws
+    | (_, .store 8 { base := 5, index := none, disp } _) :: r, n, ws => go r n (disp.toInt :: ws)
+    | _ :: r, n, ws => go r n ws
+  let (p, ws) ← go (ins.toList.drop (i + 1)) 0 []
+  return (q, p, ws)
+
 /-- Hints: where the body of a `try` begins (rsp, r15 and r14 are kept in three slots), where its errors go (rsp comes back), and the
 slots written between. -/
 def tries (ins : Array (Nat × Ins)) : List (Nat × Nat × List Int) := Id.run do
   let mut r := []
   for i in List.range ins.size do
+    if let some x := guards ins i then r := x :: r
     match ins[i]?, ins[i + 1]?, ins[i + 6]? with
     | some (_, .mov 0 4), some (_, .store 8 { base := 5, index := none, disp } 0), some (q, _) =>
       let rest := (ins.toList.drop (i + 6))

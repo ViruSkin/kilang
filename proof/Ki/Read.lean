@@ -687,6 +687,8 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "new", [_, x] => .ref (t.tyOf env x)
     | "unbox", [x] => match t.tyOf env x with | .own u => u | _ => .unk
     | "map-file", _ => .ref (.arr (.int ⟨7, false⟩))
+    | "load-fn", u :: _ => typ u
+    | "slot!", _ => .unit
     | "dot", a :: _ => if (t.tyOf env a).elem == some (.int ⟨7, true⟩) && xs.length < 9 then .int ⟨31, true⟩ else .float
     | "the", [u, _] | "cast", [u, _] | "cast%", [u, _] => typ u
     | "len", _ => .int u64
@@ -709,6 +711,7 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "mmio-load", [a] => match t.tyOf env a with | .ref u => u | _ => .unk
     | "region", _ => t.tyOf env (xs.getLastD default)
     | "try", e :: _ => t.tyOf env e
+    | "guard", [_, _, e] => t.tyOf env e
     | "new-arr", [_, _, x] => .ref (.arr (t.tyOf env x))
     | "arr-of", u :: _ => .ref (.arr (typ u))
     | "match", _ :: arms => (arms.map fun x => t.tyOf env (x.kids.getLastD default)).find? (fun u => u != .unk && u != .never) |>.getD .unk
@@ -1163,6 +1166,13 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     let n ← number env n u64
     let x ← value env x (v.ty.elem.getD .unk)
     return (← other .unit [v.a, n, x.a] (.one 0), .unit)
+  | "slot!", [_, f] =>
+    -- nothing is known of a call of a function with :slot but its type, which is that of f (E-SLOT: it has no :post)
+    let _ ← value env f .unk
+    return (← other .unit, .unit)
+  | "load-fn", [u, b] =>
+    let b ← value env b .unk
+    return (← other (typ u) [b.a], typ u)
   | "map-file", [_, fd, off, n] =>
     let _ ← number env fd u64
     let _ ← number env off u64
@@ -1170,6 +1180,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     -- it is empty if the file is shorter: nothing is said of its length
     return (.atom (← array (← push (← other (.int u64)))), .ref (.arr (.int ⟨7, false⟩)))
   | "dot", _ => return ← unknown env xs (t.tyOf env s)
+  | "guard", [n, m, e] =>
+    -- e writes nothing outside it (E-GUARD): when it is stopped nothing has changed, and what comes after it is not reached
+    let _ ← number env n u64
+    let _ ← number env m u64
+    ex env e want
   | "par", [a, b] =>
     let (x, _) ← ex env a .unit
     let _ ← push x

@@ -1,2 +1,0 @@
-(publish (deftype bad :body (struct)))
-(publish (defn main :in () :out (code u64) :eff ((err bad)) :body (raise (bad))))

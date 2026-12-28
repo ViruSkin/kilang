@@ -168,7 +168,7 @@ ki -s store < prog.ki      # store — the store directory (created automaticall
 ### Defining a function
 
 ~~~lisp
-(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :total true? :pre p? :post q? :dec (m)? :body e)
+(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :slot true? :total true? :pre p? :post q? :dec (m)? :body e)
 ~~~
 
 The order of the fields is fixed. `:out` names the result (`r`); it can be mentioned in `:post`.
@@ -353,7 +353,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
-  of 16 MiB and 1 GiB for its regions and the parts `r` of `split`, pages given as they are touched): `a` goes to one that is free, which
+  of 16 MiB, 1 GiB for its regions and the parts `r` of `split`, and 992 MiB for `box`, pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
   thread is made for that `par` only; if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
   same result (so a branch must not wait for the other). Not with no operating system (it stops with 3). In `kic` a `par` written
@@ -386,6 +386,23 @@ declares `(err T)` in `:eff`. `try` with `catch` removes the effect. Out-of-memo
 The error type is any declared type, including an empty struct `(struct)`. `raise` fits in place of a
 value of any type (for example, an `if` branch of type `u64`).
 
+**A computation that may be stopped.** `(guard steps mem e)` is the value of `e`, a computation that may be wrong, or never end: code just
+written, or given by someone else. Where `e` would stop the program, takes too long or too much, all it took is given back and the error of
+type `u64` is raised, which `try` catches. The number says why: 1 a stop (an index, an overflow, a division, a cast), 2 the memory (also an `oom` that
+`e` does not catch), 3 the steps, 4 the stack.
+
+~~~lisp
+(try (guard 1000000 16777216 (score rule data)) (catch (why u64) 0))
+~~~
+
+`steps` (`u64`) is how many calls and rounds of loops `e` may make: the same program with the same data ends at the same step on each machine. `mem`
+is how many bytes its arrays may take, and as many again its cells of `box`; its stack has 4 MiB. There is nothing to roll back, because `e` changes nothing outside: a variable made outside cannot be
+changed, used up, or lent so that it can change (`E-GUARD`), only read; `e` does no `io`, `fs` or devices, raises no error but `oom` (catch them
+in it), and takes memory in regions of its own. So its value is all that comes of it. A `guard` may hold others through calls or directly: the inner one gets no more than the outer
+one has left. A `par` in it runs its branches one after the other. In a program with a `guard` in its text every function counts its steps, which costs a few instructions for each call and each
+round; other programs pay nothing. A library must have a `guard` in it for a program with a `guard` to be compiled against it. Not with no operating system, not with `unit`,
+and not directly in a branch of `par` (put it in a function).
+
 ### Effects
 
 `:eff` lists everything that can happen: `div` (may not terminate), `heap` (takes memory),
@@ -413,10 +430,10 @@ it knows only that it is not negative when both are not, and that it grows with 
 that a loop counter does not exceed its bound is told to it by an invariant `:inv`. How to prove — section 6 and example 10.1.
 
 An index of a matrix kept row after row, `(+ (* i n) j)` with `i < m`, `j < n` and `(= (len w) (* m n))` in the facts, is
-shown by the Rust implementation (`conformance/09-prove-products.ki`). `kic` keeps the check there; for code without checks in
+shown by the Rust implementation. `kic` keeps the check there; for code without checks in
 both, keep the start of the row instead, `ro`, add `n` to it for the next row, and check once per row that the row fits,
 `(<= (+ ro n) (len a))` (an `if`, or `:pre` of a function for the row): then `(+ ro j)` with `j < n` is shown and the inner
-loop has no checks (`examples/kic-tests/proof/matvec-row.ki`).
+loop has no checks.
 
 ---
 
@@ -461,7 +478,7 @@ type-checked (for each hole, the expected type and context are reported), but it
 | `deftype` | `struct` or `enum` (algebraic type); or a function type, in which case it is another name for that type |
 | `defmacro` | typed tree transformation |
 | `extern` | external function/primitive with a declared (trusted) contract |
-| `slot` | late-binding point for hot swapping (section 9) |
+| `:slot true` | a function whose place another one may take while the program runs (`slot!`, section 9) |
 
 Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
@@ -516,7 +533,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -609,7 +626,7 @@ A function type contains a **set of effect labels**. An empty set means the func
 | `(mmio d)` | access to the registers of device `d` |
 | `dev` | reaches the machine itself: `device` makes a reference to the registers at an address |
 | `div` | may not terminate |
-| `dyn` | calls through a `slot` (late binding) |
+| `dyn` | calls of a function with `:slot true` (late binding), `slot!`, `load-fn`; what runs then is known only while the program runs, so it may also not terminate |
 | `admit` | relies on something unproven (`admit` or an untrusted `extern`) |
 | `expand` | evaluated only during macro expansion: works with trees (`tree`, §7), has no code |
 
@@ -630,7 +647,9 @@ There is no garbage collector. Data lives in three places:
 
 1. **Stack** — `val` values and structs by value.
 2. **Region (arena).** `(region r body)` creates an arena; `(new r e)` puts a value into it and returns `(&! r T)`; when `body` is left by any path (a value or `raise`), the whole arena is freed. The type of the result of `body` cannot mention `r`. A growing region takes memory from the system (effect `heap`); `(region r :buf b body)` works in a buffer `b` given in advance, without `heap` — the bare-metal mode. `new` has the effects `(alloc r)` and `(err oom)`.
-3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell.
+3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell:
+   the next `box` of a value of that size takes it, so lists and trees of `(own T)` that are built and taken apart need no more memory than the largest they were at one time. A cell
+   freed in a branch of `par` is used again in that branch, one freed in a `guard` in that `guard`.
 
 **Devices.** `(device d (u T address) body)` binds `u : (&! d T)` in `body` to the registers of a device at
 `address` (a `u64`): `T` is a number or a struct of numbers laid out as the registers are, read and written
@@ -1063,19 +1082,40 @@ fields of structs is known, if the `:post` of each function that became a value 
 gives nothing yet. The Rust implementation checks the written form and the match, but always calls through the evaluating entry
 and does not use the type's conditions.
 
-Not compiled: `(rgn f r…)` and a constructor with fields as values, `(region r :buf …)`, `slot`. Macros are expanded before the check (section 7).
+Not compiled: `(rgn f r…)` and a constructor with fields as values, `(region r :buf …)`. Macros are expanded before the check (section 7).
 
-**Compilation on the fly.** A running image keeps a table `hash → machine code`. To add
-a function is to compile it and insert it; nothing is invalidated, because definitions are immutable.
-Calls by hash are direct. Hot replacement is possible only at declared points:
+**Replacing a function while the program runs** (since 0.28, in `kic`). Definitions are immutable and calls are direct, so what may change is said
+where it is defined, by the field `:slot true` (between `:eff` and `:body`) and the effect `dyn`:
 
 ~~~lisp
-(slot handler (-> ((& r request)) response (net (err io-error))))
+(defn answer :rgn (r) :in ((q (& r request))) :out (a response) :eff (dyn) :slot true
+  :body (response 404))          ; until something takes its place
+
+(slot! answer hello)             ; from now on each call of answer, wherever it stands, is a call of hello
+(slot! answer answer)            ; its own body again
 ~~~
 
-`slot` is a cell with the hash of a function of the given type. A call through it has the effect `dyn`;
-switching checks sig compatibility. The old code runs until it returns and is removed when no
-references to it remain.
+`(slot! f e)`: `f` is the name of a function with `:slot true`, `e` a function value of the same type, but for `dyn`, which is the slot's own. It is one
+write of a word: calls that run already end as they began, other threads (`par`) see it at their next call. A slot costs a load and a jump that is not
+taken. It has no `:pre`, `:post`, `:total` and no type parameters (`E-SLOT`): nothing may be known of what stands there later.
+
+**Loading a function.** `(load-fn T e)` is a function of the type `T` whose machine code is in the array of bytes `e`, compiled after the program was
+started:
+
+~~~sh
+kic x86_64 world.ki world.kil lib                                   # what the program and the new code both know
+kic x86_64 server.ki server with world.kil
+kic x86_64 new.ki new.code code 1409286144 with world.kil           # later: main of new.ki gives the function, :out (f T)
+~~~
+
+~~~lisp
+(try (slot! answer (load-fn (-> (r) ((& r request)) response ()) bytes)) (catch (why u64) (tell why)))
+~~~
+
+The file says which library it was made with and the type of its function; they must be those of the program and of `T`, else the error (of type `u64`) is 1. The code
+goes to the address given to `kic` (a multiple of 4096; each piece one of its own), into memory of its own that is run and not written; 2: something is there already. `T` names types of the
+library only (`E-SLOT`). `load-fn` may stand in the library itself: the library asked for is then that of the program it is part of. Loaded code stays until the program ends. Its author is trusted as the program is: the file is machine code, and `load-fn` looks at what it was made for, not
+at what it does.
 
 ---
 
@@ -1333,12 +1373,13 @@ scheduler of the OS, not by the language.
    the store, against the heads of what it calls, only if that unit is not there yet, and the units linked into a
    program (docs/kic.md, "Units"); and a library compiled once, against whose heads many programs are compiled and
    linked (`kic ... lib`, `kic ... with LIB`; docs/kic.md, "Libraries");
-   compiling into memory and calling the result; replacing a function at run time (`slot`, section 9).
-3. **Recoverable faults.** An abort (overflow, an index out of bounds) ends the process today. A host that runs
-   code it did not write needs it to roll back instead: transactions, a step budget and a memory budget.
+   a function can be compiled while the program runs, loaded into it and put in the place of another (`load-fn`, `slot!`, section 9).
+3. **Recoverable faults** are there since 0.28 for computations (`guard`: a budget of steps and of memory). What is missing: a transaction, that is, a
+   computation that changes data outside it and is rolled back.
 4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
    (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
-   region ends, and long-running programs need a way to free what is no longer used.
+   region ends. What lives long and changes in size is kept in `(own T)`, whose cells are freed one by one (`unbox`, section on the heap).
+   What is missing: the same for arrays.
 5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
    sockets — enough to write a server or a utility on Linux and so to try the language on real work.
 

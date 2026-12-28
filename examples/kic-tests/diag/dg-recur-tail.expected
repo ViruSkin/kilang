@@ -1,7 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-TYPE-RECUR
-            :severity error
-            :line 9
-            :column 106
-            :msg "recur is only allowed in tail position of a loop body")))

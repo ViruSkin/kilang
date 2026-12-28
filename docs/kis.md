@@ -7,7 +7,7 @@ runs as another process (`os-spawn`).
 
 ~~~sh
 kis [-s STORE] [OP...]        # the operations as arguments, one each, or else read from the standard input
-sh examples/kis-test.sh KIC    # build kis with KIC and run its tests (examples/kis-tests/NAME.expected)
+sh examples/build.sh          # builds kic, then kis with it, into target/build
 ~~~
 
 Each result is printed as the Rust implementation prints it (on one line if it fits in 100 columns, names for

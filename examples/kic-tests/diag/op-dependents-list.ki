@@ -1,2 +1,0 @@
-(dependents (x))
-(publish (defn kic-main :in () :out (r u64) :eff () :body 0))

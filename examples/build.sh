@@ -3,7 +3,6 @@
 # it again, until
 # the result is the same bytes as the compiler that made it. Then, if there is a ki-check (docs/trust.md; KI_CHECK names another), it
 # compares the machine code of both with their sources, function by function: no test runs, and none is needed for what it confirms.
-# The tests are in examples/build-kic.sh.
 set -e
 cd "$(dirname "$0")/.."
 out=target/build

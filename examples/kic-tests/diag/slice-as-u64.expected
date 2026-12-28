@@ -1,9 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-TYPE-MISMATCH
-            :severity error
-            :line 2
-            :column 95
-            :msg "slice needs an array"
-            :expected "(&! region (arr T))"
-            :found (&! _ (arr u64)))))

@@ -189,6 +189,10 @@ inductive Ins where
   | absload (d : Reg) (a : W)
   /-- `test` of the low half of d with itself -/
   | test32 (d : Reg)
+  /-- `guardLand`: a stop, as far as is said here -/
+  | land
+  /-- `guardStep`, `guardPar` or `guardLeave`, all of it: rcx and rdx are lost -/
+  | count
   /-- piece k of `pieces`, all of it -/
   | piece (k : Nat)
   deriving Repr, Inhabited
@@ -216,7 +220,7 @@ much memory and give the sum. `dot-q8` and `dot-q4`: the addresses of the elemen
 `dot-gguf`: the addresses of the first block of a, of the elements of b and of their scales, the number of blocks, the bytes of a block of a and its type.
 The first of them that runs (but `dot-f32`) asks the processor what it can do and keeps that in the 4 bytes at 0x7ffffc, which are no memory of the program.
 
-`par-start`, `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
+`par-start`, `par-cells` (where the memory for the cells of `box` of a is), `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
 nothing but to take down how much memory a may take, and then this thread runs a itself, then b. `par-start` is given the bytes of the frame,
 which it copies for a thread. That a thread that runs a at the same time as b comes to the same is taken for
 granted: the types keep a and b from writing what the other reads.
@@ -348,17 +352,23 @@ def floats : List FloatOp := [
      d8660f70c3b1660ffed80f5bdbf3410f103283fa03741ff30f59eef30f59ddf30f58fb4801cf4983c4204983c20448ffcee9c8fefffff30f59ddb880808080660f6ee0660f70e400660fef\
      d2f3410f6f0424f3410f6f4c2410660fefc4660fefcc660ff6c2660ff6ca660ffec1660f70c84e660ffec1660f7ec02d00100000f30f2ac00fb747020fbfd825ff7f0000c1e00d660f6ee8\
      f3410f59eb3d0000800f72090d0000807f660f6ee881e300000080660f6ee30f56ecf30f59e8f30f58ddf30f59def30f58fbe956ffffff660f7ef8"⟩,
-  ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b940000000b901000000870b85c9740b4883c31041ffc975ec31db4885db740d4c8b63084d85e40f858400000031ffbe00000041ba0300000041ba2240000049\
-     c7c0ffffffff4531c9b8090000000f054885c00f88350100004989c4498db424e0fbff0048899e08040000498d842400000041488986180400004c8d961404000041c70201000000bf000f\
-     2d0031d24c8d8610040000b8380000000f054885c00f88d900000074674885db74044c896308488b4c24f8498dbc24d0ffff004829cf4989bc24d8ffff004889eec1e903f348a5488d05ff\
-     00000049898424e0ffff00498dbc24f0ffff00b801000000870783f8020f85ce000000be01000000ba01000000b8ca0000000f05e9b8000000498dbc24f0ffff000f314189c18b17f7c201\
-     000000752ef3900f314429c83da086010072e831c0ba02000000f00fb117a901000000750e31f64531d2b8ca0000000f05ebc8498bac24d8ffff00488d65f04c8924244d89e64d8dac2400\
-     0080004d8dbc240000000141ffa424e0ffff004c89e7be00000041b80b0000000f054885db7406c7030000000064488b042508000000498dbf000000404839c773096448893c2508000000"⟩,
-  ⟨"par-done", [], 63, false, "4c8b24244d85e47448498b9c24e8ffff00498dbc24f0ffff0031c0870783f8037511be01000000ba01000000b8ca0000000f054885db7410498b8424e0ffff00482dc9000000ffe031ffb8\
+  ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b940000000b901000000870b85c9740b4883c31041ffc975ec31db4885db740d4c8b63084d85e40f858400000031ffbe\
+    0000007fba0300000041ba2240000049c7c0ffffffff4531c9b8090000000f054885c00f88350100004989c4498db424e0fbff0048899e08040000498d84240000ff40488986180400\
+    004c8d961404000041c70201000000bf000f2d0031d24c8d8610040000b8380000000f054885c00f88d900000074674885db74044c896308488b4c24f8498dbc24d0ffff004829cf49\
+    89bc24d8ffff004889eec1e903f348a5488d050e01000049898424e0ffff00498dbc24f0ffff00b801000000870783f8020f85dd000000be01000000ba01000000b8ca0000000f05e9\
+    c7000000498dbc24f0ffff000f314189c18b17f7c201000000752ef3900f314429c83da086010072e831c0ba02000000f00fb117a901000000750e31f64531d2b8ca0000000f05ebc8\
+    498bac24d8ffff00488d65f04c8924244d89e64d8dac24000080004d8dbc240000000141ffa424e0ffff004c89e7be0000007fb80b0000000f054885db7406c7030000000064488b04\
+    25080000004883780800751d498dbf000000404839c7731148c74708000000006448893c2508000000"⟩,
+  ⟨"par-cells", [], 63, false, "64488b0c2508000000488b14244885d2741e4881c20000007f488991800000004881ea0000003e48899188000000eb2b488b5424284839ca742c488b9280000000\
+    48899180000000488b542428488b92880000004889918800000048c7819000000000000000"⟩,
+  ⟨"par-done", [], 63, false, "4c8b24244d85e47448498b9c24e8ffff00498dbc24f0ffff0031c0870783f8037511be01000000ba01000000b8ca0000000f054885db7410498b8424e0ffff00482dd8000000ffe031ffb8\
      3c0000000f05488b442428644889042508000000"⟩,
-  ⟨"par-wait", [], 63, false, "4c8b24244d85e40f848d000000498b9c24e8ffff00498dbc24f0ffff004885db751c498dbc24f4ffff008b1785d2745b31f64531d2b8ca0000000f05ebec0f314189c18b17f7c201000000\
-     7436f3900f314429c83da086010072e8b801000000ba03000000f00fb117a9010000007413ba0300000031f64531d2b8ca0000000f05ebc0c70300000000eb0f4c89e7be00000041b80b00\
-     00000f05"⟩,
+  ⟨"par-wait", [], 63, false, "4c8b24244d85e40f848d000000498b9c24e8ffff00498dbc24f0ffff004885db751c498dbc24f4ffff008b1785d2745b31f64531d2b8ca0000000f05\
+    ebec0f314189c18b17f7c2010000007436f3900f314429c83da086010072e8b801000000ba03000000f00fb117a9010000007413ba0300000031f64531d2b8ca0000000f05ebc0c703\
+    00000000eb0f4c89e7be0000007fb80b0000000f05"⟩,
+  ⟨"guard-enter", [0], 63, false, ""⟩,
+  ⟨"guard-cells", [], 63, false, "488b0c24488b91800000004885d275374889ca48c1ea20741648ba000000003c00000048be0000000030000000eb0aba00000040be000000304889918000000048\
+    89b188000000488bb18800000064488b0c2508000000488991800000004829ca480351304839f2480f4cd64889918800000048c7819000000000000000"⟩,
   ⟨"os-sock", [], 63, false, "b802000000bb01000000be00000000b929000000565741524889f24989fa4889de4889c789c80f05415a5f5e4989c1bf01000000488d6424f048893c244c89c8bb01000000be0200000048\
      89e741b804000000b936000000565741524889f24989fa4889de4889c789c80f05415a5f5e4883c4104c89c8"⟩,
   ⟨"os-serve", [3, 0], 63, false, "4989c24989dcbf01000000ba00000000488d6424f048891424ba000000004889542408488d6424f048893c24ba000000004889542408b80d0000004889e3be00000000bf08000000b90d00\
@@ -510,7 +520,10 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
       else .next { s with pc := (s.r x).toNat, r := put s.r 4 (s.r 4 - 8), mem := st s.mem (s.r 4 - 8) 8 (BitVec.ofNat 64 nx) }
     | .ret => if k.faults (s.r 4) then .fault else .next { s with pc := (ld s.mem (s.r 4) 8).toNat, r := put s.r 4 (s.r 4 + 8) }
     | .trap => .trap
+    | .land => .trap
     -- rcx is then the place after it, r11 the flags, of which nothing is said here (it is told as an answer of the system)
+    -- the tool knows neither register after it, so nothing rests on what is said of them here
+    | .count => .next { s with pc := nx, r := put (put s.r 1 0) 2 0, fl := none }
     | .fsload d o =>
       let a := s.mem.io.thread + o
       if k.faults a then .fault else .next { s with pc := nx, r := put s.r d (ld s.mem a 8) }
@@ -568,6 +581,29 @@ def piecesOf : Array (List (List Nat × List Nat × Nat)) :=
   let all := pieces.zipIdx.map fun (bs, k) => (bs, if k < 4 then [] else (((floats[k - 4]?).bind fun f => nexts.lookup f.name).map hex).getD [], k)
   (Array.range 256).map fun c => (all.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
 
+/-- What `(guard n m e)` has around e (examples/guard.s), with `_` where a digit differs from place to place (the line a stop tells, a distance).
+`guardStep` counts a call or a round of a loop, `guardLeave` ends the guard, `guardPar` stands before `par-start` (in a guard no thread is taken). What is said of them is that they lose rcx, rdx and the flags
+(`count`): that they change nothing else and nothing in the memory of the program, and that the program is stopped only where the
+steps, or the stack of the guard, are used up, is taken for granted, and so is what comes after a stop (`guardLand`, a stop here): that `guardEnter` keeps all that is
+needed for going on at the error of the guard as if e had not been there. -/
+def guardStep : String := "64488b0c250800000048ff09790748837908007506483b6138730cbf______00b8e7000000cc90"
+def guardLeave : String := "64488b0c2508000000488b11488b0c244801116448890c2508000000"
+def guardPar : String := "64488b0c250800000048837908000f85a9010000"
+def guardLand : String := "bf0000010064488b0c2508000000488b11b8030000004885d27814b804000000483b61387209c1ef1083e7018d4701488b6118488b69104c8b69204c8b71284c8b793031f648\
+     8971084885d2480f48d6488b0c244801116448890c25080000004883c410"
+def guardEnter : String := "64488b0c250800000048ba00000000400000004839d0480f47c24c01f84805ff0f0000482500f0ffff488d9100f0ffff4839d0480f47c24c39f8730cbf______00b83c000000\
+     cc9048beffffffffffffff3f4531c048837908007407488b314c8b4138488b14244839f2480f47d64829d648893148891048896810488960184c8968204c8970284c89783048\
+     8d94240000c0ff4c39c2490f42d04889503848890c24488d15________48895008644889042508000000"
+
+/-- Do the bytes from i on look so? The digits of the bytes, two for each. -/
+def looks (b : ByteArray) (i : Nat) (h : List Char) : Bool :=
+  let rec go : Nat → List Char → Bool
+    | _, [] => true
+    | j, '_' :: '_' :: r => go (j + 1) r
+    | j, x :: y :: r => (match b[j]? with | some v => v.toNat == hex.d x * 16 + hex.d y && go (j + 1) r | none => false)
+    | _, _ => false
+  go i h
+
 def shOf : Nat → Option Sh | 4 => some .shl | 5 => some .shr | 7 => some .sar | _ => none
 
 /-- The instruction that begins at p (the file is loaded at base, its bytes are b), and where the next one begins. -/
@@ -577,6 +613,12 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + (← at' (i + j))) 0
   let simm (i n : Nat) : Option W := do return (BitVec.ofNat (8 * n) (← imm i n)).signExtend 64
   let reg (n : Nat) : Reg := Fin.ofNat 16 n
+  if at' (p - base) == some 0x64 then
+    if looks b (p - base) guardStep.toList then return (.count, p + guardStep.length / 2)
+    if looks b (p - base) guardPar.toList then return (.count, p + guardPar.length / 2)
+    if looks b (p - base) guardLeave.toList then return (.count, p + guardLeave.length / 2)
+    if looks b (p - base) guardEnter.toList then return (.piece (floats.findIdx (·.name == "guard-enter") + 4), p + guardEnter.length / 2)
+  if at' (p - base) == some 0xbf && looks b (p - base) guardLand.toList then return (.land, p + guardLand.length / 2)
   for (bs, more, k) in piecesOf.getD (← at' (p - base)) [] do
     if (bs ++ more).zipIdx.all fun (x, i) => at' (p - base + i) == some x then return (.piece k, p + bs.length)
   let mut i := p - base

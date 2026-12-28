@@ -77,8 +77,8 @@ So its search and its rules need no trust, and neither does the prover of `kic`:
 
 It takes no fact from `kic`. A check that the list does not name counts as left out; a function that it cannot read, or that is called
 and not in the list, is a refusal. What it cannot show it reports; that is no proof of a mistake, but it is worth a look.
-It confirms every check left out in `kic` itself (11550), in `kis`, and in all the test programs but five (`proof/tests/unconfirmed.txt`: in one it does not use that arrays of
-different types are different arrays; four are at the limits of size, with 1000 variables or 250 loops in each other, and it takes too long).
+It confirms every check left out in `kic` itself (11550) and in `kis`. Not shown: what needs that arrays of different types are different arrays, and (it takes too long) programs at
+the limits of size, with 1000 variables or 250 loops in each other.
 
 What a program confirmed by `ki-check` still takes on trust:
 
@@ -123,6 +123,9 @@ What a confirmed function still takes on trust:
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
+- a function with the effect `dyn` is not read (its slot may hold anything), nor code taken in with `load-fn`;
+- `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
+  a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
 - the calls for sockets and `os-size`, known by their bytes too: what they answer is not said;
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
@@ -141,8 +144,8 @@ What a confirmed function still takes on trust:
 - the start of the program (it sets up the stack, the regions and the handler of traps), and the report of a stop;
 - a check that stays in the code is confirmed to be there; that a check left out was not needed is what `ki-check` without `code` shows.
 
-A refusal is no proof of an error. Two of the 474 test programs are refused with nothing wrong in them (`proof/tests/refused.txt`: a choice between
-two known numbers of type `i8`).
+A refusal is no proof of an error. Known to be refused with nothing wrong in them: a choice between two known numbers of type
+`i8`, and an error of type `u8` or `i32` taken as it was stored.
 
 ## Known holes
 

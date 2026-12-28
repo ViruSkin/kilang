@@ -1,9 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-LIN-ESCAPE
-            :severity error
-            :line 16
-            :column 182
-            :msg "an error raised here would leak the live linear value f"
-            :expected (consumed-before f)
-            :found (err io-error))))

@@ -1,2 +1,0 @@
-(publish (defspec s :in ((m u64)) :out (r (option u64)) :body true))
-(publish (defn kic-main :in () :out (r u64) :eff () :body 7))

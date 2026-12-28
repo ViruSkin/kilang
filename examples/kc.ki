@@ -15,10 +15,10 @@
 ;   x and name are letters and digits, starting with a letter; 'c' is the code of the character c;
 ;   a comment runs from ; to the end of the line
 ;
-;   sh examples/build-kc.sh
+;   (it was built by the Rust implementation, old/rust/)
 ;   target/kc/kc arm64 examples/kc-demo.k0 target/kc/demo && target/kc/demo; echo $?
 ;
-; The same compiler written in this small language is examples/kc.k0; build-kc.sh checks that it
+; The same compiler written in this small language is examples/kc.k0; it
 ; compiles itself to the same bytes as this one does.
 ;
 ; Target t: 0 = AArch64, 1 = RISC-V. Both have fixed 4-byte instructions, written here as numbers;

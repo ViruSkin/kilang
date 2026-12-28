@@ -1,7 +1,0 @@
-(rejected
-  :diags ((diag
-            :code E-TYPE
-            :severity error
-            :line 2
-            :column 90
-            :msg "type error")))

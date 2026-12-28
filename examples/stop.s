@@ -1,6 +1,7 @@
 # stop-init of kic.ki: after the start-up of a program (with an operating system), rt_sigaction makes the handler
 # below the one of SIGTRAP, then a jump to main (the slot, filled in by patch-main). A stop of the program is a trap
 # that tells its line (emit4, xa, xstop-raw): the handler writes "ki: stopped (exit 3) at line N" and exits with 3.
+# The handler of every program begins with x_trap, a_trap or r_trap of guard.s, before the line is taken: in a guard it goes on there instead.
 # Three parts, assembled and turned into words as dot.s is:
 #   a.s  llvm-mc -triple=aarch64
 #   r.s  llvm-mc -triple=riscv64 -mattr=+a,+m,-c,-relax (the offsets of auipc/addi are written out: no relocations)

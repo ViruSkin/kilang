@@ -1,5 +1,0 @@
-examples/kic-tests/big-values.ki
-examples/kic-tests/deep-loops.ki
-examples/kic-tests/proof/sp-other.ki
-examples/kic-tests/wide-loop.ki
-examples/kic-tests/wide-par.ki

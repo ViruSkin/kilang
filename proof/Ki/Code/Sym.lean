@@ -321,6 +321,8 @@ def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
           some (.go { (σ'.set 0 (some (mkBin F .sdiv x y))).set 2 (some (mkBin F .smod x y)) with fl := none })
         else none
       | _, _, _ => none
+    | .land => none
+    | .count => some (.go { (σ'.set 1 none).set 2 none with fl := none })
     | .cqo => some (.go (σ'.set 2 ((σ.reg 0).map fun x => .bin .sar x (.lit 63))))
     | .shi o d n => some (.go { σ'.set d ((σ.reg d).map fun x => mkBin F o.bin x (.lit (BitVec.ofNat 64 (n % 64)))) with fl := none })
     | .shc o d => some (.go { σ'.set d (two (mkBin F o.bin) (σ.reg d) (σ.reg 1)) with fl := none })

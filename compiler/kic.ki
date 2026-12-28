@@ -3,8 +3,8 @@
 ;
 ;   kic arm64|riscv64 SOURCE OUTPUT
 ;
-; This file is ordinary Ki: the Rust implementation checks it and builds the first kic from it
-; (sh examples/build-kic.sh); that kic compiles this file again, and the result compiles it once more.
+; This file is ordinary Ki: a kic built before (bin/kic-seed-x86_64.xz) builds the first kic from it
+; (sh examples/build.sh); that kic compiles this file again, and the result compiles it once more.
 ;
 ; The subset:
 ;   types         (publish (deftype name [:doc] :body (struct (f T)*) | (enum (v T*)*) | (-> ...)))   the last: the name
@@ -1527,7 +1527,7 @@
     :doc "Print the keyword of field fi of a definition: 0 :doc to 11 :body, 13 :total (between :eff and :pre), 14 :inv of a defspec (between :out and :pre)."
     :in ((fi u64)) :out (r unit) :eff (div io)
     :body
-    (if (= fi 0) (say ":doc") (if (= fi 1) (say ":rgn") (if (= fi 2) (say ":gen") (if (= fi 3) (say ":tag") (if (= fi 4) (say ":univ") (if (= fi 5) (say ":in") (if (= fi 6) (say ":out") (if (= fi 7) (say ":eff") (if (= fi 8) (say ":pre") (if (= fi 9) (say ":post") (if (= fi 10) (say ":dec") (if (= fi 13) (say ":total") (if (= fi 14) (say ":inv") (say ":body"))))))))))))))))
+    (if (= fi 0) (say ":doc") (if (= fi 1) (say ":rgn") (if (= fi 2) (say ":gen") (if (= fi 3) (say ":tag") (if (= fi 4) (say ":univ") (if (= fi 5) (say ":in") (if (= fi 6) (say ":out") (if (= fi 7) (say ":eff") (if (= fi 8) (say ":pre") (if (= fi 9) (say ":post") (if (= fi 10) (say ":dec") (if (= fi 13) (say ":total") (if (= fi 14) (say ":inv") (if (= fi 15) (say ":slot") (say ":body")))))))))))))))))
 (publish (defn say-form
     :doc "Print the form at p of the text a report at pos is about (see rep-ch) as the Rust implementation writes a tree: one space between its parts."
     :rgn (kz) :in ((ks (& kz kstate)) (pos u64) (p u64)) :out (r unit) :eff (div io)
@@ -1891,7 +1891,7 @@
     :body
     (do
       (say "            :code ")
-      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) (if (or (= a 6) (= a 7)) "E-INV" "E-TOTAL") (if (= kind 70) "E-PROOF-OLD" "E-NAME-TWICE"))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
+      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) (if (or (= a 6) (= a 7)) "E-INV" "E-TOTAL") (if (= kind 70) "E-PROOF-OLD" (if (= kind 72) "E-GUARD" (if (= kind 73) "E-SLOT" "E-NAME-TWICE"))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
       (if (= kind 0) (say "E-COMPILE") 
 (if (= kind 1) (say "E-TYPE") 
 (if (= kind 2) (say "E-EFF") 
@@ -1923,7 +1923,7 @@
         (if (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))) (deep-hint (. ks text) pos) (deep-hint (. ks orig) (back-map (. ks xmap) pos up)))
         ())
       (say "            :msg ") (os-put 34)
-      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" "a :total function always terminates: it cannot declare div")))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
+      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 73) (if (= a 1) "a function with :slot true has no :gen, :pre, :post or :total" (if (= a 2) "slot! is given the name of a function with :slot true" (if (= a 3) "slots and load-fn need an operating system, and a program compiled as a whole (not unit)" (if (= a 4) "load-fn is given the type of a function" (if (= a 5) "the type for load-fn names something of the program itself: only the library both are compiled with is known to both" "load-fn is given an array of u8"))))) (if (= kind 72) (if (= a 1) "the body of guard cannot change or use up what was made outside it" (if (= a 2) "the body of guard only computes: no io, files or devices" (if (= a 3) "the body of guard cannot raise errors but oom (catch them in it with try) or take memory of a region outside it" "guard needs an operating system, and a program compiled as a whole (not unit)"))) (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 8) "the value of :slot is true" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" "a :total function always terminates: it cannot declare div"))))))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
       (if (= kind 0) (if (= a 1) (say "type str has no run-time representation") (if (= a 2) (say "a type could not be inferred here; add an annotation") (if (= a 3) (say "type int has no run-time representation") (if (= a 4) (say "hw-wait, hw-time, hw-freq and hw-alarm are for a program with no operating system (arm64-virt, riscv64-virt, x86_64-efi)") (if (= a 5) (say "os-clock needs an operating system; with none, hw-time is the clock") (if (= a 6) (say "map-file needs an operating system") (if (= a 7) (say "hw-user, hw-start and hw-hart are for riscv64-virt and x86_64-efi, hw-pmp for riscv64-virt only") (say (if (= a 90) "the program has no function main (or kic-main)" (if (= a 91) "an error inside kic: this program shows it" "the form cannot be compiled")))))))))) 
 (if (= kind 1) (say "type error") 
 (if (= kind 2) (say "effect error") 
@@ -4556,6 +4556,47 @@ h))))))
         (borrow! ks ksq (throw-site ksq))
         ()))))
 
+(publish (defn peek64 :doc "a[i], 0 past its end." :rgn (a) :in ((a (& a (arr u64))) (i u64)) :out (r u64) :eff () :body (if (< i (len a)) (get a i) 0)))
+
+(publish (defn hex-digit
+    :doc "The value of a hex digit (0-9, a-f)."
+    :in ((c u64)) :out (r u64) :eff ()
+    :body (if (>= c 97) (if (<= c 102) (- c 87) 0) (if (>= c 48) (if (<= c 57) (- c 48) 0) 0))))
+
+(publish (defn hex-byte
+    :doc "The byte written as two hex digits at i of hex (0 past its end)."
+    :rgn (h) :in ((hex (& h str)) (i u64)) :out (r u64) :eff (div)
+    :body (if (>= (+ i 1) (len hex)) 0 (+ (* 16 (hex-digit (cast u64 (get hex i)))) (hex-digit (cast u64 (get hex (+ i 1))))))))
+
+(publish (defn emit-hex
+    :doc "Code written out as hex text, two digits a byte: on x86-64 byte by byte, else four bytes to an instruction, lowest first."
+    :rgn (kz h) :in ((ks (&! kz kstate)) (hex (& h str))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (= (deref (. ks target)) 2)
+      (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
+        (if (>= (+ i 1) (len hex)) () (do (borrow! ks ksq (xn ksq (hex-byte hex i) 1)) (recur (+ i 2)))))
+      (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
+        (if (>= (+ i 7) (len hex)) ()
+          (do
+            (borrow! ks ksq (emit4 ksq (+ (hex-byte hex i) (* 256 (+ (hex-byte hex (+ i 2)) (* 256 (+ (hex-byte hex (+ i 4)) (* 256 (hex-byte hex (+ i 6))))))))))
+            (recur (+ i 8))))))))
+
+(publish (defn guard-step
+    :doc "In a program with a guard in it (targs 1185) a call and a round of a loop are a step: one less is left, and the program stops if none is or if the stack of the guard has no room (examples/guard.s). Not a check that a :total function must do without (targs 1176, as room-chk)."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (!= (peek64 (. ks targs) 1185) 1) (bare ks) (<= (len (. ks targs)) 1185)) ()
+      (let ((tg (deref (. ks target))))
+        (do
+          (set-at (. ks targs) 1176 1)
+          (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+          (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c250800000048ff09790748837908007506483b6138730cbf03000000b8e70000000f05" (if (= tg 0) "50d03bd5100640f9110240f9310600f1110200f965000054110640f9910000b5111e40f9ff6331eb82000054600080d2c80b80d2010000d4" "8332820003b302001303f3ff23b062006356030003b382006316030003b3820363786100130530009308e00573000000"))))
+          (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ()))))))
+
 (publish (defn fn-prologue
     :doc "Function entry: save the return address and the frame of the caller, make a new frame."
     :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
@@ -4566,6 +4607,7 @@ h))))))
     ; addi sp, sp, -16; sd ra, 8(sp); sd s0, 0(sp); addi sp, sp, -1024; addi s0, sp, 0
     (let ((fz (borrow ks ksq (fr-size ksq))))
     (do
+    (borrow! ks ksq (guard-step ksq))
     ; the registers of variables (rslot), in every pass, so that the code is as long: stp x19, x20, [sp, #-16]! ... / addi sp, sp, -48; sd s2, 0(sp) ...
     (if (= (deref (. ks target)) 0) (do (borrow! ks ksq (emit4 ksq 2847888371)) (borrow! ks ksq (emit4 ksq 2847890421)) (borrow! ks ksq (emit4 ksq 2847892471))) (if (= (deref (. ks target)) 1) (do (borrow! ks ksq (emit4 ksq 4244701459)) (borrow! ks ksq (emit4 ksq 18952227)) (borrow! ks ksq (emit4 ksq 20001827)) (borrow! ks ksq (emit4 ksq 21051427)) (borrow! ks ksq (emit4 ksq 22101027)) (borrow! ks ksq (emit4 ksq 56700963)) (borrow! ks ksq (emit4 ksq 57750563))) ()))
     (if (!= (deref (. ks target)) 1)
@@ -4608,29 +4650,29 @@ h))))))
         (borrow! ks ksq (emit4 ksq 165011)) (borrow! ks ksq (emit4 ksq 15729683)) (borrow! ks ksq (emit4 ksq 29627411)) (borrow! ks ksq (emit4 ksq 12882707)) (borrow! ks ksq (emit4 ksq 6554675)) (borrow! ks ksq (emit4 ksq 1049363)) (borrow! ks ksq (emit4 ksq 12784403)) (borrow! ks ksq (emit4 ksq 6553907)) (borrow! ks ksq (emit4 ksq 663)) (borrow! ks ksq (emit4 ksq 3116532371)) (borrow! ks ksq (emit4 ksq 810717299)) (borrow! ks ksq (emit4 ksq 25271)) (borrow! ks ksq (emit4 ksq 805478515)) (borrow! ks ksq (emit4 ksq 872419443)) (borrow! ks ksq (emit4 ksq 142606995)) (borrow! ks ksq (emit4 ksq 809668723)) (borrow! ks ksq (emit4 ksq 33571511)) (borrow! ks ksq (emit4 ksq 3445523)) (borrow! ks ksq (emit4 ksq 6455987)) (borrow! ks ksq (emit4 ksq 4293919507)) (borrow! ks ksq (emit4 ksq 6467619)) (borrow! ks ksq (emit4 ksq 275491)) (borrow! ks ksq (emit4 ksq 1267729171)) (borrow! ks ksq (emit4 ksq 6568995)) (borrow! ks ksq (emit4 ksq 53477391)) (borrow! ks ksq (emit4 ksq 33555127)) (borrow! ks ksq (emit4 ksq 2396947)) (borrow! ks ksq (emit4 ksq 6455987)) (borrow! ks ksq (emit4 ksq 172067)) (borrow! ks ksq (emit4 ksq 53477391)) (borrow! ks ksq (emit4 ksq 8663811)) (borrow! ks ksq (emit4 ksq 1049491)) (borrow! ks ksq (emit4 ksq 7538275)) (borrow! ks ksq (emit4 ksq 273678451)) (borrow! ks ksq (emit4 ksq 4259311727)) (borrow! ks ksq (emit4 ksq 53477391)) (borrow! ks ksq (emit4 ksq 275715)) (borrow! ks ksq (emit4 ksq 4026597651)) (borrow! ks ksq (emit4 ksq 75575331)) (borrow! ks ksq (emit4 ksq 76624931)) (borrow! ks ksq (emit4 ksq 151)) (borrow! ks ksq (emit4 ksq 16810131)) (borrow! ks ksq (emit4 ksq 1127459)) (borrow! ks ksq (emit4 ksq 3760189551)) (borrow! ks ksq (emit4 ksq 33571511)) (borrow! ks ksq (emit4 ksq 3445523)) (borrow! ks ksq (emit4 ksq 6455987)) (borrow! ks ksq (emit4 ksq 4293919507)) (borrow! ks ksq (emit4 ksq 6467619)) (borrow! ks ksq (emit4 ksq 10762275)) (borrow! ks ksq (emit4 ksq 53477391)) (borrow! ks ksq (emit4 ksq 2097939)) (borrow! ks ksq (emit4 ksq 6566947)) (borrow! ks ksq (emit4 ksq 53477391)) (borrow! ks ksq (emit4 ksq 33555127)) (borrow! ks ksq (emit4 ksq 1049363)) (borrow! ks ksq (emit4 ksq 6463523)) (borrow! ks ksq (emit4 ksq 4162842735))))))
 
 (publish (defn stop-doubt
-    :doc "stop-init of a program that keeps the checks shown needless (kept): a stop with bit 2 of the flags (kept-now) says ki: the prover was wrong (exit 4) and the line, and exits with 4. The code is in examples/stop.s."
+    :doc "stop-init of a program that keeps the checks shown needless (kept): a stop with bit 2 of the flags (kept-now) says ki: the prover was wrong (exit 4) and the line, and exits with 4. The code is in examples/stop.s; it begins with a part of examples/guard.s: in a guard (the word at 8 of the record at the end of the memory for arrays is not 0) the program goes on there, at the error of the guard, and nothing is written."
     :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (if (= (deref (. ks target)) 2)
-      (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 4541191140202545992 8)) (borrow! ks ksq (xn ksq 5198284857557385216 8)) (borrow! ks ksq (xn ksq 288230393468175559 8)) (borrow! ks ksq (xn ksq 4956009149109668168 8)) (borrow! ks ksq (xn ksq 414049690741381156 8)) (borrow! ks ksq (xn ksq 15146140499116556288 8)) (borrow! ks ksq (xn ksq 988540118208395841 8)) (borrow! ks ksq (xn ksq 14160240839946665984 8)) (borrow! ks ksq (xn ksq 32 8)) (borrow! ks ksq (xn ksq 9893678728855945216 8)) (borrow! ks ksq (xn ksq 16465513253607393765 8)) (borrow! ks ksq (xn ksq 15795686608449110015 8)) (borrow! ks ksq (xn ksq 89019908096 8)) (borrow! ks ksq (xn ksq 8358680908429391681 8)) (borrow! ks ksq (xn ksq 937201321996 8)) (borrow! ks ksq (xn ksq 14264941812975147706 8)) (borrow! ks ksq (xn ksq 10180400650026745860 8)) (borrow! ks ksq (xn ksq 9493183394280501 8)) (borrow! ks ksq (xn ksq 13258597303024812032 8)) (borrow! ks ksq (xn ksq 9605339142233784321 8)) (borrow! ks ksq (xn ksq 54665026403857636 8)) (borrow! ks ksq (xn ksq 13763000461407420416 8)) (borrow! ks ksq (xn ksq 1889785610242 8)) (borrow! ks ksq (xn ksq 5197414018578714368 8)) (borrow! ks ksq (xn ksq 13393856251849634957 8)) (borrow! ks ksq (xn ksq 17818723033586597898 8)) (borrow! ks ksq (xn ksq 9858097319881375985 8)) (borrow! ks ksq (xn ksq 10180649147179550742 8)) (borrow! ks ksq (xn ksq 198143167745238100 8)) (borrow! ks ksq (xn ksq 7381975040 8)) (borrow! ks ksq (xn ksq 3049280046351 8)) (borrow! ks ksq (xn ksq 32428503237948416 8)) (borrow! ks ksq (xn ksq 13763000461457752064 8)) (borrow! ks ksq (xn ksq 1889785610242 8)) (borrow! ks ksq (xn ksq 38339477747601152 8)) (borrow! ks ksq (xn ksq 13763000461273202688 8)) (borrow! ks ksq (xn ksq 1889785610242 8)) (borrow! ks ksq (xn ksq 995224784640 8)) (borrow! ks ksq (xn ksq 16682180673484589380 8)) (borrow! ks ksq (xn ksq 7596170758536528641 8)) (borrow! ks ksq (xn ksq 7309465819219697722 8)) (borrow! ks ksq (xn ksq 2338610072326250596 8)) (borrow! ks ksq (xn ksq 8462017660101273907 8)) (borrow! ks ksq (xn ksq 7882826708706861172 8)) (borrow! ks ksq (xn ksq 7599935594205639279 8)) (borrow! ks ksq (xn ksq 2338600897270194292 8)) (borrow! ks ksq (xn ksq 7381153637796309356 8)) (borrow! ks ksq (xn ksq 7815263158106349856 8)) (borrow! ks ksq (xn ksq 7307218077176392549 8)) (borrow! ks ksq (xn ksq 2338042715909025824 8)) (borrow! ks ksq (xn ksq 7957704922558062967 8)) (borrow! ks ksq (xn ksq 2338610072326250599 8)) (borrow! ks ksq (xn ksq 665908 3)))
+      (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 4541191140202545992 8)) (borrow! ks ksq (xn ksq 5198284857557385216 8)) (borrow! ks ksq (xn ksq 288230393468175559 8)) (borrow! ks ksq (xn ksq 4956009149109668168 8)) (borrow! ks ksq (xn ksq 414049690741381156 8)) (borrow! ks ksq (xn ksq 15146140499116556288 8)) (borrow! ks ksq (xn ksq 988540118208395841 8)) (borrow! ks ksq (xn ksq 14160240839946665984 8)) (borrow! ks ksq (xn ksq 32 8)) (borrow! ks ksq (xn ksq 586889118796218368 8)) (borrow! ks ksq (xn ksq 5190479433101737984 8)) (borrow! ks ksq (xn ksq 12144670287798258053 8)) (borrow! ks ksq (xn ksq 13261065170920144896 8)) (borrow! ks ksq (xn ksq 10037403231484641295 8)) (borrow! ks ksq (xn ksq 17132055707693967458 8)) (borrow! ks ksq (xn ksq 281474515419408 8)) (borrow! ks ksq (xn ksq 13402712494732315976 8)) (borrow! ks ksq (xn ksq 127780022994862100 8)) (borrow! ks ksq (xn ksq 3858819674049347584 8)) (borrow! ks ksq (xn ksq 29386166239450 8)) (borrow! ks ksq (xn ksq 20501184768 8)) (borrow! ks ksq (xn ksq 268510840753268 8)) (borrow! ks ksq (xn ksq 197876908629801472 8)) (borrow! ks ksq (xn ksq 7381975040 8)) (borrow! ks ksq (xn ksq 5219800492960187663 8)) (borrow! ks ksq (xn ksq 700872692022261133 8)) (borrow! ks ksq (xn ksq 11794382848 8)) (borrow! ks ksq (xn ksq 5189570638288781752 8)) (borrow! ks ksq (xn ksq 2316104258524605571 8)) (borrow! ks ksq (xn ksq 46068173132 8)) (borrow! ks ksq (xn ksq 3513512436026626609 8)) (borrow! ks ksq (xn ksq 13872573488806428488 8)) (borrow! ks ksq (xn ksq 5197193915551772277 8)) (borrow! ks ksq (xn ksq 13258597303024874025 8)) (borrow! ks ksq (xn ksq 17816527162837041153 8)) (borrow! ks ksq (xn ksq 5195029713520689861 8)) (borrow! ks ksq (xn ksq 917045474130867597 8)) (borrow! ks ksq (xn ksq 11794382848 8)) (borrow! ks ksq (xn ksq 5189570638288781752 8)) (borrow! ks ksq (xn ksq 124411939715036557 8)) (borrow! ks ksq (xn ksq 11794382848 8)) (borrow! ks ksq (xn ksq 13260021170536710584 8)) (borrow! ks ksq (xn ksq 13974539093904720103 8)) (borrow! ks ksq (xn ksq 272330346681533167 8)) (borrow! ks ksq (xn ksq 8391085965970179343 8)) (borrow! ks ksq (xn ksq 7289111612469833839 8)) (borrow! ks ksq (xn ksq 7596210496055044472 8)) (borrow! ks ksq (xn ksq 7381153998842044474 8)) (borrow! ks ksq (xn ksq 2340027304297983264 8)) (borrow! ks ksq (xn ksq 2968752263725081896 8)) (borrow! ks ksq (xn ksq 7308895158390776096 8)) (borrow! ks ksq (xn ksq 7863391741174292512 8)) (borrow! ks ksq (xn ksq 4209013410109940847 8)) (borrow! ks ksq (xn ksq 8030604369997624352 8)) (borrow! ks ksq (xn ksq 2338319795808789878 8)) (borrow! ks ksq (xn ksq 7289111625505665655 8)) (borrow! ks ksq (xn ksq 2860053626644856 7)))
       (if (= (deref (. ks target)) 0)
-        (do (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 268435913)) (borrow! ks ksq (emit4 ksq 4177527785)) (borrow! ks ksq (emit4 ksq 3531604105)) (borrow! ks ksq (emit4 ksq 4177528809)) (borrow! ks ksq (emit4 ksq 4177529855)) (borrow! ks ksq (emit4 ksq 4177530879)) (borrow! ks ksq (emit4 ksq 3531604128)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 4181777481)) (borrow! ks ksq (emit4 ksq 3107979562)) (borrow! ks ksq (emit4 ksq 3544535379)) (borrow! ks ksq (emit4 ksq 4181744724)) (borrow! ks ksq (emit4 ksq 2453683860)) (borrow! ks ksq (emit4 ksq 268436929)) (borrow! ks ksq (emit4 ksq 3531604610)) (borrow! ks ksq (emit4 ksq 905969779)) (borrow! ks ksq (emit4 ksq 268436993)) (borrow! ks ksq (emit4 ksq 3531604802)) (borrow! ks ksq (emit4 ksq 907018355)) (borrow! ks ksq (emit4 ksq 1879049985)) (borrow! ks ksq (emit4 ksq 3531605026)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3019899732)) (borrow! ks ksq (emit4 ksq 1342178721)) (borrow! ks ksq (emit4 ksq 3531604258)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 2432730081)) (borrow! ks ksq (emit4 ksq 3531604291)) (borrow! ks ksq (emit4 ksq 2596473476)) (borrow! ks ksq (emit4 ksq 2600718469)) (borrow! ks ksq (emit4 ksq 2432745637)) (borrow! ks ksq (emit4 ksq 941620261)) (borrow! ks ksq (emit4 ksq 2852389876)) (borrow! ks ksq (emit4 ksq 3053453172)) (borrow! ks ksq (emit4 ksq 2432730082)) (borrow! ks ksq (emit4 ksq 3405840450)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 906494163)) (borrow! ks ksq (emit4 ksq 1879049057)) (borrow! ks ksq (emit4 ksq 3531604354)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 268436545)) (borrow! ks ksq (emit4 ksq 3531604002)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3544320608)) (borrow! ks ksq (emit4 ksq 2432699392)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 1801809013)) (borrow! ks ksq (emit4 ksq 1948269161)) (borrow! ks ksq (emit4 ksq 1881171304)) (borrow! ks ksq (emit4 ksq 1702260594)) (borrow! ks ksq (emit4 ksq 1635197042)) (borrow! ks ksq (emit4 ksq 1920409715)) (borrow! ks ksq (emit4 ksq 543649391)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691282036)) (borrow! ks ksq (emit4 ksq 10)))
-        (do (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 663)) (borrow! ks ksq (emit4 ksq 67273363)) (borrow! ks ksq (emit4 ksq 5320739)) (borrow! ks ksq (emit4 ksq 4194963)) (borrow! ks ksq (emit4 ksq 5321763)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 5244179)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 268841859)) (borrow! ks ksq (emit4 ksq 12833683)) (borrow! ks ksq (emit4 ksq 17029395)) (borrow! ks ksq (emit4 ksq 69175)) (borrow! ks ksq (emit4 ksq 4294839827)) (borrow! ks ksq (emit4 ksq 29620659)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 235242899)) (borrow! ks ksq (emit4 ksq 20973075)) (borrow! ks ksq (emit4 ksq 1670803)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 235242899)) (borrow! ks ksq (emit4 ksq 27264531)) (borrow! ks ksq (emit4 ksq 4816531)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 263554451)) (borrow! ks ksq (emit4 ksq 34604563)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 101288547)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 212174227)) (borrow! ks ksq (emit4 ksq 9438739)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 33621395)) (borrow! ks ksq (emit4 ksq 10489619)) (borrow! ks ksq (emit4 ksq 65666995)) (borrow! ks ksq (emit4 ksq 65657267)) (borrow! ks ksq (emit4 ksq 51351443)) (borrow! ks ksq (emit4 ksq 4294280595)) (borrow! ks ksq (emit4 ksq 32866339)) (borrow! ks ksq (emit4 ksq 4262041315)) (borrow! ks ksq (emit4 ksq 33621523)) (borrow! ks ksq (emit4 ksq 1085670963)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 2719379)) (borrow! ks ksq (emit4 ksq 953955)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 129336723)) (borrow! ks ksq (emit4 ksq 12584467)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 151356819)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 2708755)) (borrow! ks ksq (emit4 ksq 1406227)) (borrow! ks ksq (emit4 ksq 3474707)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 1801809013)) (borrow! ks ksq (emit4 ksq 1948269161)) (borrow! ks ksq (emit4 ksq 1881171304)) (borrow! ks ksq (emit4 ksq 1702260594)) (borrow! ks ksq (emit4 ksq 1635197042)) (borrow! ks ksq (emit4 ksq 1920409715)) (borrow! ks ksq (emit4 ksq 543649391)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691282036)) (borrow! ks ksq (emit4 ksq 65546)))))))
+        (do (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 268435913)) (borrow! ks ksq (emit4 ksq 4177527785)) (borrow! ks ksq (emit4 ksq 3531604105)) (borrow! ks ksq (emit4 ksq 4177528809)) (borrow! ks ksq (emit4 ksq 4177529855)) (borrow! ks ksq (emit4 ksq 4177530879)) (borrow! ks ksq (emit4 ksq 3531604128)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 3577466953)) (borrow! ks ksq (emit4 ksq 4181722409)) (borrow! ks ksq (emit4 ksq 4181722409)) (borrow! ks ksq (emit4 ksq 3019899145)) (borrow! ks ksq (emit4 ksq 4181777482)) (borrow! ks ksq (emit4 ksq 3107979594)) (borrow! ks ksq (emit4 ksq 3544535370)) (borrow! ks ksq (emit4 ksq 4177567818)) (borrow! ks ksq (emit4 ksq 4177583177)) (borrow! ks ksq (emit4 ksq 3531608424)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 4181777481)) (borrow! ks ksq (emit4 ksq 3107979562)) (borrow! ks ksq (emit4 ksq 3544535379)) (borrow! ks ksq (emit4 ksq 4181744724)) (borrow! ks ksq (emit4 ksq 2453683860)) (borrow! ks ksq (emit4 ksq 268436929)) (borrow! ks ksq (emit4 ksq 3531604610)) (borrow! ks ksq (emit4 ksq 905969779)) (borrow! ks ksq (emit4 ksq 268436993)) (borrow! ks ksq (emit4 ksq 3531604802)) (borrow! ks ksq (emit4 ksq 907018355)) (borrow! ks ksq (emit4 ksq 1879049985)) (borrow! ks ksq (emit4 ksq 3531605026)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3019899732)) (borrow! ks ksq (emit4 ksq 1342178721)) (borrow! ks ksq (emit4 ksq 3531604258)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 2432730081)) (borrow! ks ksq (emit4 ksq 3531604291)) (borrow! ks ksq (emit4 ksq 2596473476)) (borrow! ks ksq (emit4 ksq 2600718469)) (borrow! ks ksq (emit4 ksq 2432745637)) (borrow! ks ksq (emit4 ksq 941620261)) (borrow! ks ksq (emit4 ksq 2852389876)) (borrow! ks ksq (emit4 ksq 3053453172)) (borrow! ks ksq (emit4 ksq 2432730082)) (borrow! ks ksq (emit4 ksq 3405840450)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 906494163)) (borrow! ks ksq (emit4 ksq 1879049057)) (borrow! ks ksq (emit4 ksq 3531604354)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 268436545)) (borrow! ks ksq (emit4 ksq 3531604002)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3544320608)) (borrow! ks ksq (emit4 ksq 2432699392)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 1801809013)) (borrow! ks ksq (emit4 ksq 1948269161)) (borrow! ks ksq (emit4 ksq 1881171304)) (borrow! ks ksq (emit4 ksq 1702260594)) (borrow! ks ksq (emit4 ksq 1635197042)) (borrow! ks ksq (emit4 ksq 1920409715)) (borrow! ks ksq (emit4 ksq 543649391)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691282036)) (borrow! ks ksq (emit4 ksq 10)))
+        (do (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 663)) (borrow! ks ksq (emit4 ksq 67273363)) (borrow! ks ksq (emit4 ksq 5320739)) (borrow! ks ksq (emit4 ksq 4194963)) (borrow! ks ksq (emit4 ksq 5321763)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 5244179)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 8532611)) (borrow! ks ksq (emit4 ksq 8565379)) (borrow! ks ksq (emit4 ksq 165987)) (borrow! ks ksq (emit4 ksq 173422627)) (borrow! ks ksq (emit4 ksq 145754259)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 268841859)) (borrow! ks ksq (emit4 ksq 12833683)) (borrow! ks ksq (emit4 ksq 17029395)) (borrow! ks ksq (emit4 ksq 69175)) (borrow! ks ksq (emit4 ksq 4294839827)) (borrow! ks ksq (emit4 ksq 29620659)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 235242899)) (borrow! ks ksq (emit4 ksq 20973075)) (borrow! ks ksq (emit4 ksq 1670803)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 235242899)) (borrow! ks ksq (emit4 ksq 27264531)) (borrow! ks ksq (emit4 ksq 4816531)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 263554451)) (borrow! ks ksq (emit4 ksq 34604563)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 101288547)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 212174227)) (borrow! ks ksq (emit4 ksq 9438739)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 33621395)) (borrow! ks ksq (emit4 ksq 10489619)) (borrow! ks ksq (emit4 ksq 65666995)) (borrow! ks ksq (emit4 ksq 65657267)) (borrow! ks ksq (emit4 ksq 51351443)) (borrow! ks ksq (emit4 ksq 4294280595)) (borrow! ks ksq (emit4 ksq 32866339)) (borrow! ks ksq (emit4 ksq 4262041315)) (borrow! ks ksq (emit4 ksq 33621523)) (borrow! ks ksq (emit4 ksq 1085670963)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 2719379)) (borrow! ks ksq (emit4 ksq 953955)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 129336723)) (borrow! ks ksq (emit4 ksq 12584467)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 151356819)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 2708755)) (borrow! ks ksq (emit4 ksq 1406227)) (borrow! ks ksq (emit4 ksq 3474707)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 1801809013)) (borrow! ks ksq (emit4 ksq 1948269161)) (borrow! ks ksq (emit4 ksq 1881171304)) (borrow! ks ksq (emit4 ksq 1702260594)) (borrow! ks ksq (emit4 ksq 1635197042)) (borrow! ks ksq (emit4 ksq 1920409715)) (borrow! ks ksq (emit4 ksq 543649391)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691282036)) (borrow! ks ksq (emit4 ksq 65546)))))))
 
 (publish (defn stop-init
-    :doc "After the start-up (at 232, 236 on RISC-V, 260 on x86-64), with an operating system: its call goes here (patch-main). rt_sigaction makes the handler below the one of SIGTRAP; then a jump to main (at 288, 296, 325). A stop of the program is a trap (emit4, xa, xstop-raw) that tells its line: the handler writes ki: stopped (exit 3) at line N, ki: out of memory (exit 3) at line N (and of a module, if it is of one; the line is left out if it is not known) to the error stream and ends the program with 3. The handler finds the line in the registers of the trap: x0 and the operand of brk (ucontext + 184, the pc at + 440) / a0 shifted by 12 (+ 256) / rdi (+ 104). The code is in examples/stop.s."
+    :doc "After the start-up (at 232, 236 on RISC-V, 260 on x86-64), with an operating system: its call goes here (patch-main). rt_sigaction makes the handler below the one of SIGTRAP; then a jump to main (at 288, 296, 325). A stop of the program is a trap (emit4, xa, xstop-raw) that tells its line: the handler writes ki: stopped (exit 3) at line N, ki: out of memory (exit 3) at line N (and of a module, if it is of one; the line is left out if it is not known) to the error stream and ends the program with 3. The handler finds the line in the registers of the trap: x0 and the operand of brk (ucontext + 184, the pc at + 440) / a0 shifted by 12 (+ 256) / rdi (+ 104). The code is in examples/stop.s; it begins with a part of examples/guard.s: in a guard (the word at 8 of the record at the end of the memory for arrays is not 0) the program goes on there, at the error of the guard, and nothing is written."
     :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
     (if (= (deref (. ks pmode)) 3) (borrow! ks ksq (stop-doubt ksq))
     (if (= (deref (. ks target)) 2)
-      (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 4541191140202545992 8)) (borrow! ks ksq (xn ksq 5198284857557385216 8)) (borrow! ks ksq (xn ksq 288230393468175559 8)) (borrow! ks ksq (xn ksq 4956009149109668168 8)) (borrow! ks ksq (xn ksq 414049690741381156 8)) (borrow! ks ksq (xn ksq 15146140499116556288 8)) (borrow! ks ksq (xn ksq 988540118208395841 8)) (borrow! ks ksq (xn ksq 14160240839946665984 8)) (borrow! ks ksq (xn ksq 32 8)) (borrow! ks ksq (xn ksq 9893678728855945216 8)) (borrow! ks ksq (xn ksq 16465513253607393765 8)) (borrow! ks ksq (xn ksq 13778073975387127807 8)) (borrow! ks ksq (xn ksq 89019908096 8)) (borrow! ks ksq (xn ksq 8358680908429391681 8)) (borrow! ks ksq (xn ksq 816942237708 8)) (borrow! ks ksq (xn ksq 772956674333370 8)) (borrow! ks ksq (xn ksq 1080863910597754880 8)) (borrow! ks ksq (xn ksq 10180510605023464709 8)) (borrow! ks ksq (xn ksq 2737783953210165 8)) (borrow! ks ksq (xn ksq 13258597303024812032 8)) (borrow! ks ksq (xn ksq 9459816579274375169 8)) (borrow! ks ksq (xn ksq 5485424429142384876 8)) (borrow! ks ksq (xn ksq 3530822108038422665 8)) (borrow! ks ksq (xn ksq 5201871428684040402 8)) (borrow! ks ksq (xn ksq 8484928242628218623 8)) (borrow! ks ksq (xn ksq 2974662894287669486 8)) (borrow! ks ksq (xn ksq 123848989752868850 8)) (borrow! ks ksq (xn ksq 14264941834701635584 8)) (borrow! ks ksq (xn ksq 10180413844166279170 8)) (borrow! ks ksq (xn ksq 3582208883321909 8)) (borrow! ks ksq (xn ksq 13258597303024812032 8)) (borrow! ks ksq (xn ksq 10180392519653654529 8)) (borrow! ks ksq (xn ksq 485984139501621 8)) (borrow! ks ksq (xn ksq 13258597303024812032 8)) (borrow! ks ksq (xn ksq 16697101180458762241 8)) (borrow! ks ksq (xn ksq 16089350144 8)) (borrow! ks ksq (xn ksq 8391085965970179343 8)) (borrow! ks ksq (xn ksq 7289111612469833839 8)) (borrow! ks ksq (xn ksq 7596210496055044472 8)) (borrow! ks ksq (xn ksq 7381153998842044474 8)) (borrow! ks ksq (xn ksq 2340027304297983264 8)) (borrow! ks ksq (xn ksq 2968752263725081896 8)) (borrow! ks ksq (xn ksq 7308895158390776096 8)) (borrow! ks ksq (xn ksq 7863391741174292512 8)) (borrow! ks ksq (xn ksq 11430727607407 6)))
+      (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 4541191140202545992 8)) (borrow! ks ksq (xn ksq 5198284857557385216 8)) (borrow! ks ksq (xn ksq 288230393468175559 8)) (borrow! ks ksq (xn ksq 4956009149109668168 8)) (borrow! ks ksq (xn ksq 414049690741381156 8)) (borrow! ks ksq (xn ksq 15146140499116556288 8)) (borrow! ks ksq (xn ksq 988540118208395841 8)) (borrow! ks ksq (xn ksq 14160240839946665984 8)) (borrow! ks ksq (xn ksq 32 8)) (borrow! ks ksq (xn ksq 586889118796218368 8)) (borrow! ks ksq (xn ksq 5190479433101737984 8)) (borrow! ks ksq (xn ksq 12144670287798258053 8)) (borrow! ks ksq (xn ksq 13261065170920144896 8)) (borrow! ks ksq (xn ksq 10037403231484641295 8)) (borrow! ks ksq (xn ksq 17132055707693967458 8)) (borrow! ks ksq (xn ksq 281474515419408 8)) (borrow! ks ksq (xn ksq 13402712494262553928 8)) (borrow! ks ksq (xn ksq 127780022994862100 8)) (borrow! ks ksq (xn ksq 3858819674049347584 8)) (borrow! ks ksq (xn ksq 29386166239422 8)) (borrow! ks ksq (xn ksq 123848989752868608 8)) (borrow! ks ksq (xn ksq 16466652296671920128 8)) (borrow! ks ksq (xn ksq 205838677995636 8)) (borrow! ks ksq (xn ksq 197876908628228608 8)) (borrow! ks ksq (xn ksq 7381975040 8)) (borrow! ks ksq (xn ksq 10180423157857912079 8)) (borrow! ks ksq (xn ksq 772895691363066996 8)) (borrow! ks ksq (xn ksq 17435484549990580224 8)) (borrow! ks ksq (xn ksq 1623775261490201216 8)) (borrow! ks ksq (xn ksq 6092606059917116744 8)) (borrow! ks ksq (xn ksq 773996749004836 8)) (borrow! ks ksq (xn ksq 1080863910597754880 8)) (borrow! ks ksq (xn ksq 11911250181 8)) (borrow! ks ksq (xn ksq 118977259378804 8)) (borrow! ks ksq (xn ksq 197876908628425216 8)) (borrow! ks ksq (xn ksq 7381975040 8)) (borrow! ks ksq (xn ksq 105783119840527 8)) (borrow! ks ksq (xn ksq 197876908627704320 8)) (borrow! ks ksq (xn ksq 7381975040 8)) (borrow! ks ksq (xn ksq 13763000465131832591 8)) (borrow! ks ksq (xn ksq 7596170758473121795 8)) (borrow! ks ksq (xn ksq 7309465819219697722 8)) (borrow! ks ksq (xn ksq 2338610072326250596 8)) (borrow! ks ksq (xn ksq 8462017660101273907 8)) (borrow! ks ksq (xn ksq 7882826708706861172 8)) (borrow! ks ksq (xn ksq 7599935594205639279 8)) (borrow! ks ksq (xn ksq 2338600897270194292 8)) (borrow! ks ksq (xn ksq 7381153637796309356 8)) (borrow! ks ksq (xn ksq 7815263158106349856 8)) (borrow! ks ksq (xn ksq 2661 2)))
       (if (= (deref (. ks target)) 0)
-        (do (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 268435913)) (borrow! ks ksq (emit4 ksq 4177527785)) (borrow! ks ksq (emit4 ksq 3531604105)) (borrow! ks ksq (emit4 ksq 4177528809)) (borrow! ks ksq (emit4 ksq 4177529855)) (borrow! ks ksq (emit4 ksq 4177530879)) (borrow! ks ksq (emit4 ksq 3531604128)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 4181777481)) (borrow! ks ksq (emit4 ksq 3107979562)) (borrow! ks ksq (emit4 ksq 3544535379)) (borrow! ks ksq (emit4 ksq 4181744724)) (borrow! ks ksq (emit4 ksq 2453683860)) (borrow! ks ksq (emit4 ksq 268436801)) (borrow! ks ksq (emit4 ksq 3531604610)) (borrow! ks ksq (emit4 ksq 905969779)) (borrow! ks ksq (emit4 ksq 268436865)) (borrow! ks ksq (emit4 ksq 3531604802)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3019899732)) (borrow! ks ksq (emit4 ksq 1342178689)) (borrow! ks ksq (emit4 ksq 3531604258)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 2432730081)) (borrow! ks ksq (emit4 ksq 3531604291)) (borrow! ks ksq (emit4 ksq 2596473476)) (borrow! ks ksq (emit4 ksq 2600718469)) (borrow! ks ksq (emit4 ksq 2432745637)) (borrow! ks ksq (emit4 ksq 941620261)) (borrow! ks ksq (emit4 ksq 2852389876)) (borrow! ks ksq (emit4 ksq 3053453172)) (borrow! ks ksq (emit4 ksq 2432730082)) (borrow! ks ksq (emit4 ksq 3405840450)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 906494163)) (borrow! ks ksq (emit4 ksq 1879049025)) (borrow! ks ksq (emit4 ksq 3531604354)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 1879048961)) (borrow! ks ksq (emit4 ksq 3531604002)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3531604064)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 174419061)))
-        (do (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 663)) (borrow! ks ksq (emit4 ksq 67273363)) (borrow! ks ksq (emit4 ksq 5320739)) (borrow! ks ksq (emit4 ksq 4194963)) (borrow! ks ksq (emit4 ksq 5321763)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 5244179)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 268841859)) (borrow! ks ksq (emit4 ksq 12833683)) (borrow! ks ksq (emit4 ksq 17029395)) (borrow! ks ksq (emit4 ksq 69175)) (borrow! ks ksq (emit4 ksq 4294839827)) (borrow! ks ksq (emit4 ksq 29620659)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 205882771)) (borrow! ks ksq (emit4 ksq 20973075)) (borrow! ks ksq (emit4 ksq 1670803)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 205882771)) (borrow! ks ksq (emit4 ksq 27264531)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 101288547)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 203785619)) (borrow! ks ksq (emit4 ksq 9438739)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 33621395)) (borrow! ks ksq (emit4 ksq 10489619)) (borrow! ks ksq (emit4 ksq 65666995)) (borrow! ks ksq (emit4 ksq 65657267)) (borrow! ks ksq (emit4 ksq 51351443)) (borrow! ks ksq (emit4 ksq 4294280595)) (borrow! ks ksq (emit4 ksq 32866339)) (borrow! ks ksq (emit4 ksq 4262041315)) (borrow! ks ksq (emit4 ksq 33621523)) (borrow! ks ksq (emit4 ksq 1085670963)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 2719379)) (borrow! ks ksq (emit4 ksq 953955)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 120948115)) (borrow! ks ksq (emit4 ksq 12584467)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 108365203)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 3147027)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 174419061))))))))
+        (do (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 268435913)) (borrow! ks ksq (emit4 ksq 4177527785)) (borrow! ks ksq (emit4 ksq 3531604105)) (borrow! ks ksq (emit4 ksq 4177528809)) (borrow! ks ksq (emit4 ksq 4177529855)) (borrow! ks ksq (emit4 ksq 4177530879)) (borrow! ks ksq (emit4 ksq 3531604128)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 3577466953)) (borrow! ks ksq (emit4 ksq 4181722409)) (borrow! ks ksq (emit4 ksq 4181722409)) (borrow! ks ksq (emit4 ksq 3019899145)) (borrow! ks ksq (emit4 ksq 4181777482)) (borrow! ks ksq (emit4 ksq 3107979594)) (borrow! ks ksq (emit4 ksq 3544535370)) (borrow! ks ksq (emit4 ksq 4177567818)) (borrow! ks ksq (emit4 ksq 4177583177)) (borrow! ks ksq (emit4 ksq 3531608424)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 4181777481)) (borrow! ks ksq (emit4 ksq 3107979562)) (borrow! ks ksq (emit4 ksq 3544535379)) (borrow! ks ksq (emit4 ksq 4181744724)) (borrow! ks ksq (emit4 ksq 2453683860)) (borrow! ks ksq (emit4 ksq 268436801)) (borrow! ks ksq (emit4 ksq 3531604610)) (borrow! ks ksq (emit4 ksq 905969779)) (borrow! ks ksq (emit4 ksq 268436865)) (borrow! ks ksq (emit4 ksq 3531604802)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3019899732)) (borrow! ks ksq (emit4 ksq 1342178689)) (borrow! ks ksq (emit4 ksq 3531604258)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3506471935)) (borrow! ks ksq (emit4 ksq 2432730081)) (borrow! ks ksq (emit4 ksq 3531604291)) (borrow! ks ksq (emit4 ksq 2596473476)) (borrow! ks ksq (emit4 ksq 2600718469)) (borrow! ks ksq (emit4 ksq 2432745637)) (borrow! ks ksq (emit4 ksq 941620261)) (borrow! ks ksq (emit4 ksq 2852389876)) (borrow! ks ksq (emit4 ksq 3053453172)) (borrow! ks ksq (emit4 ksq 2432730082)) (borrow! ks ksq (emit4 ksq 3405840450)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 906494163)) (borrow! ks ksq (emit4 ksq 1879049025)) (borrow! ks ksq (emit4 ksq 3531604354)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 1879048961)) (borrow! ks ksq (emit4 ksq 3531604002)) (borrow! ks ksq (emit4 ksq 3531604032)) (borrow! ks ksq (emit4 ksq 3531606024)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3531604064)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 174419061)))
+        (do (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 663)) (borrow! ks ksq (emit4 ksq 67273363)) (borrow! ks ksq (emit4 ksq 5320739)) (borrow! ks ksq (emit4 ksq 4194963)) (borrow! ks ksq (emit4 ksq 5321763)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 5244179)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 8532611)) (borrow! ks ksq (emit4 ksq 8565379)) (borrow! ks ksq (emit4 ksq 165987)) (borrow! ks ksq (emit4 ksq 173422627)) (borrow! ks ksq (emit4 ksq 145754259)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 268841859)) (borrow! ks ksq (emit4 ksq 12833683)) (borrow! ks ksq (emit4 ksq 17029395)) (borrow! ks ksq (emit4 ksq 69175)) (borrow! ks ksq (emit4 ksq 4294839827)) (borrow! ks ksq (emit4 ksq 29620659)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 205882771)) (borrow! ks ksq (emit4 ksq 20973075)) (borrow! ks ksq (emit4 ksq 1670803)) (borrow! ks ksq (emit4 ksq 952419)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 205882771)) (borrow! ks ksq (emit4 ksq 27264531)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 101288547)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 203785619)) (borrow! ks ksq (emit4 ksq 9438739)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 33621395)) (borrow! ks ksq (emit4 ksq 10489619)) (borrow! ks ksq (emit4 ksq 65666995)) (borrow! ks ksq (emit4 ksq 65657267)) (borrow! ks ksq (emit4 ksq 51351443)) (borrow! ks ksq (emit4 ksq 4294280595)) (borrow! ks ksq (emit4 ksq 32866339)) (borrow! ks ksq (emit4 ksq 4262041315)) (borrow! ks ksq (emit4 ksq 33621523)) (borrow! ks ksq (emit4 ksq 1085670963)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 2719379)) (borrow! ks ksq (emit4 ksq 953955)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 120948115)) (borrow! ks ksq (emit4 ksq 12584467)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1431)) (borrow! ks ksq (emit4 ksq 108365203)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 2098451)) (borrow! ks ksq (emit4 ksq 67111059)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 3147027)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 1886352499)) (borrow! ks ksq (emit4 ksq 543450480)) (borrow! ks ksq (emit4 ksq 1769497896)) (borrow! ks ksq (emit4 ksq 691216500)) (borrow! ks ksq (emit4 ksq 540698987)) (borrow! ks ksq (emit4 ksq 544503151)) (borrow! ks ksq (emit4 ksq 1830839919)) (borrow! ks ksq (emit4 ksq 1919905125)) (borrow! ks ksq (emit4 ksq 1697128569)) (borrow! ks ksq (emit4 ksq 544500088)) (borrow! ks ksq (emit4 ksq 1629497651)) (borrow! ks ksq (emit4 ksq 1768693876)) (borrow! ks ksq (emit4 ksq 538994030)) (borrow! ks ksq (emit4 ksq 1629513327)) (borrow! ks ksq (emit4 ksq 1685024032)) (borrow! ks ksq (emit4 ksq 174419061))))))))
 
 (publish (defn patch-go
     :doc "As patch-call, but noted in no unit: a jump (k 0) or a call (k 1) of target at offset at: b, bl / auipc t1, hi; jalr zero, lo(t1) or auipc ra, hi; jalr ra, lo(ra) / jmp, call (xslot)."
@@ -4676,8 +4718,8 @@ h))))))
       (do
         (borrow! ks ksq (xtick ksq 7))
         (borrow! ks ksq (xn ksq 623151432 4)) (borrow! ks ksq (xn ksq 8388608 4))
-        ; the memory for arrays (see the AArch64 code below): mov rdi, 2^36; mov rsi, 2^37; mov edx, 3; mov r10d, 0x104022; mov r8, -1; xor r9d, r9d; mov eax, 9; syscall; mov r15d, 0x800410; mov ecx, 0x40000000; cmp rax, rdi; jne +13; mov r15, rdi; mov rcx, 0x3000000000; mov [0x800008], rcx; mov r14d, 0x40000000; mov r13d, 0x42000000
-        (borrow! ks ksq (xn ksq 4503599627419464 8)) (borrow! ks ksq (xn ksq 3192389632 8)) (borrow! ks ksq (xn ksq 4097398800416 8)) (borrow! ks ksq (xn ksq 5260222232415322368 8)) (borrow! ks ksq (xn ksq 3550525356228198599 8)) (borrow! ks ksq (xn ksq 364510094840936649 8)) (borrow! ks ksq (xn ksq 52073420515491649 8)) (borrow! ks ksq (xn ksq 969954219677188096 8)) (borrow! ks ksq (xn ksq 795793656137 8)) (borrow! ks ksq (xn ksq 903332365101707264 8)) (borrow! ks ksq (xn ksq 53551715978315813 8)) (borrow! ks ksq (xn ksq 812843532288 8)) (borrow! ks ksq (xn ksq 66 1))
+        ; the memory for arrays (see the AArch64 code below): mov rdi, 2^36; mov rsi, 11 * 2^34; mov edx, 3; mov r10d, 0x104022; mov r8, -1; xor r9d, r9d; mov eax, 9; syscall; mov r15d, 0x800410; mov ecx, 0x2fff0000; cmp rax, rdi; jne +13; mov r15, rdi; mov rcx, 0x2fffff0000 (the 64 KiB after the end hold the record of a guard, guard-mark, zero while there is none, and the lists of free cells); mov [0x800008], rcx; mov r14d, 0x40000000; mov r13d, 0x42000000
+        (borrow! ks ksq (xn ksq 4503599627419464 8)) (borrow! ks ksq (xn ksq 3192389632 8)) (borrow! ks ksq (xn ksq 4097398800428 8)) (borrow! ks ksq (xn ksq 5260222232415322368 8)) (borrow! ks ksq (xn ksq 3550525356228198599 8)) (borrow! ks ksq (xn ksq 364510094840936649 8)) (borrow! ks ksq (xn ksq 52073420515491649 8)) (borrow! ks ksq (xn ksq 969954219676139264 8)) (borrow! ks ksq (xn ksq 18374687275465279817 8)) (borrow! ks ksq (xn ksq 903332365101707263 8)) (borrow! ks ksq (xn ksq 53551715978315813 8)) (borrow! ks ksq (xn ksq 812843532288 8)) (borrow! ks ksq (xn ksq 66 1))
         ; the thread register (fs, see split-start): mov edi, 0x1002; mov esi, 0x800000; mov eax, 158; syscall (arch_prctl)
         (borrow! ks ksq (xn ksq 208907210326719 8)) (borrow! ks ksq (xn ksq 1080863913231777920 8)) (borrow! ks ksq (xn ksq 5 1))
         (borrow! ks ksq (xn ksq 0 8)) (borrow! ks ksq (xb ksq 0))
@@ -4685,12 +4727,11 @@ h))))))
     (if (!= (deref (. ks target)) 1)
       (do
         (borrow! ks ksq (emit4 ksq 2432697339))
-        ; the memory for arrays: 128 GiB at 64 GiB, given page by page as it is touched (mmap, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE);
+        ; the memory for arrays: 128 GiB at 64 GiB, and 48 GiB for (box e) after them (examples/box.s), given page by page as it is touched (mmap, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE);
         ; if that fails, the first GiB after the code as before. x28 the next free address, its limit kept at 0x800008 (oom-check).
-        ; movz x0, #0x10, lsl 32; movz x1, #0x20, lsl 32; movz x2, #3; movz x3, #0x4022; movk x3, #0x10, lsl 16; movn x4, #0; movz x5, #0; movz x8, #222; svc #0;
+        ; movz x0, #0x10, lsl 32; movz x1, #0x2c, lsl 32; movz x2, #3; movz x3, #0x4022; movk x3, #0x10, lsl 16; movn x4, #0; movz x5, #0; movz x8, #222; svc #0;
         ; movz x9, #0x10, lsl 32; cmp x0, x9; movz x28, #0x80, lsl 16; add x28, x28, #0x410 (the pool of par lies below); csel x28, x9, x28, eq; movz x10, #0x30, lsl 32; movz x11, #0x4000, lsl 16; csel x10, x10, x11, eq; movz x11, #0x80, lsl 16; str x10, [x11, #8]; msr tpidr_el0, x11 (the thread register: the limit for arrays is 8 bytes after it, see split-start); two nops, so that bl is at 220 as on RISC-V
-        (borrow! ks ksq (emit4 ksq 3535798784)) (borrow! ks ksq (emit4 ksq 3535799297)) (borrow! ks ksq (emit4 ksq 3531604066)) (borrow! ks ksq (emit4 ksq 3532129347)) (borrow! ks ksq (emit4 ksq 4070572547)) (borrow! ks ksq (emit4 ksq 2457862148)) (borrow! ks ksq (emit4 ksq 3531603973)) (borrow! ks ksq (emit4 ksq 3531611080)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3535798793)) (borrow! ks ksq (emit4 ksq 3943235615)) (borrow! ks ksq (emit4 ksq 3533705244)) (borrow! ks ksq (emit4 ksq 2433762204)) (borrow! ks ksq (emit4 ksq 2593915196)) (borrow! ks ksq (emit4 ksq 3535799818)) (borrow! ks ksq (emit4 ksq 3534225419)) (borrow! ks ksq (emit4 ksq 2592801098)) (borrow! ks ksq (emit4 ksq 3533705227)) (borrow! ks ksq (emit4 ksq 4177528170)) (borrow! ks ksq (emit4 ksq 3575369803)) (borrow! ks ksq (emit4 ksq 3573751839)) (borrow! ks ksq (emit4 ksq 3573751839))
-        (borrow! ks ksq (emit4 ksq 3534225434))
+        (borrow! ks ksq (emit4 ksq 3535798784)) (borrow! ks ksq (emit4 ksq 3535799681)) (borrow! ks ksq (emit4 ksq 3531604066)) (borrow! ks ksq (emit4 ksq 3532129347)) (borrow! ks ksq (emit4 ksq 4070572547)) (borrow! ks ksq (emit4 ksq 2457862148)) (borrow! ks ksq (emit4 ksq 3531603973)) (borrow! ks ksq (emit4 ksq 3531611080)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3535798793)) (borrow! ks ksq (emit4 ksq 3943235615)) (borrow! ks ksq (emit4 ksq 3533705244)) (borrow! ks ksq (emit4 ksq 2433762204)) (borrow! ks ksq (emit4 ksq 2593915196)) (borrow! ks ksq (emit4 ksq 3535799818)) (borrow! ks ksq (emit4 ksq 3534094347)) (borrow! ks ksq (emit4 ksq 2592801098)) (borrow! ks ksq (emit4 ksq 3510649162)) (borrow! ks ksq (emit4 ksq 3533705227)) (borrow! ks ksq (emit4 ksq 4177528170)) (borrow! ks ksq (emit4 ksq 3575369803)) (borrow! ks ksq (emit4 ksq 3573751839)) (borrow! ks ksq (emit4 ksq 3534225434))
 ; movz x25, #0x4200, lsl 16: the free address for (box e), downwards
 (borrow! ks ksq (emit4 ksq 3534241817))
         (borrow! ks ksq (emit4 ksq 0))
@@ -4700,8 +4741,7 @@ h))))))
         (borrow! ks ksq (emit4 ksq 68883))
         ; as on AArch64: addi a0, zero, 1; slli a0, a0, 36; addi a1, zero, 1; slli a1, a1, 37; addi a2, zero, 3; lui a3, 0x104; addi a3, a3, 0x22; addi a4, zero, -1; addi a5, zero, 0; addi a7, zero, 222; ecall;
         ; addi t0, zero, 1; slli t0, t0, 36; lui s11, 0x800; addi s11, s11, 0x410; lui t1, 0x40000; bne a0, t0, +16; addi s11, t0, 0; addi t1, zero, 3; slli t1, t1, 36; lui tp, 0x800; sd t1, 8(tp) (tp the thread register, as on AArch64)
-        (borrow! ks ksq (emit4 ksq 1049875)) (borrow! ks ksq (emit4 ksq 38081811)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 39163283)) (borrow! ks ksq (emit4 ksq 3147283)) (borrow! ks ksq (emit4 ksq 1066679)) (borrow! ks ksq (emit4 ksq 36079251)) (borrow! ks ksq (emit4 ksq 4293920531)) (borrow! ks ksq (emit4 ksq 1939)) (borrow! ks ksq (emit4 ksq 232786067)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1049235)) (borrow! ks ksq (emit4 ksq 37917331)) (borrow! ks ksq (emit4 ksq 8392119)) (borrow! ks ksq (emit4 ksq 1091407251)) (borrow! ks ksq (emit4 ksq 1073742647)) (borrow! ks ksq (emit4 ksq 5576803)) (borrow! ks ksq (emit4 ksq 167315)) (borrow! ks ksq (emit4 ksq 3146515)) (borrow! ks ksq (emit4 ksq 37950227)) (borrow! ks ksq (emit4 ksq 8389175)) (borrow! ks ksq (emit4 ksq 6435875))
-        (borrow! ks ksq (emit4 ksq 1073745079))
+        (borrow! ks ksq (emit4 ksq 1049875)) (borrow! ks ksq (emit4 ksq 38081811)) (borrow! ks ksq (emit4 ksq 11535763)) (borrow! ks ksq (emit4 ksq 36017555)) (borrow! ks ksq (emit4 ksq 3147283)) (borrow! ks ksq (emit4 ksq 1066679)) (borrow! ks ksq (emit4 ksq 36079251)) (borrow! ks ksq (emit4 ksq 4293920531)) (borrow! ks ksq (emit4 ksq 1939)) (borrow! ks ksq (emit4 ksq 232786067)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 1049235)) (borrow! ks ksq (emit4 ksq 37917331)) (borrow! ks ksq (emit4 ksq 8392119)) (borrow! ks ksq (emit4 ksq 1091407251)) (borrow! ks ksq (emit4 ksq 805241655)) (borrow! ks ksq (emit4 ksq 5576803)) (borrow! ks ksq (emit4 ksq 167315)) (borrow! ks ksq (emit4 ksq 805303095)) (borrow! ks ksq (emit4 ksq 8590099)) (borrow! ks ksq (emit4 ksq 8389175)) (borrow! ks ksq (emit4 ksq 6435875)) (borrow! ks ksq (emit4 ksq 1073745079))
 ; lui s8, 0x42000
 (borrow! ks ksq (emit4 ksq 1107299383))
         (borrow! ks ksq (emit4 ksq 0))
@@ -4832,31 +4872,6 @@ h))))))
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
     (if (or (= w 470067016559) (= w 27977590462313327) (= w 7959938001997230959) (= w 31073781014164335) (= w 28254586006238063) (= w 8319395793411601263) (= w 7310584035475813231) (= w 7310309131463521135) (= w 28563565970289519) (= w 30227152832918383) (= w 7311156825132200815) (= w 28547038952911727)) 4 (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688) (= w 32199693906573160) (= w 123615335774056) (= w 32776859983640424) (= w 8390876208521115496) (= w 30518463016302440)) 128 2)))))
-
-(publish (defn hex-digit
-    :doc "The value of a hex digit (0-9, a-f)."
-    :in ((c u64)) :out (r u64) :eff ()
-    :body (if (>= c 97) (if (<= c 102) (- c 87) 0) (if (>= c 48) (if (<= c 57) (- c 48) 0) 0))))
-
-(publish (defn hex-byte
-    :doc "The byte written as two hex digits at i of hex (0 past its end)."
-    :rgn (h) :in ((hex (& h str)) (i u64)) :out (r u64) :eff (div)
-    :body (if (>= (+ i 1) (len hex)) 0 (+ (* 16 (hex-digit (cast u64 (get hex i)))) (hex-digit (cast u64 (get hex (+ i 1))))))))
-
-(publish (defn emit-hex
-    :doc "Code written out as hex text, two digits a byte: on x86-64 byte by byte, else four bytes to an instruction, lowest first."
-    :rgn (kz h) :in ((ks (&! kz kstate)) (hex (& h str))) :out (r unit) :eff (div io)
-    :pre (and (ok-st ks) (ok-ks ks))
-    :post (ok-ks ks)
-    :body
-    (if (= (deref (. ks target)) 2)
-      (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
-        (if (>= (+ i 1) (len hex)) () (do (borrow! ks ksq (xn ksq (hex-byte hex i) 1)) (recur (+ i 2)))))
-      (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
-        (if (>= (+ i 7) (len hex)) ()
-          (do
-            (borrow! ks ksq (emit4 ksq (+ (hex-byte hex i) (* 256 (+ (hex-byte hex (+ i 2)) (* 256 (+ (hex-byte hex (+ i 4)) (* 256 (hex-byte hex (+ i 6))))))))))
-            (recur (+ i 8))))))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -5910,18 +5925,70 @@ h))))))
           (borrow! ks ksq (emit4 ksq 80131)) (borrow! ks ksq (emit4 ksq 8468867)) (borrow! ks ksq (emit4 ksq 16857603)) (borrow! ks ksq (emit4 ksq 25246339)) (borrow! ks ksq (emit4 ksq 33635075)) (borrow! ks ksq (emit4 ksq 42023811)) (borrow! ks ksq (emit4 ksq 50397459))
           (borrow! ks ksq (emit4 ksq 32871)))))))
 
+(publish (defn box-size
+    :doc "The bytes of the cell of (box e) for a value of n bytes: a multiple of 16 up to 1024, then 2048, 4096, ... 65536."
+    :in ((n u64)) :out (r u64) :eff (div)
+    :body (let ((r (rnd (the u64 (if (= n 0) 1 n)) 16))) (if (<= r 1024) r (loop ((s (the u64 2048))) (if (or (>= s r) (>= s 65536)) s (recur (*% s 2))))))))
+
+(publish (defn box-list
+    :doc "Where the list of free cells of r bytes (box-size) begins, in bytes from the end of the memory for arrays (examples/box.s)."
+    :in ((r u64)) :out (h u64) :eff (div)
+    :body (if (<= r 1024) (+ 144 (/ r 2)) (loop ((s (the u64 2048)) (h (the u64 664))) (if (or (>= s r) (>= h 704)) h (recur (*% s 2) (+ h 8)))))))
+
+(publish (defn box-code
+    :doc "Code of examples/box.s for cells of r bytes whose list is at h: the hex text with r and h put in where it says 0x11111111 and 0x22222222 (AArch64, RISC-V: 0x11111 and 0x238)."
+    :rgn (kz a) :in ((ks (&! kz kstate)) (hex (& a str)) (r u64) (h u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((tg (deref (. ks target))))
+      (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
+        (if (>= (+ i 7) (len hex)) (if (= tg 2) (loop ((i i)) :inv (and (ok-st ks) (ok-ks ks)) (if (>= (+ i 1) (len hex)) () (do (borrow! ks ksq (xn ksq (hex-byte hex i) 1)) (recur (+ i 2))))) ())
+          (let ((w (+ (hex-byte hex i) (* 256 (+ (hex-byte hex (+ i 2)) (* 256 (+ (hex-byte hex (+ i 4)) (* 256 (hex-byte hex (+ i 6))))))))))
+            (if (= tg 2)
+              (if (= w 286331153) (do (borrow! ks ksq (xn ksq r 4)) (recur (+ i 8)))
+                (if (= w 572662306) (do (borrow! ks ksq (xn ksq h 4)) (recur (+ i 8)))
+                  (do (borrow! ks ksq (xn ksq (hex-byte hex i) 1)) (recur (+ i 2)))))
+              (let ((v (if (= tg 0)
+                         (if (= (bit-and w 4290771968) 4177599488) (bit-or (bit-and w 4290774015) (shl (/ h 8) 10))
+                         (if (= w 3531743786) (bit-or 3531603978 (shl (bit-and r 65535) 5))
+                         (if (= w 4070572074) (bit-or 4070572042 (shl (shr r 16) 5)) w)))
+                         (if (and (= (shr w 20) 568) (= (bit-and w 127) 3)) (bit-or (bit-and w 1048575) (shl h 20))
+                         (if (and (= (bit-and w 4261416832) 570428416) (= (bit-and w 127) 35)) (bit-or (bit-or (bit-and w 33550463) (shl (shr h 5) 25)) (shl (bit-and h 31) 7))
+                         (if (= w 70455) (bit-or 823 (bit-and (+ r 2048) 4294963200))
+                         (if (= w 286458643) (bit-or 197395 (shl (bit-and r 4095) 20)) w)))))))
+                (do (borrow! ks ksq (emit4 ksq v)) (recur (+ i 8)))))))))))
+
 (publish (defn alloc-b
-    :doc "n bytes for (box e), their address in x1 / a1: these come from the other end of the free memory, downwards, and are never given back. sub x25, x25, #n; mov x1, x25 / addi s8, s8, -n; addi a1, s8, 0, with n rounded up to 16."
+    :doc "A cell for (box e), a value of n bytes, its address in x1 / a1: the first of the free ones of its size (free-b), else new bytes of the memory for cells (examples/box.s). With no operating system the bytes come from the other end of the memory for struct and enum values, downwards, and are never given back: sub x25, x25, #n; mov x1, x25 / addi s8, s8, -n; addi a1, s8, 0, with n rounded up to 16."
     :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((r (rnd (the u64 (if (= n 0) 1 n)) 16)))
+    (let ((r (rnd (the u64 (if (= n 0) 1 n)) 16)) (tg (deref (. ks target))))
       (if (> r 65520)
         (borrow ks ksq (diag ksq 22 0 4 0))
-        (if (!= (deref (. ks target)) 1)
+        (if (not (bare ks))
+          (let ((c (box-size n)))
+            (do
+              (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 1) ())
+              (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+              (borrow! ks ksq (box-code ksq (if (= tg 2) "64488b0c25080000004883b990000000007418488b99222222224885db740c488b1348899122222222eb5f488b99800000004885db75304889ca48c1ea20741648bb000000003c00000048ba0000000030000000eb0abb00000040ba00000030488991880000004881eb11111111483b9988000000730cbf03000000b83c0000000f0548899980000000" (if (= tg 0) "49d03bd5290540f92a4940f9ca0000b4211d41f9810000b42a0040f92a1d01f914000014214140f9010100b58107c0d20a06c0d22bfd60d36b0000b50100a8d20a00a6d22a4500f92a2282d22a00a0f221000acb2a4540f93f000aeb82000054600080d2a80b80d2010000d4214100f9" "8332820003b30209630c030083b582236388050003b3050023bc62226f00400583b5020863940502b70500403703003093d30202638a03009305f00093952502130330001313430223b462083713010013031311b385654003b3820863f86500130530009308d0057300000023b0b208")) c (box-list c)))
+              (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ())))
+        (if (!= tg 1)
           (do (borrow! ks ksq (add-big ksq 3506438969 789523 r)) (borrow! ks ksq (emit4 ksq 2853766113)) (borrow! ks ksq (room-chk ksq)))
-          (do (borrow! ks ksq (add-big ksq 3506438969 789523 r)) (borrow! ks ksq (emit4 ksq 787859)) (borrow! ks ksq (room-chk ksq))))))))
+          (do (borrow! ks ksq (add-big ksq 3506438969 789523 r)) (borrow! ks ksq (emit4 ksq 787859)) (borrow! ks ksq (room-chk ksq)))))))))
+
+(publish (defn free-b
+    :doc "The cell whose address was pushed, of a value of n bytes, is free: the first of its list. x0 / a0 stays."
+    :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((c (box-size n)) (tg (deref (. ks target))))
+      (do
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (box-code ksq (if (= tg 2) "488b1c244883c41064488b0c25080000004883b990000000007522ba3002000048c7841190000000000000004883ea0875ee48c7819000000001000000488b912222222248891348899922222222" (if (= tg 0) "e10741f849d03bd5290540f92a4940f90a0100b52a4102912b010b915f8d00f85f010bebc3ffff542a0080d22a4900f92a1d41f92a0000f9211d01f9" "83350100130101018332820003b3020963100302138302099383022c1303830023300300e36c73fe1303100023b8620803b3822323b0650023bcb222")) c (box-list c)))))))
 
 (publish (defn loop-reclaim
     :doc "At recur: the cnt variables of the loop, from variable first, have their new values; the bytes that struct and enum values took since the loop began (the address kept in the variable after them) are given back. The values of the loop that are structs or enums are first copied above everything, then moved down in order to where the loop began: mov x1, x2; copy; add x2, x2, #size, and at the end mov x26, x2."
@@ -7479,13 +7546,24 @@ ft)))))))))))))))))))
     :post (ok-ks ks)
     :body
     (let ((ph (get (. ks vbits) 31)))
-      (if (or (= ph 0) (>= k (get (. ks vbits) 14)) (>= k 4096) (not (or (= ty 11) (= ty 13) (and (>= ty 20000000) (or (< ty 40000000) (>= ty 50000000))) (borrow! ks ksq (is-aff ksq ty)))))
+      (if (or (= ph 0) (= ph 3) (>= k (get (. ks vbits) 14)) (>= k 4096) (not (or (= ty 11) (= ty 13) (and (>= ty 20000000) (or (< ty 40000000) (>= ty 50000000))) (borrow! ks ksq (is-aff ksq ty)))))
         ()
         (if (= ph 1)
           (borrow! ks ksq (set-flag ksq (the u64 (if (= u 1) 10 12)) k 1))
           (if (or (= (borrow ks ksq (flag ksq 10 k)) 1) (and (= u 1) (= (borrow ks ksq (flag ksq 12 k)) 1)))
             (borrow! ks ksq (diag-soft ksq 6 pos (+ k 1) 5))
             ()))))))
+
+(publish (defn guard-mark
+    :doc "Inside the body of guard (vbits 31: 3; vbits 14 the variables before it): variable k of type ty is changed (ch = 1), or used as a value or lent so that it can change (0: that matters for a unique borrow and what must not be used twice). Of what was made outside, neither may be: a body that is stopped has changed nothing."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64) (ty u64) (ch u64) (pos u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (!= (get (. ks vbits) 31) 3) (>= k (get (. ks vbits) 14))) ()
+      (if (or (= ch 1) (= ty 11) (= ty 13) (and (>= ty 20000000) (or (< ty 40000000) (>= ty 50000000))) (borrow! ks ksq (is-aff ksq ty)))
+        (borrow! ks ksq (diag-soft ksq 72 pos 1 0))
+        ()))))
 
 (publish (defn use-var
     :doc "Variable k of type ty is used at pos: as a value (mode 0), read in place (1), changed in place (2), lent to a call (3: nothing is checked here, lend-check does it after the arguments with mode 4: it must be neither used up nor borrowed); bw = 1: by borrow or borrow!."
@@ -7495,6 +7573,7 @@ ft)))))))))))))))))))
     :body
     (if (= mode 3) ()
     (do (if (= mode 4) () (borrow! ks ksq (par-mark ksq k ty 1 pos)))
+    (if (= mode 2) (borrow! ks ksq (guard-mark ksq k ty 1 pos)) (if (= mode 0) (borrow! ks ksq (guard-mark ksq k ty 0 pos)) ()))
     (if (and (or (= ty 11) (= ty 13) (and (>= ty 20000000) (or (< ty 40000000) (>= ty 50000000))) (borrow! ks ksq (is-aff ksq ty))) (= (borrow ks ksq (flag ksq 2 k)) 1))
       ; used up already
       (borrow! ks ksq (diag-soft ksq 6 pos (+ k 1) bw))
@@ -13478,7 +13557,7 @@ r))))))))))))))))
                       (do
                         (borrow! ks ksq (spec-names src ksq (skip-ws src (skip-form src b)) (+ np m) rn))
                         (borrow! ks ksq (q-close ksq np m))))))
-              (if (and (!= (peek src hp) 40) (or (= w 1886351212) (= w 491595720050) (= w 121424788809074) (= w 111477645534564) (= w 7824750) (= w 7892834) (= w 517264797301) (= w 131320545177442) (= w 9419994776629090) (= w 435459550323) (= w 8313976300585446515) (= w 499984920691) (= w 7308332182885392749) (= w 561276275) (= w 143737713255) (= w 435727982962) (= w 7959156) (= w 1953718627) (= w 160867508579)))
+              (if (and (!= (peek src hp) 40) (or (= w 1886351212) (= w 491595720050) (= w 121424788809074) (= w 111477645534564) (= w 7824750) (= w 7892834) (= w 517264797301) (= w 131320545177442) (= w 9419994776629090) (= w 435459550323) (= w 8313976300585446515) (= w 499984920691) (= w 7308332182885392749) (= w 561276275) (= w 143737713255) (= w 431415719271) (= w 143687380083) (= w 31074592581840748) (= w 435727982962) (= w 7959156) (= w 1953718627) (= w 160867508579)))
                 ; a form only code has (Rust's CODE_ONLY): E-TYPE-CODE-IN-SPEC
                 (borrow ks ksq (diag ksq 58 p 0 0))
               ; (use L t*) names a lemma, not a value: use-at looks at it where a proof takes it
@@ -16135,304 +16214,20 @@ r))))))))))))))))
           (do (borrow! ks ksq (emit4 ksq 3531604064)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3556769793)))
           (do (borrow! ks ksq (emit4 ksq 3147027)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 115))))
         ())
+      ; in a guard no thread is taken (examples/guard.s)
+      (if (or (bare ks) (!= (peek64 (. ks targs) 1185) 1)) ()
+        (let ((tg (deref (. ks target)))) (do (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ()) (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c250800000048837908000f85a9010000" (if (= tg 0) "49d03bd5290540f9290540f9690400b5" "8332820083b28200638402006f004008")))))))
       ; the code is in examples/par-pool.s (P, up to J1)
         (if (= (deref (. ks target)) 2)
           (do
             (borrow! ks ksq (xtick ksq 1))
           (borrow! ks ksq (xn ksq 186 1)) (let ((fz (borrow ks ksq (fr-size ksq)))) (borrow! ks ksq (xn ksq fz 4)))
-          (borrow! ks ksq (xn ksq 4710274063173960 8))
-          (borrow! ks ksq (xn ksq 277985951872 8))
-          (borrow! ks ksq (xn ksq 9586904665857982905 8))
-          (borrow! ks ksq (xn ksq 4688462180709528777 8))
-          (borrow! ks ksq (xn ksq 9604167212834605567 8))
-          (borrow! ks ksq (xn ksq 5550795990661690587 8))
-          (borrow! ks ksq (xn ksq 569168094341 8))
-          (borrow! ks ksq (xn ksq 13421008364553305905 8))
-          (borrow! ks ksq (xn ksq 4621460955971190787 8))
-          (borrow! ks ksq (xn ksq 18446743802175094784 8))
-          (borrow! ks ksq (xn ksq 10689254082047 8))
-          (borrow! ks ksq (xn ksq 9804266592480333568 8))
-          (borrow! ks ksq (xn ksq 5315524406829646133 8))
-          (borrow! ks ksq (xn ksq 5188428227993187469 8))
-          (borrow! ks ksq (xn ksq 10180668432715390601 8))
-          (borrow! ks ksq (xn ksq 9892228049775109252 8))
-          (borrow! ks ksq (xn ksq 10848410640289372294 8))
-          (borrow! ks ksq (xn ksq 72839625978151956 8))
-          (borrow! ks ksq (xn ksq 12682869830844416 8))
-          (borrow! ks ksq (xn ksq 1144069989126705 8))
-          (borrow! ks ksq (xn ksq 364510094844016640 8))
-          (borrow! ks ksq (xn ksq 239178403054920 8))
-          (borrow! ks ksq (xn ksq 321122838942020608 8))
-          (borrow! ks ksq (xn ksq 2615618625090062668 8))
-          (borrow! ks ksq (xn ksq 18446691454933617144 8))
-          (borrow! ks ksq (xn ksq 2647141631088216064 8))
-          (borrow! ks ksq (xn ksq 13974257636124655576 8))
-          (borrow! ks ksq (xn ksq 400055816636531689 8))
-          (borrow! ks ksq (xn ksq 2631379028916830463 8))
-          (borrow! ks ksq (xn ksq 2647146025675915232 8))
-          (borrow! ks ksq (xn ksq 1889802387440 8))
-          (borrow! ks ksq (xn ksq 9587885398068528896 8))
-          (borrow! ks ksq (xn ksq 1915555414222 8))
-          (borrow! ks ksq (xn ksq 14607425391376316928 8))
-          (borrow! ks ksq (xn ksq 52047603650527232 8))
-          (borrow! ks ksq (xn ksq 18442280866325004288 8))
-          (borrow! ks ksq (xn ksq 10070481154866086143 8))
-          (borrow! ks ksq (xn ksq 8430738502467122967 8))
-          (borrow! ks ksq (xn ksq 14423134259135968046 8))
-          (borrow! ks ksq (xn ksq 3596249646806507581 8))
-          (borrow! ks ksq (xn ksq 1148417904979655360 8))
-          (borrow! ks ksq (xn ksq 8430738502465427377 8))
-          (borrow! ks ksq (xn ksq 14607656500445196558 8))
-          (borrow! ks ksq (xn ksq 5316757767069892608 8))
-          (borrow! ks ksq (xn ksq 5188428245038836875 8))
-          (borrow! ks ksq (xn ksq 5558608012201977229 8))
-          (borrow! ks ksq (xn ksq 40323523667593 8))
-          (borrow! ks ksq (xn ksq 40392243085440 8))
-          (borrow! ks ksq (xn ksq 18437777165530497280 8))
-          (borrow! ks ksq (xn ksq 209901650182399 8))
-          (borrow! ks ksq (xn ksq 1080863910765543680 8))
-          (borrow! ks ksq (xn ksq 272193401448122373 8))
-          (borrow! ks ksq (xn ksq 327434992248422400 8))
-          (borrow! ks ksq (xn ksq 13802768697309268005 8))
-          (borrow! ks ksq (xn ksq 8342699817201303552 8))
-          (borrow! ks ksq (xn ksq 2292741745173513 8))
-          (borrow! ks ksq (xn ksq 4708022294886219776 8))
-          (borrow! ks ksq (xn ksq 4977862218335924567 8))
-          (borrow! ks ksq (xn ksq 9893301089427055665 8))
-          (borrow! ks ksq (xn ksq 9252 2)))
+          (borrow! ks ksq (xn ksq 4710274063173960 8)) (borrow! ks ksq (xn ksq 277985951872 8)) (borrow! ks ksq (xn ksq 9586904665857982905 8)) (borrow! ks ksq (xn ksq 4688462180709528777 8)) (borrow! ks ksq (xn ksq 9604167212834605567 8)) (borrow! ks ksq (xn ksq 5550795990661690587 8)) (borrow! ks ksq (xn ksq 569168094341 8)) (borrow! ks ksq (xn ksq 13438459813109366577 8)) (borrow! ks ksq (xn ksq 4621460955971190787 8)) (borrow! ks ksq (xn ksq 18446743802175094784 8)) (borrow! ks ksq (xn ksq 10689254082047 8)) (borrow! ks ksq (xn ksq 9804266592480333568 8)) (borrow! ks ksq (xn ksq 5315524406829646133 8)) (borrow! ks ksq (xn ksq 5188428227993187469 8)) (borrow! ks ksq (xn ksq 10180668432715390601 8)) (borrow! ks ksq (xn ksq 9892228045480141956 8)) (borrow! ks ksq (xn ksq 10848410640289372294 8)) (borrow! ks ksq (xn ksq 72839625978151956 8)) (borrow! ks ksq (xn ksq 12682869830844416 8)) (borrow! ks ksq (xn ksq 1144069989126705 8)) (borrow! ks ksq (xn ksq 364510094844016640 8)) (borrow! ks ksq (xn ksq 239178403054920 8)) (borrow! ks ksq (xn ksq 321122838942020608 8)) (borrow! ks ksq (xn ksq 2615618625090062668 8)) (borrow! ks ksq (xn ksq 18446691454933617144 8)) (borrow! ks ksq (xn ksq 2647141631088216064 8)) (borrow! ks ksq (xn ksq 13974257636124655576 8)) (borrow! ks ksq (xn ksq 400055816636531689 8)) (borrow! ks ksq (xn ksq 2631379028916830478 8)) (borrow! ks ksq (xn ksq 2647146025675915232 8)) (borrow! ks ksq (xn ksq 1889802387440 8)) (borrow! ks ksq (xn ksq 9587885398068528896 8)) (borrow! ks ksq (xn ksq 1915555414237 8)) (borrow! ks ksq (xn ksq 14607425391376316928 8)) (borrow! ks ksq (xn ksq 56269728301187072 8)) (borrow! ks ksq (xn ksq 18442280866325004288 8)) (borrow! ks ksq (xn ksq 10070481154866086143 8)) (borrow! ks ksq (xn ksq 8430738502467122967 8)) (borrow! ks ksq (xn ksq 14423134259135968046 8)) (borrow! ks ksq (xn ksq 3596249646806507581 8)) (borrow! ks ksq (xn ksq 1148417904979655360 8)) (borrow! ks ksq (xn ksq 8430738502465427377 8)) (borrow! ks ksq (xn ksq 14607656500445196558 8)) (borrow! ks ksq (xn ksq 5316757767069892608 8)) (borrow! ks ksq (xn ksq 5188428245038836875 8)) (borrow! ks ksq (xn ksq 5558608012201977229 8)) (borrow! ks ksq (xn ksq 40323523667593 8)) (borrow! ks ksq (xn ksq 40392243085440 8)) (borrow! ks ksq (xn ksq 18437777165530497280 8)) (borrow! ks ksq (xn ksq 209901650182399 8)) (borrow! ks ksq (xn ksq 1080863910765559552 8)) (borrow! ks ksq (xn ksq 272193401448122373 8)) (borrow! ks ksq (xn ksq 327434992248422400 8)) (borrow! ks ksq (xn ksq 8683863671337650213 8)) (borrow! ks ksq (xn ksq 53917065718071304 8)) (borrow! ks ksq (xn ksq 1257567769805717504 8)) (borrow! ks ksq (xn ksq 138921800 8)) (borrow! ks ksq (xn ksq 8956022442084 8)) (borrow! ks ksq (xn ksq 6287401393389129728 8)) (borrow! ks ksq (xn ksq 3550266882148843569 8)) (borrow! ks ksq (xn ksq 2632719092745980132 8)) (borrow! ks ksq (xn ksq 36 1)))
         (if (= (deref (. ks target)) 0)
           (do
-          (borrow! ks ksq (emit4 ksq 3533705217))
-          (borrow! ks ksq (emit4 ksq 2432712737))
-          (borrow! ks ksq (emit4 ksq 3531606022))
-          (borrow! ks ksq (emit4 ksq 1384120356))
-          (borrow! ks ksq (emit4 ksq 2287991842))
-          (borrow! ks ksq (emit4 ksq 889192578))
-          (borrow! ks ksq (emit4 ksq 2281929764))
-          (borrow! ks ksq (emit4 ksq 905969571))
-          (borrow! ks ksq (emit4 ksq 335544325))
-          (borrow! ks ksq (emit4 ksq 2432712737))
-          (borrow! ks ksq (emit4 ksq 4043310278))
-          (borrow! ks ksq (emit4 ksq 1426063137))
-          (borrow! ks ksq (emit4 ksq 3531603969))
-          (borrow! ks ksq (emit4 ksq 2852193257))
-          (borrow! ks ksq (emit4 ksq 3019898985))
-          (borrow! ks ksq (emit4 ksq 4181722407))
-          (borrow! ks ksq (emit4 ksq 3036678343))
-          (borrow! ks ksq (emit4 ksq 3531603968))
-          (borrow! ks ksq (emit4 ksq 3534233601))
-          (borrow! ks ksq (emit4 ksq 3531604066))
-          (borrow! ks ksq (emit4 ksq 3532129347))
-          (borrow! ks ksq (emit4 ksq 2457862148))
-          (borrow! ks ksq (emit4 ksq 3531603973))
-          (borrow! ks ksq (emit4 ksq 3531611080))
-          (borrow! ks ksq (emit4 ksq 3556769793))
-          (borrow! ks ksq (emit4 ksq 4043309087))
-          (borrow! ks ksq (emit4 ksq 1409287370))
-          (borrow! ks ksq (emit4 ksq 335544325))
-          (borrow! ks ksq (emit4 ksq 2852586464))
-          (borrow! ks ksq (emit4 ksq 3534233601))
-          (borrow! ks ksq (emit4 ksq 3531610856))
-          (borrow! ks ksq (emit4 ksq 3556769793))
-          (borrow! ks ksq (emit4 ksq 3019898953))
-          (borrow! ks ksq (emit4 ksq 2292186431))
-          (borrow! ks ksq (emit4 ksq 2847560691))
-          (borrow! ks ksq (emit4 ksq 2835438581))
-          (borrow! ks ksq (emit4 ksq 2835506167))
-          (borrow! ks ksq (emit4 ksq 2835573753))
-          (borrow! ks ksq (emit4 ksq 2835642364))
-          (borrow! ks ksq (emit4 ksq 268436192))
-          (borrow! ks ksq (emit4 ksq 3577466946))
-          (borrow! ks ksq (emit4 ksq 4181722179))
-          (borrow! ks ksq (emit4 ksq 2835681248))
-          (borrow! ks ksq (emit4 ksq 3534225412))
-          (borrow! ks ksq (emit4 ksq 2332296068))
-          (borrow! ks ksq (emit4 ksq 3942842527))
-          (borrow! ks ksq (emit4 ksq 1409286210))
-          (borrow! ks ksq (emit4 ksq 4177527876))
-          (borrow! ks ksq (emit4 ksq 2432697315))
-          (borrow! ks ksq (emit4 ksq 3507520511))
-          (borrow! ks ksq (emit4 ksq 2432697318))
-          (borrow! ks ksq (emit4 ksq 2854028258))
-          (borrow! ks ksq (emit4 ksq 3531608069))
-          (borrow! ks ksq (emit4 ksq 4164977728))
-          (borrow! ks ksq (emit4 ksq 4160783552))
-          (borrow! ks ksq (emit4 ksq 4043310245))
-          (borrow! ks ksq (emit4 ksq 1426063265))
-          (borrow! ks ksq (emit4 ksq 4177528003))
-          (borrow! ks ksq (emit4 ksq 1384120482))
-          (borrow! ks ksq (emit4 ksq 3103789250))
-          (borrow! ks ksq (emit4 ksq 2432697341))
-          (borrow! ks ksq (emit4 ksq 335544398))
-          (borrow! ks ksq (emit4 ksq 3531603975))
-          (borrow! ks ksq (emit4 ksq 335544365))
-          (borrow! ks ksq (emit4 ksq 2852127719))
-          (borrow! ks ksq (emit4 ksq 3533709290))
-          (borrow! ks ksq (emit4 ksq 4070538250))
-          (borrow! ks ksq (emit4 ksq 2332688609))
-          (borrow! ks ksq (emit4 ksq 4177658921))
-          (borrow! ks ksq (emit4 ksq 3534233610))
-          (borrow! ks ksq (emit4 ksq 2332688618))
-          (borrow! ks ksq (emit4 ksq 4177660970))
-          (borrow! ks ksq (emit4 ksq 2433765412))
-          (borrow! ks ksq (emit4 ksq 1384120354))
-          (borrow! ks ksq (emit4 ksq 3103785090))
-          (borrow! ks ksq (emit4 ksq 3533702560))
-          (borrow! ks ksq (emit4 ksq 4068597760))
-          (borrow! ks ksq (emit4 ksq 3531603970))
-          (borrow! ks ksq (emit4 ksq 2433761315))
-          (borrow! ks ksq (emit4 ksq 3531611016))
-          (borrow! ks ksq (emit4 ksq 3556769793))
-          (borrow! ks ksq (emit4 ksq 4043309087))
-          (borrow! ks ksq (emit4 ksq 1426061643))
-          (borrow! ks ksq (emit4 ksq 3019899744))
-          (borrow! ks ksq (emit4 ksq 3019898953))
-          (borrow! ks ksq (emit4 ksq 4177528103))
-          (borrow! ks ksq (emit4 ksq 3533709290))
-          (borrow! ks ksq (emit4 ksq 4070538250))
-          (borrow! ks ksq (emit4 ksq 2332688614))
-          (borrow! ks ksq (emit4 ksq 2839367891))
-          (borrow! ks ksq (emit4 ksq 2839435477))
-          (borrow! ks ksq (emit4 ksq 2839503063))
-          (borrow! ks ksq (emit4 ksq 2854028258))
-          (borrow! ks ksq (emit4 ksq 3531608069))
-          (borrow! ks ksq (emit4 ksq 4164977728))
-          (borrow! ks ksq (emit4 ksq 4160783552))
-          (borrow! ks ksq (emit4 ksq 4043310245))
-          (borrow! ks ksq (emit4 ksq 1426063265))
-          (borrow! ks ksq (emit4 ksq 268436773))
-          (borrow! ks ksq (emit4 ksq 4177526981))
-          (borrow! ks ksq (emit4 ksq 2432712899))
-          (borrow! ks ksq (emit4 ksq 1384120354))
-          (borrow! ks ksq (emit4 ksq 2292186210))
-          (borrow! ks ksq (emit4 ksq 2852324320))
-          (borrow! ks ksq (emit4 ksq 3531604001))
-          (borrow! ks ksq (emit4 ksq 3531604002))
-          (borrow! ks ksq (emit4 ksq 3531607112))
-          (borrow! ks ksq (emit4 ksq 3556769793))
-          (borrow! ks ksq (emit4 ksq 4162785255)))
+          (borrow! ks ksq (emit4 ksq 3533705217)) (borrow! ks ksq (emit4 ksq 2432712737)) (borrow! ks ksq (emit4 ksq 3531606022)) (borrow! ks ksq (emit4 ksq 1384120356)) (borrow! ks ksq (emit4 ksq 2287991842)) (borrow! ks ksq (emit4 ksq 889192578)) (borrow! ks ksq (emit4 ksq 2281929764)) (borrow! ks ksq (emit4 ksq 905969571)) (borrow! ks ksq (emit4 ksq 335544325)) (borrow! ks ksq (emit4 ksq 2432712737)) (borrow! ks ksq (emit4 ksq 4043310278)) (borrow! ks ksq (emit4 ksq 1426063137)) (borrow! ks ksq (emit4 ksq 3531603969)) (borrow! ks ksq (emit4 ksq 2852193257)) (borrow! ks ksq (emit4 ksq 3019898985)) (borrow! ks ksq (emit4 ksq 4181722407)) (borrow! ks ksq (emit4 ksq 3036678439)) (borrow! ks ksq (emit4 ksq 3531603968)) (borrow! ks ksq (emit4 ksq 3534741505)) (borrow! ks ksq (emit4 ksq 3531604066)) (borrow! ks ksq (emit4 ksq 3532129347)) (borrow! ks ksq (emit4 ksq 2457862148)) (borrow! ks ksq (emit4 ksq 3531603973)) (borrow! ks ksq (emit4 ksq 3531611080)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 4043309087)) (borrow! ks ksq (emit4 ksq 1409287466)) (borrow! ks ksq (emit4 ksq 335544325)) (borrow! ks ksq (emit4 ksq 2852586464)) (borrow! ks ksq (emit4 ksq 3534741505)) (borrow! ks ksq (emit4 ksq 3531610856)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 3019898953)) (borrow! ks ksq (emit4 ksq 2292186431)) (borrow! ks ksq (emit4 ksq 2847560691)) (borrow! ks ksq (emit4 ksq 2835438581)) (borrow! ks ksq (emit4 ksq 2835506167)) (borrow! ks ksq (emit4 ksq 2835573753)) (borrow! ks ksq (emit4 ksq 2835642364)) (borrow! ks ksq (emit4 ksq 268436288)) (borrow! ks ksq (emit4 ksq 3577466946)) (borrow! ks ksq (emit4 ksq 4181722179)) (borrow! ks ksq (emit4 ksq 2835681248)) (borrow! ks ksq (emit4 ksq 4181722212)) (borrow! ks ksq (emit4 ksq 3036676324)) (borrow! ks ksq (emit4 ksq 3534225412)) (borrow! ks ksq (emit4 ksq 2332296068)) (borrow! ks ksq (emit4 ksq 3942842527)) (borrow! ks ksq (emit4 ksq 1409286242)) (borrow! ks ksq (emit4 ksq 4177527967)) (borrow! ks ksq (emit4 ksq 4177527876)) (borrow! ks ksq (emit4 ksq 2432697315)) (borrow! ks ksq (emit4 ksq 3507520511)) (borrow! ks ksq (emit4 ksq 2432697318)) (borrow! ks ksq (emit4 ksq 2854028258)) (borrow! ks ksq (emit4 ksq 3531608069)) (borrow! ks ksq (emit4 ksq 4164977728)) (borrow! ks ksq (emit4 ksq 4160783552)) (borrow! ks ksq (emit4 ksq 4043310245)) (borrow! ks ksq (emit4 ksq 1426063265)) (borrow! ks ksq (emit4 ksq 4177528003)) (borrow! ks ksq (emit4 ksq 1384120482)) (borrow! ks ksq (emit4 ksq 3103789250)) (borrow! ks ksq (emit4 ksq 2432697341)) (borrow! ks ksq (emit4 ksq 335544398)) (borrow! ks ksq (emit4 ksq 3531603975)) (borrow! ks ksq (emit4 ksq 335544365)) (borrow! ks ksq (emit4 ksq 2852127719)) (borrow! ks ksq (emit4 ksq 3533709290)) (borrow! ks ksq (emit4 ksq 4070538250)) (borrow! ks ksq (emit4 ksq 2332688609)) (borrow! ks ksq (emit4 ksq 4177658921)) (borrow! ks ksq (emit4 ksq 3534233578)) (borrow! ks ksq (emit4 ksq 2332688618)) (borrow! ks ksq (emit4 ksq 4177660970)) (borrow! ks ksq (emit4 ksq 2433765412)) (borrow! ks ksq (emit4 ksq 1384120354)) (borrow! ks ksq (emit4 ksq 3103785090)) (borrow! ks ksq (emit4 ksq 3533702560)) (borrow! ks ksq (emit4 ksq 4068597760)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 2433761315)) (borrow! ks ksq (emit4 ksq 3531611016)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 4043309087)) (borrow! ks ksq (emit4 ksq 1426061547)) (borrow! ks ksq (emit4 ksq 3019899744)) (borrow! ks ksq (emit4 ksq 3019898953)) (borrow! ks ksq (emit4 ksq 4177528103)) (borrow! ks ksq (emit4 ksq 3533709290)) (borrow! ks ksq (emit4 ksq 4070538250)) (borrow! ks ksq (emit4 ksq 2332688614)) (borrow! ks ksq (emit4 ksq 2839367891)) (borrow! ks ksq (emit4 ksq 2839435477)) (borrow! ks ksq (emit4 ksq 2839503063)) (borrow! ks ksq (emit4 ksq 2854028258)) (borrow! ks ksq (emit4 ksq 3531608069)) (borrow! ks ksq (emit4 ksq 4164977728)) (borrow! ks ksq (emit4 ksq 4160783552)) (borrow! ks ksq (emit4 ksq 4043310245)) (borrow! ks ksq (emit4 ksq 1426063265)) (borrow! ks ksq (emit4 ksq 268436773)) (borrow! ks ksq (emit4 ksq 4177526981)) (borrow! ks ksq (emit4 ksq 2432712899)) (borrow! ks ksq (emit4 ksq 1384120354)) (borrow! ks ksq (emit4 ksq 2292186210)) (borrow! ks ksq (emit4 ksq 2852324320)) (borrow! ks ksq (emit4 ksq 3531604001)) (borrow! ks ksq (emit4 ksq 3531604002)) (borrow! ks ksq (emit4 ksq 3531607112)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 4162785255)))
           (do
-          (borrow! ks ksq (emit4 ksq 8390071))
-          (borrow! ks ksq (emit4 ksq 17139091))
-          (borrow! ks ksq (emit4 ksq 67110931))
-          (borrow! ks ksq (emit4 ksq 1050387))
-          (borrow! ks ksq (emit4 ksq 216376879))
-          (borrow! ks ksq (emit4 ksq 395875))
-          (borrow! ks ksq (emit4 ksq 17139091))
-          (borrow! ks ksq (emit4 ksq 4294445075))
-          (borrow! ks ksq (emit4 ksq 4261943523))
-          (borrow! ks ksq (emit4 ksq 1427))
-          (borrow! ks ksq (emit4 ksq 364051))
-          (borrow! ks ksq (emit4 ksq 919139))
-          (borrow! ks ksq (emit4 ksq 9319299))
-          (borrow! ks ksq (emit4 ksq 302226019))
-          (borrow! ks ksq (emit4 ksq 1299))
-          (borrow! ks ksq (emit4 ksq 1090520503))
-          (borrow! ks ksq (emit4 ksq 3147283))
-          (borrow! ks ksq (emit4 ksq 18103))
-          (borrow! ks ksq (emit4 ksq 36079251))
-          (borrow! ks ksq (emit4 ksq 4293920531))
-          (borrow! ks ksq (emit4 ksq 1939))
-          (borrow! ks ksq (emit4 ksq 232786067))
-          (borrow! ks ksq (emit4 ksq 115))
-          (borrow! ks ksq (emit4 ksq 168123491))
-          (borrow! ks ksq (emit4 ksq 20971631))
-          (borrow! ks ksq (emit4 ksq 230675))
-          (borrow! ks ksq (emit4 ksq 1090520503))
-          (borrow! ks ksq (emit4 ksq 225446035))
-          (borrow! ks ksq (emit4 ksq 115))
-          (borrow! ks ksq (emit4 ksq 919139))
-          (borrow! ks ksq (emit4 ksq 51380239))
-          (borrow! ks ksq (emit4 ksq 925731))
-          (borrow! ks ksq (emit4 ksq 12586863))
-          (borrow! ks ksq (emit4 ksq 915))
-          (borrow! ks ksq (emit4 ksq 356515951))
-          (borrow! ks ksq (emit4 ksq 4194369811))
-          (borrow! ks ksq (emit4 ksq 8466467))
-          (borrow! ks ksq (emit4 ksq 18953251))
-          (borrow! ks ksq (emit4 ksq 20002851))
-          (borrow! ks ksq (emit4 ksq 21052451))
-          (borrow! ks ksq (emit4 ksq 55652387))
-          (borrow! ks ksq (emit4 ksq 56701987))
-          (borrow! ks ksq (emit4 ksq 57751587))
-          (borrow! ks ksq (emit4 ksq 58801187))
-          (borrow! ks ksq (emit4 ksq 93401123))
-          (borrow! ks ksq (emit4 ksq 95499299))
-          (borrow! ks ksq (emit4 ksq 98646051))
-          (borrow! ks ksq (emit4 ksq 8533635))
-          (borrow! ks ksq (emit4 ksq 80821283))
-          (borrow! ks ksq (emit4 ksq 1073743671))
-          (borrow! ks ksq (emit4 ksq 15566643))
-          (borrow! ks ksq (emit4 ksq 14120035))
-          (borrow! ks ksq (emit4 ksq 14824483))
-          (borrow! ks ksq (emit4 ksq 67219))
-          (borrow! ks ksq (emit4 ksq 3187736851))
-          (borrow! ks ksq (emit4 ksq 67603))
-          (borrow! ks ksq (emit4 ksq 263699))
-          (borrow! ks ksq (emit4 ksq 134219667))
-          (borrow! ks ksq (emit4 ksq 406787))
-          (borrow! ks ksq (emit4 ksq 11022371))
-          (borrow! ks ksq (emit4 ksq 8783379))
-          (borrow! ks ksq (emit4 ksq 8914963))
-          (borrow! ks ksq (emit4 ksq 4294412179))
-          (borrow! ks ksq (emit4 ksq 4261910243))
-          (borrow! ks ksq (emit4 ksq 14169123))
-          (borrow! ks ksq (emit4 ksq 5244435))
-          (borrow! ks ksq (emit4 ksq 13117475))
-          (borrow! ks ksq (emit4 ksq 66579))
-          (borrow! ks ksq (emit4 ksq 364904559))
-          (borrow! ks ksq (emit4 ksq 328595))
-          (borrow! ks ksq (emit4 ksq 16780983))
-          (borrow! ks ksq (emit4 ksq 3188625043))
-          (borrow! ks ksq (emit4 ksq 30639539))
-          (borrow! ks ksq (emit4 ksq 1103475747))
-          (borrow! ks ksq (emit4 ksq 1090522807))
-          (borrow! ks ksq (emit4 ksq 30641843))
-          (borrow! ks ksq (emit4 ksq 1104526371))
-          (borrow! ks ksq (emit4 ksq 1095075603))
-          (borrow! ks ksq (emit4 ksq 1050131))
-          (borrow! ks ksq (emit4 ksq 13049891))
-          (borrow! ks ksq (emit4 ksq 2954551))
-          (borrow! ks ksq (emit4 ksq 4026860819))
-          (borrow! ks ksq (emit4 ksq 1555))
-          (borrow! ks ksq (emit4 ksq 1090881171))
-          (borrow! ks ksq (emit4 ksq 230688915))
-          (borrow! ks ksq (emit4 ksq 115))
-          (borrow! ks ksq (emit4 ksq 4026877667))
-          (borrow! ks ksq (emit4 ksq 134547043))
-          (borrow! ks ksq (emit4 ksq 918627))
-          (borrow! ks ksq (emit4 ksq 8270883))
-          (borrow! ks ksq (emit4 ksq 16780983))
-          (borrow! ks ksq (emit4 ksq 3188625043))
-          (borrow! ks ksq (emit4 ksq 30640179))
-          (borrow! ks ksq (emit4 ksq 4247271459))
-          (borrow! ks ksq (emit4 ksq 4248321059))
-          (borrow! ks ksq (emit4 ksq 4282920995))
-          (borrow! ks ksq (emit4 ksq 4283970595))
-          (borrow! ks ksq (emit4 ksq 4285020195))
-          (borrow! ks ksq (emit4 ksq 4286069795))
-          (borrow! ks ksq (emit4 ksq 263699))
-          (borrow! ks ksq (emit4 ksq 134219667))
-          (borrow! ks ksq (emit4 ksq 406787))
-          (borrow! ks ksq (emit4 ksq 11022371))
-          (borrow! ks ksq (emit4 ksq 8783379))
-          (borrow! ks ksq (emit4 ksq 8914963))
-          (borrow! ks ksq (emit4 ksq 4294412179))
-          (borrow! ks ksq (emit4 ksq 4261910243))
-          (borrow! ks ksq (emit4 ksq 1943))
-          (borrow! ks ksq (emit4 ksq 201820051))
-          (borrow! ks ksq (emit4 ksq 16265251))
-          (borrow! ks ksq (emit4 ksq 17303187))
-          (borrow! ks ksq (emit4 ksq 1050131))
-          (borrow! ks ksq (emit4 ksq 51380239))
-          (borrow! ks ksq (emit4 ksq 13017123))
-          (borrow! ks ksq (emit4 ksq 427283))
-          (borrow! ks ksq (emit4 ksq 1050003))
-          (borrow! ks ksq (emit4 ksq 1050131))
-          (borrow! ks ksq (emit4 ksq 102762643))
-          (borrow! ks ksq (emit4 ksq 115))
-          (borrow! ks ksq (emit4 ksq 4278255891))
-          (borrow! ks ksq (emit4 ksq 7417891)))))
+          (borrow! ks ksq (emit4 ksq 8390071)) (borrow! ks ksq (emit4 ksq 17139091)) (borrow! ks ksq (emit4 ksq 67110931)) (borrow! ks ksq (emit4 ksq 1050387)) (borrow! ks ksq (emit4 ksq 216376879)) (borrow! ks ksq (emit4 ksq 395875)) (borrow! ks ksq (emit4 ksq 17139091)) (borrow! ks ksq (emit4 ksq 4294445075)) (borrow! ks ksq (emit4 ksq 4261943523)) (borrow! ks ksq (emit4 ksq 1427)) (borrow! ks ksq (emit4 ksq 364051)) (borrow! ks ksq (emit4 ksq 919139)) (borrow! ks ksq (emit4 ksq 9319299)) (borrow! ks ksq (emit4 ksq 335777891)) (borrow! ks ksq (emit4 ksq 1299)) (borrow! ks ksq (emit4 ksq 2130707895)) (borrow! ks ksq (emit4 ksq 3147283)) (borrow! ks ksq (emit4 ksq 18103)) (borrow! ks ksq (emit4 ksq 36079251)) (borrow! ks ksq (emit4 ksq 4293920531)) (borrow! ks ksq (emit4 ksq 1939)) (borrow! ks ksq (emit4 ksq 232786067)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 201675363)) (borrow! ks ksq (emit4 ksq 20971631)) (borrow! ks ksq (emit4 ksq 230675)) (borrow! ks ksq (emit4 ksq 2130707895)) (borrow! ks ksq (emit4 ksq 225446035)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 919139)) (borrow! ks ksq (emit4 ksq 51380239)) (borrow! ks ksq (emit4 ksq 925731)) (borrow! ks ksq (emit4 ksq 12586863)) (borrow! ks ksq (emit4 ksq 915)) (borrow! ks ksq (emit4 ksq 369098863)) (borrow! ks ksq (emit4 ksq 4194369811)) (borrow! ks ksq (emit4 ksq 8466467)) (borrow! ks ksq (emit4 ksq 18953251)) (borrow! ks ksq (emit4 ksq 20002851)) (borrow! ks ksq (emit4 ksq 21052451)) (borrow! ks ksq (emit4 ksq 55652387)) (borrow! ks ksq (emit4 ksq 56701987)) (borrow! ks ksq (emit4 ksq 57751587)) (borrow! ks ksq (emit4 ksq 58801187)) (borrow! ks ksq (emit4 ksq 93401123)) (borrow! ks ksq (emit4 ksq 95499299)) (borrow! ks ksq (emit4 ksq 98646051)) (borrow! ks ksq (emit4 ksq 8533635)) (borrow! ks ksq (emit4 ksq 80821283)) (borrow! ks ksq (emit4 ksq 8828675)) (borrow! ks ksq (emit4 ksq 466019)) (borrow! ks ksq (emit4 ksq 1073743671)) (borrow! ks ksq (emit4 ksq 15566643)) (borrow! ks ksq (emit4 ksq 14120547)) (borrow! ks ksq (emit4 ksq 472099)) (borrow! ks ksq (emit4 ksq 14824483)) (borrow! ks ksq (emit4 ksq 67219)) (borrow! ks ksq (emit4 ksq 3187736851)) (borrow! ks ksq (emit4 ksq 67603)) (borrow! ks ksq (emit4 ksq 263699)) (borrow! ks ksq (emit4 ksq 134219667)) (borrow! ks ksq (emit4 ksq 406787)) (borrow! ks ksq (emit4 ksq 11022371)) (borrow! ks ksq (emit4 ksq 8783379)) (borrow! ks ksq (emit4 ksq 8914963)) (borrow! ks ksq (emit4 ksq 4294412179)) (borrow! ks ksq (emit4 ksq 4261910243)) (borrow! ks ksq (emit4 ksq 14169123)) (borrow! ks ksq (emit4 ksq 5244435)) (borrow! ks ksq (emit4 ksq 13117475)) (borrow! ks ksq (emit4 ksq 66579)) (borrow! ks ksq (emit4 ksq 364904559)) (borrow! ks ksq (emit4 ksq 328595)) (borrow! ks ksq (emit4 ksq 16780983)) (borrow! ks ksq (emit4 ksq 3188625043)) (borrow! ks ksq (emit4 ksq 30639539)) (borrow! ks ksq (emit4 ksq 1103475747)) (borrow! ks ksq (emit4 ksq 1090457271)) (borrow! ks ksq (emit4 ksq 30641843)) (borrow! ks ksq (emit4 ksq 1104526371)) (borrow! ks ksq (emit4 ksq 1095075603)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 13049891)) (borrow! ks ksq (emit4 ksq 2954551)) (borrow! ks ksq (emit4 ksq 4026860819)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 1090881171)) (borrow! ks ksq (emit4 ksq 230688915)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4026876131)) (borrow! ks ksq (emit4 ksq 134547043)) (borrow! ks ksq (emit4 ksq 918627)) (borrow! ks ksq (emit4 ksq 8270883)) (borrow! ks ksq (emit4 ksq 16780983)) (borrow! ks ksq (emit4 ksq 3188625043)) (borrow! ks ksq (emit4 ksq 30640179)) (borrow! ks ksq (emit4 ksq 4247271459)) (borrow! ks ksq (emit4 ksq 4248321059)) (borrow! ks ksq (emit4 ksq 4282920995)) (borrow! ks ksq (emit4 ksq 4283970595)) (borrow! ks ksq (emit4 ksq 4285020195)) (borrow! ks ksq (emit4 ksq 4286069795)) (borrow! ks ksq (emit4 ksq 263699)) (borrow! ks ksq (emit4 ksq 134219667)) (borrow! ks ksq (emit4 ksq 406787)) (borrow! ks ksq (emit4 ksq 11022371)) (borrow! ks ksq (emit4 ksq 8783379)) (borrow! ks ksq (emit4 ksq 8914963)) (borrow! ks ksq (emit4 ksq 4294412179)) (borrow! ks ksq (emit4 ksq 4261910243)) (borrow! ks ksq (emit4 ksq 1943)) (borrow! ks ksq (emit4 ksq 201820051)) (borrow! ks ksq (emit4 ksq 16265251)) (borrow! ks ksq (emit4 ksq 17303187)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 51380239)) (borrow! ks ksq (emit4 ksq 13017123)) (borrow! ks ksq (emit4 ksq 427283)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 1050131)) (borrow! ks ksq (emit4 ksq 102762643)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 4278255891)) (borrow! ks ksq (emit4 ksq 7417891)))))
       (let ((j (deref (. ks outp))))
         (do
           (borrow! ks ksq (emit4 ksq 0))
@@ -16516,20 +16311,8 @@ r))))))))))))))))
         (if (= (deref (. ks target)) 2)
           (do
             (borrow! ks ksq (xtick ksq 1))
-          (borrow! ks ksq (xn ksq 8423003769455020876 8))
-          (borrow! ks ksq (xn ksq 18446717842675681608 8))
-          (borrow! ks ksq (xn ksq 18446726639305705728 8))
-          (borrow! ks ksq (xn ksq 286122644703555840 8))
-          (borrow! ks ksq (xn ksq 13402712491083829621 8))
-          (borrow! ks ksq (xn ksq 222891622793217 8))
-          (borrow! ks ksq (xn ksq 1185813967390707456 8))
-          (borrow! ks ksq (xn ksq 72057457211640649 8))
-          (borrow! ks ksq (xn ksq 16212677183570259272 8))
-          (borrow! ks ksq (xn ksq 1080863911587675953 8))
-          (borrow! ks ksq (xn ksq 5216338404635789317 8))
-          (borrow! ks ksq (xn ksq 5188146770867455113 8))
-          (borrow! ks ksq (xn ksq 4710274137645433987 8))
-          (borrow! ks ksq (xn ksq 22621 2)))
+          (borrow! ks ksq (xn ksq 8423003769455020876 8)) (borrow! ks ksq (xn ksq 18446717842675681608 8)) (borrow! ks ksq (xn ksq 18446726639305705728 8)) (borrow! ks ksq (xn ksq 286122644703555840 8)) (borrow! ks ksq (xn ksq 13402712491083829621 8)) (borrow! ks ksq (xn ksq 222891622793217 8)) (borrow! ks ksq (xn ksq 1185813967390707456 8)) (borrow! ks ksq (xn ksq 72057457211640649 8)) (borrow! ks ksq (xn ksq 16212677183571242312 8)) (borrow! ks ksq (xn ksq 1080863911587675953 8)) (borrow! ks ksq (xn ksq 5216338404635789317 8)) (borrow! ks ksq (xn ksq 5188146770867455113 8)) (borrow! ks ksq (xn ksq 4710274137645433987 8)) (borrow! ks ksq (xn ksq 22621 2))
+          )
         (if (= (deref (. ks target)) 0)
           (do
           (borrow! ks ksq (emit4 ksq 3533709290))
@@ -16621,84 +16404,12 @@ r))))))))))))))))
         (if (= (deref (. ks target)) 2)
           (do
             (borrow! ks ksq (xtick ksq 1))
-          (borrow! ks ksq (xn ksq 1145186771624299340 8))
-          (borrow! ks ksq (xn ksq 11280189956028403076 8))
-          (borrow! ks ksq (xn ksq 13586595919490443300 8))
-          (borrow! ks ksq (xn ksq 15818128435340898340 8))
-          (borrow! ks ksq (xn ksq 18443406766231854197 8))
-          (borrow! ks ksq (xn ksq 6590123623817347327 8))
-          (borrow! ks ksq (xn ksq 57061158204864049 8))
-          (borrow! ks ksq (xn ksq 3535304726655467520 8))
-          (borrow! ks ksq (xn ksq 126935420020820289 8))
-          (borrow! ks ksq (xn ksq 1121663722415194112 8))
-          (borrow! ks ksq (xn ksq 109951428128752689 8))
-          (borrow! ks ksq (xn ksq 7397208576 8))
-          (borrow! ks ksq (xn ksq 12758680152154571706 8))
-          (borrow! ks ksq (xn ksq 1401745384019175703 8))
-          (borrow! ks ksq (xn ksq 5041270708957610938 8))
-          (borrow! ks ksq (xn ksq 1080863913970029105 8))
-          (borrow! ks ksq (xn ksq 16236210949 8))
-          (borrow! ks ksq (xn ksq 53734822447672064 8))
-          (borrow! ks ksq (xn ksq 50335907840 8))
-          (borrow! ks ksq (xn ksq 18436202169615 6)))
+          (borrow! ks ksq (xn ksq 1145186771624299340 8)) (borrow! ks ksq (xn ksq 11280189956028403076 8)) (borrow! ks ksq (xn ksq 13586595919490443300 8)) (borrow! ks ksq (xn ksq 15818128435340898340 8)) (borrow! ks ksq (xn ksq 18443406766231854197 8)) (borrow! ks ksq (xn ksq 6590123623817347327 8)) (borrow! ks ksq (xn ksq 57061158204864049 8)) (borrow! ks ksq (xn ksq 3535304726655467520 8)) (borrow! ks ksq (xn ksq 126935420020820289 8)) (borrow! ks ksq (xn ksq 1121663722415194112 8)) (borrow! ks ksq (xn ksq 109951428128752689 8)) (borrow! ks ksq (xn ksq 7397208576 8)) (borrow! ks ksq (xn ksq 12758680152154571706 8)) (borrow! ks ksq (xn ksq 1401745384019175703 8)) (borrow! ks ksq (xn ksq 5041270708957610938 8)) (borrow! ks ksq (xn ksq 1080863913970029105 8)) (borrow! ks ksq (xn ksq 16236210949 8)) (borrow! ks ksq (xn ksq 53734822447672064 8)) (borrow! ks ksq (xn ksq 50339971072 8)) (borrow! ks ksq (xn ksq 18436202169615 6)))
         (if (= (deref (. ks target)) 0)
           (do
-          (borrow! ks ksq (emit4 ksq 4165011431))
-          (borrow! ks ksq (emit4 ksq 3019899687))
-          (borrow! ks ksq (emit4 ksq 3533709290))
-          (borrow! ks ksq (emit4 ksq 4070538250))
-          (borrow! ks ksq (emit4 ksq 2332688614))
-          (borrow! ks ksq (emit4 ksq 4181853385))
-          (borrow! ks ksq (emit4 ksq 2433761475))
-          (borrow! ks ksq (emit4 ksq 3036676169))
-          (borrow! ks ksq (emit4 ksq 2433765571))
-          (borrow! ks ksq (emit4 ksq 2296380514))
-          (borrow! ks ksq (emit4 ksq 872415522))
-          (borrow! ks ksq (emit4 ksq 2852324320))
-          (borrow! ks ksq (emit4 ksq 3531603969))
-          (borrow! ks ksq (emit4 ksq 2852324324))
-          (borrow! ks ksq (emit4 ksq 3531603971))
-          (borrow! ks ksq (emit4 ksq 3531607112))
-          (borrow! ks ksq (emit4 ksq 3556769793))
-          (borrow! ks ksq (emit4 ksq 2852389859))
-          (borrow! ks ksq (emit4 ksq 402653175))
-          (borrow! ks ksq (emit4 ksq 3019898985))
-          (borrow! ks ksq (emit4 ksq 2292186431))
-          (borrow! ks ksq (emit4 ksq 335544325))
-          (borrow! ks ksq (emit4 ksq 2852586464))
-          (borrow! ks ksq (emit4 ksq 3534233601))
-          (borrow! ks ksq (emit4 ksq 3531610856))
-          (borrow! ks ksq (emit4 ksq 3556769793)))
+          (borrow! ks ksq (emit4 ksq 4165011431)) (borrow! ks ksq (emit4 ksq 3019899687)) (borrow! ks ksq (emit4 ksq 3533709290)) (borrow! ks ksq (emit4 ksq 4070538250)) (borrow! ks ksq (emit4 ksq 2332688614)) (borrow! ks ksq (emit4 ksq 4181853385)) (borrow! ks ksq (emit4 ksq 2433761475)) (borrow! ks ksq (emit4 ksq 3036676169)) (borrow! ks ksq (emit4 ksq 2433765571)) (borrow! ks ksq (emit4 ksq 2296380514)) (borrow! ks ksq (emit4 ksq 872415522)) (borrow! ks ksq (emit4 ksq 2852324320)) (borrow! ks ksq (emit4 ksq 3531603969)) (borrow! ks ksq (emit4 ksq 2852324324)) (borrow! ks ksq (emit4 ksq 3531603971)) (borrow! ks ksq (emit4 ksq 3531607112)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2852389859)) (borrow! ks ksq (emit4 ksq 402653175)) (borrow! ks ksq (emit4 ksq 3019898985)) (borrow! ks ksq (emit4 ksq 2292186431)) (borrow! ks ksq (emit4 ksq 335544325)) (borrow! ks ksq (emit4 ksq 2852586464)) (borrow! ks ksq (emit4 ksq 3534741505)) (borrow! ks ksq (emit4 ksq 3531610856)) (borrow! ks ksq (emit4 ksq 3556769793)))
           (do
-          (borrow! ks ksq (emit4 ksq 78723))
-          (borrow! ks ksq (emit4 ksq 16843027))
-          (borrow! ks ksq (emit4 ksq 100894307))
-          (borrow! ks ksq (emit4 ksq 16780983))
-          (borrow! ks ksq (emit4 ksq 3188625043))
-          (borrow! ks ksq (emit4 ksq 30640179))
-          (borrow! ks ksq (emit4 ksq 1082670595))
-          (borrow! ks ksq (emit4 ksq 1091045011))
-          (borrow! ks ksq (emit4 ksq 922723))
-          (borrow! ks ksq (emit4 ksq 1095239315))
-          (borrow! ks ksq (emit4 ksq 435715))
-          (borrow! ks ksq (emit4 ksq 36700175))
-          (borrow! ks ksq (emit4 ksq 33948259))
-          (borrow! ks ksq (emit4 ksq 427283))
-          (borrow! ks ksq (emit4 ksq 1427))
-          (borrow! ks ksq (emit4 ksq 427795))
-          (borrow! ks ksq (emit4 ksq 1683))
-          (borrow! ks ksq (emit4 ksq 102762643))
-          (borrow! ks ksq (emit4 ksq 115))
-          (borrow! ks ksq (emit4 ksq 460435))
-          (borrow! ks ksq (emit4 ksq 4255117423))
-          (borrow! ks ksq (emit4 ksq 919651))
-          (borrow! ks ksq (emit4 ksq 51380239))
-          (borrow! ks ksq (emit4 ksq 925731))
-          (borrow! ks ksq (emit4 ksq 20971631))
-          (borrow! ks ksq (emit4 ksq 230675))
-          (borrow! ks ksq (emit4 ksq 1090520503))
-          (borrow! ks ksq (emit4 ksq 225446035))
-          (borrow! ks ksq (emit4 ksq 115)))))))
+          (borrow! ks ksq (emit4 ksq 78723)) (borrow! ks ksq (emit4 ksq 16843027)) (borrow! ks ksq (emit4 ksq 100894307)) (borrow! ks ksq (emit4 ksq 16780983)) (borrow! ks ksq (emit4 ksq 3188625043)) (borrow! ks ksq (emit4 ksq 30640179)) (borrow! ks ksq (emit4 ksq 1082670595)) (borrow! ks ksq (emit4 ksq 1091045011)) (borrow! ks ksq (emit4 ksq 922723)) (borrow! ks ksq (emit4 ksq 1095239315)) (borrow! ks ksq (emit4 ksq 435715)) (borrow! ks ksq (emit4 ksq 36700175)) (borrow! ks ksq (emit4 ksq 33948259)) (borrow! ks ksq (emit4 ksq 427283)) (borrow! ks ksq (emit4 ksq 1427)) (borrow! ks ksq (emit4 ksq 427795)) (borrow! ks ksq (emit4 ksq 1683)) (borrow! ks ksq (emit4 ksq 102762643)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 460435)) (borrow! ks ksq (emit4 ksq 4255117423)) (borrow! ks ksq (emit4 ksq 919651)) (borrow! ks ksq (emit4 ksq 51380239)) (borrow! ks ksq (emit4 ksq 925731)) (borrow! ks ksq (emit4 ksq 20971631)) (borrow! ks ksq (emit4 ksq 230675)) (borrow! ks ksq (emit4 ksq 2130707895)) (borrow! ks ksq (emit4 ksq 225446035)) (borrow! ks ksq (emit4 ksq 115)))))))
 
 (publish (defn par-big
     :doc "AArch64 and RISC-V: par in a function whose frame is larger than the 1024 bytes that go to the worker with it (par-go): the place 127 of the frame is lent to its address, and what lay there is kept in variable s. step 0: before par-go. step 1: the worker makes a frame as large on its stack, copies the whole of the other there, and keeps where its own was in variable s + 1. step 2: a has ended, the worker has its frame back. step 3: b begins, the place 127 is as it was."
@@ -16753,7 +16464,8 @@ r))))))))))))))))
                         (borrow! ks ksq (par-go ksq)))))
             (let ((wl (+ j1 (the u64 (if (= (deref (. ks target)) 2) 9 4)))))
               (do
-                ; the worker: a
+                ; the worker: a; its cells of (box e) first
+                (let ((tg (deref (. ks target)))) (if (bare ks) () (do (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ()) (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c2508000000488b14244885d2741e4881c20000007f488991800000004881ea0000003e48899188000000eb2b488b5424284839ca742c488b928000000048899180000000488b542428488b92880000004889918800000048c7819000000000000000" (if (= tg 0) "49d03bd5290540f9aa1344b95f150071400100540ac0afd2ab030a8b0a8480d26b010a8b2b4100f90ac0a7d26b010acb2b4500f907000014aa0742f94a2d40f95f0109eb800000544b3148a92b3108a93f4900f9" "833282000323044193035000630273023703007e130303423303640023b06208b703003e3303734023b462086f0000020333844003338305630c53008333030823b072088333830823b4720823b80208")))))))
                 (if big (borrow! ks ksq (par-big ksq 1 s)) ())
                 (set-at (. ks vbits) 31 1)
                 (let ((pa (do (set! (. ks tail) 0) (set! (. ks hint) 4) (borrow! ks ksq (g src ksq e nl)))))
@@ -16783,6 +16495,236 @@ r))))))))))))))))
                         (set! (. ks symk) 0)
                         (set! (. ks ty) 4)
                         (expect src pb)))))))))))))))
+
+(publish (defn gen-guard
+    :doc "(guard steps mem e), from steps on: the value of e, a computation that changes nothing outside it. If e stops (as an index out of bounds would stop the program), or takes more than steps steps (calls and rounds of loops), more than mem bytes for its arrays or more than 4 MiB of stack, all it took is given back and the error of type u64 is raised: 1 a stop, 2 no memory (an oom that e does not catch too), 3 the steps, 4 the stack. In a program with a guard each function counts its steps (guard-step). The code is in examples/guard.s."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64) (hint u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((v31 (get (. ks vbits) 31)) (v14 (get (. ks vbits) 14)) (tg (deref (. ks target))) (x (skip-ws src e)))
+      (if (or (= v31 1) (= v31 2)) (do (borrow ks ksq (diag ksq 22 e 11 0)) e)
+      (if (or (bare ks) (and (= (get (. ks vbits) 28) 1) (= (get (. ks vbits) 12) 0))) (do (borrow ks ksq (diag ksq 72 x 5 0)) e)
+      (let ((pa (do (set! (. ks tail) 0) (set! (. ks hint) 1) (borrow! ks ksq (g src ksq e nl)))))
+      (do
+        (let ((ta (deref (. ks ty)))) (do (borrow! ks ksq (check ksq x ta 1)) (borrow ks ksq (lit-range ksq x ta 1 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg))))))
+        (borrow! ks ksq (push ksq))
+      (let ((y (skip-ws src pa)))
+      (let ((pb (do (set! (. ks tail) 0) (set! (. ks hint) 1) (borrow! ks ksq (g src ksq pa nl)))))
+      (do
+        (let ((ta (deref (. ks ty)))) (do (borrow! ks ksq (check ksq y ta 1)) (borrow ks ksq (lit-range ksq y ta 1 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg))))))
+        (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 1) ())
+      (let ((at (deref (. ks outp))) (e0 (deref (. ks eff))) (r0 (deref (. ks errs))) (a0 (deref (. ks allocs))) (j0 (deref (. ks errj))))
+      (do
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c250800000048ba00000000400000004839d0480f47c24c01f84805ff0f0000482500f0ffff488d9100f0ffff4839d0480f47c24c39f8730cbf03000000b83c0000000f0548beffffffffffffff3f4531c048837908007407488b314c8b4138488b14244839f2480f47d64829d648893148891048896810488960184c8968204c8970284c897830488d94240000c0ff4c39c2490f42d04889503848890c24488d15443322114889500864488904250800000090" (if (= tg 0) "49d03bd52a0540f90b08c0d21f000beb00908b9a00001c8b00fc3f9100cc74924b0540d11f000beb00908b9a1f001ceb82000054600080d2a80b80d2010000d40c00f8920d0080d24e0540f96e0000b44c0140f94d1d40f9eb0340f97f010ceb6b918c9a8c010bcb4c0100f90b0000f9eb0300911d2c01a9196802a91c1800f96b0150d17f010deb6b218d9a0b1c00f9135004a9155805a9176006a9ea0300f90b0000100b0400f9200500f9" "8332820013031000131363026374a300130503003305b501371300009303f3ff33057500b7f3ffff33757500338362406374a300130503006378b501130530009308d005730000009303f0ff93d32300130e000083be820063860e0083b3020003be82030333010063f4630013830300b383634023b072002330650023388500233c250023308503233495032338b50337034000330361406374c30113030e00233c6502233025052334350523384505233c55052330650723347507233051001703000013030300233465002334a200"))))
+        (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ())
+        ; its cells of (box e)
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0c24488b91800000004885d275374889ca48c1ea20741648ba000000003c00000048be0000000030000000eb0aba00000040be00000030488991800000004889b188000000488bb18800000064488b0c2508000000488991800000004829ca480351304839f2480f4cd64889918800000048c7819000000000000000" (if (= tg 0) "49d03bd5290540f9ea0340f94b3148a90b0100b58b07c0d20c06c0d24dfd60d36d0000b50b00a8d20c00a6d24b3108a92d1940f92d010dcb6d010dcbbf010ceb8cb18d9a2b3108a93f4900f9" "833282000333010083330308033e830863960302b7030040370e0030935e0302638a0e009303f00093932302130e3000131e4e02233073082334c30923b0720883be0203b38ed241b38ed3416354de01138e0e0023b4c20923b80208"))))
+        (set! (. ks eff) 0) (set! (. ks errs) 0) (set! (. ks allocs) 0) (set! (. ks errj) 18446744073709551615)
+        (set-at (. ks vbits) 31 3) (set-at (. ks vbits) 14 nl)
+      (let ((pc (do (set! (. ks tail) 0) (set! (. ks hint) hint) (borrow! ks ksq (g src ksq pb nl)))))
+      (let ((tb (deref (. ks ty))) (rb (deref (. ks rgn))) (eb (deref (. ks eff))) (xb0 (deref (. ks errs))))
+      (do
+        (set-at (. ks vbits) 31 v31) (set-at (. ks vbits) 14 v14)
+        (if (!= (bit-or eb 25) 25) (borrow ks ksq (diag ksq 72 x 2 0)) ())
+        (if (or (and (!= xb0 0) (!= xb0 9223372036854775808)) (!= (deref (. ks allocs)) 0)) (borrow ks ksq (diag ksq 72 x 3 0)) ())
+        (if (borrow! ks ksq (is-lin ksq tb)) (do (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ()) (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c2508000000488b9180000000488b0c2448899180000000" (if (= tg 0) "49d03bd5290540f9ea0340f92b4140f94b4100f9" "833282000333010083b3020823307308"))))) ())
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "64488b0c2508000000488b11488b0c244801116448890c25080000004883c410" (if (= tg 0) "49d03bd52a0540f94b0140f9ea0741f84c0140f98c010b8b4c0100f92a0500f9" "8332820003b30200833201001301010183b30200b383630023b0720023345200"))))
+      (let ((over (deref (. ks outp))))
+      (do
+        (borrow! ks ksq (emit4 ksq 0))
+        (borrow! ks ksq (land-sites ksq))
+        (set! (. ks errj) j0)
+      (let ((ld (deref (. ks outp))))
+      (do
+        ; where e goes on when it is stopped
+        (let ((la (+ at (the u64 (if (= tg 2) 169 (if (= tg 0) 160 192))))) (sa (+ ld (the u64 (if (= tg 2) 5 (if (= tg 0) 4 4))))))
+          (let ((d (-% sa la)))
+            (if (= tg 2) (borrow! ks ksq (xput ksq (-% la 4) d 4))
+              (if (>= d 1048576) (borrow ks ksq (diag ksq 22 x 3 0))
+                (if (= tg 0) (borrow! ks ksq (patch4 ksq la (bit-or (bit-or 268435467 (shl (bit-and d 3) 29)) (shl (shr d 2) 5))))
+                  (do (borrow! ks ksq (patch4 ksq la (bit-or 791 (shl (shr (+ d 2048) 12) 12))))
+                      (borrow! ks ksq (patch4 ksq (+ la 4) (bit-or 197395 (shl (bit-and d 4095) 20))))))))))
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "bf0000010064488b0c2508000000488b11b8030000004885d27814b804000000483b61387209c1ef1083e7018d4701488b6118488b69104c8b69204c8b71284c8b793031f6488971084885d2480f48d6488b0c244801116448890c25080000004883c410" (if (= tg 0) "310080d249d03bd52a0540f94b0140f9600080d2eb00f8b7800080d24c1d40f9ff632ceb6300005431024092200600915d3141a99f010091596942a95c1940f9535144a9555945a9576146a95f0500f97f0100f16ba19f9aea0741f84c0140f98c010b8b4c0100f92a0500f9" "370500108332820003b302009353c50193f3130013053000634a03001305400003be82036364c1011385130003b4020103b1820103bc020283bc820283bd020303b9020483b9820403ba020583ba820503bb020683bb820623b402006354030013030000833201001301010183b30200b383630023b0720023345200"))))
+        ; the error, as gen-raise makes one
+        (set! (. ks eff) (bit-or e0 eb)) (set! (. ks errs) r0) (set! (. ks allocs) a0)
+        (borrow! ks ksq (lin-escape ksq nl x (shl 1 (err-bit 1))))
+        (borrow! ks ksq (add-err ksq (err-bit 1)))
+        (borrow! ks ksq (alloc-h ksq 16))
+        (if (!= tg 1) (borrow! ks ksq (emit4 ksq 4177527840)) (borrow! ks ksq (emit4 ksq 10859555)))
+        (borrow! ks ksq (num ksq (err-bit 1)))
+        (if (!= tg 1) (borrow! ks ksq (emit4 ksq 4177526816)) (borrow! ks ksq (emit4 ksq 10858531)))
+        (borrow! ks ksq (throw-site ksq))
+        (let ((here (deref (. ks outp)))) (borrow! ks ksq (patch-jmp ksq over here)))
+        (set! (. ks symk) 0) (set! (. ks islit) 0)
+        (set! (. ks ty) (unlit tb)) (set! (. ks rgn) rb)
+        (expect src pc))))))))))))))))))))
+
+(publish (defn slot-at
+    :doc "What the definition whose head word ends at pos (after defn) says of a slot: bit 0 :slot, bit 1 a field that does not go with it (:gen, :pre, :post, :total)."
+    :rgn (s) :in ((src (& s (arr u8))) (pos u64)) :out (r u64) :eff (div io)
+    :body
+    (loop ((q (skip-ws src (skip-form src (skip-ws src pos)))) (m (the u64 0)))
+      (if (or (>= q (len src)) (!= (peek src q) 58)) m
+        (let ((w (word src q (sym-end src q))))
+          (if (= w 521376064058) m
+            (recur (skip-ws src (skip-form src (skip-ws src (sym-end src q)))) (bit-or m (if (= w 500085584698) 1 (if (or (= w 1852139322) (= w 1701998650) (= w 500152889402) (= w 119165821088826)) 2 0))))))))))
+
+(publish (defn slot-cell
+    :doc "Before the entry of a function with :slot true: it gets the next cell (targs 1182 counts them, on from those of the library, targs 1183), 8 bytes from 0x42000000 on, and the 4 bytes before its entry say where."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pos u64) (m u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((k (peek64 (. ks targs) 1182)) (tg (deref (. ks target))))
+      (do
+        (if (>= m 2) (borrow ks ksq (diag ksq 73 pos 1 0)) ())
+        (if (or (bare ks) (and (= (get (. ks vbits) 28) 1) (= (get (. ks vbits) 12) 0))) (borrow ks ksq (diag ksq 73 pos 3 0)) ())
+        (if (>= k 131072) (borrow ks ksq (diag ksq 22 pos 17 0)) ())
+        (if (< 1182 (len (. ks targs))) (set-at (. ks targs) 1182 (+% k 1)) ())
+        (if (= tg 2) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq (bit-and (+% 1107296256 (*% 8 k)) 4294967295) 4)))
+          (borrow! ks ksq (emit4 ksq (bit-and (+% 1107296256 (*% 8 k)) 4294967295))))))))
+
+(publish (defn slot-entry
+    :doc "The entry of a function with :slot true (slot-cell came before it): where its cell is not 0, on to the function there (examples/slot.s)."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((c (bit-and (+% 1107296248 (*% 8 (peek64 (. ks targs) 1182))) 4294967295)) (tg (deref (. ks target))))
+      (if (= tg 2)
+        (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 621579080 4)) (borrow! ks ksq (xn ksq c 4)) (borrow! ks ksq (emit-hex ksq "4885c97402ffe1")))
+      (if (= tg 0)
+        (do (borrow! ks ksq (emit4 ksq (bit-or 3531603984 (shl (bit-and c 65535) 5)))) (borrow! ks ksq (emit4 ksq (bit-or 4070572048 (shl (shr c 16) 5)))) (borrow! ks ksq (emit-hex ksq "100240f9500000b400021fd6")))
+        (do (borrow! ks ksq (emit4 ksq (bit-or 695 (bit-and (+ c 2048) 4294963200)))) (borrow! ks ksq (emit4 ksq (bit-or 176771 (shl (bit-and c 4095) 20)))) (borrow! ks ksq (emit-hex ksq "6384020067800200"))))))))
+
+(publish (defn slot-ty
+    :doc "The type of what may stand in for function j, one with :slot true: that of j but for the effect dyn, which is its own."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (j u64) (p u64)) :out (t u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (>= (+ 2 (* 3 j)) (len (. ks feff))) 0
+      (let ((e0 (get (. ks feff) (* 3 j))))
+        (do
+          (set-at (. ks feff) (* 3 j) (- e0 (bit-and e0 2048)))
+          (if (!= (get (. ks fnrgn) j) 0) (borrow! ks ksq (fn-poly ksq j p)) (borrow! ks ksq (fn-own ksq j)))
+          (borrow! ks ksq (fnty-plain ksq))
+          (let ((t (borrow! ks ksq (fnty-intern src ksq))))
+            (do (set-at (. ks feff) (* 3 j) e0) t)))))))
+
+(publish (defn gen-slot
+    :doc "(slot! f e), from f on: from now on the function f, one with :slot true, is the function e, of the same type but for the effect dyn (E-SLOT); (slot! f f) puts its own body back. Calls that run now end as they began. The effect dyn."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((x (skip-ws src e)) (tg (deref (. ks target))))
+      (let ((xe (sym-end src x)))
+        (let ((j (borrow! ks ksq (lookup-fn src ksq x (- xe x) 0))))
+          (let ((d (if (>= j 131072) 0 (get (. ks fdef) j))))
+            (let ((ok (and (> d 0) (< d (len src)) (= (bit-and (slot-at src d) 1) 1))))
+              (do
+                (if (and (< j 131072) (not ok)) (borrow ks ksq (diag ksq 73 x 2 0)) ())
+              (let ((t (if ok (borrow! ks ksq (slot-ty src ksq j x)) 0)) (y (skip-ws src xe)))
+              (let ((self (and ok (= (sym-end src y) (+ y (- xe x))) (same src x y (- xe x)))))
+              (let ((pb (if self (do (let ((at (borrow ks ksq (fn-code (. ksq funs) j)))) (borrow! ks ksq (fn-addr ksq at))) (sym-end src y)) (do (set! (. ks tail) 0) (set! (. ks hint) t) (borrow! ks ksq (g src ksq xe nl))))))
+                (do
+                  (let ((ta (deref (. ks ty)))) (if (and ok (not self)) (borrow! ks ksq (check ksq y ta t)) ()))
+                  (borrow! ks ksq (push ksq))
+                  (let ((at (if ok (borrow ks ksq (fn-code (. ksq funs) j)) 0))) (borrow! ks ksq (fn-addr ksq at)))
+                  (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+                  (borrow! ks ksq (emit-hex ksq (if (= tg 2) "8b48fc488b1c244883c4104839c3750231db48891931c0" (if (= tg 0) "02c05fb8e10741f83f0000ebe103819a41fc9fc8000080d2" "0366c5ff83350100130101016394a500930500000f0030032330b60013050000"))))
+                  (borrow! ks ksq (add-eff ksq 2048))
+                  (set! (. ks symk) 0) (set! (. ks islit) 0) (set! (. ks ty) 4)
+                  (expect src pb)))))))))))))
+
+(publish (defn own-form
+    :doc "Where the text of the program itself begins in src: after the heads of the library (kl-heads ends them with a line of ; and byte 1), or 0 if there is none."
+    :rgn (s) :in ((src (& s (arr u8)))) :out (r u64) :eff (div)
+    :body (loop ((i (the u64 0))) (if (or (>= (+ i 3) (len src)) (= (get src i) 0)) 0 (if (and (= (get src i) 10) (= (get src (+ i 1)) 59) (= (get src (+ i 2)) 1) (= (get src (+ i 3)) 10)) (+ i 4) (recur (+ i 1)))))))
+
+(publish (defn own-name
+    :doc "Is the word of src from a to b the name of a definition of the program itself, one after its library (from h on)?"
+    :rgn (s) :in ((src (& s (arr u8))) (h u64) (a u64) (b u64)) :out (r bool) :eff (div io)
+    :body
+    (loop ((p (skip-ws src h)))
+      (if (or (>= p (len src)) (= (peek src p) 0)) false
+        (let ((d (if (and (= (peek src p) 40) (= (word src (+ p 1) (sym-end src (+ p 1))) 29400294205060464)) (skip-ws src (sym-end src (+ p 1))) p)))
+          (let ((n (skip-ws src (sym-end src (+ d 1)))))
+            (if (and (>= b a) (= (sym-end src n) (+ n (- b a))) (same src n a (- b a))) true
+              (recur (skip-ws src (skip-form src p))))))))))
+
+(publish (defn ty-hash
+    :doc "The type written at p as a number (FNV-1a of its text, one space for each gap), the same for the same text in two programs; 0 if it names a definition of the program itself, for that may be another one in the other program (mine: they may be named, src is a library, which the other program has too)."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (mine bool)) :out (r u64) :eff (div io)
+    :body
+    (let ((e (skip-form src p)) (h0 (own-form src)))
+      (loop ((i p) (h (the u64 14695981039346656037)))
+        (if (>= i e) (bit-or h 1)
+          (let ((c (peek src i)) (j (skip-ws src i)))
+            (if (> j i) (recur j (if (or (>= j e) (= (peek src j) 41)) h (*% (bit-xor h 32) 1099511628211)))
+              (if (or (= c 40) (= c 41)) (recur (+ i 1) (*% (bit-xor h c) 1099511628211))
+                (let ((w (sym-end src i)))
+                  (if (<= w i) (recur (+ i 1) (*% (bit-xor h c) 1099511628211))
+                    (if (and (not mine) (own-name src h0 i w)) 0
+                      (recur w (loop ((k i) (h h)) (if (>= k w) h (recur (+ k 1) (*% (bit-xor h (peek src k)) 1099511628211))))))))))))))))
+
+(publish (defn gen-load
+    :doc "(load-fn T e), from T on: the function of type T whose code the bytes e are, as kic TARGET SOURCE OUT code ADDR with LIB writes it (kl-code): put where it wants to lie, in memory of its own that is run and not written. The error u64: 1 the bytes were not made for this program (its library) and this type, 2 there is no room at that place. The effect dyn. T may name no definition of the program itself (E-SLOT)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (e u64) (nl u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((x (skip-ws src e)) (tg (deref (. ks target))))
+      (let ((t (borrow! ks ksq (parse-type src ksq x))) (h (ty-hash src x (= (bit-and (get (. ks vbits) 12) 1) 1))) (xe (skip-form src x)))
+        (do
+          (if (or (bare ks) (and (= (get (. ks vbits) 28) 1) (= (get (. ks vbits) 12) 0))) (borrow ks ksq (diag ksq 73 x 3 0)) ())
+          (if (not (is-fn t)) (borrow ks ksq (diag ksq 73 x 4 0)) (if (= h 0) (borrow ks ksq (diag ksq 73 x 5 0)) ()))
+          ; a library does not know the number of the program's library, which may be one made of it: its code reads it in the head of the program (kl-link)
+          (if (= (bit-and (get (. ks vbits) 12) 1) 1)
+            (do (let ((at (+% (code-base ks) 64))) (borrow! ks ksq (num ksq at)))
+                (if (!= tg 1) (borrow! ks ksq (emit4 ksq 4181721088)) (borrow! ks ksq (emit4 ksq 341251)))
+                (set! (. ks tail) 0) (set! (. ks hint) 0))
+            (let ((id (peek64 (. ks targs) 1184))) (borrow! ks ksq (num ksq id))))
+          (borrow! ks ksq (push ksq))
+          (borrow! ks ksq (num ksq h))
+          (borrow! ks ksq (push ksq))
+        (let ((pb (do (set! (. ks tail) 0) (set! (. ks hint) 0) (borrow! ks ksq (g src ksq xe nl)))))
+        (let ((ta (deref (. ks ty))))
+        (do
+          (if (or (not (is-array ta)) (!= (elv (elem-of ta)) 2)) (borrow ks ksq (diag ksq 73 (skip-ws src xe) 6 0)) ())
+          (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+          (borrow! ks ksq (emit-hex ksq (if (= tg 2) "415541564157554889e5488d58084c8b2041b8010000004983fc400f829300000048b96b6963636f64653148390b0f85800000004c396308777a4c8b6308488b4d3048394b10756c488b4d2048394b18756253488b7b204c89e6ba0300000041ba2200100049c7c0ffffffff4531c9b8090000000f055b41b802000000483b432075314889c74889de4c89e1f3a44889c74c89e6ba05000000b80a0000000f0541b8020000004885c07509488b4328ffd04989c04c89c04889ec5d415f415e415d4883c420" (if (= tg 0) "fd7bbfa9f353bfa9fa73bfa9f90f1ff813200091140040f9200080d29f0201f1c3070054612d8dd2616cacf2e18dccf2a12ce6f2620e40a93f0002ebe10600547f0014eba8060054f40303aa620e41a9e42340f9e52b40f95f0005ebe10500547f0004eba1050054601240f9e10314aa620080d2430480d20302a0f204008092050080d2c81b80d2010000d4611240f91f0001eb400080d201040054020080d2636a623823682238420400915f0014eb83ffff54020080d22300028b237b0bd5424000915f0014eb83ffff549f3b03d5020080d22300028b23750bd5424000915f0014eb83ffff549f3b03d5df3f03d5e00301aae10314aaa20080d2481c80d2010000d4e10300aa400080d2610000b5611640f920003fd6f90741f8fa73c1a8f353c1a8fd7bc1a8ff830091" "130101fc233011002334810023389100233c210123308103233491032338b103930485000339050013051000930500046364b90eb7551603938575649395c500938535f69395c500938575639395c5009385b59603b604006390c50c03b68400636cc90a1309060003b60401833501056394c50a03b6840183350104639ec50803b504029305090013063000b7061000938626021307f0ff930700009308e00d7300000083b5040293060500130520006394d50613860500938604001307090083c706002300f60013061600938616001307f7ffe31607fe1385050093050900130650009308200e7300000093050500130520006392050203b50402b30525011306000093083010730000000f10000083b58402e780050083300100033481008334010103398101033c0102833c8102833d010313010106"))))
+          (borrow! ks ksq (emit-hex ksq (if (= tg 2) "4883f8037205" (if (= tg 0) "1f0c00f143000054" "9332350063940200"))))
+        (let ((over (deref (. ks outp))))
+        (do
+          (borrow! ks ksq (emit4 ksq 0))
+        (set! (. ks tail) 0)
+        (borrow! ks ksq (lin-escape ksq nl x (shl 1 (err-bit 1))))
+        (borrow! ks ksq (add-err ksq (err-bit 1)))
+        (borrow! ks ksq (alloc-h ksq 16))
+        (if (!= tg 1) (borrow! ks ksq (emit4 ksq 4177527840)) (borrow! ks ksq (emit4 ksq 10859555)))
+        (borrow! ks ksq (num ksq (err-bit 1)))
+        (if (!= tg 1) (borrow! ks ksq (emit4 ksq 4177526816)) (borrow! ks ksq (emit4 ksq 10858531)))
+        (borrow! ks ksq (throw-site ksq))
+        (let ((here (deref (. ks outp)))) (borrow! ks ksq (patch-jmp ksq over here)))
+          (borrow! ks ksq (add-eff ksq 2048))
+          (set! (. ks symk) 0) (set! (. ks islit) 0) (set! (. ks ty) t)
+          (expect src pb)))))))))))
+
+(publish (defn has-guard
+    :doc "Is the text (guard  in src? Then the functions of the program count their steps (guard-step)."
+    :rgn (s) :in ((src (& s (arr u8)))) :out (r bool) :eff (div)
+    :body
+    (loop ((i (the u64 0)))
+      (if (or (>= (+ i 8) (len src)) (= (get src i) 0)) false
+        (if (and (= (get src i) 40) (= (get src (+ i 1)) 103) (= (get src (+ i 2)) 117) (= (get src (+ i 3)) 97) (= (get src (+ i 4)) 114) (= (get src (+ i 5)) 100) (<= (get src (+ i 6)) 32)) true
+          (recur (+ i 1)))))))
 
 (publish (defn gen-len
     :doc "(len e), from e on."
@@ -17064,7 +17006,14 @@ r))))))))))))))))
           (if (= ta 6) (borrow ks ksq (diag ksq 32 e 1 0)) (if (or (< ta 30000000) (>= ta 40000000)) (borrow ks ksq (diag ksq 3 e 1000000004 ta)) ()))
           (borrow! ks ksq (add-eff ksq 8))
           ; as wide as the type: ldr x0, [x0] / ld a0, 0(a0); a struct is where it lies
-          (borrow! ks ksq (ld-ty ksq (the u64 (if (>= ta 30000000) (- ta 30000000) 0))))
+          ; and the cell is free again: a struct or enum value gets bytes of its own first
+          (let ((tv (the u64 (if (>= ta 30000000) (- ta 30000000) 0))))
+            (if (bare ks) (borrow! ks ksq (ld-ty ksq tv))
+              (do
+                (borrow! ks ksq (push ksq))
+                (borrow! ks ksq (ld-ty ksq tv))
+                (borrow! ks ksq (copy-val ksq tv))
+                (let ((bs (borrow! ks ksq (lay ksq tv 0 0 0 0)))) (borrow! ks ksq (free-b ksq bs))))))
           (set! (. ks ty) (the u64 (if (>= ta 30000000) (- ta 30000000) 0)))
           (expect src pe))))))
 
@@ -17424,6 +17373,7 @@ r))))))))))))))))
                         (let ((lf (deref (. ks lpvar))))
                           (let ((lc (deref (. ks lpcnt))))
                             (borrow! ks ksq (loop-reclaim ksq lf lc))))
+                        (borrow! ks ksq (guard-step ksq))
                         (let ((at (deref (. ks outp))))
                           (do
                             (borrow! ks ksq (emit4 ksq 0))
@@ -19406,7 +19356,7 @@ r))))))))))))))))
                     (borrow! ks ksq (diag-soft ksq 7 x (+ k 1) 3))
                     (let ((ty (borrow ks ksq (var-type (. ksq vars) k))))
                       (do
-                        (let ((pu (the u64 (if (is-sref (borrow! ks ksq (param-type ksq ck ci n))) 0 1)))) (borrow! ks ksq (par-mark ksq k ty pu x)))
+                        (let ((pu (the u64 (if (is-sref (borrow! ks ksq (param-type ksq ck ci n))) 0 1)))) (do (borrow! ks ksq (par-mark ksq k ty pu x)) (if (= pu 1) (borrow! ks ksq (guard-mark ksq k ty 0 x)) ())))
                         (borrow! ks ksq (use-var ksq k ty 4 x 0))
                         (if (and (= ck 4) (borrow! ks ksq (holds ksq rt)))
                           (let ((j (borrow ks ksq (sg-par (. ksq fsigr) ci 0))))
@@ -20026,6 +19976,15 @@ q)
 (or (= w 561276275) (and (= ex 0) (= (- e p1) 10) (= (word src p1 (+ p1 8)) 8031170674488339821) (= (word src (+ p1 8) e) 25970)))
 ; (set! r e): the value goes where the reference r leads; (mmio-store r e): the same, written to a register of a device
 (borrow! ks ksq (gen-set src ksq gen p1 e nl ex))
+(if ; slot!
+(= w 143687380083)
+(borrow! ks ksq (gen-slot src ksq gen e nl))
+(if ; load-fn
+(= w 31074592581840748)
+(borrow! ks ksq (gen-load src ksq gen e nl))
+(if ; guard
+(= w 431415719271)
+(borrow! ks ksq (gen-guard src ksq gen e nl hint))
 (if ; grow!
 (= w 143737713255)
 ; (grow! (. c f) n x): the array in the field gets n elements
@@ -20115,7 +20074,7 @@ q)
     (borrow! ks ksq (num ksq 0))
     (set! (. ks ty) 0)
     (skip-form src p))
-  (borrow! ks ksq (gen-call src ksq gen p nl hint nrg as))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  (borrow! ks ksq (gen-call src ksq gen p nl hint nrg as)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
               (do
                 (borrow! ks ksq (sym-exit ksq))
                 (let ((oty (deref (. ks ty))) (ok (deref (. ks symk))) (oa (deref (. ks syma)))) (do
@@ -20224,6 +20183,7 @@ q)
                         (if (= (decl-at src q) 0) (borrow ks ksq (diag ksq 71 np 0 0)) ())
                         ())
                       (recur (get (. ks fdef) (+ 131072 i))))))))
+            (let ((sm (slot-at src pos))) (if (and (= (bit-and sm 1) 1) (= (deref (. ks copy)) 0)) (borrow! ks ksq (slot-cell ksq np sm)) ()))
             (if (= (deref (. ks copy)) 0)
               (let ((fv (the u64 (deref (. ks outp))))) (borrow! ks ksq (fn-put (. ksq funs) nf 2 fv)))
               (if (= (deref (. ks copy)) 1)
@@ -20294,7 +20254,7 @@ q)
 (set-at (. ks fmmio) nf 0)
 (set-at (. ks fgens) nf 0)
 (set! (. ks mmio) 0)
-(borrow! ks ksq (fn-prologue ksq))
+(let ((sl (= (bit-and (slot-at src pos) 1) 1))) (do (if (and sl (= (deref (. ks copy)) 0)) (borrow! ks ksq (slot-entry ksq)) ()) (borrow! ks ksq (fn-prologue ksq)) (if sl (borrow! ks ksq (add-eff ksq 2048)) ())))
             (let ((after (loop ((k ne)) :inv (ok-ks ks)
                     (let ((y (skip-ws src k)))
                       (if (= (peek src y) 41)
@@ -20592,7 +20552,7 @@ q)
     :doc "The children a form of the language has, as Rust's schema writes them (e expr, t type, s name, r and R region, f field, v variable, B ((name expr)...), T ((name type)...); + more of the last, * maybe more), one byte each, first lowest; 0 if w (see word) is not such a form."
     :in ((w u64)) :out (r u64) :eff ()
     :body
-    (if (= w 7496048) 25957 (if (= w 7630692) 2844005 (if (= w 7628140) 25922 (if (= w 7308332182885392749) 1701143922 (if (= w 8313976300585446515) 111546296792692 (if (= w 499984920691) 435728639350 (if (= w 435459550323) 435727721846 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 143737713255) 6645093 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (or (= w 7234924) (= w 6581359)) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0))))))))))))))))))))))))))))))))))))))))
+    (if (= w 7496048) 25957 (if (= w 7630692) 2844005 (if (= w 7628140) 25922 (if (= w 7308332182885392749) 1701143922 (if (= w 8313976300585446515) 111546296792692 (if (= w 499984920691) 435728639350 (if (= w 435459550323) 435727721846 (if (= w 28516) 11109 (if (= w 26217) 6645093 (if (= w 6645876) 25972 (if (= w 1953718627) 25972 (if (= w 160867508579) 25972 (if (= w 491595720050) 10853 (if (= w 7824750) 25970 (if (= w 32213909045208430) 6645106 (if (= w 127960723252595) 6645093 (if (= w 7892834) 101 (if (= w 517264797301) 101 (if (= w 131320545177442) 6648694 (if (= w 9419994776629090) 6648694 (if (= w 439788660068) 101 (if (= w 561276275) 25957 (if (= w 143687380083) 25957 (if (= w 31074592581840748) 25972 (if (or (= w 143737713255) (= w 431415719271)) 6645093 (if (= w 46) 26213 (if (= w 7628135) 25957 (if (or (= w 7234924) (= w 6581359)) 101 (if (= w 435727982962) 101 (if (= w 128034677158753) 101 (if (= w 499984983137) 101 (if (= w 6648693) 11109 (if (= w 110416888229493) 101 (if (= w 478661602921) 25940 (if (= w 1953721961) 11109 (if (= w 32496501803739511) 11109 (if (= w 121398885638767) 6645076 (if (= w 119212747157350) 25940 (if (= w 126943989692517) 25940 (if (= w 7235442) 2839141 0))))))))))))))))))))))))))))))))))))))))))
 
 (publish (defn op-arity
     :doc "How many operands the operator w (see word) takes; 100 for one or more, 0 if w is not an operator."
@@ -20886,6 +20846,7 @@ q)
 (set! (. ks ndspec) 0)
 (set! (. ks nloop) 0)
 (set! (. ks ninv) 0)
+(if (< 1183 (len (. ks targs))) (set-at (. ks targs) 1182 (get (. ks targs) 1183)) ())
 (set! (. ks proved) 0)
 (set! (. ks nassert) 0)
 (set! (. ks nshown) 0)
@@ -20966,7 +20927,7 @@ nf)))
                             (do
                             ; its name: not one the language keeps for itself
                             (if (or (bad-name src nm (sym-end src nm)) (= (peek src nm) 58)) (borrow ks ksq (diag ksq 25 nm 0 0)) ())
-                            (let ((al (the u64 (if (= hk 1) 12263 (if (= hk 2) 20325 (if (= hk 3) 3877 (if (= hk 4) 999 2079))))))
+                            (let ((al (the u64 (if (= hk 1) 45031 (if (= hk 2) 20325 (if (= hk 3) 3877 (if (= hk 4) 999 2079))))))
                                   (rq (the u64 (if (= hk 1) 2272 (if (= hk 2) 2144 (if (= hk 3) 2592 (if (= hk 4) 224 2048)))))))
                               (loop ((q (skip-form src (skip-ws src e))) (last (the u64 0)) (seen (the u64 0))) :inv (ok-ks ks)
                                 (let ((x (skip-ws src q)))
@@ -20978,15 +20939,15 @@ nf)))
                                           (borrow ks ksq (diag ksq 24 p b al)))))
                                     (let ((xe (sym-end src x)))
                                       (let ((fw (word src x xe)))
-                                        (let ((fi (the u64 (if (= fw 1668244538) 0 (if (= fw 1852273210) 1 (if (= fw 1852139322) 2 (if (= fw 1734439994) 3 (if (= fw 508574987578) 4 (if (= fw 7235898) 5 (if (= fw 1953853242) 6 (if (= fw 1717986618) 7 (if (= fw 1701998650) 8 (if (= fw 500152889402) 9 (if (= fw 1667589178) 10 (if (= fw 521376064058) 11 (if (= fw 119165821088826) 13 (if (= fw 1986947386) 14 12)))))))))))))))))
+                                        (let ((fi (the u64 (if (= fw 1668244538) 0 (if (= fw 1852273210) 1 (if (= fw 1852139322) 2 (if (= fw 1734439994) 3 (if (= fw 508574987578) 4 (if (= fw 7235898) 5 (if (= fw 1953853242) 6 (if (= fw 1717986618) 7 (if (= fw 1701998650) 8 (if (= fw 500152889402) 9 (if (= fw 1667589178) 10 (if (= fw 521376064058) 11 (if (= fw 119165821088826) 13 (if (= fw 1986947386) 14 (if (= fw 500085584698) 15 12))))))))))))))))))
                                           (if (or (= fi 12) (= (bit-and (shr al fi) 1) 0))
                                             (borrow ks ksq (diag ksq 24 x (the u64 (if (= (peek src x) 58) 100 101)) al))
                                             (let ((v (skip-ws src xe)))
                                               (if (or (= (peek src v) 41) (= (peek src v) 0))
                                                 (borrow ks ksq (diag ksq 24 x (+ 200 fi) 0))
-                                                (if (and (!= seen 0) (<= (the u64 (if (>= fi 13) (- 41 (* 2 fi)) (* 2 fi))) (the u64 (if (>= last 13) (- 41 (* 2 last)) (* 2 last)))))
+                                                (if (and (!= seen 0) (<= (the u64 (if (= fi 15) 15 (if (>= fi 13) (- 41 (* 2 fi)) (* 2 fi)))) (the u64 (if (= last 15) 15 (if (>= last 13) (- 41 (* 2 last)) (* 2 last))))))
                                                   (borrow ks ksq (diag ksq 24 x (+ 300 fi) al))
-                                                  (do (if (and (>= fi 13) (!= (word src v (sym-end src v)) 1702195828)) (borrow ks ksq (diag ksq 69 v (the u64 (if (= fi 13) 0 6)) 0)) ()) (borrow ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) (if (= strict 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi))))))))))))))))))))
+                                                  (do (if (and (>= fi 13) (!= (word src v (sym-end src v)) 1702195828)) (borrow ks ksq (diag ksq 69 v (the u64 (if (= fi 13) 0 (if (= fi 15) 8 6))) 0)) ()) (borrow ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) (if (= strict 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi))))))))))))))))))))
                         (if ; (publish X): X is compiled, the closing parenthesis is skipped later
                           (= w 29400294205060464)
                           (do
@@ -24138,7 +24099,7 @@ nf)
             (let ((size (deref (. ks outp))) (main (+ (get inf (* 12 (- nu 1))) (get inf (+ 2 (* 12 (- nu 1)))))))
               (do
                 (borrow! ks ksq (patch-main ksq main))
-                (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1098911744 0))))
+                (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1099960320 0))))
                 (if (borrow ks ksq (wr-file op (. ksq buf) (file-end ksq size) 493)) () (fail 0)))))))))))
 
 (publish (defn arg-num
@@ -24155,7 +24116,7 @@ nf)
 ; kic TARGET LIB OUT lib compiles the definitions of LIB (no main needed) as a unit compiles its function: every copy
 ; of each function, the entry for calls through a value (defn-whole). OUT, the file of the library, holds words of 8
 ; bytes, the lowest byte first: kilib1; the length of the file; the size of the code; where the heads begin and how
-; long they are; how many functions; where the code begins; the machine (as target: 0 arm64, 1 riscv64, 2 x86-64). Then for each function 88 bytes: its name (64 bytes,
+; long they are; how many functions; where the code begins; the machine (as target: 0 arm64, 1 riscv64, 2 x86-64; + 16 if its functions count their steps, see gen-guard). Then for each function 88 bytes: its name (64 bytes,
 ; zero-ended) and the offsets of its three entries (as un-write writes them). Then the heads: the text of LIB, each
 ; function compiled into code of its own (sl-decl) written only up to its keyword :body, which is (%decl B "NAME"), B
 ; as sl-emit writes it; in a library with a macro every function is written whole, for an expansion may compute it.
@@ -24168,10 +24129,15 @@ nf)
 (publish (defn kl-is-with :doc "Is argument i of the command the word with?" :in ((i u64)) :out (r bool) :eff (div io)
   :body (and (= (cast u64 (os-arg i 0)) 119) (= (cast u64 (os-arg i 1)) 105) (= (cast u64 (os-arg i 2)) 116) (= (cast u64 (os-arg i 3)) 104) (= (cast u64 (os-arg i 4)) 0))))
 
+(publish (defn kl-code?
+  :doc "Is this kic TARGET SOURCE OUT code ADDR, or the same with LIB after it (kl-code)?"
+  :in () :out (b bool) :eff (div io)
+  :body (and (or (= (os-argc) 6) (= (os-argc) 8)) (= (cast u64 (os-arg 4 0)) 99) (= (cast u64 (os-arg 4 1)) 111) (= (cast u64 (os-arg 4 2)) 100) (= (cast u64 (os-arg 4 3)) 101) (= (cast u64 (os-arg 4 4)) 0))))
+
 (publish (defn kl-arg
-  :doc "Which argument of the command is the path of a library to compile against: 5 for kic TARGET SOURCE OUT with LIB, 4 for kic check SOURCE with LIB, 6 for kic TARGET SOURCE OUT lib with LIB; 0 if there is none."
+  :doc "Which argument of the command is the path of a library to compile against: 5 for kic TARGET SOURCE OUT with LIB, 4 for kic check SOURCE with LIB, 6 for kic TARGET SOURCE OUT lib with LIB; 7 for kic TARGET SOURCE OUT code ADDR with LIB; 0 if there is none."
   :in () :out (r u64) :eff (div io)
-  :body (if (and (= (os-argc) 6) (kl-is-with 4)) 5 (if (and (= (os-argc) 5) (kl-is-with 3)) 4 (if (and (= (os-argc) 7) (kl-is-with 5) (= (cast u64 (os-arg 4 0)) 108) (= (cast u64 (os-arg 4 1)) 105) (= (cast u64 (os-arg 4 2)) 98) (= (cast u64 (os-arg 4 3)) 0)) 6 0)))))
+  :body (if (and (= (os-argc) 8) (kl-is-with 6) (kl-code?)) 7 (if (and (= (os-argc) 6) (kl-is-with 4)) 5 (if (and (= (os-argc) 5) (kl-is-with 3)) 4 (if (and (= (os-argc) 7) (kl-is-with 5) (= (cast u64 (os-arg 4 0)) 108) (= (cast u64 (os-arg 4 1)) 105) (= (cast u64 (os-arg 4 2)) 98) (= (cast u64 (os-arg 4 3)) 0)) 6 0))))))
 
 (publish (defn kl-size
   :doc "How long the file of the library named by argument i says it is (its second word); 64 if it cannot be read, for kl-read to say so."
@@ -24186,6 +24152,18 @@ nf)
             (let ((k (os-read fd hd 0 16)))
               (do (os-close fd) (if (or (!= k 16) (!= (u8-word hd 0) 54298745268587) (> (u8-word hd 8) 1073741824)) 64 (u8-word hd 8)))))))))))
 
+(publish (defn kl-steps
+  :doc "Do the functions of the library named by argument i count their steps (its last word of the header, + 16)? Then so does what is compiled against it."
+  :in ((i u64)) :out (r bool) :eff (div io fs heap (err oom))
+  :body
+  (region g
+    (let ((pb (new-arr g 4096 (the u8 0))) (hd (new-arr g 64 (the u8 0))))
+      (do
+        (arg-path pb i)
+        (let ((fd (os-open pb 0 0)))
+          (if (> fd 1000000) false
+            (let ((k (os-read fd hd 0 64))) (do (os-close fd) (and (= k 64) (= (bit-and (u8-word hd 56) 16) 16)))))))))))
+
 (publish (defn kl-read
   :doc "Read the file of the library named by argument i into lb. Result: where it ends; said, and kic ends, if it is not the file of a library, or one for another machine than t (any if t is 3)."
   :rgn (b) :in ((i u64) (t u64) (lb (&! b (arr u8)))) :out (r u64) :eff (div io fs heap (err oom))
@@ -24195,9 +24173,22 @@ nf)
       (do
         (borrow! pb pq (arg-path pq i))
         (let ((e (borrow pb pq (sl-read pq lb 0))))
-          (if (or (> e (len lb)) (< e 64) (!= (u8-word lb 0) 54298745268587) (!= (u8-word lb 8) e) (and (< t 3) (!= (u8-word lb 56) t)))
+          (if (or (> e (len lb)) (< e 64) (!= (u8-word lb 0) 54298745268587) (!= (u8-word lb 8) e) (and (< t 3) (!= (bit-and (u8-word lb 56) 15) t)))
             (do (say "kic: not the file of a library made by kic TARGET LIB OUT lib for this machine: ") (loop ((j (the u64 0))) (if (or (>= j (len pb)) (= (get pb j) 0)) () (do (os-put (cast u64 (get pb j))) (recur (+ j 1))))) (os-put 10) (fail 0) 0)
             e)))))))
+
+(publish (defn kl-id
+  :doc "Of the library named by argument i: 0 a number that stands for its whole file (FNV-1a, 8 bytes at a time), 1 how many slots its functions have (slot-cell)."
+  :rgn (g) :in ((i u64)) :out (r (&! g (arr u64))) :eff (div io fs heap (alloc g) (err oom))
+  :body
+  (let ((r (new-arr g 2 (the u64 0))))
+    (region t
+      (let ((lb (new-arr t (+ (kl-size i) 8) (the u8 0))))
+        (let ((e (kl-read i 3 lb)))
+          (do
+            (set-at r 0 (loop ((j (the u64 0)) (h (the u64 14695981039346656037))) (if (>= j e) h (recur (+ j 8) (let ((x (*% (bit-xor h (u8-word lb j)) 1099511628211))) (bit-xor x (shr x 29)))))))
+            (set-at r 1 (shr (u8-word lb 56) 32))
+            r)))))))
 
 (publish (defn kl-heads
   :doc "kic ... with LIB: the heads of the library into text from 0, then a line of ; and byte 1, after which the lines of the source are counted from 1 (say-where). Result: where they end."
@@ -24380,7 +24371,7 @@ nf)
               (let ((co (bit-and (+ he 15) 18446744073709551600)))
                 (do
                   (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j size) () (do (set-at ob (+ co j) (get (. ks buf) j)) (recur (+ j 1)))))
-                  (u8-put ob 0 54298745268587) (u8-put ob 8 (+ co size)) (u8-put ob 16 size) (u8-put ob 24 ho) (u8-put ob 32 (- he ho)) (u8-put ob 40 nt) (u8-put ob 48 co) (u8-put ob 56 (deref (. ks target)))
+                  (u8-put ob 0 54298745268587) (u8-put ob 8 (+ co size)) (u8-put ob 16 size) (u8-put ob 24 ho) (u8-put ob 32 (- he ho)) (u8-put ob 40 nt) (u8-put ob 48 co) (u8-put ob 56 (bit-or (shl (peek64 (. ks targs) 1182) 32) (+ (deref (. ks target)) (the u64 (if (= (peek64 (. ks targs) 1185) 1) 16 0)))))
                   (if (wr-file outpath ob (+ co size) 420) () (do (say "kic: cannot write the library") (os-put 10) (fail 0)))))))))))))))))))
 
 (publish (defn kl-entry
@@ -24435,11 +24426,54 @@ nf)
                   (let ((main (find-main src ks total)))
                     (do
                       (patch-main ks (+ base main))
-                      (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (code-base ks))) (header (. ks buf) t497 (+ base size) cb 1098911744 0)))
+                      (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (let ((cb (code-base ks))) (header (. ks buf) t497 (+ base size) cb 1099960320 0)))
+                      (u8-put (. ks buf) 64 (peek64 (. ks targs) 1184))      ; for a load-fn of the library (gen-load)
                       (if (wr-file outpath (. ks buf) (file-end ks (+ base size)) 493) () (fail 0))))))))))))))
 
+(publish (defn kl-code
+  :doc "kic TARGET SOURCE OUT code ADDR [with LIB], after the last pass: the file of a function that a running program takes in with load-fn. main of SOURCE has no parameters and no effects, and its result is that function; its type as main says it is that of load-fn. The file: 8 bytes that say what it is (kiccode1), its length, what the program must have been made with (targs 1184), the type (ty-hash), ADDR, where main begins, 16 bytes of nothing, and from byte 64 on the code of SOURCE, linked to lie at ADDR + 64: a multiple of 4096 from 0x50000000 on, in reach of the code of LIB (the program has it at the same place, for it was made with LIB)."
+  :rgn (s kz o) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (total u64) (size u64) (outpath (& o (arr u8)))) :out (r unit) :eff (div io fs heap (err oom))
+  :pre (and (ok-st ks) (ok-ks ks))
+  :post (ok-ks ks)
+  :body
+  (region g
+    (let ((has (!= (kl-arg) 0)) (nr (get (. ks vbits) 29)) (addr (arg-num 5)))
+    (let ((lb (new-arr g (+ (if has (kl-size (kl-arg)) 64) 1) (the u8 0))) (uc (new-arr g (+ (+ size 1) 128) (the u8 0))) (nt (new-arr g (+ (* 2 nr) 1) (the u64 0))))
+      (let ((e (if has (kl-read (kl-arg) (deref (. ks target)) lb) 0)) (cb (code-base ks)))
+        (let ((mf (loop ((j (the u64 0)) (m (the u64 1000000000))) (if (>= j total) m (recur (+ j 1) (if (= (word src (fn-name (. ks funs) j) (+ (fn-name (. ks funs) j) (fn-size (. ks funs) j))) 1852399981) j m)))))
+              (base (if (or (< addr cb) (!= (bit-and addr 4095) 0) (>= addr (+ cb 134217728))) 0 (- (+ (- addr cb) 64) 120))))
+          (if (or (= addr 0) (= base 0) (> (+ base size) 134217728) (< size 120) (> nr 1048576) (and has (> (u8-word lb 16) base)))
+            (do (say "kic: code ADDR: a multiple of 4096 from 1342177280 on, after the code of the library and with room before 1476395008") (os-put 10) (fail 0))
+          (if (!= (peek64 (. ks targs) 1182) (peek64 (. ks targs) 1183))
+            (do (say "kic: code to be loaded has no slots of its own (:slot true)") (os-put 10) (fail 0))
+          (if (or (>= mf 131072) (!= (fn-params (. ks funs) mf) 0) (!= (get (. ks feff) (* 3 mf)) 0) (!= (get (. ks feff) (+ 1 (* 3 mf))) 0) (!= (get (. ks feff) (+ 2 (* 3 mf))) 0) (not (is-fn (fn-result (. ks funs) mf))))
+            (do (say "kic: code to be loaded has a main with no parameters and no effects whose result is a function") (os-put 10) (fail 0))
+            (let ((th (let ((q (fn-field src (- (fn-name (. ks funs) mf) 5) 1953853242))) (ty-hash src (skip-ws src (sym-end src (skip-ws src (+ q 1)))) false))))
+            (if (= th 0) (do (say "kic: the type of main names something of the source itself: only the library is known to the program too") (os-put 10) (fail 0))
+              (do
+                (loop ((i (the u64 0))) :inv (ok-ks ks)
+                  (if (>= i nr) ()
+                    (do (set-at nt (* 2 i) (u8-word (. ks buf) (+ 134742016 (* 16 i)))) (set-at nt (+ 1 (* 2 i)) (u8-word (. ks buf) (+ 134742024 (* 16 i)))) (recur (+ i 1)))))
+                (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j size) () (do (set-at uc j (get (. ks buf) j)) (recur (+ j 1)))))
+                (loop ((j (the u64 120))) :inv (ok-ks ks) (if (>= j size) () (do (set-at (. ks buf) (+ base j) (get uc j)) (recur (+ j 1)))))
+                (loop ((i (the u64 0))) :inv (ok-ks ks)
+                  (if (>= i nr) ()
+                    (let ((at (get nt (* 2 i))) (v (get nt (+ 1 (* 2 i)))))
+                      (do
+                        (if (>= v 9223372036854775808) ()
+                          (if (>= v 4611686018427387904)
+                            (let ((t (- v 4611686018427387904)))
+                              (if (and (>= t 1073741824) (< t 1075838976))
+                                (let ((x (kl-entry src ks lb t))) (ln-addr ks (+ base at) x))
+                                (ln-addr ks (+ base at) (+ base t))))
+                            (let ((x (kl-entry src ks lb v))) (patch-call ks (+ base at) x))))
+                        (recur (+ i 1))))))
+                (loop ((j (the u64 120))) :inv (ok-ks ks) (if (>= j size) () (do (set-at uc (- j 56) (get (. ks buf) (+ base j))) (recur (+ j 1)))))
+                (u8-put uc 0 3559361510077852011) (u8-put uc 8 (- size 56)) (u8-put uc 16 (peek64 (. ks targs) 1184)) (u8-put uc 24 th) (u8-put uc 32 addr) (u8-put uc 40 (+ (- addr 56) (get (. ks fcode2) mf))) (u8-put uc 48 0) (u8-put uc 56 0)
+                (if (wr-file outpath uc (- size 56) 420) () (do (say "kic: cannot write the code") (os-put 10) (fail 0))))))))))))))))
+
 (publish (defn kic-main
-    :doc "kic arm64[-virt]|riscv64[-virt]|x86_64[-efi] SOURCE OUTPUT [prove|names], or kic run SOURCE [ARGS] (compiled for this machine and run at once), or kic check SOURCE [LINE COL | prove] (checked only; with a place, what is in scope at the node there and its type; with prove, the proofs of the last definition), or kic hash SOURCE NAMES; from a store, kic TARGET STORE HASH unit, kic TARGET STORE OUT link, kic TARGET STORE LIST order; kic TARGET LIB OUT lib (a library compiled once), kic TARGET SOURCE OUT with LIB, kic check SOURCE with LIB"
+    :doc "kic arm64[-virt]|riscv64[-virt]|x86_64[-efi] SOURCE OUTPUT [prove|names], or kic run SOURCE [ARGS] (compiled for this machine and run at once), or kic check SOURCE [LINE COL | prove] (checked only; with a place, what is in scope at the node there and its type; with prove, the proofs of the last definition), or kic hash SOURCE NAMES; from a store, kic TARGET STORE HASH unit, kic TARGET STORE OUT link, kic TARGET STORE LIST order; kic TARGET LIB OUT lib (a library compiled once), kic TARGET SOURCE OUT with LIB, kic check SOURCE with LIB, kic TARGET SOURCE OUT code ADDR [with LIB] (a function for load-fn)"
     :in () :out (code u64) :eff (heap fs div io (err oom))
     :body
     (region g
@@ -24506,7 +24540,7 @@ nf)
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE (checked, nothing written): 2
                     (set-at (. ks vbits) 15 (if (and (>= (os-argc) 3) (= (cast u64 (os-arg 1 0)) 114) (= (cast u64 (os-arg 1 1)) 117) (= (cast u64 (os-arg 1 2)) 110) (= (cast u64 (os-arg 1 3)) 0)) 1 (if (and (or (= (os-argc) 3) (= (os-argc) 4) (= (os-argc) 5)) (= (cast u64 (os-arg 1 0)) 99) (= (cast u64 (os-arg 1 1)) 104) (= (cast u64 (os-arg 1 2)) 101) (= (cast u64 (os-arg 1 3)) 99) (= (cast u64 (os-arg 1 4)) 107) (= (cast u64 (os-arg 1 5)) 0)) 2 0)))
-                    (if (if (!= (get (. ks vbits) 15) 0) false (and (!= (os-argc) 4) (!= (os-argc) 5) (not (and (cn-mode) (= (os-argc) 6))) (!= (kl-arg) 5) (!= (kl-arg) 6)))
+                    (if (if (!= (get (. ks vbits) 15) 0) false (and (!= (os-argc) 4) (!= (os-argc) 5) (not (and (cn-mode) (= (os-argc) 6))) (!= (kl-arg) 5) (!= (kl-arg) 6) (not (kl-code?))))
                       (fail 0)
                       ())
                     ; one more argument, and it is prove: each (assert p) that does not follow is reported
@@ -24524,7 +24558,7 @@ nf)
 ; one more argument, unit, link or order: kic TARGET STORE HASH unit compiles one function of a store (sl-load, un-write), kic TARGET STORE OUT link puts their code together (ln-link), kic TARGET STORE LIST order writes the hashes of those to compile, in order
 (set-at (. ks vbits) 28 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5)) (let ((c (cast u64 (os-arg 4 0)))) (if (= c 117) 1 (if (= c 108) (if (= (cast u64 (os-arg 4 2)) 98) 0 2) (if (= c 111) 3 0)))) 0))
 ; kic TARGET LIB OUT lib: vbits 12 is 1; kic TARGET SOURCE OUT with LIB, kic check SOURCE with LIB: 2 (kl-write, kl-link); either is compiled as a unit once the text is read
-(set-at (. ks vbits) 12 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 108) (= (cast u64 (os-arg 4 2)) 98)) 1 (if (= (kl-arg) 6) 3 (if (!= (kl-arg) 0) 2 0))))
+(set-at (. ks vbits) 12 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 108) (= (cast u64 (os-arg 4 2)) 98)) 1 (if (and (= (kl-arg) 0) (kl-code?)) 1 (if (= (kl-arg) 6) 3 (if (!= (kl-arg) 0) 2 0)))))
 ; or names: the names of the functions go into the file too, for perf and gdb (sym-write)
 (set-at (. ks vbits) 30 (if (and (= (get (. ks vbits) 15) 0) (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 110)) 1 0))
 (set! (. ks target) (if (!= (get (. ks vbits) 15) 0) (host-target) (if (cn-mode) 0 (try (target-of target) (catch (u usage) (do (fail (borrow u b (deref (. b byte)))) 0))))))
@@ -24552,6 +24586,18 @@ nf)
 (borrow! text tq (borrow! ks ksq (add-runtime tq ksq end2))))))))))
                     ; the text once more, where every function that has the state can read it: an error is reported with its line
 (borrow text tq (loop ((i (the u64 0))) (if (or (>= i 67108864) (= (get tq i) 0)) () (do (set-at (. ks text) i (get tq i)) (recur (+ i 1))))))
+; a guard in the text: calls and rounds of loops are counted (guard-step); all of the library must do so then, and what is compiled against one that does, does
+(let ((gown (borrow text tq (has-guard tq))) (glib (if (>= (get (. ks vbits) 12) 2) (kl-steps (kl-arg)) false)))
+  (do
+    (if (and gown (>= (get (. ks vbits) 12) 2) (not glib)) (do (say "kic: guard with a library whose functions do not count their steps: put a guard in the library too, and compile it again") (os-put 10) (fail 0)) ())
+    (if (< 1186 (len (. ks targs)))
+      (do
+        (set-at (. ks targs) 1185 (if (or gown glib) 1 0))
+        ; what a program and the code it loads must have in common (gen-load, kl-code): the library, the machine, whether steps are counted; and how many slots the library has
+        (if (>= (get (. ks vbits) 12) 2)
+          (region lg (let ((lh ((rgn kl-id lg) (kl-arg)))) (do (set-at (. ks targs) 1184 (get lh 0)) (set-at (. ks targs) 1183 (get lh 1)))))
+          (do (set-at (. ks targs) 1184 (+ (deref (. ks target)) (if (or gown glib) 17 1))) (set-at (. ks targs) 1183 0))))
+      ())))
 ; kic check SOURCE LINE COL: the node at that place is looked at (probe-in)
 (if (and (= (get (. ks vbits) 15) 2) (= (os-argc) 5) (= (kl-arg) 0)) (set-at (. ks targs) 1015 (+ 1 (line-col (. ks text) (arg-num 3) (arg-num 4)))) ())
 ; a pass that takes every loop invariant on trust shows which of them are kept; it is done again without those that are not, until nothing changes
@@ -24560,11 +24606,11 @@ nf)
                         (let ((size (deref (. ks outp))))
                           (do (if (and (= (get (. ks vbits) 15) 2) (= (deref (. ks pmode)) 1)) (do (say "(proof :obligations ") (digits (- (deref (. ks nassert)) (get (. ks targs) 1150))) (say " :proved ") (digits (- (deref (. ks nshown)) (get (. ks targs) 1151))) (say " :checks ") (digits (- (deref (. ks checks)) (get (. ks targs) 1152))) (say " :left-out ") (digits (- (deref (. ks proved)) (get (. ks targs) 1153))) (os-put 41) (os-put 10)) ())
 (if (= (deref (. ks pmode)) 2) (do (say "(trust :admits ") (digits (get (. ks targs) 1177)) (say " :devices ") (digits (get (. ks targs) 1178)) (say " :checks ") (digits (deref (. ks checks))) (say " :left-out ") (digits (deref (. ks proved))) (os-put 41) (os-put 10)) ())
-(if (= (get (. ks vbits) 15) 2) (if (= (get (. ks targs) 600) 0) (os-exit 0) (do (say ")))") (os-put 10) (os-exit (if (borrow ks ksq (soft-errors ksq)) 1 0)))) ()) (if (= (get (. ks vbits) 12) 1) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (kl-write src ksq total size ip op ip 0))))) (os-exit 0)) ()) (if (>= (get (. ks vbits) 12) 2) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (kl-link src ksq total size ip op (= (get (. ksq vbits) 12) 3)))))) (os-exit 0)) ()) (if (= (get (. ks vbits) 28) 1) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (un-write src ksq total size ip op))))) (os-exit 0)) ())
+(if (= (get (. ks vbits) 15) 2) (if (= (get (. ks targs) 600) 0) (os-exit 0) (do (say ")))") (os-put 10) (os-exit (if (borrow ks ksq (soft-errors ksq)) 1 0)))) ()) (if (and (= (get (. ks vbits) 15) 0) (kl-code?)) (do (borrow text src (borrow outpath op (borrow! ks ksq (kl-code src ksq total size op)))) (os-exit 0)) ()) (if (= (get (. ks vbits) 12) 1) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (kl-write src ksq total size ip op ip 0))))) (os-exit 0)) ()) (if (>= (get (. ks vbits) 12) 2) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (kl-link src ksq total size ip op (= (get (. ksq vbits) 12) 3)))))) (os-exit 0)) ()) (if (= (get (. ks vbits) 28) 1) (do (borrow text src (borrow inpath ip (borrow outpath op (borrow! ks ksq (un-write src ksq total size ip op))))) (os-exit 0)) ())
                           (let ((main (borrow text src (borrow! ks ksq (find-main src ksq total)))))
                             (do
                               (borrow! ks ksq (patch-main ksq main))
-                              (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (if (bare ks) (let ((hb (the u64 (if (= (deref (. ks target)) 1) 2147483528 1075838976))) (sk (the u64 (if (= (deref (. ks target)) 1) 120 0)))) (borrow! ks ksq (header (. ksq buf) t497 size hb size sk))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1098911744 0)))))
+                              (let ((t497 (the u64 (if (= (deref (. ks target)) 2) 62 (if (= (deref (. ks target)) 1) 243 183))))) (if (bare ks) (let ((hb (the u64 (if (= (deref (. ks target)) 1) 2147483528 1075838976))) (sk (the u64 (if (= (deref (. ks target)) 1) 120 0)))) (borrow! ks ksq (header (. ksq buf) t497 size hb size sk))) (let ((cb (borrow ks ksq (code-base ksq)))) (borrow! ks ksq (header (. ksq buf) t497 size cb 1099960320 0)))))
                               (let ((fsize (if (and (= (get (. ks vbits) 30) 1) (not (bare ks))) (borrow text src (let ((cb (borrow ks ksq (code-base ksq))) (fe (borrow ks ksq (file-end ksq size)))) (borrow! ks ksq (sym-write src ksq total fe cb)))) (if (bare ks) size (borrow ks ksq (file-end ksq size))))))
 (let ((out (borrow outpath q (os-open q 577 493))))
                                 (if (> out 1000000)

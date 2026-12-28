@@ -442,6 +442,10 @@ theorem step_ok {code : Nat → Option (Ins × Nat)} (h : Rep B ρ σ s m) {ev :
             (fun t e => by cases e; exact mkBin_is hF .smod (hr 0 x h0) (hr a y ha))).noflags _
         · exact absurd e (by simp)
       · exact absurd e (by simp)
+    | land => exact absurd e (by simp)
+    | count =>
+      simp only [Option.some.injEq] at e; subst e
+      exact .inr ⟨_, by simp only [step, hc'] <;> rfl, ((hp.set rfl 1 none _ (fun t e => by simp at e)).set rfl 2 none _ (fun t e => by simp at e)).noflags _⟩
     | cqo =>
       simp only [Option.some.injEq] at e; subst e
       refine .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl 2 _ _ (fun t e => ?_)⟩

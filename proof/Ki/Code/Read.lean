@@ -388,6 +388,11 @@ def tyM (s : S) : M Ty := do return resolve (← read).types (← get).sub (typ'
 
 /-- The number that an error of type t carries. -/
 def tag (t : Ty) (p : Nat) : M Nat := do
+  if let .int i := t then
+    -- the numbers of the types of the language (err-bit in kic.ki)
+    let some k := [(⟨63, false⟩, 48), (⟨7, false⟩, 49), (⟨63, true⟩, 50), (⟨7, true⟩, 51), (⟨15, true⟩, 52), (⟨31, true⟩, 53), (⟨15, false⟩, 54), (⟨31, false⟩, 55)].lookup i
+      | throw s!"an error of a type of the language at {p}"
+    return k
   let .name n _ := t | throw s!"an error that is no declared type at {p}"
   if n = "oom" then return 1000000001
   let some i := (← read).nums.get? n | throw s!"the number of a type at {p}"
@@ -971,6 +976,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
             modify fun s => { s with cur := s0.cur }
             return ← ex env h (if want == .unk && t != .never then t else want)
           let v ← push (.load u64 (← plus e 8))
+          -- a number is the second word of the error itself, and nothing is given back
+          if let .int _ := u then return ← ex ((n', { a := some v, ty := u }) :: env) h (if want == .unk && t != .never then t else want)
           let n ← size u s.pos
           copy v s0.cur n s.pos
           let c ← plus s0.cur (room n)
@@ -1062,6 +1069,19 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let v ← value ((r, { a := some q, ty := .ref (.arr u) }) :: (l, { a := some a, ty := .ref (.arr u) }) :: env) b want
     if v.ty != .never then whole a k q z
     return { x := .ret v.a.toList, ty := v.ty }
+  | "guard", [n, m, e] =>
+    -- as it runs where e is not stopped
+    let _ ← number env n (.int u64)
+    let m ← number env m (.int u64)
+    let _ ← push (← floatOp "guard-enter" [m] s.pos)
+    -- an oom of e ends at the error of the guard: nothing is said of it
+    let s0 ← get
+    modify fun s => { s with loop := [], raises := true }
+    let (x, t) ← scope (do
+      let _ ← push (← floatOp "guard-cells" [] s.pos)
+      ex env e want)
+    modify fun s => { s with n := s0.n, loop := s0.loop, raises := s0.raises, hp := s0.hp, cur := s0.cur }
+    return { x := .try x .never, ty := t, ar := true }
   | "par", [a, b] =>
     -- as it runs where no thread is to be had: a, then b
     let me ← get
@@ -1069,6 +1089,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let _ ← push (← floatOp "par-start" [lit frame] s.pos)
     let s0 ← get
     let (x, _) ← closed do
+      let _ ← push (← floatOp "par-cells" [] s.pos)
       let v ← value env a .unit
       if v.ty != .unit then throw s!"a branch of par at {s.pos}"
       return (.ret [], ())
