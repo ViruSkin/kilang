@@ -60,6 +60,16 @@
         (loop ((i (the u64 0))) (when (< i n) (set-at d i (get b i)) (recur (+ i 1))))
         d))))))
 
+(publish (defn file-fill
+  :doc "Read from the open file fd until b is full or the file ends. Result: how many bytes."
+  :rgn (b) :in ((fd u64) (b (&! b (arr u8)))) :out (n u64) :eff (fs div (err file-fail))
+  :body
+  (loop ((at (the u64 0)))
+    (if (>= at (len b)) at
+      (do
+        (let k (os-read fd b at (- (len b) at)))
+        (cond ((= k 0) at) ((> k (- (len b) at)) (raise (file-fail (-% 0 k)))) (else (recur (+ at k)))))))))
+
 (publish (defn file-put
   :doc "Write all of d to the open file fd."
   :rgn (b) :in ((fd u64) (d (& b str))) :out (u unit) :eff (fs div (err file-fail))
@@ -89,6 +99,32 @@
   :doc "Is there a file s that can be read?"
   :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
   :body (region g (let z (file-path g s)) (let fd (os-open z 0 0)) (cond ((> fd 9223372036854775807) false) (else (os-close fd) true)))))
+
+(publish (defn file-size
+  :doc "How many bytes the file s holds."
+  :rgn (a) :in ((s (& a str))) :out (n u64) :eff (fs div heap (err oom) (err file-fail))
+  :body (let fd (file-open s 0)) (let n (os-size fd)) (os-close fd) n))
+
+(publish (defn file-same
+  :doc "Do the files a and b hold the same bytes? They are read piece by piece, to the first difference."
+  :rgn (a b) :in ((a (& a str)) (b (& b str))) :out (r bool) :eff (fs div heap (err oom) (err file-fail))
+  :body
+  (region g
+    (let x (new-arr g 1048576 (the u8 0)))
+    (let y (new-arr g 1048576 (the u8 0)))
+    (let fa (file-open a 0))
+    (let fb (file-open b 0))
+    (let r (loop ()
+      (let n (file-fill fa x))
+      (let m (file-fill fb y))
+      (cond
+        ((!= n m) false)
+        ((= n 0) true)
+        ((loop ((i (the u64 0))) (if (>= i n) true (if (= (get x i) (get y i)) (recur (+ i 1)) false))) (recur))
+        (else false))))
+    (os-close fa)
+    (os-close fb)
+    r)))
 
 (publish (defn file-remove
   :doc "Remove the file s. Result: was it there, and is it gone?"

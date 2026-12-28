@@ -28283,12 +28283,29 @@ nf)
                   (if (is-sym c) (do (if (made-name src i) (src-fail src 25 i) ()) (recur (let ((z (sym-end src i))) (if (> z i) z (+ i 1))))) (recur (+ i 1))))))))
                 (recur e)))))))))
 
+(publish (defn clo-free
+  :doc "Is there in the type of one of the parameters at ins, which is (fn ...), a borrow with no region said? It is of any region at each call, which an unknown function cannot be."
+  :rgn (s) :in ((src (& s (arr u8))) (ins u64)) :out (r bool) :eff (div io)
+  :body
+  (loop ((k (the u64 0)))
+    (let q (kid-at src ins k))
+    (if (= q 0) false
+      (do
+        (let t (kid-at src q 1))
+        (if (and (= (peek src t) 40) (= (word src (kid-at src t 0) (sym-end src (kid-at src t 0))) 28262)
+                 (do (let e (skip-form src t))
+                     (loop ((i t))
+                       (if (>= i e) false
+                         (if (and (= (peek src i) 40) (= (peek src (+ i 1)) 38) (or (= (kid-at src i 2) 0) (= (peek src (- (sym-end src (kid-at src i 1)) 1)) 37))) true (recur (+ i 1)))))))
+          true
+          (recur (+ k 1))))))))
+
 (publish (defn clo-alone
-    :doc "Can the definition at d (to e), which takes a closure, be compiled as it is too, the closure an unknown function? Not one that is :total, or has a closure in its body, or gives its own one on."
+    :doc "Can the definition at d (to e), which takes a closure, be compiled as it is too, the closure an unknown function? Not one that is :total, or has a closure in its body, or gives its own one on, or gives it a borrow of any region."
     :rgn (s) :in ((src (& s (arr u8))) (d u64) (e u64)) :out (r bool) :eff (div io)
     :body
     (let ((b (fn-field src d 521376064058)) (ins (fn-field src d 7235898)))
-      (if (or (= b 0) (!= (fn-field src d 119165821088826) 0)) false
+      (if (or (= b 0) (!= (fn-field src d 119165821088826) 0) (clo-free src ins)) false
         (loop ((i b))
           (if (>= i e) true
             (let ((c (peek src i)))

@@ -1704,7 +1704,7 @@ scheduler of the OS, not by the language.
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
    `lib/live.ki` works on it where
    it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`): with it other models
    write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),

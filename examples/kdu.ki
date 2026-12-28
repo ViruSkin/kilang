@@ -1,0 +1,120 @@
+; kdu DIR [N]: what takes the place in a directory: its greatest directories and files (N of each, 10 if it is not said),
+; and the files of 64 KB and more that hold the same bytes.
+;
+;   kic x86_64 examples/kdu.ki kdu && ./kdu ~/Downloads 20
+;
+; Links are not followed; a file with several names is counted once.
+
+(import text list dict file dir)
+
+(deftype folder :rgn (r) :body (struct (path (& r str)) (parent u64) (size u64) (files u64)))
+(deftype item :rgn (r) :body (struct (path (& r str)) (size u64)))
+
+(defn add-size :doc "The size n as a person reads it: 512 B, 3.4 MB."
+  :in ((t (&! bvec)) (n u64)) :out (u unit)
+  :body
+  (region g
+    (do
+      (let s (text-new g))
+      (if (< n 1000) (do (text-add-u64 s n) (text-add s " B"))
+        (loop ((x (/ (cast f64 n) 1000.0)) (i (the u64 0)))
+          (if (and (>= x 1000.0) (< i 4)) (recur (/ x 1000.0) (+ i 1))
+            (do (text-add-f64 s x 1) (text-add s (cond ((= i 0) " KB") ((= i 1) " MB") ((= i 2) " GB") (else " TB")))))))
+      (let w (text-done g s))
+      (loop ((i (len w))) (when (< i 10) (text-add t " ") (recur (+ i 1))))
+      (text-add t w))))
+
+(defn show-top :doc "The first n of the items: size and path."
+  :in ((title (& str)) (l (& (list (item r)))) (n u64)) :out (u unit)
+  :body
+  (region g
+    (do
+      (let t (text-new g))
+      (text-add t title)
+      (loop ((i (the u64 0)))
+        (when (and (< i n) (< i (list-len l)))
+          (match (list-get l i) ((item path size) (do (add-size t size) (text-add t "  ") (text-add t path) (text-add t "\n"))))
+          (recur (+ i 1))))
+      (text-out (text-done g t)))))
+
+(defn main :in () :out (code u64)
+  :body
+  (region g
+    (cond
+      ((= (file-args) 0) (text-out "kdu DIR [N]: the greatest directories and files in DIR, and equal files\n") 2)
+      ((not (file-exists (file-arg g 1))) (text-out "kdu: cannot read ") (text-out (file-arg g 1)) (text-out "\n") 1)
+      (else
+        (let root (file-arg g 1))
+        (let top (if (< (file-args) 2) 10 (try (text-u64 (file-arg g 2)) (catch (e fmt-bad) 10))))
+        (let folders (list-new g (folder root 0 0 0)))
+        (let files (list-new g (item root 0)))
+        (let seen (dict-num g true))
+        (let bad (new g (the u64 0)))
+        (list-push folders (folder root 0 0 0))
+        ; each directory adds those in it at the end of the list, so all are reached, and a parent comes before what is in it
+        (loop ((k (the u64 0)))
+          (when (< k (list-len folders))
+            (match (list-get folders k)
+              ((folder path parent _ _)
+                (do
+                  (let sum (new g (the u64 0)))
+                  (let count (new g (the u64 0)))
+                  (try
+                    (dir-each path (fn (name kind ino)
+                      (cond
+                        ((= kind 4) (list-push folders (folder (dir-join g path name) k 0 0)))
+                        ((and (= kind 8) (not (dict-has seen ino)))
+                          (dict-set seen ino true)
+                          (let p (dir-join g path name))
+                          (let size (try (file-size p) (catch (e file-fail) (do (set! bad (+ (deref bad) 1)) 0))))
+                          (list-push files (item p size))
+                          (set! sum (+ (deref sum) size))
+                          (set! count (+ (deref count) 1)))
+                        (else ()))))
+                    (catch (e file-fail) (set! bad (+ (deref bad) 1))))
+                  (list-set folders k (folder path parent (deref sum) (deref count))))))
+            (recur (+ k 1))))
+        ; the size of a directory goes to the one it is in
+        (loop ((k (- (list-len folders) 1)))
+          (when (> k 0)
+            (match (list-get folders k) ((folder _ parent size n)
+              (match (list-get folders parent) ((folder p q s m) (list-set folders parent (folder p q (+ s size) (+ m n)))))))
+            (recur (- k 1))))
+        (let dirs (list-new g (item root 0)))
+        (list-map folders dirs (fn (f) (match f ((folder path _ size _) (item path size)))))
+        (list-sort dirs (fn (a b) (match a ((item _ x) (match b ((item _ y) (> x y)))))))
+        (list-sort files (fn (a b) (match a ((item _ x) (match b ((item _ y) (> x y)))))))
+        (show-top "Directories\n" dirs top)
+        (show-top "\nFiles\n" files top)
+        ; equal files: only those of one size can be, and they lie side by side now
+        (let same (list-new g (item root 0)))
+        (let lost (new g (the u64 0)))
+        (loop ((i (the u64 0)))
+          (when (< i (list-len files))
+            (match (list-get files i) ((item p size)
+              (when (>= size 65536)
+                (loop ((j i))
+                  (when (> j 0)
+                    (match (list-get files (- j 1)) ((item q s)
+                      (cond
+                        ((!= s size) ())
+                        ((try (file-same p q) (catch (e file-fail) false))
+                          (list-push same (item p size)) (list-push same (item q 0))
+                          (set! lost (+ (deref lost) size)))
+                        (else (recur (- j 1)))))))))))
+            (recur (+ i 1))))
+        (let t (text-new g))
+        (when (> (deref lost) 0)
+          (text-add t "\nThe same bytes twice\n")
+          (loop ((i (the u64 0)))
+            (when (and (< i (list-len same)) (< i (* 2 top)))
+              (match (list-get same i) ((item p size) (match (list-get same (+ i 1)) ((item q _)
+                (do (add-size t size) (text-add t "  ") (text-add t p) (text-add t "\n            = ") (text-add t q) (text-add t "\n"))))))
+              (recur (+ i 2))))
+          (text-add t "Could be freed:") (add-size t (deref lost)) (text-add t "\n"))
+        (text-add t "\n")
+        (match (list-get folders 0) ((folder _ _ size n) (do (text-add-u64 t n) (text-add t " files,") (add-size t size))))
+        (when (> (deref bad) 0) (text-add t "; could not be read: ") (text-add-u64 t (deref bad)))
+        (text-add t "\n")
+        (text-out (text-done g t))
+        0))))

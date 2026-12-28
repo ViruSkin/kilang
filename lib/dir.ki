@@ -1,0 +1,51 @@
+; dir: what is in a directory.
+;
+;   (dir-each "src" (fn (name kind ino)          ; each entry but . and .., in no order
+;     (when (= kind 8) (print (dir-join g "src" name)))))
+;
+; kind is what Linux says: 4 a directory, 8 a file, 10 a link (what it points to is not looked at), others a device, a pipe or a socket.
+; ino is the number of the file on its disk: two names with one number are the same file.
+
+(import text file)
+
+(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+
+(publish (defn dir-each
+  :doc "Call f with the name of each entry of the directory path, its kind and its number (see above). The name is there only during the call: text-part copies it. Raises file-fail if the directory cannot be read."
+  :in ((path (& str)) (f (fn ((& str) u64 u64) unit))) :out (u unit)
+  :body
+  (region g
+    (do
+      (let fd (file-open path 0))
+      (let b (new-arr g 32768 (the u8 0)))
+      (let bad (loop ()
+        (let n (os-dents fd b 0 (len b)))
+        (cond
+          ((= n 0) 0)
+          ((> n (len b)) n)
+          (else
+            ; an entry: its number (8 bytes), 8 bytes of no use here, how long it is (2), its kind (1), its name with a 0 after it
+            (loop ((at (the u64 0)))
+              (when (< (+ at 19) n)
+                (let size (+ (cast u64 (get b (+ at 16))) (* 256 (cast u64 (get b (+ at 17))))))
+                (let ino (loop ((i (the u64 8)) (v (the u64 0))) (if (= i 0) v (recur (- i 1) (+% (*% 256 v) (cast u64 (get b (+ at (- i 1)))))))))
+                (let e (loop ((i (+ at 19))) (if (= (get b i) 0) i (recur (+ i 1)))))
+                (region h
+                  (let name (text-part h b (+ at 19) e))
+                  (when (not (or (text-eq name ".") (text-eq name ".."))) (f name (cast u64 (get b (+ at 18))) ino)))
+                (recur (+ at size))))
+            (recur)))))
+      (os-close fd)
+      (when (!= bad 0) (raise (file-fail (-% 0 bad))))))))
+
+(publish (defn dir-join
+  :doc "The path of the entry name of the directory path, in the region r: a/b."
+  :in ((path (& str)) (name (& str))) :out (p (& r str))
+  :body
+  (region g
+    (do
+      (let t (text-new g))
+      (text-add t path)
+      (when (and (> (len path) 0) (!= (get path (- (len path) 1)) (the u8 47))) (text-add t "/"))
+      (text-add t name)
+      (text-done r t)))))
