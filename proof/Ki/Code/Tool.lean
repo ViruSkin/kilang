@@ -208,7 +208,10 @@ def main (args : List String) : IO UInt32 := do
   let mut defs : List Def := []
   let mut why : List (String × String) := []
   let mut total := 0
-  for x in forms do
+  -- the types in what kic adds to a program (from S on) are numbered before those of the program
+  let added := ((lines.splitOn "\n").findSome? fun l => match l.splitOn " " with | ["S", n] => n.toNat? | _ => none).getD bytes.size
+  let (own, more) := forms.partition (·.pos < added)
+  for x in more ++ own do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
   -- the functions that split an array, themselves or in what they call

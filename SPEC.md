@@ -196,6 +196,7 @@ not `(+ (f x) 1)`). An operand of `or` may rely on those before it being false, 
 | `(& r (arr T))` | array; an array is always behind a borrow, `(arr T)` by itself is not a value type |
 | `(& r str)` | string (bytes); the literal `"abc"` is `(& static str)`. A bare `str` is not a type |
 | `(own T)` | a value on the heap (`box`/`unbox`) |
+| `(own (arr T))` | an array on the heap: `(box (new-arr n x))`, `grow!`, `unbox` (`kic` only) |
 | `(-> (T…) R (effects…))` | a function as a value |
 | your own name | a type from `deftype`; with parameters — `(opt u64)` |
 
@@ -533,7 +534,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(grow! (. b f) n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -595,7 +596,7 @@ with the edit "wrap in `own`". The rule is the same for all types, including tho
 specifications and proofs: there are no logical (inductive) types without a memory layout yet. A list:
 `(deftype ilist :body (enum (nil) (cons u64 (own ilist))))`.
 
-**Types without values.** In code (parameters, result, fields, `let`, `the`, function types), forms whose values cannot be built are not types: `(own (arr T))` (an array lives in a region: `(& r (arr T))`), a reference to a reference (`(& r (& r T))`, `(&! r (& r T))` …: borrow the value itself) `(arr never)`, `own` of `own`, of a reference and of `never` (`(own (own T))`, `(own (& r T))`, `(own never)`: own the value itself) a reference to `own` (`(& r (own T))`: `borrow` of a variable of type `(own T)` already gives `(& r T)`) and bare `str` (parameter, result, field, `let`, `the`, `(own str)`: a string in code is always behind a reference, `(& r str)`; `(arr str)`, a pair {pointer, length} of strings behind references, remains a type): `E-TYPE-NOT-A-TYPE`. In conditions (quantifiers, `defspec` parameters) a type is only considered, and these forms are allowed there.
+**Types without values.** In code (parameters, result, fields, `let`, `the`, function types), forms whose values cannot be built are not types: a reference to a reference (`(& r (& r T))`, `(&! r (& r T))` …: borrow the value itself) `(arr never)`, `own` of `own`, of a reference and of `never` (`(own (own T))`, `(own (& r T))`, `(own never)`: own the value itself) a reference to `own` (`(& r (own T))`: `borrow` of a variable of type `(own T)` already gives `(& r T)`) and bare `str` (parameter, result, field, `let`, `the`, `(own str)`: a string in code is always behind a reference, `(& r str)`; `(arr str)`, a pair {pointer, length} of strings behind references, remains a type): `E-TYPE-NOT-A-TYPE`. In conditions (quantifiers, `defspec` parameters) a type is only considered, and these forms are allowed there.
 
 **Numbers.** Machine integers are refinements of `int`: `u8 = {v:int | 0 ≤ v < 256}`. So specifications
 have no conversions: everything there is `int`. In executable code the operands must be of the same type,
@@ -610,6 +611,12 @@ variables are inferred bidirectionally; a literal without context requires `(the
 **Arithmetic in code.** `(len a)` has type `u64`. `/` and `mod` are division truncating toward zero and the remainder with the sign of the dividend; the proof obligation is that the divisor is not zero and, for signed types, not the case `MIN / -1`. For division by a positive constant the solver knows `c·q ≤ a ≤ c·q + c − 1` when `a ≥ 0`; multiplication by a constant is linear.
 
 **Matching.** A pattern is written like a constructor: `(option.some v)`, `option.none`, for a struct `(point a b)`; there are also a name (binds the value), `_`, an integer literal, `true`/`false`. Example: `(match o ((option.some v) v) (option.none d))`. Matching is exhaustive; a non-exhaustive `match` is an error listing the missing constructors. A value whose type argument is not inferred from anything (`option.none` without a hint) cannot be taken apart by `match`: an annotation is needed (E-COMPILE "a type could not be inferred here; add an annotation"), as in a Rust build. The simplest way is to annotate right away: `(the (option u64) option.none)`.
+
+**Matching behind a reference** (`kic` only). `(match e …)` with `e : (& r T)` or `(&! r T)` looks at the value where it lies and
+consumes nothing of it: the names in a pattern are references of the same kind to the parts, so `(deref x)` reads a number and,
+through `&!`, `(set! x e)` writes it. A part `(own U)` gives a reference to the `U` it holds, `(own (arr U))` the array, a shared
+reference itself. So a list is read without taking it apart: `(match l (list.nil 0) ((list.cons x t) (+ (deref x) (sum t))))` with
+`l : (& r list)` and `t : (& r list)`. Of a part that is linear `_` may be said here.
 
 ---
 
@@ -650,6 +657,23 @@ There is no garbage collector. Data lives in three places:
 3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell:
    the next `box` of a value of that size takes it, so lists and trees of `(own T)` that are built and taken apart need no more memory than the largest they were at one time. A cell
    freed in a branch of `par` is used again in that branch, one freed in a `guard` in that `guard`.
+
+**Arrays on the heap** (`kic` only). `(box (new-arr n x))`, with no region, → `(own (arr T))`: `n` copies of `x`, whose type
+can be copied and holds no references. It is linear, as every `(own T)`, and lives until `(unbox a)`, which gives `()` and
+frees its memory for the arrays made after it. `(borrow a b body)` and `(borrow! a b body)` give `b : (& ρ (arr T))` and
+`(&! ρ (arr T))`: `get`, `set-at`, `len` and every function on arrays work on that. `(grow! a n x)` consumes `a` and gives
+the array with `n` elements if it had fewer, the new ones `x`. All of these have the effect `heap` alone: running out of
+memory is a stop, as with `box`. A program with no operating system has no such arrays.
+
+**What an own field holds.** With `c : (& r S)` or `(&! r S)` and `f` a field of type `(own T)`, `(. c f)` is a reference of
+the same kind to what the field holds, `(& r T)` or `(&! r T)`; for `(own (arr T))` it is the array: `(get (. c f) i)`,
+`(set-at (. c f) i e)`, `(len (. c f))`. `(grow! (. c f) n x)` grows such an array in place, with no region: a structure that
+lives long can hold arrays that grow and shrink (`kic` only).
+
+**Taking a value out from behind a reference.** `(swap! p e)`, with `p : (&! r T)`, puts `e` there and gives what was there.
+It is the way to a linear value behind a reference, which can be neither copied (`deref`) nor lost (`set!`):
+`(let ((old (swap! (. s head) list.nil))) …)`. The place may be a field `(. c f)` of type `(own T)`, then the boxes
+change places (`kic` only).
 
 **Devices.** `(device d (u T address) body)` binds `u : (&! d T)` in `body` to the registers of a device at
 `address` (a `u64`): `T` is a number or a struct of numbers laid out as the registers are, read and written
@@ -1378,8 +1402,8 @@ scheduler of the OS, not by the language.
    computation that changes data outside it and is rolled back.
 4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
    (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
-   region ends. What lives long and changes in size is kept in `(own T)`, whose cells are freed one by one (`unbox`, section on the heap).
-   What is missing: the same for arrays.
+   region ends. What lives long and changes in size is kept in `(own T)` and `(own (arr T))`, freed one by one (`unbox`, section on the heap).
+   What is missing: data that outlives the program.
 5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
    sockets — enough to write a server or a utility on Linux and so to try the language on real work.
 

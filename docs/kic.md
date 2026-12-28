@@ -89,7 +89,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   written out, and the error stream gets a line for each check of the last pass (`why-say`), `W PLACE COPY INST OK`: its
   kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
   function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 0 or, in a
-  copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
+  copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for, `S N` where in the text
+  what kic has added begins (its types have the first numbers, which errors carry). `ki-check` (`proof/`, in Lean) shows each of these again from the text alone.
   What it is worth: docs/trust.md.
 - **`ki-check code FILE TEXT LIST`** compares the machine code of a program for x86-64 (written with `names`) with its source
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that

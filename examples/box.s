@@ -4,7 +4,7 @@
 # At the end of the memory for arrays of a thread (the word 8 bytes after the thread register), after the record of a guard (guard.s), lie
 #   128  the free address for cells, downwards; 0 as long as nothing was taken      136  the lowest one
 #   144  1 when the lists below are in use                                          144 + 8 k  the first free cell of the size k, 0 for none
-# A cell is of 16 k bytes for k to 64, then of 2048, 4096, ... 65536 (k from 65 to 70). A free one begins with the address of the next.
+# A cell is of 16 k bytes for k to 64, then of 2048, 4096, ... 65536 (k from 65 to 70; those of arrays, arr.s, to 89). A free one begins with the address of the next.
 # The main thread has 48 GiB from 0x3000000000 on, up to 240 GiB (a program has 256 GiB of addresses on RISC-V with Sv39, and its stack is at their end; 256 MiB from 0x30000000 on if the memory at 64 GiB could not be had), a worker of par what
 # lies after its memory for arrays. (0x11111111 stands for the bytes of a cell, 0x22222222 for 144 + 8 k: box-code puts them in.)
 ## x_take
@@ -49,7 +49,7 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     jne 2f
-    mov edx, 560
+    mov edx, 712
 1:  mov qword ptr [rcx+rdx+144], 0
     sub rdx, 8
     jne 1b
@@ -155,7 +155,7 @@
     ldr x10, [x9, #144]
     cbnz x10, 2f
     add x10, x9, #144
-    add x11, x9, #704
+    add x11, x9, #856
 1:  str xzr, [x10, #8]!
     cmp x10, x11
     b.lo 1b
@@ -259,7 +259,7 @@
     ld t1, 144(t0)
     bnez t1, 2f
     addi t1, t0, 144
-    addi t2, t0, 704
+    addi t2, t0, 856
 1:  addi t1, t1, 8
     sd zero, 0(t1)
     bltu t1, t2, 1b
