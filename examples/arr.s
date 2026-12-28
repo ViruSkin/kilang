@@ -1,12 +1,8 @@
 # Arrays on the heap: (box (new-arr n x)), unbox of one, grow! of one (box-arr, free-arr, grow-arr in kic.ki). An array of n elements of s bytes takes a cell
 # of 8 + max(n, 1) s bytes from the lists of box.s, which go on for it: after 65536 the sizes 2^17 to 2^35 (k from 71 to 89).
-#   new    the number n on the stack; the value x (x0) stays. x1: where the first element goes; on the stack that place and how many bytes follow it
-#   fill   after the first element was written: the others are copies of it. x0: the array
-#   free   the array in x0 goes to its list
-#   grow   on the stack n and under it the place of the word that leads to the array. x0: where the first new element goes, 0 if there is none; if there is
-#          one, on the stack what fill needs (x0 after it is then of no use). In place while the cell is large enough, else copied and the old one freed.
-# On x86-64 all is given in registers and nothing is on the stack (each part says which), so that ki-check code can take them for pieces.
-# x_ x86-64 (GNU as), a_ AArch64, r_ RISC-V (llvm-mc); 0x11111111 (0x11111) stands for s: box-code puts it in.
+#   new, fill (after the first element was written: the others are copies of it), free, grow (in place while the cell is large enough, else copied and the
+#   old one freed). All is given in registers and nothing is on the stack (each part says which), so that ki-check code can take them for pieces.
+# x_ x86-64 (GNU as), a_ AArch64, r_ RISC-V (llvm-mc).
 ## x_new
 # a cell for n elements into rax: rax n, rbx s
 .intel_syntax noprefix
@@ -301,9 +297,9 @@
     lea rax, [r11+1]
 9:
 ## a_new
+# a cell for n elements into x0: x0 n, x1 s
 .text
-    ldr x16, [sp]
-    mov x12, x16
+    mov x12, x0
     cmp x12, #0
     csinc x12, x12, xzr, ne
     lsr x13, x12, #36
@@ -311,10 +307,7 @@
     mov x0, #3
     mov x8, #93
     svc #0
-62:
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x12, x12, x10
+62: mul x12, x12, x1
     add x12, x12, #8
     cmp x12, #1024
     b.hi 71f
@@ -341,55 +334,54 @@
     ldr x9, [x9, #8]
     ldr x10, [x9, #144]
     cbz x10, 81f
-    ldr x1, [x9, x14]
-    cbz x1, 81f
-    ldr x10, [x1]
+    ldr x0, [x9, x14]
+    cbz x0, 81f
+    ldr x10, [x0]
     str x10, [x9, x14]
     b 84f
-81: ldr x1, [x9, #128]
-    cbnz x1, 83f
-    movz x1, #0x3c, lsl #32
+81: ldr x0, [x9, #128]
+    cbnz x0, 83f
+    movz x0, #0x3c, lsl #32
     movz x10, #0x30, lsl #32
     lsr x11, x9, #32
     cbnz x11, 85f
-    movz x1, #0x4000, lsl #16
+    movz x0, #0x4000, lsl #16
     movz x10, #0x3000, lsl #16
 85: str x10, [x9, #136]
 83: ldr x10, [x9, #136]
-    sub x10, x1, x10
+    sub x10, x0, x10
     cmp x10, x13
     b.hs 86f
     mov x0, #3
     mov x8, #93
     svc #0
-86: sub x1, x1, x13
-    str x1, [x9, #128]
+86: sub x0, x0, x13
+    str x0, [x9, #128]
 84:
-    str x16, [x1], #8
-    cmp x16, #0
-    csinc x16, x16, xzr, ne
-    sub x16, x16, #1
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x16, x16, x10
-    stp x1, x16, [sp]
 ## a_fill
+# the elements after number x2 of the array x0 become copies of it: x1 s
 .text
-    ldp x2, x3, [sp], #16
-    sub x0, x2, #8
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    add x4, x2, x10
-1:  cbz x3, 2f
-    ldrb w5, [x2], #1
-    strb w5, [x4], #1
-    sub x3, x3, #1
+    ldr x4, [x0]
+    cmp x4, x2
+    b.ls 2f
+    sub x4, x4, #1
+    sub x4, x4, x2
+    mul x4, x4, x1
+    madd x3, x2, x1, x0
+    add x3, x3, #8
+    add x2, x3, x1
+1:  cbz x4, 2f
+    ldrb w5, [x3], #1
+    strb w5, [x2], #1
+    sub x4, x4, #1
     b 1b
 2:
 ## a_free
+# the array x0 goes to its list: x1 s
 .text
-    mov x1, x0
-    ldr x12, [x0]
+    mov x4, x0
+    ldr x5, [x0]
+    mov x12, x5
     cmp x12, #0
     csinc x12, x12, xzr, ne
     lsr x13, x12, #36
@@ -397,10 +389,7 @@
     mov x0, #3
     mov x8, #93
     svc #0
-62:
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x12, x12, x10
+62: mul x12, x12, x1
     add x12, x12, #8
     cmp x12, #1024
     b.hi 71f
@@ -435,14 +424,14 @@
     mov x10, #1
     str x10, [x9, #144]
 92: ldr x10, [x9, x14]
-    str x10, [x1]
-    str x1, [x9, x14]
+    str x10, [x4]
+    str x4, [x9, x14]
 ## a_grow
+# the array to which the word at x1 leads gets x0 elements of x2 bytes if it has fewer: x0 0 if it has not, else 1 and how many it had
 .text
-    ldr x16, [sp], #16
-    ldr x17, [sp], #16
-    ldr x2, [x17]
-    ldr x3, [x2]
+    mov x16, x0
+    ldr x5, [x1]
+    ldr x3, [x5]
     mov x0, #0
     cmp x16, x3
     b.ls 9f
@@ -454,10 +443,7 @@
     mov x0, #3
     mov x8, #93
     svc #0
-62:
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x12, x12, x10
+62: mul x12, x12, x2
     add x12, x12, #8
     cmp x12, #1024
     b.hi 71f
@@ -489,10 +475,7 @@
     mov x0, #3
     mov x8, #93
     svc #0
-62:
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x12, x12, x10
+62: mul x12, x12, x2
     add x12, x12, #8
     cmp x12, #1024
     b.hi 71f
@@ -521,41 +504,39 @@
     ldr x9, [x9, #8]
     ldr x10, [x9, #144]
     cbz x10, 81f
-    ldr x1, [x9, x14]
-    cbz x1, 81f
-    ldr x10, [x1]
+    ldr x0, [x9, x14]
+    cbz x0, 81f
+    ldr x10, [x0]
     str x10, [x9, x14]
     b 84f
-81: ldr x1, [x9, #128]
-    cbnz x1, 83f
-    movz x1, #0x3c, lsl #32
+81: ldr x0, [x9, #128]
+    cbnz x0, 83f
+    movz x0, #0x3c, lsl #32
     movz x10, #0x30, lsl #32
     lsr x11, x9, #32
     cbnz x11, 85f
-    movz x1, #0x4000, lsl #16
+    movz x0, #0x4000, lsl #16
     movz x10, #0x3000, lsl #16
 85: str x10, [x9, #136]
 83: ldr x10, [x9, #136]
-    sub x10, x1, x10
+    sub x10, x0, x10
     cmp x10, x13
     b.hs 86f
     mov x0, #3
     mov x8, #93
     svc #0
-86: sub x1, x1, x13
-    str x1, [x9, #128]
+86: sub x0, x0, x13
+    str x0, [x9, #128]
 84:
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x5, x3, x10
-    add x5, x5, #8
-    mov x6, x2
-    mov x7, x1
-1:  ldrb w10, [x6], #1
-    strb w10, [x7], #1
-    sub x5, x5, #1
-    cbnz x5, 1b
-    str x1, [x17]
+    mul x6, x3, x2
+    add x6, x6, #8
+    mov x7, x5
+    mov x8, x0
+1:  ldrb w10, [x7], #1
+    strb w10, [x8], #1
+    sub x6, x6, #1
+    cbnz x6, 1b
+    str x0, [x1]
     mrs x9, tpidr_el0
     ldr x9, [x9, #8]
     ldr x10, [x9, #144]
@@ -568,24 +549,17 @@
     mov x10, #1
     str x10, [x9, #144]
 92: ldr x10, [x9, x4]
-    str x10, [x2]
-    str x2, [x9, x4]
-    mov x2, x1
-5:  str x16, [x2]
-    movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    mul x0, x3, x10
-    add x0, x0, x2
-    add x0, x0, #8
-    sub x16, x16, x3
-    sub x16, x16, #1
-    mul x16, x16, x10
-    stp x0, x16, [sp, #-16]!
+    str x10, [x5]
+    str x5, [x9, x4]
+    mov x5, x0
+5:  str x16, [x5]
+    add x0, x3, #1
 9:
 ## r_new
+# as a_new: a0, a1
 .option norelax
 .text
-    ld a2, 0(sp)
+    mv a2, a0
     mv t3, a2
     bnez t3, 61f
     li t3, 1
@@ -594,10 +568,7 @@
     li a0, 3
     li a7, 93
     ecall
-62:
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul t3, t3, t1
+62: mul t3, t3, a1
     addi t3, t3, 8
     li t4, 1024
     bltu t4, t3, 71f
@@ -622,64 +593,59 @@
     ld t1, 144(t0)
     beqz t1, 81f
     add t2, t0, t5
-    ld a1, 0(t2)
-    beqz a1, 81f
-    ld t1, 0(a1)
+    ld a0, 0(t2)
+    beqz a0, 81f
+    ld t1, 0(a0)
     sd t1, 0(t2)
     j 84f
-81: ld a1, 128(t0)
-    bnez a1, 83f
-    li a1, 0x40000000
+81: ld a0, 128(t0)
+    bnez a0, 83f
+    li a0, 0x40000000
     li t1, 0x30000000
     srli t2, t0, 32
     beqz t2, 85f
-    li a1, 15
-    slli a1, a1, 34
+    li a0, 15
+    slli a0, a0, 34
     li t1, 3
     slli t1, t1, 36
 85: sd t1, 136(t0)
 83: ld t1, 136(t0)
-    sub t1, a1, t1
+    sub t1, a0, t1
     bgeu t1, t4, 86f
     li a0, 3
     li a7, 93
     ecall
-86: sub a1, a1, t4
-    sd a1, 128(t0)
+86: sub a0, a0, t4
+    sd a0, 128(t0)
 84:
-    sd a2, 0(a1)
-    addi a1, a1, 8
-    bnez a2, 1f
-    li a2, 1
-1:  addi a2, a2, -1
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul a2, a2, t1
-    sd a1, 0(sp)
-    sd a2, 8(sp)
 ## r_fill
+# as a_fill: a0, a2, a1
 .option norelax
 .text
-    ld a2, 0(sp)
-    ld a3, 8(sp)
-    addi sp, sp, 16
-    addi a0, a2, -8
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    add a4, a2, t1
-1:  beqz a3, 2f
-    lbu t1, 0(a2)
-    sb t1, 0(a4)
+    ld a4, 0(a0)
+    bgeu a2, a4, 2f
+    addi a4, a4, -1
+    sub a4, a4, a2
+    mul a4, a4, a1
+    mul a3, a2, a1
+    add a3, a3, a0
+    addi a3, a3, 8
+    add a2, a3, a1
+1:  beqz a4, 2f
+    lbu a5, 0(a3)
+    sb a5, 0(a2)
+    addi a3, a3, 1
     addi a2, a2, 1
-    addi a4, a4, 1
-    addi a3, a3, -1
+    addi a4, a4, -1
     j 1b
 2:
 ## r_free
+# as a_free: a0, a1
 .option norelax
 .text
-    mv a1, a0
-    ld t3, 0(a0)
+    mv a4, a0
+    ld a5, 0(a0)
+    mv t3, a5
     bnez t3, 61f
     li t3, 1
 61: srli t4, t3, 36
@@ -687,10 +653,7 @@
     li a0, 3
     li a7, 93
     ecall
-62:
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul t3, t3, t1
+62: mul t3, t3, a1
     addi t3, t3, 8
     li t4, 1024
     bltu t4, t3, 71f
@@ -723,18 +686,17 @@
     sd t1, 144(t0)
 92: add t2, t0, t5
     ld t1, 0(t2)
-    sd t1, 0(a1)
-    sd a1, 0(t2)
+    sd t1, 0(a4)
+    sd a4, 0(t2)
 ## r_grow
+# as a_grow: a1, a0, a2
 .option norelax
 .text
-    ld a2, 0(sp)
-    ld a3, 16(sp)
-    addi sp, sp, 32
-    ld a4, 0(a3)
+    mv a3, a0
+    ld a4, 0(a1)
     ld a5, 0(a4)
     li a0, 0
-    bgeu a5, a2, 9f
+    bgeu a5, a3, 9f
     mv t3, a5
     bnez t3, 61f
     li t3, 1
@@ -743,10 +705,7 @@
     li a0, 3
     li a7, 93
     ecall
-62:
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul t3, t3, t1
+62: mul t3, t3, a2
     addi t3, t3, 8
     li t4, 1024
     bltu t4, t3, 71f
@@ -768,7 +727,7 @@
     ecall
 73:
     mv a6, t5
-    mv t3, a2
+    mv t3, a3
     bnez t3, 61f
     li t3, 1
 61: srli t4, t3, 36
@@ -776,10 +735,7 @@
     li a0, 3
     li a7, 93
     ecall
-62:
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul t3, t3, t1
+62: mul t3, t3, a2
     addi t3, t3, 8
     li t4, 1024
     bltu t4, t3, 71f
@@ -805,44 +761,42 @@
     ld t1, 144(t0)
     beqz t1, 81f
     add t2, t0, t5
-    ld a1, 0(t2)
-    beqz a1, 81f
-    ld t1, 0(a1)
+    ld a0, 0(t2)
+    beqz a0, 81f
+    ld t1, 0(a0)
     sd t1, 0(t2)
     j 84f
-81: ld a1, 128(t0)
-    bnez a1, 83f
-    li a1, 0x40000000
+81: ld a0, 128(t0)
+    bnez a0, 83f
+    li a0, 0x40000000
     li t1, 0x30000000
     srli t2, t0, 32
     beqz t2, 85f
-    li a1, 15
-    slli a1, a1, 34
+    li a0, 15
+    slli a0, a0, 34
     li t1, 3
     slli t1, t1, 36
 85: sd t1, 136(t0)
 83: ld t1, 136(t0)
-    sub t1, a1, t1
+    sub t1, a0, t1
     bgeu t1, t4, 86f
     li a0, 3
     li a7, 93
     ecall
-86: sub a1, a1, t4
-    sd a1, 128(t0)
+86: sub a0, a0, t4
+    sd a0, 128(t0)
 84:
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul t3, a5, t1
+    mul t3, a5, a2
     addi t3, t3, 8
     mv t4, a4
-    mv t6, a1
+    mv t6, a0
 1:  lbu t1, 0(t4)
     sb t1, 0(t6)
     addi t4, t4, 1
     addi t6, t6, 1
     addi t3, t3, -1
     bnez t3, 1b
-    sd a1, 0(a3)
+    sd a0, 0(a1)
     ld t0, 8(tp)
     ld t1, 144(t0)
     bnez t1, 92f
@@ -857,17 +811,7 @@
     ld t1, 0(t2)
     sd t1, 0(a4)
     sd a4, 0(t2)
-    mv a4, a1
-5:  sd a2, 0(a4)
-    lui t1, 0x11
-    addi t1, t1, 0x111
-    mul a0, a5, t1
-    add a0, a0, a4
-    addi a0, a0, 8
-    sub a2, a2, a5
-    addi a2, a2, -1
-    mul a2, a2, t1
-    addi sp, sp, -16
-    sd a0, 0(sp)
-    sd a2, 8(sp)
+    mv a4, a0
+5:  sd a3, 0(a4)
+    addi a0, a5, 1
 9:

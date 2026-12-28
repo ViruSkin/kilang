@@ -25,6 +25,26 @@ structure Def where
 /-- The number of copy c (1: the one that does not trust `:pre`) in the list of checks. -/
 def Def.copy (f : Def) (c : Nat) : Nat := c + 2 * f.inst
 
+/-- n bytes of b at i as a number, the lowest first. -/
+def le (b : ByteArray) (i n : Nat) : Nat := (List.range n).foldr (fun j v => v * 256 + ((b[i + j]?).map UInt8.toNat).getD 0) 0
+
+/-- The type written at p as a number (`ty-hash` in kic.ki): its text, a space for each gap that is not before a `)`. -/
+partial def tyHash (b : ByteArray) (p : Nat) : Nat :=
+  let at' (i : Nat) : Nat := ((b[i]?).map UInt8.toNat).getD 0
+  let rec skip (i : Nat) : Nat :=
+    if i ≥ b.size then i
+    else if at' i = 59 then skip (line i)
+    else if at' i ≤ 32 then skip (i + 1) else i
+  let rec go (i deep h : Nat) : Nat :=
+    let mix (h c : Nat) := (h ^^^ c) * 1099511628211 % 2 ^ 64
+    if i ≥ b.size then h else
+    let c := at' i; let j := skip i
+    if j > i then (if at' j = 41 then go j deep h else go j deep (mix h 32))
+    else if c = 41 then (if deep ≤ 1 then mix h c else go (i + 1) (deep - 1) (mix h c))
+    else go (i + 1) (if c = 40 then deep + 1 else deep) (mix h c)
+  go p 0 14695981039346656037 ||| 1
+where line (i : Nat) : Nat := if i ≥ b.size || ((b[i]?).map UInt8.toNat).getD 0 = 10 then i else line (i + 1)
+
 structure Tab where
   types : Std.HashMap String S := {}
   fns : Std.HashMap String Def := {}
@@ -36,6 +56,10 @@ structure Tab where
   /-- the file and where it lies in memory; where strings may lie in the code of the copies of the functions (a guess: it is looked at) -/
   file : ByteArray := .empty
   base : Nat := 0
+  /-- the text of the program -/
+  text : ByteArray := .empty
+  /-- what the program says of itself to `load-fn` (kl-id) -/
+  id : Nat := 0
   /-- the numbers of the types, as errors carry them; the addresses of functions with `:pre` as values -/
   nums : Std.HashMap String Nat := {}
   vals : Std.HashMap String Nat := {}
@@ -1502,6 +1526,38 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     | .int u, .bool => if w = "cast" then return { x := .cast bool u .kept (← atomOf v s.pos), ty := .int u } else throw s!"cast at {s.pos}"
     | _, _ => throw s!"cast at {s.pos}"
   | "os-put", [c] => return { x := .put (← number env c (.int u64)), ty := .unit }
+  | "slot!", [f, e] =>
+    let some d := (← read).fns.get? f.word | throw s!"the slot at {s.pos}"
+    let own ← fnVal d .unk s.pos
+    let v ← if e matches .a .. && e.word = f.word then pure own else value env e own.ty
+    if v.ty != own.ty then throw s!"what takes the place of {f.word} at {s.pos}"
+    let v ← atomOf v s.pos
+    let a ← atomOf own s.pos
+    -- the 4 bytes before its entry say where the word lies that a call of it looks at
+    let c ← push (.load ⟨31, false⟩ (← op .wsub a (lit 4)))
+    let same ← push (.cmp .eq u64 v a)
+    run (.ite same (.store u64 c (lit 0)) (.store u64 c v))
+    return { x := .ret [], ty := .unit }
+  | "load-fn", [u, e] =>
+    let h := tyHash (← read).text u.pos
+    let u ← tyM u
+    let v ← value env e .unk
+    let r ← push (← floatOp "load-fn" [← atomOf v s.pos, lit (← read).id, lit h] s.pos)
+    let bad ← push (.cmp .lt u64 r (lit 3))
+    let (x, _) ← closed do
+      cleanup s.pos
+      let a ← alloc 16
+      run (.store u64 (← plus a 8) r)
+      run (.store u64 a (lit (← tag (.int u64) s.pos)))
+      return (.raise a (← get).cur, ())
+    run (.ite bad x (.ret []))
+    return { x := .ret [r], ty := u }
+  | "print-str", [x] =>
+    let _ ← push (← floatOp w [(← elem env x).1] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "print-u64", [x] | "print-i64", [x] =>
+    let _ ← push (← floatOp w [← number env x (.int (if w = "print-u64" then u64 else ⟨63, true⟩))] s.pos)
+    return { x := .ret [], ty := .unit }
   | "os-close", [x] | "os-exit", [x] =>
     let a ← number env x (.int u64)
     let _ ← push (.sys (if w = "os-close" then 3 else 231) a (lit 0) (lit 0) (lit 0))
@@ -1659,7 +1715,6 @@ def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : N
   let sub := gs.zip ts
   if d.expands then throw "it runs in the compiler"
   let eff := ((d.field ":eff").map (·.words)).getD []
-  for e in ["dyn"] do if eff.contains e then throw s!"the effect {e}"
   let params := ((d.field ":in").map S.kids).getD [] |>.map fun p => ((p.kids.getD 0 default).word, resolve types sub (typ' (p.kids.getD 1 default)))
   let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
@@ -1681,6 +1736,9 @@ def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
     return (.ret (.var 0 :: hs), ())
   let ((x, _), _) ← (whole.run { n := f.params.length + (if f.heap then 2 else 1), hp := if f.heap then some (.var 1) else none, copy := f.copy c, name := f.name, sub := f.sub, raises := f.raises }).run t
   let more := if f.heap then [u64] else []
-  return { params := u64 :: more ++ f.params.filterMap (word ·.2), outs := (word f.out).toList ++ more, body := x, grow, raises := f.raises, heap := f.heap }
+  let slot ← if (f.d.field ":slot").isNone then pure none else match t.vals.get? f.name with
+    | some a => pure (some (BitVec.ofNat 64 (le t.file (a - 4 - t.base) 4)))
+    | none => throw "where the word of its slot lies"
+  return { slot, params := u64 :: more ++ f.params.filterMap (word ·.2), outs := (word f.out).toList ++ more, body := x, grow, raises := f.raises, heap := f.heap }
 
 end Ki.Code.Read

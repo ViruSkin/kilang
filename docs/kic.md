@@ -206,6 +206,16 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   function whose `:post` is not shown cannot be a value of a function type with `:post` (the units that call such
   values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. A change of one small function of `kic`
   compiles some twenty units again in a second instead of all in twenty.
+- **Again: only what changed.** `kic TARGET SOURCE OUT again` builds the same program as without `again`, byte for byte, and keeps what it
+  found beside it in `OUT.kept`; the next time it compiles only the functions that changed and those that depend on what changed in them,
+  and says how many it took over. A kernel of 300 KB is built again in half a second instead of nine, kic itself in three instead of fifteen.
+  A function is taken over if its text is the same, so are the heads of the functions it names and the types, specs and lemmas they need
+  (`ag-choose`), and what was learned of those functions is what it was: effects left out, whether `:post` was shown, recursion
+  (`ag-check`, after the passes; where it is not, their callers are compiled too). In its code only the calls, the addresses and the lines
+  that stops tell depend on where it lies: they are noted as they are written (`ag-log`) and made right (`ag-take`). A new type before the
+  others, another target or another `kic` means that all is compiled. If there is an error, the last good build stays the one kept.
+  Not with the other last arguments (`why`, `names`, `lib` ...); `OUT.kept` may be deleted at any time.
+  Every function begins at a multiple of 8 (`fn-align`), so that its code is the same wherever it lies.
 - **Libraries: compiled once.** `kic TARGET LIB OUT lib` compiles the definitions of `LIB` (no `main` needed) as a
   unit compiles its function, every copy of each, into a file of a library: a table of the functions and the
   offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole those that an expansion

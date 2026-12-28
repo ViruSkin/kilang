@@ -19,6 +19,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
    Fix the first error and check again, since later errors may follow from it.
    For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
+   A long program is built faster with `kic TARGET prog.ki OUT again`: from the second time on only what changed is compiled (it keeps `OUT.kept`).
 4. `kic x86_64 prog.ki out` (or `arm64`, `riscv64`) writes an executable. No other tool is needed.
 5. Where you are unsure what a name or a node is, `kic check prog.ki LINE COL` prints what is in scope there and
    the type of the node.

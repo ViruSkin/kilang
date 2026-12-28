@@ -17,14 +17,16 @@
 .text
     mov ecx, [rax-4]
     mov rbx, [rsp]
-    add rsp, 16
+    lea rsp, [rsp+16]
     cmp rbx, rax
     jne 1f
-    xor ebx, ebx
-1:  mov [rcx], rbx
     xor eax, eax
+    mov [rcx], rax
+    jmp 2f
+1:  mov [rcx], rbx
+2:  xor eax, eax
 ## x_load
-# rax: the bytes, an array. Behind this piece the place of the program and of the type: [rsp+16] what the program was made with, [rsp] the type.
+# rax: the bytes, an array; rdi: what the program was made with, rsi: the type. Both came from the stack before this piece (gen-load).
 # The array may be longer than the file in it. After it rax is the function, or 1: these bytes were not made for this program and this type, 2: no room where they want to lie.
 .intel_syntax noprefix
 .text
@@ -44,11 +46,9 @@
     cmp [rbx+8], r12
     ja 9f
     mov r12, [rbx+8]
-    mov rcx, [rbp+48]
-    cmp [rbx+16], rcx
+    cmp [rbx+16], rdi
     jne 9f
-    mov rcx, [rbp+32]
-    cmp [rbx+24], rcx
+    cmp [rbx+24], rsi
     jne 9f
     push rbx
     mov rdi, [rbx+32]
@@ -84,9 +84,11 @@
     pop r15
     pop r14
     pop r13
-    add rsp, 32
 ## a_entry
+# the first two touch the stack where a call would, for the checker (touches in proof/Ki/Code/Sym.lean)
 .text
+    str x30, [sp, #-16]!
+    add sp, sp, #16
     movz x16, #0
     movk x16, #0x4200, lsl #16
     ldr x16, [x16]
@@ -97,11 +99,15 @@
 .text
     ldur w2, [x0, #-4]
     ldr x1, [sp], #16
+    dmb ish
     cmp x1, x0
-    csel x1, xzr, x1, eq
-    stlr x1, [x2]
-    mov x0, #0
+    b.ne 1f
+    str xzr, [x2]
+    b 2f
+1:  str x1, [x2]
+2:  mov x0, #0
 ## a_load
+# as x_load: x0, x5, x4
 .text
     stp x29, x30, [sp, #-16]!
     stp x19, x20, [sp, #-16]!
@@ -123,8 +129,6 @@
     b.hi 9f
     mov x20, x3
     ldp x2, x3, [x19, #16]
-    ldr x4, [sp, #64]
-    ldr x5, [sp, #80]
     cmp x2, x5
     b.ne 9f
     cmp x3, x4
@@ -177,10 +181,12 @@
     ldp x26, x28, [sp], #16
     ldp x19, x20, [sp], #16
     ldp x29, x30, [sp], #16
-    add sp, sp, #32
 ## r_entry
 .option norelax
 .text
+    addi sp, sp, -48
+    sd ra, 0(sp)
+    addi sp, sp, 48
     lui t0, 0x42000
     ld t0, 0(t0)
     beqz t0, 1f
@@ -192,12 +198,14 @@
     lwu a2, -4(a0)
     ld a1, 0(sp)
     addi sp, sp, 16
+    fence rw, rw
     bne a1, a0, 1f
-    li a1, 0
-1:  fence rw, rw
-    sd a1, 0(a2)
-    li a0, 0
+    sd zero, 0(a2)
+    j 2f
+1:  sd a1, 0(a2)
+2:  li a0, 0
 ## r_load
+# as x_load: a0, a5, a4
 .option norelax
 .text
     addi sp, sp, -64
@@ -220,11 +228,9 @@
     bltu s2, a2, 9f
     mv s2, a2
     ld a2, 16(s1)
-    ld a1, 80(sp)
-    bne a1, a2, 9f
+    bne a5, a2, 9f
     ld a2, 24(s1)
-    ld a1, 64(sp)
-    bne a1, a2, 9f
+    bne a4, a2, 9f
     ld a0, 32(s1)
     mv a1, s2
     li a2, 3
@@ -270,4 +276,4 @@
     ld s8, 32(sp)
     ld s9, 40(sp)
     ld s11, 48(sp)
-    addi sp, sp, 96
+    addi sp, sp, 64

@@ -53,13 +53,14 @@
     sub x11, x11, #1
     cbnz x11, 2b
 ## a_seq
+# after the bytes of the frame were put into x2; the jump goes to N9 of a64_p.s
 .text
-    mrs x9, tpidr_el0
-    ldr x9, [x9, #8]
-    ldr x10, [x9, #872]
-    ldr x9, [x9, #8]
-    orr x9, x9, x10
-    cbnz x9, .+0x8c
+    mrs x16, tpidr_el0
+    ldr x16, [x16, #8]
+    ldr x17, [x16, #872]
+    ldr x16, [x16, #8]
+    orr x16, x16, x17
+    cbnz x16, .+552
 ## r_swap
 .option norelax
 .text
@@ -83,6 +84,7 @@
     addi t2, t2, -1
     bnez t2, 2b
 ## r_seq
+# after the bytes of the frame were put into a2; the jump goes to N9 of rv_p.s
 .option norelax
 .text
     ld t0, 8(tp)
@@ -90,7 +92,7 @@
     ld t0, 8(t0)
     or t0, t0, t1
     beqz t0, .+8
-    j .+0x84
+    j .+588
 ## x_map
 # (the arguments in rax, rbx, rsi, rdi)
 .intel_syntax noprefix

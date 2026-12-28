@@ -90,6 +90,8 @@ inductive Exp where
 structure Fun extends Sig where
   body : Exp
   at' : List Nat := []
+  /-- `:slot true`: the word at this address is 0, or the address of the function that has taken its place. -/
+  slot : Option W := none
   deriving Repr, Inhabited
 
 inductive Res where
@@ -114,6 +116,30 @@ def failed (chk : Chk) : Res := if chk.isKept then .stop else .wrong
 
 /-- Does one of the n bytes from a on lie in the stack or its guard? -/
 def Stack.owns (k : Stack) (a : W) (n : Nat) : Prop := ∃ i < n, k.lim ≤ (a + BitVec.ofNat 64 i).toNat + guard ∧ (a + BitVec.ofNat 64 i).toNat < k.top
+
+/-- What a function comes to whose body comes to r. -/
+def Fun.ends (d : Fun) : Res → Res
+  | .val ws m => if ws.length = d.outs.length then .val (canons d.outs ws) m else .stuck
+  | .recur _ _ => .stuck
+  | .err e a m => if d.raises then .err e a m else .stuck
+  | r => r
+
+/-- What a call of a function runs: its own body, another function of the program that has taken its place, or what nothing is said of (code that is not of
+the program, `load-fn`). -/
+inductive Place where
+  | own
+  | of (g : Fun)
+  | none
+
+open Classical in
+noncomputable def place (k : Stack) (P : List Fun) (d : Fun) (m : Mem) : Place :=
+  match d.slot with
+  | .none => .own
+  | .some c =>
+    if k.owns c 8 then .none else if ld m c 8 = 0 then .own else
+    match P.find? (·.at'.contains (ld m c 8).toNat) with
+    | .none => .none
+    | .some g => if g.toSig = d.toSig then .of g else .none
 
 open Classical in
 mutual
@@ -192,11 +218,10 @@ noncomputable def evalLoop (k : Stack) (P : List Fun) : Nat → List W → Mem �
 noncomputable def evalFun (k : Stack) (P : List Fun) : Nat → Fun → List W → Mem → Res
   | 0, _, _, _ => .fuel
   | f + 1, d, vs, m =>
-    match eval k P f vs m d.body with
-    | .val ws m => if ws.length = d.outs.length then .val (canons d.outs ws) m else .stuck
-    | .recur _ _ => .stuck
-    | .err e a m => if d.raises then .err e a m else .stuck
-    | r => r
+    match place k P d m with
+    | .own => d.ends (eval k P f vs m d.body)
+    | .of g => evalFun k P f g vs m
+    | .none => .wrong
 end
 
 end Ki.Code

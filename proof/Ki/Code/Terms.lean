@@ -543,8 +543,8 @@ theorem mkBin_is (hF : FactsOk ρ n F) (o : Bin) {a b : Tm} {x y : W} (ha : Is �
 theorem add_flags_comm (x y : W) : Flags.add x y = Flags.add y x := by
   simp [Flags.add, BitVec.add_comm, Nat.add_comm, Int.add_comm]
 
-theorem mkLogic_is (c : Cc) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (mkLogic c a) (bit (c.holds (.logic x))) := by
-  unfold mkLogic
+theorem mkLogic0_is (c : Cc) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (mkLogic0 c a) (bit (c.holds (.logic x))) := by
+  unfold mkLogic0
   split
   · rename_i c' k' u v
     refine ⟨ha.1, ?_⟩
@@ -579,6 +579,27 @@ theorem mkLogic_is (c : Cc) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (mkLog
     rw [← this]
     simp [Cc.holds, Fk.flags, Flags.sub, Flags.logic, bit, BitVec.sub_eq_add_neg]
   · exact ⟨⟨ha.1, trivial⟩, by simp [Tm.eval, ha.2, bit, Fk.flags]⟩
+
+theorem mkLogic_is (c : Cc) {a : Tm} {x : W} (ha : Is ρ n a x) : Is ρ n (mkLogic c a) (bit (c.holds (.logic x))) := by
+  unfold mkLogic
+  split
+  · rename_i u v
+    split
+    · rename_i h
+      obtain ⟨h, hc⟩ := h
+      subst h
+      have hv : Is ρ n v (v.eval ρ) := ⟨ha.1.2, rfl⟩
+      have e : x = 0 - v.eval ρ := ha.2.symm
+      have z : (x == (0 : W)) = (v.eval ρ == 0) := by
+        rw [e, Bool.eq_iff_iff]; simp only [beq_iff_eq]
+        constructor <;> intro h
+        · have := congrArg (· + v.eval ρ) h; simpa using this.symm
+        · rw [h]; rfl
+      have : c.holds (.logic x) = c.holds (.logic (v.eval ρ)) := by
+        rcases hc with g | g <;> subst g <;> simp only [Cc.holds, Flags.logic, z]
+      rw [this]; exact mkLogic0_is c hv
+    · exact mkLogic0_is c ha
+  · exact mkLogic0_is c ha
 
 theorem sub_zero_holds (c : Cc) (x : W) : (match c with | .be => Cc.e | .a => .ne | c => c).holds (.logic x) = c.holds (.sub x 0) := by
   cases c <;> simp [Cc.holds, Flags.logic, Flags.sub]
@@ -670,6 +691,7 @@ theorem above_holds (y : W) : Cc.g.holds (.logic y) = decide ((0 : W).toInt < y.
 /-- The two conditions of a machine without flags are the same just where the sum, or the difference, is not too large. -/
 theorem over_is {a b p q : Tm} {k : Fk} {x y : W} (h : over a b = some (k, p, q)) (ha : Is ρ n a x) (hb : Is ρ n b y) :
     ∃ u v, Is ρ n p u ∧ Is ρ n q v ∧ (k = .add ∨ k = .sub) ∧ (x == y) = !(k.flags u v).of := by
+  have same : ∀ s t : Bool, (bit s == bit t) = (s == t) := by intro s t; cases s <;> cases t <;> rfl
   unfold over at h
   split at h
   · rename_i q' z u v
@@ -681,9 +703,7 @@ theorem over_is {a b p q : Tm} {k : Fk} {x y : W} (h : over a b = some (k, p, q)
       simp only [Cc.holds, Fk.flags, Flags.logic, BitVec.msb_eq_toInt]; simp
     have ey : y = bit (decide ((u.eval ρ).toInt < (v.eval ρ).toInt)) := by
       rw [← hb.2]; show bit _ = _; congr 1; exact less_holds _ _
-    have same : ∀ s t : Bool, (bit s == bit t) = (s == t) := by intro s t; cases s <;> cases t <;> rfl
     have q1 := (q'.eval ρ).toInt_lt; have q2 := (q'.eval ρ).le_toInt
-    have u1 := (u.eval ρ).toInt_lt; have u2 := (u.eval ρ).le_toInt
     have v1 := (v.eval ρ).toInt_lt; have v2 := (v.eval ρ).le_toInt
     split at h
     · rename_i g
@@ -691,30 +711,38 @@ theorem over_is {a b p q : Tm} {k : Fk} {x y : W} (h : over a b = some (k, p, q)
       cases h
       refine ⟨_, _, hv, hq, .inl rfl, ?_⟩
       rw [ex, ey, same, e]
-      rw [e, BitVec.toInt_add] at u1 u2
       simp only [Fk.flags, Flags.add, BitVec.toInt_add, Int.bmod]
       rw [Bool.eq_iff_iff]
       simp only [beq_iff_eq, decide_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not]
       omega
+    · exact absurd h (by simp)
+  · rename_i q' z u v
+    have hq : Is ρ n q' (q'.eval ρ) := ⟨ha.1.1, rfl⟩
+    have hv : Is ρ n v (v.eval ρ) := ⟨hb.1.2, rfl⟩
+    have ex : x = bit (decide ((0 : W).toInt < (q'.eval ρ).toInt)) := by
+      rw [← ha.2]; show bit _ = _; congr 1; exact above_holds _
+    have ey : y = bit (decide ((u.eval ρ).toInt < (v.eval ρ).toInt)) := by
+      rw [← hb.2]; show bit _ = _; congr 1; exact less_holds _ _
+    have q1 := (q'.eval ρ).toInt_lt; have q2 := (q'.eval ρ).le_toInt
+    have v1 := (v.eval ρ).toInt_lt; have v2 := (v.eval ρ).le_toInt
     split at h
     · rename_i g
-      have e : v.eval ρ = u.eval ρ - q'.eval ρ := by rw [g]; exact (mkMinus_is hu hq).2
+      have e : u.eval ρ = v.eval ρ - q'.eval ρ := by rw [g]; exact (mkMinus_is hv hq).2
       cases h
-      refine ⟨_, _, hu, hq, .inr rfl, ?_⟩
+      refine ⟨_, _, hv, hq, .inr rfl, ?_⟩
       rw [ex, ey, same, e]
-      simp only [Fk.flags, Flags.sub, BitVec.toInt_sub, Int.bmod]
+      simp only [Fk.flags, Flags.sub, BitVec.toInt_sub, Int.bmod, show (0 : W).toInt = 0 from rfl]
       rw [Bool.eq_iff_iff]
       simp only [beq_iff_eq, decide_eq_decide, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not]
       omega
     · exact absurd h (by simp)
   · rename_i q' z v z'
     have hq : Is ρ n q' (q'.eval ρ) := ⟨ha.1.1, rfl⟩
-    have ex : x = bit (decide ((q'.eval ρ).toInt < 0)) := by
-      rw [← ha.2]; show bit _ = _; congr 1
+    have ex : x = bit (decide ((0 : W).toInt < (q'.eval ρ).toInt)) := by
+      rw [← ha.2]; show bit _ = _; congr 1; exact above_holds _
+    have ey : y = bit (decide ((v.eval ρ).toInt < 0)) := by
+      rw [← hb.2]; show bit _ = _; congr 1
       simp only [Cc.holds, Fk.flags, Flags.logic, BitVec.msb_eq_toInt]; simp
-    have ey : y = bit (decide ((0 : W).toInt < (v.eval ρ).toInt)) := by
-      rw [← hb.2]; show bit _ = _; congr 1; exact above_holds _
-    have same : ∀ s t : Bool, (bit s == bit t) = (s == t) := by intro s t; cases s <;> cases t <;> rfl
     have q1 := (q'.eval ρ).toInt_lt; have q2 := (q'.eval ρ).le_toInt
     split at h
     · rename_i g
@@ -811,6 +839,22 @@ theorem mkEq_is {c : Cc} (hc : c = .e ∨ c = .ne) {a b : Tm} {x y : W} (ha : Is
     · have : c.holds (.sub u (y - z)) = c.holds (.sub (u + z) y) := by
         rcases hc with g | g <;> subst g <;> simp only [Cc.holds, Flags.sub, e y]
       rw [← this]; exact cc_is c .sub hu (Is.lit _)
+  · rename_i c' k p q
+    split
+    · rename_i g; subst g
+      have e1 : x = 1 := ha.2.symm
+      subst e1
+      have hp : Is ρ n p (p.eval ρ) := ⟨hb.1.1, rfl⟩
+      have hq : Is ρ n q (q.eval ρ) := ⟨hb.1.2, rfl⟩
+      have ey : y = bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))) := hb.2.symm
+      subst ey
+      have key : ∀ s : Bool, ((1 : W) == bit s) = s := by intro s; cases s <;> rfl
+      rcases hc with g | g <;> subst g
+      · rw [show Cc.e.holds (.sub 1 (bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))))) = _ from same_holds _ _, key]
+        exact cc_is c' k hp hq
+      · rw [show Cc.ne.holds (.sub 1 (bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))))) = _ from congrArg _ (same_holds _ _), key, ← Cc.neg_holds]
+        exact cc_is c'.neg k hp hq
+    · exact cc_is c .sub ha hb
   · exact cc_is c .sub ha hb
 
 /-- 1 can be taken from all but the least. -/
@@ -821,6 +865,66 @@ theorem least_holds (x : W) : Cc.no.holds (.sub x 1) = Cc.ne.holds (.sub x 0x800
       show (0x8000000000000000 : W).toInt = -(2 ^ 63) from rfl]
     simp only [Int.bmod]; omega
   constructor <;> simp only [Cc.holds, Flags.sub, key]
+
+theorem stepOf_is {a b : Tm} {k x y : W} (h : stepOf a b = some k) (ha : Is ρ n a x) (hb : Is ρ n b y) :
+    x = y + k ∧ k ≠ 0 ∧ k ≠ 0x8000000000000000 := by
+  unfold stepOf at h
+  have ⟨u, hu, eu⟩ := split_is ha
+  have ⟨v, hv, ev⟩ := split_is hb
+  generalize a.split = s at h hu eu
+  generalize b.split = t at h hv ev
+  obtain ⟨p, c⟩ := s
+  obtain ⟨r, d⟩ := t
+  simp only at h hu eu hv ev
+  subst eu ev
+  split at h
+  · rename_i g
+    obtain ⟨g, g1, g2⟩ := g
+    subst g; cases h
+    have e : u = v := hu.2.symm.trans hv.2
+    subst e
+    exact ⟨by rw [show u + d + (c - d) = u + (c - d + d) by ac_rfl, BitVec.sub_add_cancel], g1, g2⟩
+  · exact absurd h (by simp)
+
+/-- A number with something added to it is less than it just where the sum is too large, or, of something less than 0, where the difference is not. -/
+theorem step_holds (y k : W) (h0 : k ≠ 0) (h1 : k ≠ 0x8000000000000000) :
+    (0 < k.toInt → Cc.l.holds (.sub (y + k) y) = (Fk.add.flags y k).of) ∧
+    (¬ 0 < k.toInt → Cc.l.holds (.sub (y + k) y) = !(Fk.sub.flags y (-k)).of) := by
+  have y1 := y.toInt_lt; have y2 := y.le_toInt
+  have k1 := k.toInt_lt; have k2 := k.le_toInt
+  have k3 : k.toInt ≠ 0 := fun h => h0 (BitVec.eq_of_toInt_eq h)
+  have k4 : k.toInt ≠ -(2 ^ 63) := fun h => h1 (BitVec.eq_of_toInt_eq h)
+  have e : (-k).toInt = - k.toInt := by
+    rw [BitVec.toInt_neg]; simp only [Int.bmod]; omega
+  rw [less_holds]
+  constructor <;> intro g <;> simp only [Fk.flags, Flags.add, Flags.sub, BitVec.toInt_add, BitVec.toInt_sub, e, Int.bmod] <;>
+    rw [Bool.eq_iff_iff] <;> simp only [decide_eq_true_eq, Bool.not_eq_true', decide_eq_false_iff_not, ne_eq, Decidable.not_not] <;> omega
+
+theorem mkStep_is {c : Cc} (hc : c = .l ∨ c = .ge) {b : Tm} {k y : W} (hb : Is ρ n b y) (h0 : k ≠ 0) (h1 : k ≠ 0x8000000000000000) :
+    Is ρ n (mkStep c b k) (bit (c.holds (.sub (y + k) y))) := by
+  have ⟨p, q⟩ := step_holds y k h0 h1
+  have ge : Cc.ge.holds (.sub (y + k) y) = !Cc.l.holds (.sub (y + k) y) := Cc.neg_holds .l _
+  have no : ∀ f : Flags, Cc.no.holds f = !f.of := fun _ => rfl
+  have o : ∀ f : Flags, Cc.o.holds f = f.of := fun _ => rfl
+  unfold mkStep
+  split
+  · rename_i g
+    rcases hc with h | h <;> subst h
+    · rw [p g, ← o]; exact mkSum_is .o hb (Is.lit _)
+    · rw [ge, p g, ← no]; exact mkSum_is .no hb (Is.lit _)
+  · rename_i g
+    split
+    · rename_i e
+      subst e
+      have m := least_holds y
+      have q := q g
+      rw [show (-(-1 : W)) = 1 from rfl] at q
+      rcases hc with h | h <;> subst h
+      · rw [q, ← no]; show Is ρ n _ (bit (Cc.no.holds (.sub y 1))); rw [m.1]; exact mkEq_is (.inr rfl) hb (Is.lit _)
+      · rw [ge, q, Bool.not_not, ← o]; show Is ρ n _ (bit (Cc.o.holds (.sub y 1))); rw [m.2]; exact mkEq_is (.inl rfl) hb (Is.lit _)
+    · rcases hc with h | h <;> subst h
+      · rw [q g, ← no]; exact cc_is .no .sub hb (Is.lit _)
+      · rw [ge, q g, Bool.not_not, ← o]; exact cc_is .o .sub hb (Is.lit _)
 
 theorem mkLess_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkLess c a b) (bit (c.holds (.sub x y))) := by
   unfold mkLess
@@ -876,6 +980,14 @@ theorem mkLess_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n
     have e : y = 1 := hb.2.symm
     subst e
     rw [(least_holds x).2]; exact mkEq_is (.inl rfl) ha (Is.lit _)
+  split
+  · rename_i hc
+    split
+    · rename_i k h
+      obtain ⟨e, h0, h1⟩ := stepOf_is h ha hb
+      subst e
+      exact mkStep_is hc hb h0 h1
+    · exact cc_is c .sub ha hb
   · exact cc_is c .sub ha hb
 
 theorem mkSub_is (c : Cc) {a b : Tm} {x y : W} (ha : Is ρ n a x) (hb : Is ρ n b y) : Is ρ n (mkSub c a b) (bit (c.holds (.sub x y))) := by

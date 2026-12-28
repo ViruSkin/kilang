@@ -1,0 +1,159 @@
+; sha: the digests SHA-256, SHA-512 and SHA-1, and HMAC, a digest with a key (who has the key made it, and nothing was changed).
+;
+;   (base-hex g (sha-256 g "abc"))              ; ba7816bf 8f01cfea …, the 64 digits that sha256sum prints (lib/base.ki)
+;   (sha-hmac-256 g key message)                ; 32 bytes; compare with (sha-same a b), which takes as long wherever they differ
+;
+; A digest is a string of 32, 64 or 20 bytes in the region given first. SHA-1 is broken as a protection: only for what asks for it (git, WebSocket).
+; For names of contents there is BLAKE2b too (lib/hash.ki).
+
+(publish (defn sha-k :doc "The constants of the rounds of SHA-512; the upper halves of the first 64 are those of SHA-256." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64
+    4794697086780616226 8158064640168781261 13096744586834688815 16840607885511220156 4131703408338449720 6480981068601479193 10538285296894168987
+    12329834152419229976 15566598209576043074 1334009975649890238 2608012711638119052 6128411473006802146 8268148722764581231 9286055187155687089
+    11230858885718282805 13951009754708518548 16472876342353939154 17275323862435702243 1135362057144423861 2597628984639134821 3308224258029322869
+    5365058923640841347 6679025012923562964 8573033837759648693 10970295158949994411 12119686244451234320 12683024718118986047 13788192230050041572
+    14330467153632333762 15395433587784984357 489312712824947311 1452737877330783856 2861767655752347644 3322285676063803686 5560940570517711597
+    5996557281743188959 7280758554555802590 8532644243296465576 9350256976987008742 10552545826968843579 11727347734174303076 12113106623233404929
+    14000437183269869457 14369950271660146224 15101387698204529176 15463397548674623760 17586052441742319658 1182934255886127544 1847814050463011016
+    2177327727835720531 2830643537854262169 3796741975233480872 4115178125766777443 5681478168544905931 6601373596472566643 7507060721942968483
+    8399075790359081724 8693463985226723168 9568029438360202098 10144078919501101548 10430055236837252648 11840083180663258601 13761210420658862357
+    14299343276471374635 14566680578165727644 15097957966210449927 16922976911328602910 17689382322260857208 500013540394364858 748580250866718886
+    1242879168328830382 1977374033974150939 2944078676154940804 3659926193048069267 4368137639120453308 4836135668995329356 5532061633213252278
+    6448918945643986474 6902733635092675308 7801388544844847127)))
+
+(publish (defn sha-iv :doc "What SHA-512 begins with; the upper halves are what SHA-256 begins with." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64 7640891576956012808 13503953896175478587 4354685564936845355 11912009170470909681 5840696475078001361 11170449401992604703 2270897969802886507
+    6620516959819538809)))
+
+(publish (defn sha-r32 :doc "x, below 2^32, turned right by n bits in 32." :in ((x u64) (n u64)) :out (r u64) :eff () :body (bit-and (bit-or (shr x n) (shl x (-% 32 n))) 4294967295)))
+(publish (defn sha-r64 :doc "x turned right by n bits." :in ((x u64) (n u64)) :out (r u64) :eff () :body (bit-or (shr x n) (shl x (-% 64 n)))))
+
+(publish (defn sha-load
+  :doc "Block number b of the message s, words of size bytes, the highest first, into w[0..16): after the message a byte 128, zeros, and in the last word of the last block its length in bits."
+  :rgn (a r) :in ((s (& a str)) (b u64) (last bool) (size u64) (w (&! r (arr u64)))) :out (u unit) :eff (div)
+  :body
+  (let n (len s))
+  (loop ((i (the u64 0)))
+    (when (< i 16)
+      (let p (+ (* b (* 16 size)) (* i size)))
+      (set-at w i (loop ((j (the u64 0)) (x (the u64 0)))
+        (if (>= j size) x
+          (recur (+ j 1) (bit-or (shl x 8) (cond ((< (+ p j) n) (cast u64 (get s (+ p j)))) ((= (+ p j) n) 128) (else 0)))))))
+      (recur (+ i 1))))
+  ; the length is written over zeros
+  (when last (when (= size 4) (set-at w 14 (shr n 29))) (set-at w 15 (if (= size 4) (bit-and (* 8 n) 4294967295) (* 8 n))))))
+
+(publish (defn sha-out
+  :doc "The first k words of h, size bytes each, the highest first, as a string."
+  :rgn (r a) :in ((h (& a (arr u64))) (k u64) (size u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (let d (new-arr r (* k size) (the u8 0)))
+  (loop ((i (the u64 0)))
+    (when (< i (* k size)) (set-at d i (cast% u8 (shr (get h (/ i size)) (* 8 (- (- size 1) (mod i size)))))) (recur (+ i 1))))
+  d))
+
+(publish (defn sha-2
+  :doc "The rounds of SHA-512 (size 8) and SHA-256 (size 4) over all of s; h is the state, w an array of 80."
+  :rgn (a r q) :in ((s (& a str)) (size u64) (h (&! r (arr u64))) (w (&! q (arr u64)))) :out (u unit) :eff (div)
+  :body
+  (let big (= size 8))
+  (let rounds (the u64 (if big 80 64)))
+  (let mask (the u64 (if big 18446744073709551615 4294967295)))
+  (let k (sha-k))
+  (let block (* 16 size))
+  ; the byte 128 and the length, 9 bytes or 17, have to fit after the message
+  (let blocks (+ 1 (/ (+ (len s) (* 2 size)) block)))
+  (loop ((i (the u64 0))) (when (< i 8) (set-at h i (if big (get (sha-iv) i) (shr (get (sha-iv) i) 32))) (recur (+ i 1))))
+  (loop ((b (the u64 0)))
+    (when (< b blocks)
+      (sha-load s b (= (+ b 1) blocks) size w)
+      (loop ((i (the u64 16)))
+        (when (< i rounds)
+          (let x (get w (- i 15)))
+          (let y (get w (- i 2)))
+          (let s0 (if big (bit-xor (sha-r64 x 1) (bit-xor (sha-r64 x 8) (shr x 7))) (bit-xor (sha-r32 x 7) (bit-xor (sha-r32 x 18) (shr x 3)))))
+          (let s1 (if big (bit-xor (sha-r64 y 19) (bit-xor (sha-r64 y 61) (shr y 6))) (bit-xor (sha-r32 y 17) (bit-xor (sha-r32 y 19) (shr y 10)))))
+          (set-at w i (bit-and (+% (+% (get w (- i 16)) s0) (+% (get w (- i 7)) s1)) mask))
+          (recur (+ i 1))))
+      (loop ((i (the u64 0)) (a (get h 0)) (b (get h 1)) (c (get h 2)) (d (get h 3)) (e (get h 4)) (f (get h 5)) (g (get h 6)) (z (get h 7)))
+        (if (< i rounds)
+          (do
+            (let s1 (if big (bit-xor (sha-r64 e 14) (bit-xor (sha-r64 e 18) (sha-r64 e 41))) (bit-xor (sha-r32 e 6) (bit-xor (sha-r32 e 11) (sha-r32 e 25)))))
+            (let ch (bit-xor g (bit-and e (bit-xor f g))))
+            (let t1 (+% (+% z s1) (+% ch (+% (if big (get k i) (shr (get k i) 32)) (get w i)))))
+            (let s0 (if big (bit-xor (sha-r64 a 28) (bit-xor (sha-r64 a 34) (sha-r64 a 39))) (bit-xor (sha-r32 a 2) (bit-xor (sha-r32 a 13) (sha-r32 a 22)))))
+            (let maj (bit-or (bit-and a b) (bit-and c (bit-or a b))))
+            (recur (+ i 1) (bit-and (+% t1 (+% s0 maj)) mask) a b c (bit-and (+% d t1) mask) e f g))
+          (do
+            (set-at h 0 (bit-and (+% (get h 0) a) mask)) (set-at h 1 (bit-and (+% (get h 1) b) mask)) (set-at h 2 (bit-and (+% (get h 2) c) mask)) (set-at h 3 (bit-and (+% (get h 3) d) mask))
+            (set-at h 4 (bit-and (+% (get h 4) e) mask)) (set-at h 5 (bit-and (+% (get h 5) f) mask)) (set-at h 6 (bit-and (+% (get h 6) g) mask)) (set-at h 7 (bit-and (+% (get h 7) z) mask)))))
+      (recur (+ b 1))))))
+
+(publish (defn sha-256 :doc "The SHA-256 digest of s, 32 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s 4 h w) (sha-out r h 8 4))))
+
+(publish (defn sha-512 :doc "The SHA-512 digest of s, 64 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s 8 h w) (sha-out r h 8 8))))
+
+(publish (defn sha-1
+  :doc "The SHA-1 digest of s, 20 bytes. It protects nothing any more."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let w (new-arr g 80 (the u64 0)))
+    (let h (new-arr g 5 (the u64 0)))
+    (set-at h 0 1732584193) (set-at h 1 4023233417) (set-at h 2 2562383102) (set-at h 3 271733878) (set-at h 4 3285377520)
+    (let blocks (+ 1 (/ (+ (len s) 8) 64)))
+    (loop ((n (the u64 0)))
+      (when (< n blocks)
+        (sha-load s n (= (+ n 1) blocks) 4 w)
+        (loop ((i (the u64 16)))
+          (when (< i 80)
+            (set-at w i (sha-r32 (bit-xor (bit-xor (get w (- i 3)) (get w (- i 8))) (bit-xor (get w (- i 14)) (get w (- i 16)))) 31))
+            (recur (+ i 1))))
+        (loop ((i (the u64 0)) (a (get h 0)) (b (get h 1)) (c (get h 2)) (d (get h 3)) (e (get h 4)))
+          (if (< i 80)
+            (do
+              (let f (cond ((< i 20) (bit-xor d (bit-and b (bit-xor c d)))) ((and (>= i 40) (< i 60)) (bit-or (bit-and b c) (bit-and d (bit-or b c)))) (else (bit-xor b (bit-xor c d)))))
+              (let k (the u64 (cond ((< i 20) 1518500249) ((< i 40) 1859775393) ((< i 60) 2400959708) (else 3395469782))))
+              (recur (+ i 1) (bit-and (+% (+% (sha-r32 a 27) f) (+% (+% e k) (get w i))) 4294967295) a (sha-r32 b 2) c d))
+            (do
+              (set-at h 0 (bit-and (+% (get h 0) a) 4294967295)) (set-at h 1 (bit-and (+% (get h 1) b) 4294967295)) (set-at h 2 (bit-and (+% (get h 2) c) 4294967295))
+              (set-at h 3 (bit-and (+% (get h 3) d) 4294967295)) (set-at h 4 (bit-and (+% (get h 4) e) 4294967295)))))
+        (recur (+ n 1))))
+    (sha-out r h 5 4))))
+
+(publish (defn sha-key
+  :doc "The key, at most n bytes, as HMAC mixes it into the first n bytes of the inner and of the outer message."
+  :rgn (i o k) :in ((in (&! i (arr u8))) (out (&! o (arr u8))) (n u64) (key (& k str))) :out (u unit) :eff (div)
+  :body
+  (loop ((i (the u64 0)))
+    (when (< i n)
+      (let c (the u8 (if (< i (len key)) (get key i) 0)))
+      (set-at in i (bit-xor c 54)) (set-at out i (bit-xor c 92))
+      (recur (+ i 1))))))
+
+(publish (defn sha-hmac
+  :doc "HMAC of the message s with the key, over SHA-256 (big false: 32 bytes) or SHA-512 (64 bytes)."
+  :rgn (r k a) :in ((key (& k str)) (s (& a str)) (big bool)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let block (the u64 (if big 128 64)))
+    (let size (the u64 (if big 64 32)))
+    (let in (new-arr g (+ block (len s)) (the u8 0)))
+    (let out (new-arr g (+ block size) (the u8 0)))
+    (if (> (len key) block) (do (let k (if big (sha-512 g key) (sha-256 g key))) (sha-key in out block k)) (sha-key in out block key))
+    (loop ((i (the u64 0))) (when (< i (len s)) (set-at in (+ block i) (get s i)) (recur (+ i 1))))
+    (let d (if big (sha-512 g in) (sha-256 g in)))
+    (loop ((i (the u64 0))) (when (< i size) (set-at out (+ block i) (get d i)) (recur (+ i 1))))
+    (if big (sha-512 r out) (sha-256 r out)))))
+
+(publish (defn sha-hmac-256 :doc "HMAC-SHA256 of the message s, 32 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s false)))
+(publish (defn sha-hmac-512 :doc "HMAC-SHA512 of the message s, 64 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s true)))
+
+(publish (defn sha-same
+  :doc "Are the bytes of a those of b? It looks at all of them, so that the time says nothing of where they differ: for digests, keys and tokens."
+  :rgn (a b) :in ((x (& a str)) (y (& b str))) :out (r bool) :eff (div)
+  :body
+  (if (!= (len x) (len y)) false
+    (loop ((i (the u64 0)) (d (the u8 0))) (if (>= i (len x)) (= d 0) (recur (+ i 1) (bit-or d (bit-xor (get x i) (get y i)))))))))

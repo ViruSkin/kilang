@@ -1,0 +1,471 @@
+; regex: regular expressions over UTF-8 text. The time grows with the text times the pattern and no faster, whatever they are.
+;
+;   (let x (regex-new g "([a-z]+)@([a-z.]+)"))        ; raises (regex-bad at) at the byte of the pattern that is wrong
+;   (when (regex-find x s 0)                          ; is there a match from byte 0 on? then
+;     (use (regex-from x 0) (regex-to x 0))           ;   where it lies: s[from..to)
+;     (use (regex-part g x s 1)))                     ;   what the first ( ) took, a string
+;   (regex-all g x s)                                 ; all matches, a list of strings (lib/strs.ki)
+;   (regex-replace g x s "$2 at $1")                  ; each match replaced; $0 is all of it, $$ a dollar
+;   (regex-split g x s)                               ; the parts between the matches
+;
+; A pattern: characters; . any but a new line; [a-z_] [^,;] one of these, or none of these; \d \w \s digits, letters with digits and _, blanks (ASCII),
+; \D \W \S all others; \n \t \r; \. a sign itself; ( ) a group, (?: ) one that is not kept; | or; * + ? {3} {2,} {2,5} how often, as many as
+; it can, with ? after them as few as it can; ^ $ the start and the end; \b \B where a word begins or ends, or not. At the start (?i): large
+; and small letters are the same, (?m): ^ and $ stand at each line, (?s): . is a new line too, or some of them, (?im). Of several matches at one place it is the
+; first that the pattern names, as in Perl (but for a repeated part that may itself be nothing, as in (a?){2,}: there it may be another). No \1 and nothing that looks ahead or back.
+
+(import vec text strs)
+
+(publish (deftype regex-bad :doc "the byte of the pattern where it goes wrong (or its end: something is not closed)" :body (struct (at u64))))
+
+(publish (deftype regex
+  :doc "prog: steps of 3 words (regex-emit); sets: for each [ ] whether it is of those not in it, how many ranges, then the ranges; groups; fold, lines, dots: the marks i m s; first: the byte each match begins with, 256 if that is not known.
+caps: where the last match and its groups lie. The rest is to work in, for two lists of threads: list, place (which step is in the list, and where), many, held (the groups of each), now, todo."
+  :body (struct (prog (arr u64)) (steps u64) (sets (arr u64)) (groups u64) (fold bool) (lines bool) (dots bool) (first u64)
+                (caps (arr u64)) (list (arr u64)) (place (arr u64)) (many (arr u64)) (held (arr u64)) (now (arr u64)) (todo (arr u64)))))
+
+; ---- reading the pattern into nodes of 5 words: kind a b c d
+; 0 nothing; 1 the character a; 2 any; 3 one of the set at a; 4 a, then b; 5 a or b; 6 a, b to c times, d = 1: as many as it can; 7 the group b around a;
+; 8 a place: a = 0 start, 1 end, 2 edge of a word, 3 no edge
+; st: 0 the place in the pattern, 1 how many groups, 2 how deep
+
+(publish (defn regex-node :doc "A new node; its number." :rgn (g) :in ((nodes (&! g vec)) (kind u64) (a u64) (b u64) (c u64) (d u64)) :out (i u64) :eff ((alloc g) (err oom))
+  :body
+  (let i (/ (vec-len nodes) 5))
+  (vec-push nodes kind) (vec-push nodes a) (vec-push nodes b) (vec-push nodes c) (vec-push nodes d)
+  i))
+
+(publish (defn regex-range :doc "Add the characters from lo to hi to the set at the end of sets, which begins at at." :rgn (g) :in ((sets (&! g vec)) (at u64) (lo u64) (hi u64)) :out (u unit) :eff ((alloc g) (err oom))
+  :body (vec-push sets lo) (vec-push sets hi) (vec-set sets (+ at 1) (+ 1 (vec-get sets (+ at 1))))))
+
+(publish (defn regex-class
+  :doc "Add what the letter c after \\ stands for (d w s D W S) to the set at at. false if it is none of these."
+  :rgn (g) :in ((sets (&! g vec)) (at u64) (c u64)) :out (r bool) :eff ((alloc g) (err oom))
+  :body
+  (cond
+    ((= c 100) (regex-range sets at 48 57) true)
+    ((= c 68) (regex-range sets at 0 47) (regex-range sets at 58 1114111) true)
+    ((= c 119) (regex-range sets at 48 57) (regex-range sets at 65 90) (regex-range sets at 95 95) (regex-range sets at 97 122) true)
+    ((= c 87) (regex-range sets at 0 47) (regex-range sets at 58 64) (regex-range sets at 91 94) (regex-range sets at 96 96) (regex-range sets at 123 1114111) true)
+    ((= c 115) (regex-range sets at 9 13) (regex-range sets at 32 32) true)
+    ((= c 83) (regex-range sets at 0 8) (regex-range sets at 14 31) (regex-range sets at 33 1114111) true)
+    (else false))))
+
+(publish (defn regex-escaped
+  :doc "The character that \\ and c mean at p of the pattern; a letter or digit that means nothing is wrong."
+  :in ((c u64) (p u64)) :out (r u64) :eff ((err regex-bad))
+  :body
+  (cond ((= c 110) 10) ((= c 116) 9) ((= c 114) 13) ((= c 102) 12) ((= c 118) 11) ((= c 48) 0)
+        ((or (= c 0) (bytes-is-alpha c) (bytes-is-digit c)) (raise (regex-bad p)))
+        (else c))))
+
+(publish (defn regex-set
+  :doc "A set, from after its [ on: the number of its node."
+  :rgn (a g h t) :in ((s (& a str)) (nodes (&! g vec)) (sets (&! h vec)) (st (&! t (arr u64)))) :out (i u64) :eff (div (alloc g) (alloc h) (err oom) (err regex-bad))
+  :body
+  (let at (vec-len sets))
+  (let other (= (bytes-at s (get st 0)) 94))
+  (vec-push sets (if other 1 0)) (vec-push sets 0)
+  (when other (set-at st 0 (+ (get st 0) 1)))
+  (let start (get st 0))
+  (loop ()
+    (let p (get st 0))
+    (when (>= p (len s)) (raise (regex-bad p)))
+    (let c (text-char s p))
+    (set-at st 0 (text-next s p))
+    (when (or (!= c 93) (= p start))
+      (let q (get st 0))
+      (let e (text-char s q))
+      (cond
+        ((and (= c 92) (regex-class sets at e)) (set-at st 0 (+ q 1)))
+        (else
+          (when (= c 92) (set-at st 0 (text-next s q)))
+          (let lo (if (= c 92) (regex-escaped e q) c))
+          (let m (get st 0))
+          (cond
+            ((and (= (bytes-at s m) 45) (and (< (+ m 1) (len s)) (!= (bytes-at s (+ m 1)) 93)))
+              (let d (text-char s (+ m 1)))
+              (let n (text-next s (+ m 1)))
+              (let hi (if (= d 92) (regex-escaped (text-char s n) n) d))
+              (set-at st 0 (if (= d 92) (text-next s n) n))
+              (when (< hi lo) (raise (regex-bad p)))
+              (regex-range sets at lo hi))
+            (else (regex-range sets at lo lo)))))
+      (recur)))
+  (regex-node nodes 3 at 0 0 0)))
+
+(publish (defn regex-number
+  :doc "The number in the pattern at its place, at most 1000; none is wrong."
+  :rgn (a t) :in ((s (& a str)) (st (&! t (arr u64)))) :out (n u64) :eff (div (err regex-bad))
+  :body
+  (let p (get st 0))
+  (loop ((i p) (n (the u64 0)))
+    (let c (bytes-at s i))
+    (cond ((bytes-is-digit c) (let n (+ (* 10 n) (- c 48))) (when (> n 1000) (raise (regex-bad p))) (recur (+ i 1) n))
+          ((= i p) (raise (regex-bad p)))
+          (else (set-at st 0 i) n)))))
+
+(publish (defn regex-atom
+  :doc "One thing of the pattern, without how often: the number of its node."
+  :rgn (a g h t) :in ((s (& a str)) (nodes (&! g vec)) (sets (&! h vec)) (st (&! t (arr u64)))) :out (i u64) :eff (div (alloc g) (alloc h) (err oom) (err regex-bad))
+  :body
+  (let p (get st 0))
+  (let c (text-char s p))
+  (let q (text-next s p))
+  (set-at st 0 q)
+  (cond
+    ((= c 46) (regex-node nodes 2 0 0 0 0))
+    ((= c 94) (regex-node nodes 8 0 0 0 0))
+    ((= c 36) (regex-node nodes 8 1 0 0 0))
+    ((= c 91) (regex-set s nodes sets st))
+    ((= c 40)
+      (let kept (!= (bytes-at s q) 63))
+      (when (and (not kept) (!= (bytes-at s (+ q 1)) 58)) (raise (regex-bad q)))
+      (let k (get st 1))
+      (if kept (set-at st 1 (+ k 1)) (set-at st 0 (+ q 2)))
+      (let i (regex-any s nodes sets st))
+      (when (!= (bytes-at s (get st 0)) 41) (raise (regex-bad (get st 0))))
+      (set-at st 0 (+ (get st 0) 1))
+      (if kept (regex-node nodes 7 i k 0 0) i))
+    ((or (= c 42) (or (= c 43) (or (= c 63) (= c 123)))) (raise (regex-bad p)))
+    ((= c 92)
+      (let e (text-char s q))
+      (set-at st 0 (text-next s q))
+      (let at (vec-len sets))
+      (cond ((= e 98) (regex-node nodes 8 2 0 0 0))
+            ((= e 66) (regex-node nodes 8 3 0 0 0))
+            (else
+              (vec-push sets 0) (vec-push sets 0)
+              (if (regex-class sets at e) (regex-node nodes 3 at 0 0 0) (regex-node nodes 1 (regex-escaped e q) 0 0 0)))))
+    (else (regex-node nodes 1 c 0 0 0)))))
+
+(publish (defn regex-any
+  :doc "The pattern up to its end or a ) that closes it: what | parts, each a row of things with how often they come."
+  :rgn (a g h t) :in ((s (& a str)) (nodes (&! g vec)) (sets (&! h vec)) (st (&! t (arr u64)))) :out (i u64) :eff (div (alloc g) (alloc h) (err oom) (err regex-bad))
+  :body
+  (set-at st 2 (+ (get st 2) 1))
+  (when (> (get st 2) 1000) (raise (regex-bad (get st 0))))
+  ; none: no node yet
+  (let none (the u64 18446744073709551615))
+  (let r (loop ((all none) (row none))
+    (let p (get st 0))
+    (let c (bytes-at s p))
+    (let end (or (= c 256) (= c 41)))
+    (cond
+      ((or end (= c 124))
+        (let row (if (= row none) (regex-node nodes 0 0 0 0 0) row))
+        (let all (if (= all none) row (regex-node nodes 5 all row 0 0)))
+        (if end all (do (set-at st 0 (+ p 1)) (recur all none))))
+      (else
+        (let one (regex-atom s nodes sets st))
+        (let one (loop ((one one))
+          (let q (get st 0))
+          (let c (bytes-at s q))
+          (cond
+            ((or (= c 42) (or (= c 43) (or (= c 63) (= c 123))))
+              (set-at st 0 (+ q 1))
+              (let lo (cond ((= c 43) (the u64 1)) ((= c 123) (regex-number s st)) (else 0)))
+              (let hi (cond ((= c 63) (the u64 1)) ((!= c 123) 4294967296)
+                            ((= (bytes-at s (get st 0)) 125) lo)
+                            ((!= (bytes-at s (get st 0)) 44) (raise (regex-bad (get st 0))))
+                            (else (set-at st 0 (+ (get st 0) 1)) (if (= (bytes-at s (get st 0)) 125) 4294967296 (regex-number s st)))))
+              (when (= c 123) (when (or (!= (bytes-at s (get st 0)) 125) (< hi lo)) (raise (regex-bad q))) (set-at st 0 (+ (get st 0) 1)))
+              (let few (= (bytes-at s (get st 0)) 63))
+              (when few (set-at st 0 (+ (get st 0) 1)))
+              (recur (regex-node nodes 6 one lo hi (if few 0 1))))
+            (else one))))
+        (recur all (if (= row none) one (regex-node nodes 4 row one 0 0)))))))
+  (set-at st 2 (- (get st 2) 1))
+  r))
+
+; ---- the steps: 0 found; 1 the character a; 2 any; 3 one of the set at a; 4 go on at a and, if that fails, at b; 5 go on at a; 6 the place goes into groups word a; 7 only at a place of the kind a
+
+(publish (defn regex-step :doc "A new step; its number. A pattern of more than a million steps is refused." :rgn (p) :in ((prog (&! p vec)) (kind u64) (a u64) (b u64)) :out (i u64) :eff ((alloc p) (err oom) (err regex-bad))
+  :body
+  (let i (/ (vec-len prog) 3))
+  (when (> i 1000000) (raise (regex-bad 0)))
+  (vec-push prog kind) (vec-push prog a) (vec-push prog b)
+  i))
+
+(publish (defn regex-fork :doc "Set the ways of the fork at i: on into what it may do, or out; many: into it first." :rgn (p) :in ((prog (&! p vec)) (i u64) (on u64) (out u64) (many bool)) :out (u unit) :eff ()
+  :body (vec-set prog (+ (* 3 i) 1) (if many on out)) (vec-set prog (+ (* 3 i) 2) (if many out on))))
+
+(publish (defn regex-emit
+  :doc "The steps for the node i."
+  :rgn (g p) :in ((nodes (& g vec)) (i u64) (prog (&! p vec))) :out (u unit) :eff (div (alloc p) (err oom) (err regex-bad))
+  :body
+  (let at (* 5 i))
+  (let kind (vec-get nodes at))
+  (let a (vec-get nodes (+ at 1)))
+  (let b (vec-get nodes (+ at 2)))
+  (cond
+    ((= kind 0) ())
+    ((< kind 4) (let k (regex-step prog kind a 0)) ())
+    ((= kind 4) (regex-emit nodes a prog) (regex-emit nodes b prog))
+    ((= kind 5)
+      (let f (regex-step prog 4 0 0))
+      (regex-emit nodes a prog)
+      (let j (regex-step prog 5 0 0))
+      (regex-fork prog f (+ f 1) (+ j 1) true)
+      (regex-emit nodes b prog)
+      (vec-set prog (+ (* 3 j) 1) (/ (vec-len prog) 3)))
+    ((= kind 6)
+      (let most (vec-get nodes (+ at 3)))
+      (let many (= (vec-get nodes (+ at 4)) 1))
+      ; without an end the last of them is the loop
+      (let endless (= most 4294967296))
+      (let least (if (and endless (> b 0)) (- b 1) b))
+      ; what has no steps at all need not come again
+      (let empty (loop ((k (the u64 0)))
+        (let n (vec-len prog))
+        (cond ((>= k least) false) (else (regex-emit nodes a prog) (if (= (vec-len prog) n) true (recur (+ k 1)))))))
+      (cond
+        (empty ())
+        (endless
+          ; a* is (a+)?: so what may be nothing, and would rather, is nothing, and the loop ends
+          (let f (if (= b 0) (regex-step prog 4 0 0) 0))
+          (let on (/ (vec-len prog) 3))
+          (regex-emit nodes a prog)
+          (let g (regex-step prog 4 0 0))
+          (regex-fork prog g on (+ g 1) many)
+          (when (= b 0) (regex-fork prog f on (+ g 1) many)))
+        (else
+          ; each fork that goes out names the one before it, until the end is known
+          (let last (loop ((k b) (last (the u64 18446744073709551615)))
+            (if (>= k most) last
+              (do (let f (regex-step prog 4 last 0)) (regex-emit nodes a prog) (recur (+ k 1) f)))))
+          (let end (/ (vec-len prog) 3))
+          (loop ((f last))
+            (when (!= f 18446744073709551615)
+              (let before (vec-get prog (+ (* 3 f) 1)))
+              (regex-fork prog f (+ f 1) end many)
+              (recur before))))))
+    ((= kind 7) (let k (regex-step prog 6 (* 2 b) 0)) (regex-emit nodes a prog) (let k (regex-step prog 6 (+ (* 2 b) 1) 0)) ())
+    (else (let k (regex-step prog 7 a 0)) ()))))
+
+(publish (defn regex-words :doc "The numbers of v, an array in the region r." :rgn (r g) :in ((v (& g vec))) :out (a (&! r (arr u64))) :eff (div (alloc r) (err oom))
+  :body
+  (let a (new-arr r (vec-len v) (the u64 0)))
+  (loop ((i (the u64 0))) (when (< i (vec-len v)) (set-at a i (vec-get v i)) (recur (+ i 1))))
+  a))
+
+(publish (defn regex-new
+  :doc "The pattern p, made ready for searching."
+  :rgn (r a) :in ((p (& a str))) :out (x (&! r regex)) :eff (div heap (alloc r) (err oom) (err regex-bad))
+  :body
+  (region g
+    (let na (new-arr g 64 (the u64 0))) (let nodes (new g (vec na 0)))
+    (let sa (new-arr g 64 (the u64 0))) (let sets (new g (vec sa 0)))
+    (let pa (new-arr g 64 (the u64 0))) (let prog (new g (vec pa 0)))
+    (let st (new-arr g 3 (the u64 0)))
+    (let marks (new-arr g 3 false))
+    (when (and (= (bytes-at p 0) 40) (and (= (bytes-at p 1) 63) (!= (bytes-at p 2) 58)))
+      (loop ((i (the u64 2)))
+        (let c (bytes-at p i))
+        (cond ((= c 41) (set-at st 0 (+ i 1)))
+              (else
+                (cond ((= c 105) (set-at marks 0 true)) ((= c 109) (set-at marks 1 true)) ((= c 115) (set-at marks 2 true)) (else (raise (regex-bad i))))
+                (recur (+ i 1))))))
+    (set-at st 1 1)
+    (let top (regex-any p nodes sets st))
+    (when (< (get st 0) (len p)) (raise (regex-bad (get st 0))))
+    (let k (regex-step prog 6 0 0))
+    (regex-emit nodes top prog)
+    (let k (regex-step prog 6 1 0))
+    (let k (regex-step prog 0 0 0))
+    ; the byte that each match begins with, if the first step that is no group is a character
+    (let first (loop ((i (the u64 0)))
+      (let kind (vec-get prog (* 3 i)))
+      (cond ((= kind 6) (recur (+ i 1)))
+            ((and (= kind 1) (and (< (vec-get prog (+ (* 3 i) 1)) 128) (not (get marks 0)))) (vec-get prog (+ (* 3 i) 1)))
+            (else 256))))
+    (let n (/ (vec-len prog) 3))
+    (let w (* 2 (get st 1)))
+    (let prog2 (regex-words r prog))
+    (let sets2 (regex-words r sets))
+    (let caps (new-arr r w (the u64 18446744073709551615)))
+    (let list (new-arr r (* 2 n) (the u64 0)))
+    (let place (new-arr r (* 2 n) (the u64 0)))
+    (let many (new-arr r 2 (the u64 0)))
+    (let held (new-arr r (* 2 (* n w)) (the u64 0)))
+    (let now (new-arr r w (the u64 0)))
+    (let todo (new-arr r (+ 8 (* 6 n)) (the u64 0)))
+    (new r (regex prog2 n sets2 (get st 1) (get marks 0) (get marks 1) (get marks 2) first caps list place many held now todo)))))
+
+; ---- searching
+
+(publish (defn regex-in :doc "Is the character c in the set at at?" :rgn (s) :in ((sets (& s (arr u64))) (at u64) (c u64)) :out (r bool) :eff (div)
+  :body
+  (let n (get sets (+ at 1)))
+  (loop ((i (the u64 0)))
+    (cond ((>= i n) false)
+          ((and (>= c (get sets (+ at (+ 2 (* 2 i))))) (<= c (get sets (+ at (+ 3 (* 2 i)))))) true)
+          (else (recur (+ i 1)))))))
+
+(publish (defn regex-word-at :doc "Is the byte c a letter, a digit or _?" :in ((c u64)) :out (r bool) :eff () :body (or (bytes-is-alpha c) (or (bytes-is-digit c) (= c 95)))))
+
+(publish (defn regex-here
+  :doc "Is byte p of s a place of the kind k?"
+  :rgn (x a) :in ((x (& x regex)) (s (& a str)) (p u64) (k u64)) :out (r bool) :eff ()
+  :body
+  (let before (if (= p 0) 256 (bytes-at s (- p 1))))
+  (let after (bytes-at s p))
+  (cond ((= k 0) (or (= p 0) (and (deref (. x lines)) (= before 10))))
+        ((= k 1) (or (>= p (len s)) (and (deref (. x lines)) (= after 10))))
+        (else (= (= k 2) (!= (regex-word-at before) (regex-word-at after)))))))
+
+(publish (defn regex-add
+  :doc "Put the step i, with the groups in now, into the list which (0 or 1), and all steps that it goes on to without a character; p is the place in s. One that is in the list already came by a better way."
+  :rgn (x a) :in ((x (&! x regex)) (which u64) (i u64) (s (& a str)) (p u64)) :out (u unit) :eff (div)
+  :body
+  (let n (deref (. x steps)))
+  (let w (* 2 (deref (. x groups))))
+  (let base (* which n))
+  (set-at (. x todo) 0 i)
+  (set-at (. x todo) 1 0)
+  ; todo: pairs, a step to go on with and 0, or a word of now and, plus 1, what is to be put back there
+  (loop ((top (the u64 2)))
+    (when (> top 0)
+      (let i (get (. x todo) (- top 2)))
+      (let back (get (. x todo) (- top 1)))
+      (let top (- top 2))
+      (cond
+        ((!= back 0) (set-at (. x now) i (-% back 2)) (recur top))
+        (else
+          (let m (get (. x many) which))
+          (let at (get (. x place) (+ base i)))
+          (cond
+            ((and (< at m) (= (get (. x list) (+ base at)) i)) (recur top))
+            (else
+              (set-at (. x place) (+ base i) m)
+              (set-at (. x list) (+ base m) i)
+              (set-at (. x many) which (+ m 1))
+              (let kind (get (. x prog) (* 3 i)))
+              (let a (get (. x prog) (+ (* 3 i) 1)))
+              (cond
+                ((= kind 5) (set-at (. x todo) top a) (set-at (. x todo) (+ top 1) 0) (recur (+ top 2)))
+                ((= kind 4)
+                  (set-at (. x todo) top (get (. x prog) (+ (* 3 i) 2))) (set-at (. x todo) (+ top 1) 0)
+                  (set-at (. x todo) (+ top 2) a) (set-at (. x todo) (+ top 3) 0)
+                  (recur (+ top 4)))
+                ((= kind 6)
+                  (set-at (. x todo) top a) (set-at (. x todo) (+ top 1) (+% (get (. x now) a) 2))
+                  (set-at (. x now) a p)
+                  (set-at (. x todo) (+ top 2) (+ i 1)) (set-at (. x todo) (+ top 3) 0)
+                  (recur (+ top 4)))
+                ((= kind 7) (if (regex-here x s p a) (do (set-at (. x todo) top (+ i 1)) (set-at (. x todo) (+ top 1) 0) (recur (+ top 2))) (recur top)))
+                (else
+                  (let to (* w (+ base i)))
+                  (loop ((k (the u64 0))) (when (< k w) (set-at (. x held) (+ to k) (get (. x now) k)) (recur (+ k 1))))
+                  (recur top)))))))))))
+
+(publish (defn regex-takes
+  :doc "Does the step i take the character c?"
+  :rgn (x) :in ((x (& x regex)) (i u64) (c u64)) :out (r bool) :eff (div)
+  :body
+  (let kind (get (. x prog) (* 3 i)))
+  (let a (get (. x prog) (+ (* 3 i) 1)))
+  (let fold (deref (. x fold)))
+  (cond ((= kind 1) (or (= a c) (and fold (= (text-lower a) (text-lower c)))))
+        ((= kind 2) (or (!= c 10) (deref (. x dots))))
+        ((= kind 3)
+          (let in (or (regex-in (. x sets) a c) (and fold (or (regex-in (. x sets) a (text-lower c)) (regex-in (. x sets) a (text-upper c))))))
+          (!= in (= (get (. x sets) a) 1)))
+        (else false))))
+
+(publish (defn regex-find
+  :doc "Is there a match in s from byte p on? The first one; regex-from, regex-to and regex-part say where it and its groups are."
+  :rgn (x a) :in ((x (&! x regex)) (s (& a str)) (p u64)) :out (r bool) :eff (div)
+  :body
+  (let n (deref (. x steps)))
+  (let w (* 2 (deref (. x groups))))
+  (let first (deref (. x first)))
+  (set-at (. x many) 0 0) (set-at (. x many) 1 0)
+  (loop ((p p) (which (the u64 0)) (found false))
+    (let p (if (and (< first 256) (and (< p (len s)) (and (not found) (= (get (. x many) which) 0)))) (bytes-find s p (len s) first) p))
+    (cond
+      ((> p (len s)) found)
+      ((and found (= (get (. x many) which) 0)) true)
+      (else
+        (when (not found)
+          (loop ((k (the u64 0))) (when (< k w) (set-at (. x now) k 18446744073709551615) (recur (+ k 1))))
+          (regex-add x which 0 s p))
+        (let c (text-char s p))
+        (let next (if (< p (len s)) (text-next s p) (+ p 1)))
+        (let base (* which n))
+        (let found (loop ((t (the u64 0)) (found found))
+          (cond
+            ((>= t (get (. x many) which)) found)
+            (else
+              (let i (get (. x list) (+ base t)))
+              (let from (* w (+ base i)))
+              (cond
+                ((= (get (. x prog) (* 3 i)) 0)
+                  (loop ((k (the u64 0))) (when (< k w) (set-at (. x caps) k (get (. x held) (+ from k))) (recur (+ k 1))))
+                  true)
+                ((and (< p (len s)) (regex-takes x i c))
+                  (loop ((k (the u64 0))) (when (< k w) (set-at (. x now) k (get (. x held) (+ from k))) (recur (+ k 1))))
+                  (regex-add x (- 1 which) (+ i 1) s next)
+                  (recur (+ t 1) found))
+                (else (recur (+ t 1) found)))))))
+        (set-at (. x many) which 0)
+        (recur next (- 1 which) found))))))
+
+(publish (defn regex-has :doc "Does the pattern match anywhere in s? (With ^ before it and $ after it: all of s.)" :rgn (x a) :in ((x (&! x regex)) (s (& a str))) :out (r bool) :eff (div) :body (regex-find x s 0)))
+
+(publish (defn regex-from :doc "Where group k of the last match begins (0 is all of it); 2^64 - 1 if it took no part." :rgn (x) :in ((x (& x regex)) (k u64)) :out (p u64) :eff () :body (get (. x caps) (* 2 k))))
+(publish (defn regex-to :doc "Where group k of the last match ends; 2^64 - 1 if it took no part." :rgn (x) :in ((x (& x regex)) (k u64)) :out (p u64) :eff () :body (get (. x caps) (+ (* 2 k) 1))))
+
+(publish (defn regex-part
+  :doc "What group k of the last match in s took, a string in the region r; \"\" if it took no part."
+  :rgn (r x a) :in ((x (& x regex)) (s (& a str)) (k u64)) :out (t (& r str)) :eff (div (alloc r) (err oom))
+  :body (let p (regex-from x k)) (let e (regex-to x k)) (if (or (= p 18446744073709551615) (= e 18446744073709551615)) (text-part r s 0 0) (text-part r s p e))))
+
+(publish (defn regex-next
+  :doc "Where to look for the match after the last one; an empty one is not found twice."
+  :rgn (x a) :in ((x (& x regex)) (s (& a str))) :out (p u64) :eff ()
+  :body (let e (regex-to x 0)) (if (> e (regex-from x 0)) e (if (< e (len s)) (text-next s e) (+ e 1)))))
+
+(publish (defn regex-all
+  :doc "All matches in s, one after another, strings in the region r."
+  :rgn (r x a) :in ((x (&! x regex)) (s (& a str))) :out (l (&! r (list (& r str)))) :eff (div (alloc r) (err oom))
+  :body
+  (let l (strs-new r))
+  (loop ((p (the u64 0))) (when (regex-find x s p) (list-push l (regex-part r x s 0)) (recur (regex-next x s))))
+  l))
+
+(publish (defn regex-split
+  :doc "The parts of s between the matches, strings in the region r: one more than there are matches; empty matches part nothing."
+  :rgn (r x a) :in ((x (&! x regex)) (s (& a str))) :out (l (&! r (list (& r str)))) :eff (div (alloc r) (err oom))
+  :body
+  (let l (strs-new r))
+  (loop ((from (the u64 0)) (p (the u64 0)))
+    (cond ((not (regex-find x s p)) (list-push l (text-part r s from (len s))))
+          ((= (regex-from x 0) (regex-to x 0)) (recur from (regex-next x s)))
+          (else (list-push l (text-part r s from (regex-from x 0))) (recur (regex-to x 0) (regex-to x 0)))))
+  l))
+
+(publish (defn regex-replace
+  :doc "s with each match replaced by with, in which $0 to $9 are the match and its groups and $$ is a dollar."
+  :rgn (r x a b) :in ((x (&! x regex)) (s (& a str)) (with (& b str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let t (text-new g))
+    (loop ((from (the u64 0)) (p (the u64 0)))
+      (cond
+        ((not (regex-find x s p)) (text-add-part t s from (len s)))
+        (else
+          (text-add-part t s from (regex-from x 0))
+          (loop ((i (the u64 0)))
+            (when (< i (len with))
+              (let c (bytes-at with i))
+              (let d (bytes-at with (+ i 1)))
+              (cond ((and (= c 36) (= d 36)) (bvec-push t 36) (recur (+ i 2)))
+                    ((and (= c 36) (bytes-is-digit d))
+                      (when (< (- d 48) (deref (. x groups)))
+                        (let p (regex-from x (- d 48)))
+                        (when (!= p 18446744073709551615) (text-add-part t s p (regex-to x (- d 48)))))
+                      (recur (+ i 2)))
+                    (else (bvec-push t c) (recur (+ i 1))))))
+          (recur (regex-to x 0) (regex-next x s)))))
+    (text-done r t))))

@@ -1465,17 +1465,36 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
   · exact absurd hw (by simp)
 
 theorem err_raises {k : Stack} {P : List Fun} {d : Fun} {ws : List W} {e a : W} {m' : Mem} (h : evalFun k P f d ws m = .err e a m') : d.raises = true := by
-  cases f with
+  induction f generalizing d with
   | zero => simp [evalFun] at h
-  | succ f =>
+  | succ f ih =>
     simp only [evalFun] at h
     split at h
-    · split at h <;> exact absurd h (by simp)
-    · exact absurd h (by simp)
-    · split at h
-      · assumption
+    · generalize eval k P f ws m d.body = r at h
+      cases r <;> simp only [Fun.ends] at h
+      · split at h <;> exact absurd h (by simp)
       · exact absurd h (by simp)
-    · rename_i h1 h2; rw [h] at h2; exact absurd rfl (h2 _ _ _)
+      · split at h
+        · assumption
+        · exact absurd h (by simp)
+      all_goals exact absurd h (by simp)
+    · rename_i g hg
+      have := ih h
+      unfold place at hg
+      split at hg
+      · exact absurd hg (by simp)
+      split at hg
+      · exact absurd hg (by simp)
+      split at hg
+      · exact absurd hg (by simp)
+      split at hg
+      · exact absurd hg (by simp)
+      split at hg
+      · rename_i e; cases hg
+        show d.toSig.raises = true
+        rw [← e]; exact this
+      · exact absurd hg (by simp)
+    · exact absurd h (by simp)
 
 theorem u64_good : ∀ t ∈ [tu64, tu64], t.good := by intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at ht; subst ht; simp [IntTy.good, tu64]
 
@@ -1501,7 +1520,16 @@ theorem touches_ok {code : Nat → Option (Ins × Nat)} {k : Stack} {n a : Nat} 
   unfold touches at e
   simp only [Bool.and_eq_true, Bool.or_eq_true] at e
   subst hs
-  rcases e.2 with e | e
+  rcases e.2 with (e | e) | e
+  · split at e
+    · rename_i n' c b h1
+      simp only [decide_eq_true_eq] at e
+      subst e
+      have h8 := e.1.1
+      refine ⟨s, .refl _, .inl ?_⟩
+      simp only [step, h1]
+      rw [if_pos (.inl ⟨by omega, hf⟩)]
+    · exact absurd e (by simp)
   · exact one s e hf
   · split at e
     · rename_i b h1
@@ -1933,14 +1961,11 @@ def entryNames (l : Bool) (s : State) (vs : List W) : Names := fun i =>
   if i = 0 then s.r 4 else if i = 1 then homeOf l s else if i = 2 then s.r 5 else if i = 3 then s.r 15 else
   if h : 4 ≤ i ∧ i ≤ 9 then s.r ⟨i + 12, by omega⟩ else vs.getD (i - 10) 0
 
-theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) : FunsOk C (f + 1) := by
-  intro g d hd k vs s m E
-  have hck : checkFun C g d = true := by
-    unfold checkCode at hC
-    exact List.all_eq_true.1 hC (d, g) (by rw [List.mem_zipIdx_iff_getElem?]; exact hd)
-  unfold checkFun at hck
-  simp only [Bool.and_eq_true] at hck
-  obtain ⟨⟨⟨⟨⟨_, _⟩, hp0⟩, hpf⟩, hof⟩, hck⟩ := hck
+/-- The body of a function, from where its code begins. -/
+theorem body_step (he : EvalOk C f) {d : Fun} {pc : Nat} {k : Stack} {vs : List W} (hp0 : (d.params.head? == some tu64) = true) (hpf : d.params.all IntTy.fine = true)
+    (hof : d.outs.all IntTy.fine = true) (hck : checkBody C pc d = true) (E : Entry C.link k pc d vs s m) :
+    Returned C.code C.link k d s (d.ends (eval k C.prog f vs m d.body)) := by
+  unfold checkBody at hck
   have hpg : ∀ t ∈ d.params, t.good := fun t ht => fine_good (List.all_eq_true.1 hpf t ht)
   let B : Base := { k, m0 := s.mem, sp := s.r 4, low := E.low, room := E.room, top := E.top }
   have at0 : ∀ q : Int, B.at q = s.r 4 + BitVec.ofInt 64 q := fun _ => rfl
@@ -1978,7 +2003,7 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) : FunsOk C (f + 1)
     rw [this]; exact g2
   have hroom := E.room; have htop := E.top; have hlow := E.low
   have hlen : (fresh d.params 10).length = vs.length := ips.length
-  have start : Rep B ρ (entrySym (C.entry g) C.link d.heap d.params) s m := {
+  have start : Rep B ρ (entrySym pc C.link d.heap d.params) s m := {
     pc := E.pc
     sp := rfl
     n0 := by simp only [entrySym]; omega
@@ -2047,9 +2072,8 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) : FunsOk C (f + 1)
     out := E.out
     io := E.io
     above := fun _ _ _ => rfl }
-  have en : (entrySym (C.entry g) C.link d.heap d.params).n = N := by simp only [entrySym, fresh_length]; rfl
-  simp only [evalFun]
-  cases hwk : walk C (.fn d.raises) none d.body (fresh d.params 10) (entrySym (C.entry g) C.link d.heap d.params) with
+  have en : (entrySym pc C.link d.heap d.params).n = N := by simp only [entrySym, fresh_length]; rfl
+  cases hwk : walk C (.fn d.raises) none d.body (fresh d.params 10) (entrySym pc C.link d.heap d.params) with
   | none => rw [hwk] at hck; exact absurd hck (by simp)
   | some r =>
     have D := he B (.fn d.raises) none d.body _ _ r hwk start (by rw [en]; exact ips) (by simp) ⟨by rw [en]; show 10 ≤ 10 + _; omega, by simp⟩
@@ -2140,6 +2164,212 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) : FunsOk C (f + 1)
         · exact R
         · exact absurd q5 hne
 
+theorem argPlace_ne1 (l b : Bool) (k i : Nat) {r : Reg} (h : argPlace l b k i = .inl r) : r ≠ 1 := by
+  unfold argPlace at h
+  split at h
+  · cases h; decide
+  · split at h
+    · cases h; decide
+    · generalize (if b = true then 2 else 1) = c at h
+      split at h
+      · simp only [Sum.inl.injEq] at h
+        subst h
+        generalize i - c = j
+        by_cases hi : j < 8
+        · match j, hi with
+          | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => decide
+        · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by simp [argRegs]; omega)]; decide
+      · exact absurd h (by simp)
+
+theorem Returned.faults {l : Bool} {k : Stack} {d : Fun} (h : Faults C.code k s) : ∀ r : Res, Returned C.code l k d s r
+  | .fuel | .wrong => trivial
+  | .stuck | .recur _ _ => h
+  | .stop => .inl h
+  | .err _ _ _ | .val _ _ => .inl h
+
+/-- What is so from t on is so from s on, if t is s but for the register 1 and what lies under the stack pointer. -/
+theorem Returned.from {l : Bool} {k : Stack} {d : Fun} {t : State} (hg : Go C.code k s t) (hr : ∀ x : Reg, x ≠ 1 → t.r x = s.r x)
+    (hm : ∀ x : W, (s.r 4).toNat ≤ x.toNat → x.toNat < k.top → t.mem x = s.mem x) (hh : homeOf l t = homeOf l s) : ∀ {r : Res}, Returned C.code l k d t r → Returned C.code l k d s r := by
+  have e4 := hr 4 (by decide)
+  have same : ∀ u : State, Same u t → Same u s := fun u h => ⟨h.1.trans (hr 5 (by decide)), fun r h1 h2 => (h.2 r h1 h2).trans (hr r (by intro h; subst h; exact absurd h1 (by decide)))⟩
+  intro r h
+  cases r with
+  | fuel => trivial
+  | wrong => trivial
+  | stuck => exact Faults.from hg h
+  | recur => exact Faults.from hg h
+  | stop => exact h.imp (Faults.from hg) (Traps.from hg)
+  | err e a m =>
+    rcases h with h | ⟨u, h1, q0, q1, q2, q3, q4, q5, q6, q7, q8⟩
+    · exact .inl (h.from hg)
+    · refine .inr ⟨u, hg.trans h1, q0, by rw [q1, hh], by rw [q2, e4], same u q3, q4, q5, fun x x1 x2 => ?_, q7, q8⟩
+      rw [q6 x (by rw [e4]; exact x1) x2]; exact hm x x1 x2
+  | val ws m =>
+    rcases h with h | ⟨u, h1, q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10⟩
+    · exact .inl (h.from hg)
+    · refine .inr ⟨u, hg.trans h1, q0, by rw [q1, hh], by rw [q2, e4], same u q3, by rw [q4, hr 14 (by decide)], q5, q6, fun h => by rw [q7 h, hr 15 (by decide)], fun x x1 x2 => ?_, q9, q10⟩
+      rw [q8 x (by rw [e4]; exact x1) x2]; exact hm x x1 x2
+
+theorem Returned.sig {l : Bool} {k : Stack} {d g : Fun} (e : g.toSig = d.toSig) {r : Res} (h : Returned C.code l k g s r) : Returned C.code l k d s r := by
+  cases r <;> simp only [Returned] at h ⊢ <;> first | exact h | (rw [e] at h; exact h)
+
+theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) (hF : FunsOk C f) : FunsOk C (f + 1) := by
+  intro g d hd k vs s m E
+  have hck : checkFun C g d = true := by
+    unfold checkCode at hC
+    exact List.all_eq_true.1 hC (d, g) (by rw [List.mem_zipIdx_iff_getElem?]; exact hd)
+  unfold checkFun at hck
+  simp only [Bool.and_eq_true] at hck
+  obtain ⟨⟨⟨⟨⟨_, ht⟩, hp0⟩, hpf⟩, hof⟩, hck⟩ := hck
+  cases hst : start C g d with
+  | none => rw [hst] at hck; exact absurd hck (by simp)
+  | some pc =>
+    rw [hst] at hck
+    simp only at hck
+    unfold start at hst
+    cases hs : d.slot with
+    | none =>
+      rw [hs] at hst; simp only [Option.some.injEq] at hst; subst hst
+      simp only [evalFun, place, hs]
+      exact body_step he hp0 hpf hof hck E
+    | some c =>
+      rw [hs] at hst
+      simp only at hst
+      split at hst
+      · rename_i n c' nx hcode
+        split at hst
+        · rename_i hcn
+          obtain ⟨e1, hn⟩ := hcn
+          subst e1
+          simp only [Option.some.injEq] at hst; subst hst
+          have hlow := E.low; have hroom := E.room; have htop := E.top
+          have hsp := (s.r 4).isLt
+          let B : Base := { k, m0 := s.mem, sp := s.r 4, low := E.low, room := E.room, top := E.top }
+          have hcode' : C.code s.pc = some (.slot n c', nx) := by rw [E.pc]; exact hcode
+          by_cases ho : k.owns c' 8
+          · simp only [evalFun, place, hs, ho, ite_true]; trivial
+          have nf : k.faults c' = false := no_fault (B := B) ho (by decide)
+          -- how far under the stack pointer it writes
+          have hn' : n = 0 ∨ 8 ≤ n ∧ n < 4096 := by
+            cases hl : C.link with
+            | false => rw [hl] at hn; exact .inl hn
+            | true =>
+              rw [hl] at hn ht
+              simp only [ite_true] at hn
+              simp only [Bool.not_true, Bool.false_or] at ht
+              unfold touches at ht
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at ht
+              rw [hn]; exact .inr ht.1
+          by_cases hf0 : n ≠ 0 ∧ k.faults (s.r 4 - BitVec.ofNat 64 n) = true
+          · exact Returned.faults ⟨s, .refl _, .inl (by simp only [step, hcode']; rw [if_pos (.inl hf0)])⟩ _
+          let mem' : Mem := if n = 0 then s.mem else st s.mem (s.r 4 - BitVec.ofNat 64 n) 8 (s.r 22)
+          have io' : mem'.io = s.mem.io := by show (if n = 0 then s.mem else _).io = _; split <;> rfl
+          have only : ∀ x : W, ¬ (k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat) → mem' x = s.mem x := by
+            intro x hx
+            show (if n = 0 then s.mem else st s.mem (s.r 4 - BitVec.ofNat 64 n) 8 (s.r 22)) x = _
+            split
+            · rfl
+            · rename_i h0
+              have hn8 : 8 ≤ n ∧ n < 4096 := hn'.resolve_left h0
+              have en : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat]; omega
+              have hg : guard = 1048576 := rfl
+              have ea : (s.r 4 - BitVec.ofNat 64 n).toNat = (s.r 4).toNat - n := by rw [BitVec.toNat_sub, en]; omega
+              have nf1 : k.lim ≤ (s.r 4).toNat - n := by
+                have h1 : ¬ k.faults (s.r 4 - BitVec.ofNat 64 n) = true := fun h => hf0 ⟨h0, h⟩
+                simp only [Stack.faults, Bool.and_eq_true, decide_eq_true_eq, ea] at h1
+                omega
+              apply st_out
+              intro i hi e
+              apply hx
+              rw [e, addr_nat (by omega), ea]; omega
+          have above : ∀ x : W, (s.r 4).toNat ≤ x.toNat → mem' x = s.mem x := fun x h => only x (by omega)
+          have outside : ∀ x : W, ¬ (k.lim ≤ x.toNat ∧ x.toNat < k.top) → mem' x = m x := fun x h => (only x (by omega)).trans (E.out x h)
+          have cell : ld mem' c' 8 = ld m c' 8 := ld_congr fun i hi => outside _ fun h => ho ⟨i, hi, by omega, h.2⟩
+          let s1 : State := { s with pc := if ld m c' 8 = 0 then nx else (ld m c' 8).toNat, r := put s.r 1 (ld m c' 8), mem := mem', fl := none }
+          have hstep : step C.code k s = .next s1 := by
+            simp only [step, hcode']
+            rw [if_neg (by rintro (h | h); exact hf0 h; rw [nf] at h; exact absurd h (by simp))]
+            show Next.next { s with pc := if ld mem' c' 8 = 0 then nx else (ld mem' c' 8).toNat, r := put s.r 1 (ld mem' c' 8), mem := mem', fl := none } = _
+            rw [cell]
+          have regs : ∀ x : Reg, x ≠ 1 → s1.r x = s.r x := fun x hx => by show put s.r 1 _ x = _; simp only [put, hx, ite_false]
+          have r4 := regs 4 (by decide)
+          have word : ∀ q : Int, 0 ≤ q → (s.r 4).toNat + q + 8 ≤ k.top → ld mem' (s.r 4 + BitVec.ofInt 64 q) 8 = ld s.mem (s.r 4 + BitVec.ofInt 64 q) 8 := by
+            intro q h0 h1
+            have ea := at_nat B (o := q) (by show (0 : Int) ≤ (s.r 4).toNat + q; omega) (by show ((s.r 4).toNat : Int) + q < 2 ^ 64; omega)
+            have ea : ((s.r 4 + BitVec.ofInt 64 q).toNat : Int) = (s.r 4).toNat + q := ea
+            exact ld_congr fun i hi => above _ (by rw [addr_nat (by omega)]; omega)
+          have home1 : homeOf C.link s1 = homeOf C.link s := by
+            unfold homeOf
+            split
+            · exact regs 22 (by decide)
+            · rw [r4]
+              have := word 0 (by omega) (by omega)
+              simpa using this
+          -- the entry of what runs now, at any place p that s1 goes to
+          have entry : ∀ (g : Fun) (p : Nat), g.toSig = d.toSig → Entry C.link k p g vs { s1 with pc := p } m := by
+            intro g p e
+            exact {
+              pc := rfl
+              len := by show vs.length = g.toSig.params.length; rw [e]; exact E.len
+              canon := by show canons g.toSig.params vs = vs; rw [e]; exact E.canon
+              low := E.low
+              room := by show k.lim ≤ (s1.r 4).toNat ∧ (s1.r 4).toNat + 8 ≤ k.top; rw [r4]; exact E.room
+              top := E.top
+              args := by
+                intro i w hw
+                have a := E.args i w hw
+                show match argPlace C.link g.toSig.heap vs.length i with
+                  | .inl r => s1.r r = w
+                  | .inr q => (s1.r 4).toNat + q + 8 ≤ k.top ∧ ld mem' (s1.r 4 + BitVec.ofInt 64 q) 8 = w
+                rw [e]
+                split
+                · rename_i r hr
+                  rw [show argPlace C.link d.heap vs.length i = .inl r from hr] at a
+                  rw [regs r (argPlace_ne1 _ _ _ _ hr)]; exact a
+                · rename_i q hq
+                  rw [show argPlace C.link d.heap vs.length i = .inr q from hq] at a
+                  have h0 := argPlace_pos _ _ _ _ hq
+                  have h1 := pad_le C.link
+                  simp only at a
+                  rw [r4, word q (by omega) a.1]; exact a
+              out := outside
+              io := io'.trans E.io }
+          have mem1 : ∀ x : W, (s.r 4).toNat ≤ x.toNat → x.toNat < k.top → mem' x = s.mem x := fun x h _ => above x h
+          by_cases h0 : ld m c' 8 = 0
+          · simp only [evalFun, place, hs, ho, h0, ite_true, ite_false]
+            have hpc : ({ s1 with pc := nx } : State) = s1 := by show _ = ({ s with pc := if ld m c' 8 = 0 then nx else _, r := _, mem := _, fl := _ } : State); rw [if_pos h0]
+            have E1 := entry d nx rfl
+            rw [hpc] at E1
+            exact Returned.from (.one hstep) regs mem1 home1 (body_step he hp0 hpf hof hck E1)
+          · simp only [evalFun, place, hs, ho, h0, ite_false]
+            cases hfi : C.prog.find? (fun x => x.at'.contains (ld m c' 8).toNat) with
+            | none => trivial
+            | some g' =>
+              simp only
+              split
+              · rename_i r' g'' hh
+                split at hh
+                · exact absurd hh (by simp)
+                · exact absurd hh (by simp)
+              · rename_i g'' hh
+                split at hh
+                · rename_i e
+                  cases hh
+                  have ⟨j, hj⟩ := List.mem_iff_getElem?.1 (List.mem_of_find?_eq_some hfi)
+                  have hat := List.find?_some hfi
+                  simp only [List.contains_iff_mem] at hat
+                  have hp := at_ok hC hj hat
+                  have hpc : s1.pc = (ld m c' 8).toNat := if_neg h0
+                  have go1 : Go C.code k s1 { s1 with pc := C.entry j } := by
+                    rcases hp with hp | ⟨n', hp⟩
+                    · rw [← hp, ← hpc]; exact .refl _
+                    · exact .one (by simp only [step, hpc, hp])
+                  exact Returned.from (Go.trans (.one hstep) go1) regs mem1 home1 (Returned.sig e (hF j g' hj (entry g' _ e)))
+                · exact absurd hh (by simp)
+              · trivial
+        · exact absurd hst (by simp)
+      · exact absurd hst (by simp)
+
 /-- What `checkCode` takes is right. For every function d of the program, wherever the machine is at its entry with the words vs in their
 places and the memory m around the stack: if the program comes to a value, then so does the machine, with that value in rax and that
 memory, the stack of the caller and the registers rbp and r14 as they were, and it goes on where it was called from; if a check of the
@@ -2151,7 +2381,7 @@ theorem checked (hC : checkCode C = true) (f : Nat) : EvalOk C f ∧ LoopsOk C f
     · intro B H L e env σ r _ ρ s m ews _ _ _ _; simp only [eval]; trivial
     · intro B H l body env r _ ρ s m ews ws _ _ _ _ _ _; simp only [evalLoop]; trivial
     · intro g d _ k vs s m _; simp only [evalFun]; trivial
-  | succ f ih => exact ⟨evals_step hC ih.1 ih.2.1 ih.2.2, loops_step ih.1 ih.2.1, funs_step hC ih.1⟩
+  | succ f ih => exact ⟨evals_step hC ih.1 ih.2.1 ih.2.2, loops_step ih.1 ih.2.1, funs_step hC ih.1 ih.2.2⟩
 
 theorem code_right (hC : checkCode C = true) {g : Nat} {d : Fun} (hd : C.prog[g]? = some d) {k : Stack} {vs : List W} {s : State} {m : Mem}
     (h : Entry C.link k (C.entry g) d vs s m) (f : Nat) : Returned C.code C.link k d s (evalFun k C.prog f d vs m) := (checked hC f).2.2 g d hd h

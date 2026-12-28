@@ -31,10 +31,13 @@ def immB (v : Nat) : Int := signed (bits v 31 1 * 4096 + bits v 7 1 * 2048 + bit
 def immJ (v : Nat) : Int := signed (bits v 31 1 * 1048576 + bits v 12 8 * 4096 + bits v 20 1 * 2048 + bits v 21 10 * 2) 21
 def immU (v : Nat) : Int := signed (bits v 12 20) 20 * 4096
 
-/-- The pieces of `ops` for this machine, by the first of their bytes, the longer ones first: their bytes and their numbers. -/
-def pieces : Array (List (List Nat × Nat)) :=
-  let all := ops.zipIdx.filterMap fun (f, k) => if k < floats.length + arms.length then none else some (hex f.code, k + 4)
-  (Array.range 256).map fun c => (all.filter fun (bs, _) => bs.head? == some c).mergeSort fun a b => a.1.length ≥ b.1.length
+/-- The words of which a part differs from place to place (`wordsOf`). -/
+def letters : List (Char × Nat × Nat) := [
+  -- the line that a stop tells: lui a0, and ebreak; auipc t1; addi t1, t1; jal zero; jalr zero, t1
+  ('L', 0xfff, 0x537), ('T', 0xffffffff, 0x100073), ('A', 0xfff, 0x317), ('C', 0xfffff, 0x30313), ('J', 0xfff, 0x6f), ('K', 0xfffff, 0x30067)]
+def words : String → List (Nat × Nat) := wordsOf letters
+/-- The pieces of `ops` for this machine. -/
+def pieces : Array (List (List (Nat × Nat) × List (Nat × Nat) × Nat)) := wordPieces letters (floats.length + arms.length) ops.length
 
 /-- What the word v at p does. -/
 def word (p v : Nat) : Option (List Ins) := do
@@ -136,10 +139,19 @@ def word (p v : Nat) : Option (List Ins) := do
     return [.bin o (x d) (x n) (x m), .ext 32 true (x d) (x d)]
   | _ => none
 
-/-- What counts a call or a round of a loop in a program with a `guard` (`guardStep`): the thread's guard loses a step, and the program is
-stopped where the steps or the stack are used up; `none` stands for the number that the stop tells. -/
-def guardStep : List (Option Nat) := [some 0x00823283, some 0x0002b303, some 0xfff30313, some 0x0062b023, some 0x00035663, some 0x0082b303, some 0x00031663,
-  some 0x0382b303, some 0x00617863, none, some 0x05e00893, some 0x00100073]
+/-- What is written as it is around a `guard` and told by `count` (see `guardStep` in `X86.lean`): the step, what stands before `par`, the end of a guard, and what
+is kept of the memory of the heap. -/
+def counts : List (List (Nat × Nat)) := [
+  words "8332820003b302001303f3ff23b062006356030003b382006316030003b3820363786100LLLLLLLL9308e005TTTTTTTT",
+  words "8332820003b3823683b28200b3e26200638402006f00c024",
+  words "8332820003b302008332010083b2020033035300833201001301010123b0620023345200",
+  words "8332820003b302088332010023b06208"]
+/-- `guardLand`: where a computation that is stopped goes on. -/
+def land : List (Nat × Nat) := words "370500108332820003b302009353c50193f3130013053000634a03001305400003be82036364c1011385130003b4020103b1820103bc020283bc820283bd020303b9020483b9820403ba020583ba8205\
+  03bb020683bb820623b402006354030013030000833201001301010183b30200b383630023b0720023345200"
+/-- A copy, as `rep movsb` of x86-64, 8 bytes at a time where that comes to the same: t0 bytes from a2 on go to a3 on, by way of t1. The last word, which is
+an instruction by itself, makes t1 0. -/
+def copy : List (Nat × Nat) := words "3363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe13030000"
 
 /-- Does the step leave s10 as it is? It holds where the arguments of the program lie, from the start on. -/
 def keeps : Ins → Bool
@@ -157,14 +169,15 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let v ← get q
   let op := bits v 0 7; let d := bits v 7 5
   if p = q then
-    if v = 0x00823283 then
-      let is := fun ((x, i) : Option Nat × Nat) => match get (q + 4 * i), x with
-        | some u, some x => u = x
-        | some u, none => bits u 0 12 = 0x537
-        | none, _ => false
-      if guardStep.zipIdx.all is then return (.count, q + 4 * guardStep.length)
-    for (bs, k) in pieces.getD (v % 256) [] do
-      if bs.zipIdx.all fun (x, i) => (b[q - base + i]?).map UInt8.toNat == some x then return (.piece k, q + bs.length)
+    -- addi sp, sp, -48; sd ra, 0(sp); addi sp, sp, 48; lui t0, hi; ld t0, lo(t0); beqz t0, 1f; jr t0; 1:
+    if v = 0xfd010113 && fits get q [(0xffffffff, 0xfd010113), (0xffffffff, 0x00113023), (0xffffffff, 0x03010113), (0xfff, 0x2b7), (0xfffff, 0x2b283),
+        (0xffffffff, 0x00028463), (0xffffffff, 0x00028067)] then
+      return (.slot 48 (BitVec.ofInt 64 (signed (bits (← get (q + 12)) 12 20 * 4096) 32 + signed (bits (← get (q + 16)) 20 12) 12)), q + 28)
+    for ws in counts do if fits get q ws then return (.count, q + 4 * ws.length)
+    if fits get q land then return (.land, q + 4 * land.length)
+    if fits get q copy then return (.movs, q + 4 * (copy.length - 1))
+    for (ws, more, k) in pieces.getD (v % 256) [] do
+      if fits get q ws && fits get (q + 4 * ws.length) more then return (.piece k, q + 4 * ws.length)
     -- mv d, s10; ld d, o(s10)
     if v = 0xd0013 + d * 128 && d ≠ 0 && d ≠ 4 && d ≠ 26 then return (.args (x d), q + 4)
     -- mv d, tp; ld d, o(d)

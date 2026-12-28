@@ -118,25 +118,30 @@ out, and the hints it takes, need no trust.
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
-What it cannot read it names, and leaves out of the count: a function with the effect `dyn`, a struct over about 2000 bytes, `print-u64`. A program can be confirmed in part; a function that calls one that is left out is
-left out too. For AArch64 and RISC-V it cannot read, besides: `box` and `unbox`, arrays on the heap and `grow!`, `par`, `guard`, and `dot` over numbers of 4 bits as
-they lie in a GGUF file. A program with no operating system under it is read for x86-64 only.
+What it cannot read it names, and leaves out of the count: a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
+left out too. It covers the same on all three machines; a program with no operating system under it is read for x86-64 only.
+
+A function with `:slot true` is confirmed too, and so is `slot!`: a call of it runs its own body, or the function of the program whose address lies in its slot. If what lies there is no function of
+the program (code taken in with `load-fn`), nothing is said of what that call comes to, nor of what the program does after it.
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1094 lines, a good part of them tables of bytes), with `Arm.lean` (252) or `Rv.lean` (219) for these machines, says what the processor does, `Low.lean` (202) what the source means;
-- `Read.lean` (1686 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (1245 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- `Read.lean` (1744 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
-- a function with the effect `dyn` is not read (its slot may hold anything), nor code taken in with `load-fn`;
-- `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
+- code taken in with `load-fn`: it is not read. `load-fn` itself is a piece known by its bytes (`examples/slot.s`); it is shown that it is given the bytes, the number of the program and that of the
+  type, and that its three errors are raised;
+- `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
+- `print-str`, `print-u64`, `print-i64`, known by their bytes: it is shown what they are given, not what they write;
 - the calls for sockets, `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
   answer; that a cell is not in use elsewhere, and that a piece changes nothing but what it is for, is taken for granted;
+- in the pieces for AArch64 and RISC-V some words are not compared, as they hold a distance or a line number that differs from place to place (the capital letters in the tables: `letters`);
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
 - of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`
   and others) nothing is said of what the memory holds, but for the stack. The registers of a device are told as if they were memory: that each `mmio-load` and `mmio-store`

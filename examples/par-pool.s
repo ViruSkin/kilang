@@ -14,8 +14,9 @@
 # J1 and JW are the jumps kic fills in (J1: over the worker's code to b; JW: back to WL, the worker's wait);
 # on RISC-V the addi after AD gets the distance from AD to E; what stands before P in a program with a guard jumps to N9. Each part is a file of its own: split at the lines ##.
 ## a64_p.s
+# x2: the bytes of the frame
 .text
-P:
+P:  mov x15, x2
     movz x1, #0x80, lsl #16
     add  x1, x1, #16
     mov  x6, #64
@@ -42,10 +43,98 @@ P:
     mov x8, #222
     svc #0
     cmp x0, #0
-    b.ge 5f
-    b 8f
-NO:
-    movz x10, #0xff, lsl #16
+    b.lt 8f
+    mov x7, x0
+    mov x0, #0
+    movz x1, #0x20, lsl #32
+    svc #0
+    movz x10, #0x40ff, lsl #16
+    add x2, x7, x10
+    cmp x0, #0
+    b.lt 1f
+    movz x10, #0x1f, lsl #32
+    movk x10, #0xffff, lsl #16
+    add x2, x0, x10
+1:  movz x10, #0xff, lsl #16
+    movk x10, #0xffe0
+    add x1, x7, x10
+    str x9, [x1, #8]
+    str x2, [x1, #24]
+    add x4, x1, #20
+    mov w2, #1
+    str w2, [x4]
+    movz x0, #0x2d, lsl #16
+    movk x0, #0x0f00
+    mov x2, #0
+    add x3, x1, #16
+    mov x8, #220
+    svc #0
+    cmp x0, #0
+    b.lt NO
+    cbz x0, WL
+    cbz x9, 6f
+    str x7, [x9, #8]
+6:  movz x10, #0xff, lsl #16
+    movk x10, #0xffa0
+    add x6, x7, x10
+    stp x19, x20, [x6]
+    stp x21, x22, [x6, #16]
+    stp x23, x24, [x6, #32]
+    add x3, x6, #0x40
+    sub x6, x6, x15
+    str x6, [x3, #-8]
+    mov x2, x29
+7:  ldr x0, [x2], #8
+    str x0, [x6], #8
+    subs x15, x15, #8
+    b.ne 7b
+    adr x5, E
+    str x5, [x3], #16
+    mov w2, #1
+    stlr w2, [x3]
+    mov x0, x3
+    mov x1, #1
+    mov x2, #1
+    mov x8, #98
+    svc #0
+    b BK
+WL: movz x10, #0xff, lsl #16
+    movk x10, #0xfff0
+    add x3, x7, x10
+1:  ldar w2, [x3]
+    cmp w2, #1
+    b.eq 2f
+    mov x0, x3
+    mov x1, #0
+    mov x4, x3
+    mov x3, #0
+    mov x8, #98
+    svc #0
+    mov x3, x4
+    b 1b
+2:  sub x6, x3, #0x50
+    ldp x19, x20, [x6]
+    ldp x21, x22, [x6, #16]
+    ldp x23, x24, [x6, #32]
+    ldr x29, [x3, #-24]
+    sub sp, x29, #16
+    str x7, [sp]
+    mov x26, x7
+    movz x10, #0x80, lsl #16
+    add x25, x7, x10
+    movz x10, #0x100, lsl #16
+    add x28, x7, x10
+    ldr x2, [x3, #8]
+    movz x10, #0x40ff, lsl #16
+    add x10, x7, x10
+    cmp x2, x10
+    b.eq 1f
+    movz x10, #0x1f, lsl #32
+    movk x10, #0xffff, lsl #16
+    sub x28, x2, x10
+1:  ldr x5, [x3, #-16]
+    br x5
+NO: movz x10, #0xff, lsl #16
     movk x10, #0xfff8
     ldr x0, [x7, x10]
     movz x10, #0x40ff, lsl #16
@@ -65,144 +154,37 @@ NO:
 8:  cbz x9, 9f
     stlr wzr, [x9]
 N9:
-9:  stp x19, x20, [sp, #-96]!
-    stp x21, x22, [sp, #16]
-    stp x23, x24, [sp, #32]
-    stp x25, x26, [sp, #48]
-    stp x28, x29, [sp, #64]
-    adr x0, BK0
-    mrs x2, tpidr_el0
-    ldr x3, [x2, #8]
-    stp x0, x3, [sp, #80]
-    ldr x4, [x3, #8]
+9:  mrs x2, tpidr_el0
+    ldr x0, [x2, #8]
+    ldr x4, [x0, #8]
     cbnz x4, 1f
     movz x4, #0x20, lsl #32
     add x4, x28, x4
-    cmp x4, x3
+    cmp x4, x0
     b.hs 1f
     str xzr, [x4, #8]
     str x4, [x2, #8]
-1:  mov x3, sp
-    sub sp, sp, #1056
-    mov x6, sp
-    mov x2, x29
-    mov x5, #128
-7:  ldr x0, [x2], #8
-    str x0, [x6], #8
-    subs x5, x5, #1
-    b.ne 7b
-    str x3, [x6, #8]
-    mov w2, #5
-    str w2, [x6, #16]
-    mov x29, sp
+1:
+# no thread: a here, on the same frame; par-end comes back to BK0
+    stp x28, x26, [sp, #-32]!
+    stp x25, x0, [sp, #16]
+    mov x1, #0
+    stp x1, x1, [sp, #-16]!
     b E
 BK0: mov x7, #0
-    b BK
-5:  mov x7, x0
-    mov x0, #0
-    movz x1, #0x20, lsl #32
-    mov x8, #222
-    svc #0
-    movz x10, #0x40ff, lsl #16
-    add x2, x7, x10
-    cmp x0, #0
-    b.lt 1f
-    movz x10, #0x1f, lsl #32
-    movk x10, #0xffff, lsl #16
-    add x2, x0, x10
-1:
-    movz x10, #0xff, lsl #16
-    movk x10, #0xfbe0
-    add x1, x7, x10
-    str x9, [x1, #1032]
-    str x2, [x1, #1048]
-    add x4, x1, #1044
-    mov w2, #1
-    str w2, [x4]
-    movz x0, #0x2d, lsl #16
-    movk x0, #0x0f00
-    mov x2, #0
-    add x3, x1, #1040
-    mov x8, #220
-    svc #0
-    cmp x0, #0
-    b.lt NO
-    cbz x0, WL
-    cbz x9, 6f
-    str x7, [x9, #8]
-6:  movz x10, #0xff, lsl #16
-    movk x10, #0xfbe0
-    add x6, x7, x10
-    stp x19, x20, [x6, #-48]
-    stp x21, x22, [x6, #-32]
-    stp x23, x24, [x6, #-16]
-    mov x2, x29
-    mov x5, #128
-7:  ldr x0, [x2], #8
-    str x0, [x6], #8
-    subs x5, x5, #1
-    b.ne 7b
-    adr x5, E
-    str x5, [x6]
-    add x3, x6, #16
-    mov w2, #1
-    stlr w2, [x3]
-    mov x0, x3
-    mov x1, #1
-    mov x2, #1
-    mov x8, #98
-    svc #0
 BK: str x7, [sp, #-16]!
 J1: .skip 4
-WL: movz x10, #0xff, lsl #16
-    movk x10, #0xfff0
-    add x3, x7, x10
-1:  ldar w2, [x3]
-    cmp w2, #1
-    b.eq 2f
-    mov x0, x3
-    mov x1, #0
-    mov x4, x3
-    mov x3, #0
-    mov x8, #98
-    svc #0
-    mov x3, x4
-    b 1b
-2:  movz x10, #0xff, lsl #16
-    movk x10, #0xfbe0
-    add x6, x7, x10
-    ldp x19, x20, [x6, #-48]
-    ldp x21, x22, [x6, #-32]
-    ldp x23, x24, [x6, #-16]
-    mov sp, x6
-    mov x29, x6
-    mov x26, x7
-    movz x10, #0x80, lsl #16
-    add x25, x7, x10
-    movz x10, #0x100, lsl #16
-    add x28, x7, x10
-    ldr x2, [x6, #1048]
-    movz x10, #0x40ff, lsl #16
-    add x10, x7, x10
-    cmp x2, x10
-    b.eq 1f
-    movz x10, #0x1f, lsl #32
-    movk x10, #0xffff, lsl #16
-    sub x28, x2, x10
-1:
-    ldr x5, [x6, #1024]
-    br x5
 E:
 ## a64_end.s
+# the base of the worker lies on the stack, or 0 and what a64_p put there if a ran without one
 .text
+    ldr x7, [sp]
+    cbz x7, 5f
     movz x10, #0xff, lsl #16
-    movk x10, #0xfbe0
-    sub x7, x29, x10
-    ldr x6, [x29, #1032]
-    add x3, x29, #1040
-    ldr w2, [x3]
-    cmp w2, #5
-    b.eq 5f
+    movk x10, #0xffe0
+    add x5, x7, x10
+    ldr x6, [x5, #8]
+    add x3, x5, #16
     stlr wzr, [x3]
     mov x0, x3
     mov x1, #1
@@ -210,31 +192,33 @@ E:
     mov x8, #98
     svc #0
     cbz x6, 1f
-JW: .skip 4
+    # to WL, which lies this far before E
+    ldr x0, [x5]
+    sub x0, x0, #292
+    br x0
 1:  mov x0, #0
     mov x8, #93
     svc #0
-5:  mov sp, x6
-    ldp x0, x4, [sp, #80]
+5:  ldr x0, [sp, #40]
     mrs x2, tpidr_el0
-    str x4, [x2, #8]
-    ldp x21, x22, [sp, #16]
-    ldp x23, x24, [sp, #32]
-    ldp x25, x26, [sp, #48]
-    ldp x28, x29, [sp, #64]
-    ldp x19, x20, [sp], #96
-    br x0
+    str x0, [x2, #8]
+# then back to BK0
+    ldp x28, x26, [sp, #16]
+    ldr x25, [sp, #32]
+    add sp, sp, #48
+JB: .skip 4
 ## a64_wait.s
+# then add sp, sp, #16
 .text
-    ldr x7, [sp], #16
+    ldr x7, [sp]
     cbz x7, 4f
     movz x10, #0xff, lsl #16
-    movk x10, #0xfbe0
+    movk x10, #0xffe0
     add x6, x7, x10
-    ldr x9, [x6, #1032]
-    add x3, x6, #1040
+    ldr x9, [x6, #8]
+    add x3, x6, #16
     cbnz x9, 1f
-    add x3, x6, #1044
+    add x3, x6, #20
 1:  ldar w2, [x3]
     cbz w2, 2f
     mov x0, x3
@@ -248,10 +232,7 @@ JW: .skip 4
 2:  cbz x9, 3f
     stlr wzr, [x9]
     b 4f
-3:
-    movz x10, #0xff, lsl #16
-    movk x10, #0xfff8
-    ldr x0, [x7, x10]
+3:  ldr x0, [x6, #24]
     movz x10, #0x40ff, lsl #16
     add x10, x7, x10
     cmp x0, x10
@@ -268,9 +249,10 @@ JW: .skip 4
     svc #0
 4:
 ## rv_p.s
+# a2: the bytes of the frame
 .option norelax
 .text
-P:
+P:  mv t0, a2
     lui a1, 0x800
     addi a1, a1, 16
     li a6, 64
@@ -294,10 +276,109 @@ P:
     li a5, 0
     li a7, 222
     ecall
-    bgez a0, 5f
-    j 8f
-NO:
+    bltz a0, 8f
+    mv t2, a0
+    li a0, 0
+    li a1, 1
+    slli a1, a1, 37
+    ecall
+    lui t4, 0x40ff0
+    add a2, t2, t4
+    bltz a0, 1f
+    lui t4, 0x10
+    sub a2, a1, t4
+    add a2, a2, a0
+1:  lui t4, 0x1000
+    addi t4, t4, -32
+    add a1, t2, t4
+    sd t3, 8(a1)
+    sd a2, 24(a1)
+    addi a4, a1, 20
+    li a2, 1
+    sw a2, 0(a4)
+    lui a0, 0x2d1
+    addi a0, a0, -256
+    li a2, 0
+    addi a3, a1, 16
+    li a7, 220
+    ecall
+    bltz a0, NO
+    beqz a0, WL
+    beqz t3, 6f
+    sd t2, 8(t3)
+6:  lui t4, 0x1000
+    addi t4, t4, -16
+    add a3, t2, t4
+    sd s2, -80(a3)
+    sd s3, -72(a3)
+    sd s4, -64(a3)
+    sd s5, -56(a3)
+    sd s6, -48(a3)
+    sd s7, -40(a3)
+    addi a6, a3, -80
+    sub a6, a6, t0
+    sd a6, -24(a3)
+    mv a2, s0
+7:  ld a0, 0(a2)
+    sd a0, 0(a6)
+    addi a2, a2, 8
+    addi a6, a6, 8
+    addi t0, t0, -8
+    bnez t0, 7b
+AD: auipc a5, 0
+    addi a5, a5, 376
+    sd a5, -16(a3)
+    li a2, 1
+    fence rw, w
+    sw a2, 0(a3)
+    mv a0, a3
+    li a1, 1
+    li a2, 1
+    li a7, 98
+    ecall
+    j BK
+WL: lui t4, 0x1000
+    addi t4, t4, -16
+    add a3, t2, t4
+1:  lw a2, 0(a3)
+    fence r, rw
+    li t5, 1
+    beq a2, t5, 2f
+    mv a0, a3
+    li a1, 0
+    mv a4, a3
+    li a3, 0
+    li a7, 98
+    ecall
+    mv a3, a4
+    j 1b
+2:
+    ld s2, -80(a3)
+    ld s3, -72(a3)
+    ld s4, -64(a3)
+    ld s5, -56(a3)
+    ld s6, -48(a3)
+    ld s7, -40(a3)
+    ld s0, -24(a3)
+    addi sp, s0, -16
+    sd t2, 0(sp)
+    mv s9, t2
+    lui t4, 0x800
+    add s8, t2, t4
     lui t4, 0x1000
+    add s11, t2, t4
+    ld a2, 8(a3)
+    lui t4, 0x40ff0
+    add t4, t2, t4
+    beq a2, t4, 1f
+    li a5, 1
+    slli a5, a5, 37
+    sub a2, a2, a5
+    lui t4, 0x10
+    add s11, a2, t4
+1:  ld a5, -16(a3)
+    jr a5
+NO: lui t4, 0x1000
     addi t4, t4, -8
     add t4, t2, t4
     ld a0, 0(t4)
@@ -319,164 +400,41 @@ NO:
     fence rw, w
     sw zero, 0(t3)
 N9:
-9:  jal t5, SQ
-    li t2, 0
-    j BK
-SQ: addi sp, sp, -96
-    sd s0, 0(sp)
-    sd s2, 8(sp)
-    sd s3, 16(sp)
-    sd s4, 24(sp)
-    sd s5, 32(sp)
-    sd s6, 40(sp)
-    sd s7, 48(sp)
-    sd s8, 56(sp)
-    sd s9, 64(sp)
-    sd s11, 72(sp)
-    sd t5, 80(sp)
-    ld a3, 8(tp)
-    sd a3, 88(sp)
-    ld a4, 8(a3)
+9:  ld a0, 8(tp)
+    ld a4, 8(a0)
     bnez a4, 1f
     li a4, 1
     slli a4, a4, 37
     add a4, s11, a4
-    bgeu a4, a3, 1f
+    bgeu a4, a0, 1f
     sd zero, 8(a4)
     sd a4, 8(tp)
-1:  mv a3, sp
-    addi sp, sp, -1056
-    mv a6, sp
-    mv a2, s0
-    li a5, 128
-7:  ld a0, 0(a2)
-    sd a0, 0(a6)
-    addi a2, a2, 8
-    addi a6, a6, 8
-    addi a5, a5, -1
-    bnez a5, 7b
-    sd a3, 8(a6)
-    li a2, 5
-    sw a2, 16(a6)
-    mv s0, sp
-    j E
-5:  mv t2, a0
-    li a0, 0
-    li a1, 1
-    slli a1, a1, 37
-    ecall
-    lui t4, 0x40ff0
-    add a2, t2, t4
-    bltz a0, 1f
-    lui t4, 0x10
-    sub a2, a1, t4
-    add a2, a2, a0
 1:
-    lui t4, 0x1000
-    addi t4, t4, -1056
-    add a1, t2, t4
-    sd t3, 1032(a1)
-    sd a2, 1048(a1)
-    addi a4, a1, 1044
-    li a2, 1
-    sw a2, 0(a4)
-    lui a0, 0x2d1
-    addi a0, a0, -256
-    li a2, 0
-    addi a3, a1, 1040
-    li a7, 220
-    ecall
-    bltz a0, NO
-    beqz a0, WL
-    beqz t3, 6f
-    sd t2, 8(t3)
-6:  lui t4, 0x1000
-    addi t4, t4, -1056
-    add a6, t2, t4
-    sd s2, -48(a6)
-    sd s3, -40(a6)
-    sd s4, -32(a6)
-    sd s5, -24(a6)
-    sd s6, -16(a6)
-    sd s7, -8(a6)
-    mv a2, s0
-    li a5, 128
-7:  ld a0, 0(a2)
-    sd a0, 0(a6)
-    addi a2, a2, 8
-    addi a6, a6, 8
-    addi a5, a5, -1
-    bnez a5, 7b
-AD: auipc a5, 0
-    addi a5, a5, 0
-    sd a5, 0(a6)
-    addi a3, a6, 16
-    li a2, 1
-    fence rw, w
-    sw a2, 0(a3)
-    mv a0, a3
-    li a1, 1
-    li a2, 1
-    li a7, 98
-    ecall
+# no thread: a here, on the same frame; par-end comes back to BK0
+    addi sp, sp, -48
+    sd s11, 16(sp)
+    sd s9, 24(sp)
+    sd s8, 32(sp)
+    sd a0, 40(sp)
+    sd zero, 0(sp)
+    sd zero, 8(sp)
+    j E
+BK0: li t2, 0
 BK: addi sp, sp, -16
     sd t2, 0(sp)
 J1: .skip 4
-WL: lui t4, 0x1000
-    addi t4, t4, -16
-    add a3, t2, t4
-1:  lw a2, 0(a3)
-    fence r, rw
-    li t5, 1
-    beq a2, t5, 2f
-    mv a0, a3
-    li a1, 0
-    mv a4, a3
-    li a3, 0
-    li a7, 98
-    ecall
-    mv a3, a4
-    j 1b
-2:  lui t4, 0x1000
-    addi t4, t4, -1056
-    add a6, t2, t4
-    ld s2, -48(a6)
-    ld s3, -40(a6)
-    ld s4, -32(a6)
-    ld s5, -24(a6)
-    ld s6, -16(a6)
-    ld s7, -8(a6)
-    mv sp, a6
-    mv s0, a6
-    mv s9, t2
-    lui t4, 0x800
-    add s8, t2, t4
-    lui t4, 0x1000
-    add s11, t2, t4
-    ld a2, 1048(a6)
-    lui t4, 0x40ff0
-    add t4, t2, t4
-    beq a2, t4, 1f
-    li a5, 1
-    slli a5, a5, 37
-    sub a2, a2, a5
-    lui t4, 0x10
-    add s11, a2, t4
-1:
-    ld a5, 1024(a6)
-    jr a5
 E:
 ## rv_end.s
+# the base of the worker lies on the stack, or 0 and what rv_p put there if a ran without one
 .option norelax
 .text
+    ld t2, 0(sp)
+    beqz t2, 5f
     lui t4, 0x1000
-    addi t4, t4, -1056
-    sub t2, s0, t4
-    ld a6, 1032(s0)
-    addi a3, s0, 1040
-    lw a2, 0(a3)
-    li t5, 5
-    beq a2, t5, 5f
+    addi t4, t4, -32
+    add a5, t2, t4
+    ld a6, 8(a5)
+    addi a3, a5, 16
     fence rw, w
     sw zero, 0(a3)
     mv a0, a3
@@ -485,39 +443,34 @@ E:
     li a7, 98
     ecall
     beqz a6, 1f
-JW: .skip 8
+    # to WL, which lies this far before E
+    ld a0, 0(a5)
+    addi a0, a0, -328
+    jr a0
 1:  li a0, 0
     li a7, 93
     ecall
-5:  mv sp, a6
-    ld t5, 88(sp)
-    sd t5, 8(tp)
-    ld t5, 80(sp)
-    ld s0, 0(sp)
-    ld s2, 8(sp)
-    ld s3, 16(sp)
-    ld s4, 24(sp)
-    ld s5, 32(sp)
-    ld s6, 40(sp)
-    ld s7, 48(sp)
-    ld s8, 56(sp)
-    ld s9, 64(sp)
-    ld s11, 72(sp)
-    addi sp, sp, 96
-    jr t5
+5:  ld a0, 40(sp)
+    sd a0, 8(tp)
+# then back to BK0
+    ld s11, 16(sp)
+    ld s9, 24(sp)
+    ld s8, 32(sp)
+    addi sp, sp, 48
+JB: .skip 8
 ## rv_wait.s
+# then addi sp, sp, 16
 .option norelax
 .text
     ld t2, 0(sp)
-    addi sp, sp, 16
     beqz t2, 4f
     lui t4, 0x1000
-    addi t4, t4, -1056
+    addi t4, t4, -32
     add a6, t2, t4
-    ld t3, 1032(a6)
-    addi a3, a6, 1040
+    ld t3, 8(a6)
+    addi a3, a6, 16
     bnez t3, 1f
-    addi a3, a6, 1044
+    addi a3, a6, 20
 1:  lw a2, 0(a3)
     fence r, rw
     beqz a2, 2f
@@ -533,11 +486,7 @@ JW: .skip 8
     fence rw, w
     sw zero, 0(t3)
     j 4f
-3:
-    lui t4, 0x1000
-    addi t4, t4, -8
-    add t4, t2, t4
-    ld a0, 0(t4)
+3:  ld a0, 24(a6)
     lui t4, 0x40ff0
     add t4, t2, t4
     beq a0, t4, 1f

@@ -856,11 +856,9 @@
     ldr x1, [sp], #16
     tst x4, #31
     b.ne 9f
-    movi v16.16b, #8
     mov x14, #18
     cmp x13, #2
     b.eq 7f
-    movi v16.16b, #0
     mov x14, #20
     cmp x13, #3
     b.eq 7f
@@ -890,12 +888,19 @@
 9:  mov x0, #3
     mov x8, #94
     svc #0
-1:  add x2, x1, #8
-    add x2, x2, x15
-    add x3, x12, #8
-    add x3, x3, x11
+1:  add x2, x1, x15
+    add x2, x2, #8
+    add x3, x12, x11
+    add x3, x3, #8
+    lsl x9, x9, #2
+    add x10, x10, x9
     add x10, x10, #8
-    add x10, x10, x9, lsl #2
+PIECE:
+    movi v16.16b, #8
+    cmp x13, #2
+    b.eq 7f
+    movi v16.16b, #0
+7:
     movi v17.16b, #15
     fmov s7, wzr
 2:  cbz x5, 3f
@@ -984,13 +989,14 @@
 9:  li a0, 3
     li a7, 94
     ecall
-1:  addi a2, a1, 8
-    add a2, a2, t6
-    addi a3, t3, 8
-    add a3, a3, t2
+1:  add a2, a1, t6
+    addi a2, a2, 8
+    add a3, t3, t2
+    addi a3, a3, 8
     slli t0, t0, 2
-    addi t1, t1, 8
     add t1, t1, t0
+    addi t1, t1, 8
+PIECE:
     fmv.w.x ft3, zero
     lui a6, 0x77800
     fmv.w.x ft4, a6

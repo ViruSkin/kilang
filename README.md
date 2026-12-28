@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.44.0 — an early draft: the language and both implementations work, but much is
+Version 0.45.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.44.0/ki-0.44.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.44.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.44.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.45.0/ki-0.45.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.45.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.45.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -81,6 +81,7 @@ rules that cause most rejections. Copy the folder `skills/ki` into your tool's f
 
 ~~~sh
 kic run examples/echo.ki hello world    # check the file, run its main; the exit code is main's result
+kic x86_64 prog.ki prog again              # build a file; the next time only what changed is compiled
 kic x86_64 examples/echo.ki echo        # an executable (also arm64, riscv64)
 kic check examples/echo.ki              # only check
 ~~~
@@ -101,7 +102,7 @@ kic check examples/echo.ki              # only check
 A program is a file of definitions with a `main` that takes no parameters and returns the exit
 code; input and output go through a few external functions (SPEC.md, section 0, "Running"). A file takes
 modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the program or one above it, or
-`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — text, lists, files, exact decimals, dates, matrices, statistics, random numbers, proved lemmas on whole numbers, an output buffer, numbers as text,
+`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — text, lists, files, exact decimals, dates, matrices, statistics, random numbers, proved lemmas on whole numbers, CSV, regular expressions, gzip, SHA-2, Ed25519, an output buffer, numbers as text,
 ranges of bytes, a table, arrays that grow, JSON, data that outlives the program and is changed all or nothing, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
 listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, `examples/serve.ki`, a small web
 server, and `examples/llm-serve.ki`, a server with the API of OpenAI's chat completions

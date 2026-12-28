@@ -12,8 +12,6 @@ namespace Ki.Code.Tool
 open Ki.Read (S parse claims)
 open Ki.Code.Read
 
-def le (b : ByteArray) (i n : Nat) : Nat := (List.range n).foldr (fun j v => v * 256 + ((b[i + j]?).map UInt8.toNat).getD 0) 0
-
 /-- The list of the checks for `ki-check code`: what became of a check in the copy number g of a function with type parameters is at the number
 c + 2 g (`Def.copy`); at c is what `claims` says, of all copies together. -/
 def ofCopies (t : String) (m : Ki.Read.Claims) : Ki.Read.Claims := Id.run do
@@ -96,10 +94,15 @@ loop surely begins there: a jump from before goes there, or there is no other lo
 def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List Int × List Nat × Bool) := Id.run do
   let ins := (sweep code lo hi).1
   let mut back : Std.HashMap Nat Nat := {}
+  -- the jump back to the second branch of a `par`, some instructions after its end, makes no loop
+  let mut par := 0
   for (q, i) in ins do
     match i with
-    | .jmp t | .jcc _ t | .jca _ t | .jz _ _ t => if t ≤ q && lo ≤ t then back := back.insert t q
-    | _ => pure ()
+    | .piece k => par := if (ops[k - 4]?).any (·.name.endsWith "par-done") then 7 else 0
+    | .jmp t => if t ≤ q && lo ≤ t && par = 0 then back := back.insert t q
+                par := 0
+    | .jcc _ t | .jca _ t | .jz _ _ t => if t ≤ q && lo ≤ t then back := back.insert t q
+    | _ => par := par - 1
   return back.toList.map fun (h, l) => (h, (ins.toList.filterMap fun (p, i) => match i with
     | .store 8 { base := 5, index := none, disp } _ => if h ≤ p && p ≤ l then some disp.toInt else none
     | _ => none).eraseDups, (ins.toList.flatMap fun (p, i) => if h ≤ p && p ≤ l then regsOf i else []).eraseDups,
@@ -108,7 +111,7 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
 /-- The same for a guard at i: its body begins after the nop that follows `guardEnter`, and its errors go to its `guardLand`. -/
 def guards (ins : Array (Nat × Ins)) (i : Nat) : Option (Nat × Nat × List Int) := do
   let (_, .piece k) ← ins[i]? | none
-  if !(ops[k - 4]?).any (·.name == "guard-enter") then none
+  if !(ops[k - 4]?).any (["guard-enter", "arm guard-enter", "rv guard-enter"].contains ·.name) then none
   let (q, _) ← ins[i + 2]?
   let rec go : List (Nat × Ins) → Nat → List Int → Option (Nat × List Int)
     | [], _, _ => none
@@ -244,7 +247,7 @@ def main (args : List String) : IO UInt32 := do
   let code := if rv then Rv.decode elf base else if arm then Arm.decode elf base else decode elf base
   let ends := (syms.toList.map (·.2)).mergeSort
   let forms := parse bytes
-  let mut tab : Tab := { arm, rv, claims := cl, file := elf, base, cleans := freed bytes lines }
+  let mut tab : Tab := { arm, rv, claims := cl, file := elf, base, text := bytes, cleans := freed bytes lines }
   let mut defs : List Def := []
   let mut why : List (String × String) := []
   let mut total := 0
@@ -305,8 +308,13 @@ def main (args : List String) : IO UInt32 := do
     let ins := (sweep code a z).1
     for (q, w) in tries ins do caught := caught.insert q w
     for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
-    let frame := (ins.toList.takeWhile fun (_, i) => match i with | .mov 5 4 => false | _ => true).foldl (fun n (_, i) => match i with | .alui .sub 4 v => n + v.toNat | .bini .sub 4 4 v => if v = 16 || rv && v = 48 then n else n + v.toNat | _ => n) 0
+    let frame := ((ins.toList.takeWhile fun (_, i) => match i with | .mov 5 4 => false | _ => true).foldl (fun (n, was) (_, i) => match i with
+      | .alui .sub 4 v => (n + v.toNat, 0) | .bini .sub 4 4 v => (if v = 16 || rv && v = 48 then n else n + v.toNat, 0)
+      | .imm _ v => (n, v.toNat) | .bini .add _ _ v => (n, was + v.toNat) | .bin .sub 4 4 _ => (n + was, 0) | _ => (n, was)) (0, 0)).1
     tab := { tab with frames := tab.frames.insert (f.name, f.copy c) frame, strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
+  -- a program without a library, or one all of whose functions may be replaced: a wrong guess is not confirmed
+  let target := if rv then 1 else if arm then 0 else 2
+  tab := { tab with id := if consts.contains (target + 17) then target + 17 else target + 1 }
   -- the values of functions: their entries; those with `:pre` have a jump before, of `far0` bytes
   let far0 := if arm then 4 else 9
   let mut entry0 : Std.HashMap Nat String := {}
@@ -337,6 +345,19 @@ def main (args : List String) : IO UInt32 := do
     if result then break
     let oks := (todo.zip prog).zipIdx.map fun (((f, c), d), i) => (symName f c, Task.spawn fun _ => checkFun C i d)
     bad := oks.filterMap fun (n, t) => if t.get then none else some n
+    -- two variables of a loop that begin with the same value, one in a register: the other one may be it
+    let ways := (todo.zip prog).zipIdx.filterMap fun (((f, c), d), i) => if !bad.contains (symName f c) then none else
+      let a := entries.getD i 0
+      let z := (ends.find? (a < ·)).getD (base + elf.size)
+      let heads := (hints'.toList.map (·.1)).filter fun h => a ≤ h && h < z
+      some (symName f c, Task.spawn fun _ => (heads.flatMap fun h => (List.range 8).map fun k => (h, 100 + k)).find? fun (h, k) =>
+        checkFun { C with changes := fun g => if g = h then k :: C.changes g else C.changes g } i d)
+    for (n, t) in ways do
+      if let some (h, k) := t.get then
+        let (ws, rs, more) := hints.getD h ([], [], false)
+        hints := hints.insert h (ws, k :: rs, more)
+        bad := bad.filter (· != n)
+        again := true
     if !bad.isEmpty then
       for n in bad do why := (n, "NOT CONFIRMED") :: why
       if rest.contains "show" then

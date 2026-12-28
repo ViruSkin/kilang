@@ -1,4 +1,4 @@
-# The x86-64 code of grow! (emit-grow in kic.ki) and of map-file (map-file-x86), laid into kic.ki as words. Assembled with GNU as.
+# The code of grow! of an array in a region (emit-grow in kic.ki) and of map-file (map-file-x86, -arm, -rv), laid into kic.ki as words. First x86-64, assembled with GNU as.
 # rax, rbx, rsi, rdi, r8, r9, r10, r12 are x0 to x7 of the code for arm64, r15 the free address for arrays, fs:[8] where the room for them ends.
 .intel_syntax noprefix
 ## grow: the new array B in rax, its length n in rbx, the place of the field in rsi; SZ (0x12345678) the size of an element
@@ -78,3 +78,217 @@
     add r15, 16
 9:
 .endif
+# The same for arm64 (llvm-mc -triple=aarch64): B in x0, n in x1, the place of the field in x2, the size of an element in x4.
+## a_grow
+.text
+    ldr x3, [x2]
+    ldr x5, [x3]
+    cmp x1, x5
+    b.hi 1f
+    mov x28, x0
+    b 9f
+1:  mov x9, x2
+    mov x10, x3
+    mul x16, x5, x4
+    add x2, x3, #8
+    add x3, x0, #8
+    add x11, x2, x16
+    add x11, x11, #15
+    and x11, x11, #0xfffffffffffffff0
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    cmp x11, x0
+    b.eq 2f
+    str x0, [x9]
+    b 9f
+2:  mul x16, x1, x4
+    add x2, x0, #8
+    add x3, x10, #8
+    add x11, x3, x16
+    add x11, x11, #15
+    and x11, x11, #0xfffffffffffffff0
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    str x1, [x10]
+    mov x28, x11
+9:
+# And for riscv64 (llvm-mc -triple=riscv64 -mattr=+a,+m,-c,-relax): a0, a1, a2, a4.
+## r_grow
+.option norelax
+.text
+    ld a3, 0(a2)
+    ld a5, 0(a3)
+    bltu a5, a1, 1f
+    mv s11, a0
+    j 9f
+1:  mv t2, a2
+    mv t3, a3
+    mul t0, a5, a4
+    addi a2, a3, 8
+    addi a3, a0, 8
+    add t4, a2, t0
+    addi t4, t4, 15
+    andi t4, t4, -16
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
+    addi a2, a2, 1
+    addi a3, a3, 1
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    beq t4, a0, 2f
+    sd a0, 0(t2)
+    j 9f
+2:  mul t0, a1, a4
+    addi a2, a0, 8
+    addi a3, t3, 8
+    add t4, a3, t0
+    addi t4, t4, 15
+    andi t4, t4, -16
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
+    addi a2, a2, 1
+    addi a3, a3, 1
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    sd a1, 0(t3)
+    mv s11, t4
+9:
+# map-file: fd in x9, where in the file in x10, how many bytes in x11; the array is in x0
+## a_map
+.text
+    mov x0, x9
+    mov x1, x28
+    mov x8, #80
+    svc #0
+    cbnz x0, 8f
+    ldr x12, [x28, #48]
+    cmp x10, x12
+    b.hi 8f
+    sub x12, x12, x10
+    cmp x11, x12
+    b.hi 8f
+    cbz x11, 8f
+    add x13, x28, #4095
+    add x13, x13, #8
+    and x13, x13, #0xfffffffffffff000
+    and x14, x10, #4095
+    add x15, x13, x14
+    add x12, x15, x11
+    mrs x17, tpidr_el0
+    ldr x17, [x17, #8]
+    cmp x12, x17
+    b.hi 8f
+    mov x0, x13
+    add x1, x11, x14
+    mov x2, #3
+    mov x3, #18
+    mov x4, x9
+    sub x5, x10, x14
+    mov x8, #222
+    svc #0
+    cmp x0, x13
+    b.ne 8f
+    sub x0, x15, #8
+    str x11, [x0]
+    add x12, x12, #15
+    and x28, x12, #0xfffffffffffffff0
+    b 9f
+8:  str xzr, [x28]
+    mov x0, x28
+    add x28, x28, #16
+9:
+# fd in t2, where in the file in t3, how many bytes in t4; the array is in a0
+## r_map
+.option norelax
+.text
+    mv a0, t2
+    mv a1, s11
+    li a7, 80
+    ecall
+    bnez a0, 8f
+    ld t5, 48(s11)
+    bltu t5, t3, 8f
+    sub t5, t5, t3
+    bltu t5, t4, 8f
+    beqz t4, 8f
+    lui a2, 1
+    addi a3, a2, 7
+    add t1, s11, a3
+    lui a3, 0xfffff
+    and t1, t1, a3
+    addi a2, a2, -1
+    and t0, t3, a2
+    add t5, t1, t0
+    add a6, t5, t4
+    ld a2, 8(tp)
+    bltu a2, a6, 8f
+    mv a0, t1
+    add a1, t4, t0
+    li a2, 3
+    li a3, 18
+    mv a4, t2
+    sub a5, t3, t0
+    li a7, 222
+    ecall
+    bne a0, t1, 8f
+    addi a0, t5, -8
+    sd t4, 0(a0)
+    addi a6, a6, 15
+    andi s11, a6, -16
+    j 9f
+8:  sd zero, 0(s11)
+    mv a0, s11
+    addi s11, s11, 16
+9:

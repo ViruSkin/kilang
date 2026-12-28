@@ -149,15 +149,18 @@ L:  adr x11, L
     str x11, [x0, #8]
     str x0, [x9, #8]
 ## a_leave
+# only x16 and x17 are lost
 .text
-    mrs x9, tpidr_el0
-    ldr x10, [x9, #8]
-    ldr x11, [x10]
-    ldr x10, [sp], #16
-    ldr x12, [x10]
-    add x12, x12, x11
-    str x12, [x10]
-    str x10, [x9, #8]
+    mrs x16, tpidr_el0
+    ldr x16, [x16, #8]
+    ldr x17, [x16]
+    ldr x16, [sp]
+    ldr x16, [x16]
+    add x17, x17, x16
+    ldr x16, [sp], #16
+    str x17, [x16]
+    mrs x17, tpidr_el0
+    str x16, [x17, #8]
 ## a_land
 .text
     mov x17, #1
@@ -260,15 +263,17 @@ L:  auipc t1, 0
     sd t1, 8(a0)
     sd a0, 8(tp)
 ## r_leave
+# only t0 and t1 are lost
 .option norelax
 .text
     ld t0, 8(tp)
     ld t1, 0(t0)
     ld t0, 0(sp)
+    ld t0, 0(t0)
+    add t1, t1, t0
+    ld t0, 0(sp)
     addi sp, sp, 16
-    ld t2, 0(t0)
-    add t2, t2, t1
-    sd t2, 0(t0)
+    sd t1, 0(t0)
     sd t0, 8(tp)
 ## r_land
 .option norelax

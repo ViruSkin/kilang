@@ -1,0 +1,133 @@
+; base: bytes written as text and read back: base64, hex, and the %XX of web addresses.
+;
+;   (base-64 g "any bytes")             ; "YW55IGJ5dGVz"
+;   (base-64-read g "YW55IGJ5dGVz")     ; "any bytes"; raises (base-bad at) at a character that does not belong there
+;   (base-hex g d)   (base-hex-read g "00ff")
+;   (base-url g "a b&c")                ; "a%20b%26c"; (base-url-read g "a%20b")
+;
+; Each result is a new string in the region that is given first.
+
+(import vec text)
+
+(publish (deftype base-bad :doc "what was to be read is not so written: the place" :body (struct (at u64))))
+
+(publish (defn base-letter :doc "The character of the 6 bits v in base64; url: with - and _ for + and /." :in ((v u64) (url bool)) :out (c u64) :eff ()
+  :body (cond ((< v 26) (+ 65 v)) ((< v 52) (+ 71 v)) ((< v 62) (- v 4)) ((= v 62) (if url 45 43)) (else (if url 95 47)))))
+
+(publish (defn base-digit :doc "The 6 bits that the character c of base64 stands for (of both kinds), 64 if it is none." :in ((c u64)) :out (v u64) :eff ()
+  :body (cond ((and (>= c 65) (<= c 90)) (- c 65)) ((and (>= c 97) (<= c 122)) (- c 71)) ((and (>= c 48) (<= c 57)) (+ c 4))
+              ((or (= c 43) (= c 45)) 62) ((or (= c 47) (= c 95)) 63) (else 64))))
+
+(publish (defn base-64-as
+  :doc "s in base64: url says which characters, pad if = fills the last four."
+  :rgn (r a) :in ((s (& a str)) (url bool) (pad bool)) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let t (text-new g))
+    (let n (len s))
+    (bvec-reserve t (+ 4 (* 4 (/ n 3))))
+    (loop ((i (the u64 0)))
+      (when (< i n)
+        (let b (+ (* 256 (cast u64 (get s i))) (if (< (+ i 1) n) (cast u64 (get s (+ i 1))) 0)))
+        (let b (+ (* 256 b) (if (< (+ i 2) n) (cast u64 (get s (+ i 2))) 0)))
+        (bvec-push t (base-letter (shr b 18) url))
+        (bvec-push t (base-letter (bit-and (shr b 12) 63) url))
+        (cond ((< (+ i 1) n) (bvec-push t (base-letter (bit-and (shr b 6) 63) url))) (pad (bvec-push t 61)))
+        (cond ((< (+ i 2) n) (bvec-push t (base-letter (bit-and b 63) url))) (pad (bvec-push t 61)))
+        (recur (+ i 3))))
+    (text-done r t))))
+
+(publish (defn base-64 :doc "s in base64, with = at the end." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom)) :body (base-64-as r s false true)))
+(publish (defn base-64-url :doc "s in base64 for addresses and tokens: - and _, no =." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom)) :body (base-64-as r s true false)))
+
+(publish (defn base-64-read
+  :doc "The bytes that s says in base64, of either kind, with or without = at the end; blanks and new lines are passed over."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err base-bad))
+  :body
+  (region g
+    (let t (text-new g))
+    (bvec-reserve t (+ 3 (* 3 (/ (len s) 4))))
+    ; had: how many characters of a four; ends: how many = there were
+    (loop ((i (the u64 0)) (v (the u64 0)) (had (the u64 0)) (ends (the u64 0)))
+      (if (>= i (len s))
+        (do
+          (when (or (= had 1) (and (> ends 0) (!= (+ had ends) 4))) (raise (base-bad i)))
+          (when (>= had 2) (bvec-push t (shr v (if (= had 2) 4 10))))
+          (when (= had 3) (bvec-push t (bit-and (shr v 2) 255))))
+        (do
+          (let c (cast u64 (get s i)))
+          (let x (base-digit c))
+          (cond ((bytes-is-space c) (recur (+ i 1) v had ends))
+                ((and (= c 61) (>= had 2)) (recur (+ i 1) v had (+ ends 1)))
+                ((or (= x 64) (> ends 0)) (raise (base-bad i)))
+                ((< had 3) (recur (+ i 1) (+ (* 64 v) x) (+ had 1) 0))
+                (else
+                  (let w (+ (* 64 v) x))
+                  (bvec-push t (shr w 16)) (bvec-push t (bit-and (shr w 8) 255)) (bvec-push t (bit-and w 255))
+                  (recur (+ i 1) 0 0 0))))))
+    (text-done r t))))
+
+(publish (defn base-hex-digit :doc "The character of v, below 16, in hex; big: with capitals." :in ((v u64) (big bool)) :out (c u64) :eff () :body (if (< v 10) (+ 48 v) (+ v (if big 55 87)))))
+(publish (defn base-hex-of :doc "What the hex digit c stands for, 16 if it is none." :in ((c u64)) :out (v u64) :eff ()
+  :body (cond ((and (>= c 48) (<= c 57)) (- c 48)) ((and (>= c 97) (<= c 102)) (- c 87)) ((and (>= c 65) (<= c 70)) (- c 55)) (else 16))))
+
+(publish (defn base-hex
+  :doc "The bytes of s in hex, two small digits each."
+  :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (let d (new-arr r (* 2 (len s)) (the u8 0)))
+  (loop ((i (the u64 0)))
+    (when (< i (len s))
+      (let c (cast u64 (get s i)))
+      (set-at d (* 2 i) (cast u8 (base-hex-digit (shr c 4) false)))
+      (set-at d (+ (* 2 i) 1) (cast u8 (base-hex-digit (bit-and c 15) false)))
+      (recur (+ i 1))))
+  d))
+
+(publish (defn base-hex-read
+  :doc "The bytes that s says in hex, digits of either size."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err base-bad))
+  :body
+  (when (= (mod (len s) 2) 1) (raise (base-bad (len s))))
+  (let d (new-arr r (/ (len s) 2) (the u8 0)))
+  (loop ((i (the u64 0)))
+    (when (< i (len d))
+      (let a (base-hex-of (cast u64 (get s (* 2 i)))))
+      (let b (base-hex-of (cast u64 (get s (+ (* 2 i) 1)))))
+      (when (= a 16) (raise (base-bad (* 2 i))))
+      (when (= b 16) (raise (base-bad (+ (* 2 i) 1))))
+      (set-at d i (cast u8 (+ (* 16 a) b)))
+      (recur (+ i 1))))
+  d))
+
+(publish (defn base-url
+  :doc "s as a part of a web address: letters, digits and - . _ ~ as they are, every other byte as %XX."
+  :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let t (text-new g))
+    (loop ((i (the u64 0)))
+      (when (< i (len s))
+        (let c (cast u64 (get s i)))
+        (if (or (bytes-is-alpha c) (bytes-is-digit c) (= c 45) (= c 46) (= c 95) (= c 126)) (bvec-push t c)
+          (do (bvec-push t 37) (bvec-push t (base-hex-digit (shr c 4) true)) (bvec-push t (base-hex-digit (bit-and c 15) true))))
+        (recur (+ i 1))))
+    (text-done r t))))
+
+(publish (defn base-url-read
+  :doc "The text that a part of a web address says: %XX is a byte, and + a blank if plus (so it is in what a form sends)."
+  :rgn (r a) :in ((s (& a str)) (plus bool)) :out (t (& r str)) :eff (div heap (alloc r) (err oom) (err base-bad))
+  :body
+  (region g
+    (let t (text-new g))
+    (loop ((i (the u64 0)))
+      (when (< i (len s))
+        (let c (cast u64 (get s i)))
+        (cond ((!= c 37) (bvec-push t (if (and plus (= c 43)) 32 c)) (recur (+ i 1)))
+              (else
+                (let a (base-hex-of (bytes-at s (+ i 1))))
+                (let b (base-hex-of (bytes-at s (+ i 2))))
+                (when (or (= a 16) (= b 16)) (raise (base-bad i)))
+                (bvec-push t (+ (* 16 a) b))
+                (recur (+ i 3))))))
+    (text-done r t))))

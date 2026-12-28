@@ -1,10 +1,10 @@
 # The code that kic emits for (split a k l r body) (split-start, split-end in kic.ki).
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,+m,-c,-relax (and again with --defsym BARE=1
-# for no operating system: its words differ where they do) and GNU as for x86-64. SZ is the size of an element (put in
-# by kic; 0x12345678 on x86-64).
+# for no operating system: its words differ where they do) and GNU as for x86-64. The size of an element is in
+# x4 / a4 (0x12345678 in the code for x86-64).
 # r, the rest of a from k on, is put after the free address for arrays (x28 / s11 / r15), its length in the 8 bytes
-# before its elements, and before them the size of the pages moved (0: copied), the free address before the split and
-# the address the pages came from. When the whole pages of r are 64 KiB or more they are moved there (mremap with
+# before its elements, and before them the size of the pages moved (0: copied) and the free address before the split.
+# A copy, of x16 / t0 bytes from x2 / a2 on to x3 / a3 on, is a piece of its own that ends with x17 / t1 at 0: 8 bytes at a time where it can. When the whole pages of r are 64 KiB or more they are moved there (mremap with
 # MREMAP_FIXED, the place chosen so that the elements lie at the same offset in a page) and only the bytes of the pages
 # at its two ends copied; split-end copies those back, moves the pages back and maps fresh pages where they were (mmap).
 # a cannot be used in body, so its pages may be away meanwhile. Else (or if mremap fails, as on a system without it),
@@ -18,30 +18,20 @@
     mov x8, #94
     svc #0
 1:  sub x9, x2, x0
-SZ: movz x5, #0
-    add x11, x1, #8
-    madd x11, x0, x5, x11
     str x0, [x1]
-    mul x5, x9, x5
+    mul x5, x0, x4
+    add x11, x1, x5
+    add x11, x11, #8
+    mul x5, x9, x4
     mov x6, x28
-.ifdef BARE
-    .word 3534749703
-    .word 3573751839
-.else
-    mrs x7, tpidr_el0
-    ldr x7, [x7, #8]
-.endif
+.ifndef BARE
     add x10, x11, #4095
     and x10, x10, #0xfffffffffffff000
     add x12, x11, x5
     and x12, x12, #0xfffffffffffff000
     sub x13, x12, x10
     cmp x13, #16, lsl #12
-.ifdef BARE
-    b 7f
-.else
     b.lt 7f
-.endif
     add x14, x6, #4095
     and x14, x14, #0xfffffffffffff000
     and x15, x11, #4095
@@ -50,49 +40,85 @@ SZ: movz x5, #0
     add x15, x14, x5
     add x15, x15, #15
     and x15, x15, #0xfffffffffffffff0
+.ifdef BARE
+    .word 3534749703
+    .word 3573751839
+.else
+    mrs x7, tpidr_el0
+    ldr x7, [x7, #8]
+.endif
     cmp x15, x7
     b.hi 9f
     str x9, [x14, #-8]
     str x13, [x14, #-16]
     str x6, [x14, #-24]
-    str x10, [x14, #-32]
     mov x2, x11
     mov x3, x14
-    sub x4, x10, x11
-2:  cbz x4, 3f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 2b
-3:  mov x2, x12
+    sub x16, x10, x11
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    mov x2, x12
     sub x3, x12, x11
     add x3, x3, x14
-    add x4, x11, x5
-    sub x4, x4, x12
-4:  cbz x4, 5f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 4b
-5:  sub x4, x10, x11
-    add x4, x4, x14
+    add x16, x11, x5
+    sub x16, x16, x12
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
     mov x0, x10
     mov x1, x13
     mov x2, x13
     mov x3, #3
+    sub x4, x10, x11
+    add x4, x4, x14
     mov x8, #216
     svc #0
     sub x4, x10, x11
     add x4, x4, x14
     cmp x0, x4
-    b.ne 7f
+    b.ne 6f
     mov x28, x15
     sub x0, x14, #8
     b 8f
+6:  ldr x9, [x14, #-8]
+    ldr x6, [x14, #-24]
+.endif
 7:  add x14, x6, #40
     add x15, x14, x5
     add x15, x15, #15
     and x15, x15, #0xfffffffffffffff0
+.ifdef BARE
+    .word 3534749703
+    .word 3573751839
+.else
+    mrs x7, tpidr_el0
+    ldr x7, [x7, #8]
+.endif
     cmp x15, x7
     b.hi 9f
     str x9, [x14, #-8]
@@ -101,19 +127,23 @@ SZ: movz x5, #0
     mov x28, x15
     mov x2, x11
     mov x3, x14
-    lsr x4, x5, #3
-10: cbz x4, 11f
-    ldr x0, [x2], #8
-    str x0, [x3], #8
-    sub x4, x4, #1
-    b 10b
-11: and x4, x5, #7
-12: cbz x4, 13f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 12b
-13: sub x0, x14, #8
+    mov x16, x5
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    sub x0, x14, #8
     b 8f
 9:  mov x0, #3
 .ifdef BARE
@@ -128,34 +158,56 @@ SZ: movz x5, #0
     ldr x9, [x6]
     add x2, x0, x9
     str x2, [x1]
-SZ: movz x5, #0
-    add x11, x1, #8
-    madd x11, x0, x5, x11
-    mul x5, x9, x5
+    mul x5, x0, x4
+    add x11, x1, x5
+    add x11, x11, #8
+    mul x5, x9, x4
     add x14, x6, #8
+.ifndef BARE
     ldr x13, [x6, #-8]
     cbz x13, 7f
-    ldr x10, [x6, #-24]
-    add x12, x10, x13
+    add x10, x11, #4095
+    and x10, x10, #0xfffffffffffff000
     mov x2, x14
     mov x3, x11
-    sub x4, x10, x11
-2:  cbz x4, 3f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 2b
-3:  sub x2, x12, x11
-    add x2, x2, x14
+    sub x16, x10, x11
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    add x12, x10, x13
     mov x3, x12
-    add x4, x11, x5
-    sub x4, x4, x12
-4:  cbz x4, 5f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 4b
-5:  sub x15, x10, x11
+    sub x2, x12, x11
+    add x2, x2, x14
+    add x16, x11, x5
+    sub x16, x16, x12
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+    sub x15, x10, x11
     add x15, x15, x14
     mov x0, x15
     mov x1, x13
@@ -177,29 +229,32 @@ SZ: movz x5, #0
     cmp x0, x15
     b.ne 9f
     b 8f
+.endif
 7:  mov x2, x14
     mov x3, x11
-    lsr x4, x5, #3
-10: cbz x4, 11f
-    ldr x0, [x2], #8
-    str x0, [x3], #8
-    sub x4, x4, #1
-    b 10b
-11: and x4, x5, #7
-12: cbz x4, 13f
-    ldrb w0, [x2], #1
-    strb w0, [x3], #1
-    sub x4, x4, #1
-    b 12b
-13: b 8f
+    mov x16, x5
+    sub x17, x3, x2
+    lsr x17, x17, #3
+    cbz x17, 22f
+21: lsr x17, x16, #3
+    cbz x17, 22f
+    ldr x17, [x2], #8
+    str x17, [x3], #8
+    sub x16, x16, #8
+    b 21b
+22: cbz x16, 23f
+    ldrb w17, [x2], #1
+    strb w17, [x3], #1
+    sub x16, x16, #1
+    b 22b
+23: mov x17, #0
+.ifndef BARE
+    b 8f
 9:  mov x0, #3
-.ifdef BARE
-    mov x8, #94
-.else
     mov x8, #93
-.endif
     svc #0
-8:  ldr x28, [x6, #-16]
+.endif
+8:  ldr x28, [x14, #-24]
     ldr x0, [sp], #16
 ## r1.s
 .option norelax
@@ -209,119 +264,146 @@ SZ: movz x5, #0
     li a0, 3
     li a7, 94
     ecall
-1:  sub t0, a2, a0
-SZ: addi a5, zero, 0
-    addi t2, a1, 8
-    mul a7, a0, a5
-    add t2, t2, a7
+1:  sub t2, a2, a0
     sd a0, 0(a1)
-    mul a5, t0, a5
-    mv a6, s11
-.ifdef BARE
-    lui t6, 0x5fe00
-    slli t6, t6, 1
-.else
-    ld t6, 8(tp)
-    nop
-.endif
-    addi t1, t2, 2047
-    addi t1, t1, 2047
-    addi t1, t1, 1
-    srli t1, t1, 12
-    slli t1, t1, 12
-    add t3, t2, a5
-    srli t3, t3, 12
-    slli t3, t3, 12
-    sub t4, t3, t1
+    mul a7, a0, a4
+    add t3, a1, a7
+    addi t3, t3, 8
+    mul t4, t2, a4
+    mv a4, s11
+.ifndef BARE
+    lui a2, 1
+    addi a2, a2, -1
+    lui a3, 0xfffff
+    add t6, t3, a2
+    and t6, t6, a3
+    add a6, t3, t4
+    and a6, a6, a3
+    sub a5, a6, t6
     lui a7, 16
-.ifdef BARE
-    j 7f
-.else
-    blt t4, a7, 7f
-.endif
+    blt a5, a7, 7f
+    add t5, a4, a2
+    and t5, t5, a3
+    and a7, t3, a2
+    add t5, t5, a7
     lui a7, 1
-    add t5, a6, a7
-    addi t5, t5, -1
-    srli t5, t5, 12
-    slli t5, t5, 12
     add t5, t5, a7
-    slli a7, t2, 52
-    srli a7, a7, 52
-    add t5, t5, a7
-    add a7, t5, a5
+    add a7, t5, t4
     addi a7, a7, 15
     andi a7, a7, -16
-    bltu t6, a7, 9f
-    sd t0, -8(t5)
-    sd t4, -16(t5)
-    sd a6, -24(t5)
-    sd t1, -32(t5)
-    mv a2, t2
+.ifdef BARE
+    lui a0, 0x5fe00
+    slli a0, a0, 1
+.else
+    ld a0, 8(tp)
+.endif
+    bltu a0, a7, 9f
+    sd t2, -8(t5)
+    sd a5, -16(t5)
+    sd a4, -24(t5)
+    mv a2, t3
     mv a3, t5
-    sub a4, t1, t2
-2:  beqz a4, 3f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
+    sub t0, t6, t3
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
     addi a2, a2, 1
     addi a3, a3, 1
-    addi a4, a4, -1
-    j 2b
-3:  mv a2, t3
-    sub a3, t3, t2
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    mv a2, a6
+    sub a3, a6, t3
     add a3, a3, t5
-    add a4, t2, a5
-    sub a4, a4, t3
-4:  beqz a4, 5f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
+    add t0, t3, t4
+    sub t0, t0, a6
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
     addi a2, a2, 1
     addi a3, a3, 1
-    addi a4, a4, -1
-    j 4b
-5:  sub a4, t1, t2
-    add a4, a4, t5
-    mv a0, t1
-    mv a1, t4
-    mv a2, t4
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    mv a0, t6
+    mv a1, a5
+    mv a2, a5
     li a3, 3
+    sub a4, t6, t3
+    add a4, a4, t5
     li a7, 216
     ecall
-    sub a4, t1, t2
+    sub a4, t6, t3
     add a4, a4, t5
-    bne a0, a4, 7f
-    add a7, t5, a5
+    bne a0, a4, 6f
+    add a7, t5, t4
     addi a7, a7, 15
     andi s11, a7, -16
     addi a0, t5, -8
     j 8f
-7:  addi t5, a6, 40
-    add a7, t5, a5
+6:  ld t2, -8(t5)
+    ld a4, -24(t5)
+.endif
+7:  addi t5, a4, 40
+    add a7, t5, t4
     addi a7, a7, 15
     andi a7, a7, -16
-    bltu t6, a7, 9f
-    sd t0, -8(t5)
+.ifdef BARE
+    lui a0, 0x5fe00
+    slli a0, a0, 1
+.else
+    ld a0, 8(tp)
+.endif
+    bltu a0, a7, 9f
+    sd t2, -8(t5)
     sd zero, -16(t5)
-    sd a6, -24(t5)
+    sd a4, -24(t5)
     mv s11, a7
-    mv a2, t2
+    mv a2, t3
     mv a3, t5
-    srli a4, a5, 3
-10: beqz a4, 11f
-    ld a0, 0(a2)
-    sd a0, 0(a3)
+    mv t0, t4
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
     addi a2, a2, 8
     addi a3, a3, 8
-    addi a4, a4, -1
-    j 10b
-11: andi a4, a5, 7
-12: beqz a4, 13f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
     addi a2, a2, 1
     addi a3, a3, 1
-    addi a4, a4, -1
-    j 12b
-13: addi a0, t5, -8
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    addi a0, t5, -8
     j 8f
 9:  li a0, 3
 .ifdef BARE
@@ -334,90 +416,120 @@ SZ: addi a5, zero, 0
 ## r2.s
 .option norelax
 .text
-    ld t0, 0(a6)
-    add a2, a0, t0
+    ld t2, 0(a6)
+    add a2, a0, t2
     sd a2, 0(a1)
-SZ: addi a5, zero, 0
-    addi t2, a1, 8
-    mul a7, a0, a5
-    add t2, t2, a7
-    mul a5, t0, a5
+    mul a7, a0, a4
+    add t3, a1, a7
+    addi t3, t3, 8
+    mul t4, t2, a4
     addi t5, a6, 8
-    ld t4, -8(a6)
-    beqz t4, 7f
-    ld t1, -24(a6)
-    add t3, t1, t4
+.ifndef BARE
+    ld a5, -8(a6)
+    beqz a5, 7f
+    lui a2, 1
+    addi a2, a2, -1
+    lui a3, 0xfffff
+    add t6, t3, a2
+    and t6, t6, a3
     mv a2, t5
-    mv a3, t2
-    sub a4, t1, t2
-2:  beqz a4, 3f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
-    addi a2, a2, 1
-    addi a3, a3, 1
-    addi a4, a4, -1
-    j 2b
-3:  sub a2, t3, t2
-    add a2, a2, t5
     mv a3, t3
-    add a4, t2, a5
-    sub a4, a4, t3
-4:  beqz a4, 5f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
+    sub t0, t6, t3
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
     addi a2, a2, 1
     addi a3, a3, 1
-    addi a4, a4, -1
-    j 4b
-5:  sub a0, t1, t2
-    add a0, a0, t5
-    mv a1, t4
-    mv a2, t4
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    add a6, t6, a5
+    mv a3, a6
+    sub a2, a6, t3
+    add a2, a2, t5
+    add t0, t3, t4
+    sub t0, t0, a6
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
+    addi a2, a2, 8
+    addi a3, a3, 8
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
+    addi a2, a2, 1
+    addi a3, a3, 1
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+    sub t2, t6, t3
+    add t2, t2, t5
+    mv a0, t2
+    mv a1, a5
+    mv a2, a5
     li a3, 3
-    mv a4, t1
+    mv a4, t6
     li a7, 216
     ecall
-    bne a0, t1, 9f
-    sub a0, t1, t2
-    add a0, a0, t5
-    mv a1, t4
+    bne a0, t6, 9f
+    mv a0, t2
+    mv a1, a5
     li a2, 3
-    li a3, 0x4032
+    lui a3, 4
+    addi a3, a3, 0x32
     li a4, -1
     li a5, 0
     li a7, 222
     ecall
-    sub a4, t1, t2
-    add a4, a4, t5
-    bne a0, a4, 9f
+    bne a0, t2, 9f
     j 8f
+.endif
 7:  mv a2, t5
-    mv a3, t2
-    srli a4, a5, 3
-10: beqz a4, 11f
-    ld a0, 0(a2)
-    sd a0, 0(a3)
+    mv a3, t3
+    mv t0, t4
+    or t1, a2, a3
+    andi t1, t1, 7
+    bnez t1, 22f
+21: srli t1, t0, 3
+    beqz t1, 22f
+    ld t1, 0(a2)
+    sd t1, 0(a3)
     addi a2, a2, 8
     addi a3, a3, 8
-    addi a4, a4, -1
-    j 10b
-11: andi a4, a5, 7
-12: beqz a4, 13f
-    lb a0, 0(a2)
-    sb a0, 0(a3)
+    addi t0, t0, -8
+    j 21b
+22: beqz t0, 23f
+    lbu t1, 0(a2)
+    sb t1, 0(a3)
     addi a2, a2, 1
     addi a3, a3, 1
-    addi a4, a4, -1
-    j 12b
-13: j 8f
+    addi t0, t0, -1
+    j 22b
+23: li t1, 0
+.ifndef BARE
+    j 8f
 9:  li a0, 3
-.ifdef BARE
-    li a7, 94
-.else
     li a7, 93
-.endif
     ecall
-8:  ld s11, -16(a6)
+.endif
+8:  ld s11, -24(t5)
     ld a0, 0(sp)
     addi sp, sp, 16
 ## x1.s

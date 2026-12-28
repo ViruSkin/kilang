@@ -46,7 +46,7 @@ rationale are in sections 1–9.
 
 A program is a file of definitions: `defn`, `deftype`, `extern` … at the top level (`(publish (defn …))`, as in the library, says the same). It starts at `main`, which takes no
 parameters and returns the exit code (an integer, `bool` or `unit`). `(import NAME …)` takes modules of the library
-(`lib/README.md` lists them, each says at its top how to use it): text, files, lists, exact decimals, dates, matrices, statistics, JSON are there, so write only
+(`lib/README.md` lists them, each says at its top how to use it): text, files, lists, exact decimals, dates, matrices, statistics, JSON regular expressions, CSV, gzip, digests and signatures are there, so write only
 what is not.
 
 ~~~lisp
@@ -1734,6 +1734,8 @@ scheduler of the OS, not by the language.
    the store, against the heads of what it calls, only if that unit is not there yet, and the units linked into a
    program (docs/kic.md, "Units"); and a library compiled once, against whose heads many programs are compiled and
    linked (`kic ... lib`, `kic ... with LIB`; docs/kic.md, "Libraries");
+   a program in a file is built again in a fraction of the time with `kic TARGET SOURCE OUT again`: only the functions that changed
+   and those that depend on them are compiled (docs/kic.md, "Again");
    a function can be compiled while the program runs, loaded into it and put in the place of another (`load-fn`, `slot!`, section 9).
 3. **Recoverable faults** are there since 0.28 for computations (`guard`: a budget of steps and of memory). A computation that changes data and is
    undone if it fails is `with-live` (section 0): the data lies in a file, or in memory on `/dev/shm`.
@@ -1744,7 +1746,7 @@ scheduler of the OS, not by the language.
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
    `lib/live.ki` works on it where
    it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`): with it other models
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`; since 0.45 `csv`, `regex`, `flate`, `base`, `sha`, `ed25519`): with it other models
    write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),

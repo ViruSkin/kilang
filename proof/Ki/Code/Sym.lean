@@ -170,7 +170,7 @@ def mkBin (F : List Fact) (o : Bin) (a b : Tm) : Tm :=
   | .mulhs => if swapped a b then .bin .mulhs b a else .bin .mulhs a b
   | o => .bin o a b
 
-def mkLogic (c : Cc) (a : Tm) : Tm :=
+def mkLogic0 (c : Cc) (a : Tm) : Tm :=
   match c, a with
   | .ne, .cc c' k' x y => .cc c' k' x y
   | .e, .cc c' k' x y => .cc c'.neg k' x y
@@ -180,6 +180,12 @@ def mkLogic (c : Cc) (a : Tm) : Tm :=
   | .e, .bin .add x (.lit d) => .cc .e .sub x (.lit (-d))
   | .ne, .bin .add x (.lit d) => .cc .ne .sub x (.lit (-d))
   | c, a => .cc c .logic a (.lit 0)
+
+/-- What is taken from 0 is 0 where it is 0 itself. -/
+def mkLogic (c : Cc) (a : Tm) : Tm :=
+  match a with
+  | .bin .sub x y => if x = .lit 0 ∧ (c = .e ∨ c = .ne) then mkLogic0 c y else mkLogic0 c (.bin .sub x y)
+  | a => mkLogic0 c a
 
 def mkSum (c : Cc) (a b : Tm) : Tm := if swapped a b then .cc c .add b a else .cc c .add a b
 
@@ -206,10 +212,9 @@ def sumOf (a b : Tm) : Option Tm :=
 where the second is less than 0 (or, of a difference, more than 0)? The two are told. -/
 def over (a b : Tm) : Option (Fk × Tm × Tm) :=
   match a, b with
-  | .cc .l .logic q _, .cc .l .sub u v =>
-    if u = mkAdd v q then some (.add, v, q)
-    else if v = mkMinus u q then some (.sub, u, q) else none
-  | .cc .l .logic q _, .cc .g .logic v _ => if v = mkMinus (.lit 0) q then some (.sub, .lit 0, q) else none
+  | .cc .l .logic q _, .cc .l .sub u v => if u = mkAdd v q then some (.add, v, q) else none
+  | .cc .g .logic q _, .cc .l .sub u v => if u = mkMinus v q then some (.sub, v, q) else none
+  | .cc .g .logic q _, .cc .l .logic v _ => if v = mkMinus (.lit 0) q then some (.sub, .lit 0, q) else none
   | _, _ => none
 
 /-- 0 against a, said of a against 0. -/
@@ -223,7 +228,21 @@ def Cc.turn : Cc → Option Cc
 def mkEq (c : Cc) (a b : Tm) : Tm :=
   match b with
   | .lit d => let (p, x) := a.split; if d - x = 0 then mkLogic c p else .cc c .sub p (.lit (d - x))
+  -- 1 is the same as a condition where it holds
+  | .cc c' k x y => if a = .lit 1 then .cc (if c = .e then c' else c'.neg) k x y else .cc c .sub a (.cc c' k x y)
   | b => .cc c .sub a b
+
+/-- What is added to b to make a: a number that is neither 0 nor the least. -/
+def stepOf (a b : Tm) : Option W :=
+  let (p, c) := a.split
+  let (q, d) := b.split
+  if p = q ∧ c - d ≠ 0 ∧ c - d ≠ 0x8000000000000000 then some (c - d) else none
+
+/-- Is b + k, with signs, less than b (c is l), or not (ge)? Where k is known that says whether the sum, or the difference, is too large. -/
+def mkStep (c : Cc) (b : Tm) (k : W) : Tm :=
+  if 0 < k.toInt then mkSum (if c = .l then .o else .no) b (.lit k)
+  else if k = -1 then mkEq (if c = .l then .ne else .e) b (.lit 0x8000000000000000)
+  else .cc (if c = .l then .no else .o) .sub b (.lit (-k))
 
 def mkLess (c : Cc) (a b : Tm) : Tm :=
   match (if a = .lit 0 then c.zero else none) with
@@ -235,6 +254,7 @@ def mkLess (c : Cc) (a b : Tm) : Tm :=
     -- 1 can be taken from all but the least
     else if c = .no ∧ b = .lit 1 then mkEq .ne a (.lit 0x8000000000000000)
     else if c = .o ∧ b = .lit 1 then mkEq .e a (.lit 0x8000000000000000)
+    else if c = .l ∨ c = .ge then (match stepOf a b with | some k => mkStep c b k | none => .cc c .sub a b)
     else .cc c .sub a b
 
 /-- A difference to 0 has the flags of the word itself. -/
@@ -452,6 +472,7 @@ def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
     | .callr x => (σ.reg x).map fun a => .callr false a nx { σ with byte := none }
     | .ret => some (.ret false { σ with byte := none })
     | .trap => some (.trap { σ with byte := none })
+    | .slot _ _ => none
     | .absload d a => some (.load 8 false d (.lit a) σ')
     | .test32 d => some (.go { σ' with fl := (σ.reg d).bind fun x => if canonT F tu8 x then some (.logic, x, .lit 0) else none })
     | .piece k => some (.piece k nx { σ with byte := none })
@@ -682,11 +703,12 @@ def guardDivs (C : Ctx) (t : IntTy) (a b : Tm) (σ : Sym) : Option Sym :=
 def fresh (ts : List IntTy) (n : Nat) : List Tm := ts.zipIdx.map fun (t, i) => .sym (n + i) t
 
 /-- The registers from 16 to 21 that hold variables of a loop: the first after the one before that holds what the variable begins with and that the
-loop changes. -/
+loop changes. 100 + k among these says (a hint of `Tool`) that the variable with k variables after it is in none, though it could be: two that begin
+with the same value are not told apart here. -/
 def heldsOf (σ : Sym) (rs : List Nat) : Nat → List Tm → List (Option Nat)
   | _, [] => []
   | o, v :: vs =>
-    let c := [16, 17, 18, 19, 20, 21].find? fun i => o < i && rs.contains i && σ.regs[i]? == some (some v)
+    let c := if rs.contains (100 + vs.length) then none else [16, 17, 18, 19, 20, 21].find? fun i => o < i && rs.contains i && σ.regs[i]? == some (some v)
     c :: heldsOf σ rs (c.getD o) vs
 
 /-- The slots of the variables of a loop: the first after that of the one before that holds what the variable begins with and that the
@@ -1026,12 +1048,11 @@ def touches (code : Nat → Option (Ins × Nat)) (k : Nat) (a : Nat) : Bool :=
   let at' (a : Nat) : Bool := match code a with
     | some (.bini .sub 4 4 w, b) => w = BitVec.ofNat 64 k && match code b with | some (.store 8 { base := 4, index := none, disp := 0 } _, _) => true | _ => false
     | _ => false
-  at' a || match code a with | some (.count, b) => at' b | _ => false)
+  (match code a with | some (.slot n _, _) => n = k | _ => false) || at' a || match code a with | some (.count, b) => at' b | _ => false)
 
-def checkFun (C : Ctx) (f : Nat) (d : Fun) : Bool :=
-  d.at'.all (fun a => a == C.entry f || match C.code a with | some (.jmp t, _) => t == C.entry f | _ => false) &&
-  (!C.link || touches C.code C.dip (C.entry f)) && d.params.head? == some tu64 && d.params.all IntTy.fine && d.outs.all IntTy.fine &&
-  match walk C (.fn d.raises) none d.body (fresh d.params 10) (entrySym (C.entry f) C.link d.heap d.params) with
+/-- The body of the function d, whose code begins at pc. -/
+def checkBody (C : Ctx) (pc : Nat) (d : Fun) : Bool :=
+  match walk C (.fn d.raises) none d.body (fresh d.params 10) (entrySym pc C.link d.heap d.params) with
   | none => false
   | some none => true
   | some (some (vs, σ)) =>
@@ -1041,6 +1062,19 @@ def checkFun (C : Ctx) (f : Nat) (d : Fun) : Bool :=
       canonAll σ.facts d.outs vs && (!d.raises || σ.reg 3 == some (.lit 0)) &&
       (d.heap || σ.reg 15 == some (.sym 3 tu64)) && vs.zipIdx.all (fun (v, i) => σ.reg (outPlace d.heap vs.length i) == some v)
     | _ => false
+
+/-- Where the body of a function begins: at its entry, or after the jump to what has taken its place (`:slot`). -/
+def start (C : Ctx) (f : Nat) (d : Fun) : Option Nat :=
+  match d.slot with
+  | none => some (C.entry f)
+  | some c => match C.code (C.entry f) with
+    | some (.slot n c', nx) => if c' = c ∧ n = (if C.link then C.dip else 0) then some nx else none
+    | _ => none
+
+def checkFun (C : Ctx) (f : Nat) (d : Fun) : Bool :=
+  d.at'.all (fun a => a == C.entry f || match C.code a with | some (.jmp t, _) => t == C.entry f | _ => false) &&
+  (!C.link || touches C.code C.dip (C.entry f)) && d.params.head? == some tu64 && d.params.all IntTy.fine && d.outs.all IntTy.fine &&
+  match start C f d with | none => false | some pc => checkBody C pc d
 
 def checkCode (C : Ctx) : Bool := C.prog.zipIdx.all fun (d, f) => checkFun C f d
 

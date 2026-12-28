@@ -1,0 +1,313 @@
+; ed25519: signatures (RFC 8032). Who has the seed, 32 secret bytes, signs; who has the public key, made from it, sees that a message was signed so and not changed.
+;
+;   (let seed (ed25519-seed g))                       ; 32 bytes from the system; keep them secret
+;   (let key (ed25519-public g seed))                 ; 32 bytes for everybody
+;   (let sig (ed25519-sign g seed message))           ; 64 bytes
+;   (ed25519-check key message sig)                   ; true: it is so
+;
+; How long it takes does not depend on the seed: some 10 ms for a key, 20 ms to sign or to check.
+
+(import sha file)
+
+; The work is done in one array w of numbers. A number modulo 2^255 - 19 is 16 words of it, 16 bits each, and is named by its first word; a point is four of them, X Y Z T
+; with x = X/Z, y = Y/Z, x y = T/Z. Where what is: 0 the product, 32 d, 48 2 d, 64 the root of -1, 80 the point p, 144 the point q, 208 to 335 eight numbers for the
+; sum of points, 336 to 415 five more, 416 bytes that are written, 448 a number of 64 bytes (from 512 on for ed25519-order), 512 the public key's part, 576 the scalar.
+
+(publish (defn ed25519-fixed :doc "d, 2 d, the root of -1, and x and y of the point that all begins with." :in () :out (t (& static (arr i64))) :eff ()
+  :body (arr-of i64 30883 4953 19914 30187 55467 16705 2637 112 59544 30585 16505 36039 65139 11119 27886 20995 61785 9906 39828 60374 45398 33411 5274 224 53552 61171 33010 6542 64743 22239 55772 9222 41136 18958 6951 50414 58488 44335 6150 12099 55207 15867 153 11085 57099 20417 9344 11139 54554 36645 11616 51542 42930 38181 51040 26924 56412 64982 57905 49316 21502 52590 14035 8553 26200 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214)))
+(publish (defn ed25519-order-of :doc "The order of that point, its 32 bytes, the lowest first." :in () :out (t (& static (arr i64))) :eff () :body (arr-of i64 237 211 245 92 26 99 18 88 214 156 247 162 222 249 222 20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 16)))
+
+(publish (defn ed25519-put :doc "The number of 16 words at o becomes the small number v." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (v i64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i 16) (set-at w (+ o i) (if (= i 0) v 0)) (recur (+ i 1))))))
+(publish (defn ed25519-copy :doc "n words from a to o." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (n u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i n) (set-at w (+ o i) (get w (+ a i))) (recur (+ i 1))))))
+(publish (defn ed25519-add :doc "o = a + b." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff (div) :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+  :body (loop ((i (the u64 0))) (when (< i 16) (set-at w (+ o i) (+% (get w (+ a i)) (get w (+ b i)))) (recur (+ i 1))))))
+(publish (defn ed25519-sub :doc "o = a - b." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff (div) :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+  :body (loop ((i (the u64 0))) (when (< i 16) (set-at w (+ o i) (-% (get w (+ a i)) (get w (+ b i)))) (recur (+ i 1))))))
+
+(publish (defn ed25519-carry
+  :doc "Bring the words at o back to 16 bits, nearly: what is over goes to the next, from the last, times 38, to the first."
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64)) :out (u unit) :eff (div) :pre (and (= (len w) 640) (<= o 624))
+  :body
+  (loop ((i (the u64 0)))
+    (when (< i 16)
+      (let c (shr (get w (+ o i)) 16))
+      (set-at w (+ o i) (-% (get w (+ o i)) (*% c 65536)))
+      (if (= i 15) (set-at w o (+% (get w o) (*% 38 c))) (set-at w (+ o (+ i 1)) (+% (get w (+ o (+ i 1))) c)))
+      (recur (+ i 1))))))
+
+(publish (defn ed25519-mul
+  :doc "o = a b."
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff (div) :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+  :body
+  (loop ((i (the u64 0))) (when (< i 32) (set-at w i 0) (recur (+ i 1))))
+  (loop ((i (the u64 0)))
+    (when (< i 16)
+      (let x (get w (+ a i)))
+      (loop ((j (the u64 0))) (when (< j 16) (set-at w (+ i j) (+% (get w (+ i j)) (*% x (get w (+ b j))))) (recur (+ j 1))))
+      (recur (+ i 1))))
+  (loop ((i (the u64 0))) (when (< i 16) (set-at w (+ o i) (+% (get w i) (*% 38 (get w (+ i 16))))) (recur (+ i 1))))
+  (ed25519-carry w o) (ed25519-carry w o)))
+
+(publish (defn ed25519-swap
+  :doc "Change the n words at a with those at b if bit is 1, and do as much if it is 0."
+  :rgn (r) :in ((w (&! r (arr i64))) (a u64) (b u64) (n u64) (bit i64)) :out (u unit) :eff (div)
+  :body
+  (let mask (-% 0 bit))
+  (loop ((i (the u64 0)))
+    (when (< i n)
+      (let t (bit-and mask (bit-xor (get w (+ a i)) (get w (+ b i)))))
+      (set-at w (+ a i) (bit-xor (get w (+ a i)) t)) (set-at w (+ b i) (bit-xor (get w (+ b i)) t))
+      (recur (+ i 1))))))
+
+(publish (defn ed25519-out
+  :doc "The number at a, below 2^255 - 19, as 32 bytes into the words at o."
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body
+  (ed25519-copy w 384 a 16)
+  (ed25519-carry w 384) (ed25519-carry w 384) (ed25519-carry w 384)
+  ; twice: the number less 2^255 - 19, and that one is taken if it is not below 0
+  (loop ((k (the u64 0)))
+    (when (< k 2)
+      (let under (loop ((i (the u64 0)) (under (the i64 0)))
+        (if (>= i 16) under
+          (do
+            (let x (-% (-% (get w (+ 384 i)) (the i64 (cond ((= i 0) 65517) ((= i 15) 32767) (else 65535)))) under))
+            (set-at w (+ 400 i) (bit-and x 65535))
+            (recur (+ i 1) (bit-and (shr x 16) 1))))))
+      (ed25519-swap w 384 400 16 (-% 1 under))
+      (recur (+ k 1))))
+  (loop ((i (the u64 0)))
+    (when (< i 16)
+      (set-at w (+ o (* 2 i)) (bit-and (get w (+ 384 i)) 255))
+      (set-at w (+ o (+ 1 (* 2 i))) (bit-and (shr (get w (+ 384 i)) 8) 255))
+      (recur (+ i 1))))))
+
+(publish (defn ed25519-odd :doc "The lowest bit of the number at a. Uses the bytes at 416." :rgn (r) :in ((w (&! r (arr i64))) (a u64)) :out (b i64) :eff (div) :body (ed25519-out w 416 a) (bit-and (get w 416) 1)))
+
+(publish (defn ed25519-power
+  :doc "o = a to the power 2^255 - 21 (that is 1 / a), or if root to the power 2^252 - 3. o is not a. Uses 352."
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (root bool)) :out (u unit) :eff (div)
+  :body
+  (ed25519-copy w 352 a 16)
+  (loop ((i (the u64 (if root 251 254))))
+    (when (> i 0)
+      (let i (- i 1))
+      (ed25519-mul w 352 352 352)
+      (when (if root (!= i 1) (and (!= i 2) (!= i 4))) (ed25519-mul w 352 352 a))
+      (recur i)))
+  (ed25519-copy w o 352 16)))
+
+; ---- points
+
+(publish (defn ed25519-plus
+  :doc "The point at p becomes p + q; q may be p."
+  :rgn (r) :in ((w (&! r (arr i64))) (p u64) (q u64)) :out (u unit) :eff (div)
+  :body
+  (ed25519-sub w 208 (+ p 16) p) (ed25519-sub w 336 (+ q 16) q) (ed25519-mul w 208 208 336)
+  (ed25519-add w 224 p (+ p 16)) (ed25519-add w 336 q (+ q 16)) (ed25519-mul w 224 224 336)
+  (ed25519-mul w 240 (+ p 48) (+ q 48)) (ed25519-mul w 240 240 48)
+  (ed25519-mul w 256 (+ p 32) (+ q 32)) (ed25519-add w 256 256 256)
+  (ed25519-sub w 272 224 208) (ed25519-sub w 288 256 240) (ed25519-add w 304 256 240) (ed25519-add w 320 224 208)
+  (ed25519-mul w p 272 288) (ed25519-mul w (+ p 16) 320 304) (ed25519-mul w (+ p 32) 304 288) (ed25519-mul w (+ p 48) 272 320)))
+
+(publish (defn ed25519-times
+  :doc "The point at 80 becomes the one at 144 as many times as the 32 bytes at s say; that at 144 is used up."
+  :rgn (r) :in ((w (&! r (arr i64))) (s u64)) :out (u unit) :eff (div)
+  :body
+  (ed25519-put w 80 0) (ed25519-put w 96 1) (ed25519-put w 112 1) (ed25519-put w 128 0)
+  (loop ((i (the u64 256)))
+    (when (> i 0)
+      (let i (- i 1))
+      (let bit (bit-and (shr (get w (+ s (/ i 8))) (cast i64 (mod i 8))) 1))
+      (ed25519-swap w 80 144 64 bit)
+      (ed25519-plus w 144 80)
+      (ed25519-plus w 80 80)
+      (ed25519-swap w 80 144 64 bit)
+      (recur i)))))
+
+(publish (defn ed25519-base :doc "The point at 80 becomes the first point as many times as the bytes at s say." :rgn (r) :in ((w (&! r (arr i64))) (s u64)) :out (u unit) :eff (div)
+  :body
+  (loop ((i (the u64 0))) (when (< i 32) (set-at w (+ 144 i) (get (ed25519-fixed) (+ 48 i))) (recur (+ i 1))))
+  (ed25519-put w 176 1)
+  (ed25519-mul w 192 144 160)
+  (ed25519-times w s)))
+
+(publish (defn ed25519-point-out :doc "The point at 80 as 32 bytes, y and the lowest bit of x, into the words at 416." :rgn (r) :in ((w (&! r (arr i64)))) :out (u unit) :eff (div)
+  :body
+  (ed25519-power w 368 112 false)
+  (ed25519-mul w 208 80 368)
+  (ed25519-mul w 224 96 368)
+  (let odd (ed25519-odd w 208))
+  (ed25519-out w 416 224)
+  (set-at w 447 (bit-xor (get w 447) (*% 128 odd)))))
+
+(publish (defn ed25519-same :doc "Are the numbers at a and b one? Uses 416 and 224 to 255." :rgn (r) :in ((w (&! r (arr i64))) (a u64) (b u64)) :out (r bool) :eff (div)
+  :body
+  (ed25519-out w 416 a) (ed25519-copy w 224 416 32) (ed25519-out w 416 b)
+  (loop ((i (the u64 0))) (cond ((>= i 32) true) ((= (get w (+ 224 i)) (get w (+ 416 i))) (recur (+ i 1))) (else false)))))
+
+(publish (defn ed25519-point-in
+  :doc "The point at 144 becomes minus the one that key says. false if it says none."
+  :rgn (r a) :in ((w (&! r (arr i64))) (key (& a str))) :out (ok bool) :eff (div)
+  :body
+  (loop ((i (the u64 0)))
+    (when (< i 16)
+      (let hi (cast i64 (get key (+ 1 (* 2 i)))))
+      (set-at w (+ 160 i) (+ (cast i64 (get key (* 2 i))) (* 256 (if (= i 15) (bit-and hi 127) hi))))
+      (recur (+ i 1))))
+  (ed25519-put w 176 1)
+  ; x^2 = (y^2 - 1) / (d y^2 + 1): 272 the upper part, 288 the lower one
+  (ed25519-mul w 272 160 160) (ed25519-mul w 288 272 32) (ed25519-sub w 272 272 176) (ed25519-add w 288 176 288)
+  (ed25519-mul w 304 288 288) (ed25519-mul w 320 304 304) (ed25519-mul w 320 320 304) (ed25519-mul w 208 320 272) (ed25519-mul w 208 208 288)
+  (ed25519-power w 336 208 true)
+  (ed25519-mul w 208 336 272) (ed25519-mul w 208 208 288) (ed25519-mul w 208 208 288) (ed25519-mul w 144 208 288)
+  (ed25519-mul w 208 144 144) (ed25519-mul w 208 208 288)
+  (when (not (ed25519-same w 208 272)) (ed25519-mul w 144 144 64))
+  (ed25519-mul w 208 144 144) (ed25519-mul w 208 208 288)
+  (if (not (ed25519-same w 208 272)) false
+    (do
+      (when (= (ed25519-odd w 144) (cast i64 (shr (get key 31) 7))) (ed25519-put w 208 0) (ed25519-sub w 144 208 144))
+      (ed25519-mul w 192 144 160)
+      true))))
+
+; ---- numbers modulo the order
+
+(publish (defn ed25519-order
+  :doc "The number of 64 words, bytes or more, at x becomes the rest of its division by the order, 32 bytes."
+  :rgn (r) :in ((w (&! r (arr i64))) (x u64)) :out (u unit) :eff (div)
+  :body
+  (let l (ed25519-order-of))
+  (loop ((i (the u64 63)))
+    (when (>= i 32)
+      (let top (get w (+ x i)))
+      (let from (+ x (- i 32)))
+      (let c (loop ((j (the u64 0)) (c (the i64 0)))
+        (if (>= j 20) c
+          (do
+            (let v (+% (get w (+ from j)) (-% c (*% 16 (*% top (get l j))))))
+            (let c (shr (+% v 128) 8))
+            (set-at w (+ from j) (-% v (*% c 256)))
+            (recur (+ j 1) c)))))
+      (set-at w (+ from 20) (+% (get w (+ from 20)) c))
+      (set-at w (+ x i) 0)
+      (recur (- i 1))))
+  (let q (shr (get w (+ x 31)) 4))
+  (let c (loop ((j (the u64 0)) (c (the i64 0)))
+    (if (>= j 32) c
+      (do (let v (+% (get w (+ x j)) (-% c (*% q (get l j))))) (set-at w (+ x j) (bit-and v 255)) (recur (+ j 1) (shr v 8))))))
+  (loop ((j (the u64 0))) (when (< j 32) (set-at w (+ x j) (-% (get w (+ x j)) (*% c (get l j)))) (recur (+ j 1))))
+  (loop ((j (the u64 0)))
+    (when (< j 32)
+      (let v (get w (+ x j)))
+      (set-at w (+ x (+ j 1)) (+% (get w (+ x (+ j 1))) (shr v 8)))
+      (set-at w (+ x j) (bit-and v 255))
+      (recur (+ j 1))))))
+
+(publish (defn ed25519-bytes :doc "n bytes of s from p on into the words at o." :rgn (r a) :in ((w (&! r (arr i64))) (o u64) (s (& a str)) (p u64) (n u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i n) (set-at w (+ o i) (cast i64 (get s (+ p i)))) (recur (+ i 1))))))
+
+(publish (defn ed25519-digest
+  :doc "SHA-512 of a, b and s one after another, modulo the order, into the 64 words at o."
+  :rgn (r a b c) :in ((w (&! r (arr i64))) (o u64) (x (& a str)) (y (& b str)) (s (& c str))) :out (u unit) :eff (div heap (err oom))
+  :body
+  (region g
+    (let n (+ (len x) (len y)))
+    (let t (new-arr g (+ n (len s)) (the u8 0)))
+    (loop ((i (the u64 0))) (when (< i (len x)) (set-at t i (get x i)) (recur (+ i 1))))
+    (loop ((i (the u64 0))) (when (< i (len y)) (set-at t (+ (len x) i) (get y i)) (recur (+ i 1))))
+    (loop ((i (the u64 0))) (when (< i (len s)) (set-at t (+ n i) (get s i)) (recur (+ i 1))))
+    (let d (sha-512 g t))
+    (ed25519-bytes w o d 0 64)
+    (ed25519-order w o))))
+
+(publish (defn ed25519-room :doc "The array to work in." :rgn (r) :in () :out (w (&! r (arr i64))) :eff (div (alloc r) (err oom))
+  :body
+  (let w (new-arr r 640 (the i64 0)))
+  (loop ((i (the u64 0))) (when (< i 48) (set-at w (+ 32 i) (get (ed25519-fixed) i)) (recur (+ i 1))))
+  w))
+
+(publish (defn ed25519-string :doc "The 32 words at o as a string of bytes." :rgn (r a) :in ((w (& a (arr i64))) (o u64)) :out (s (& r str)) :eff (div (alloc r) (err oom))
+  :body (let d (new-arr r 32 (the u8 0))) (loop ((i (the u64 0))) (when (< i 32) (set-at d i (cast% u8 (get w (+ o i)))) (recur (+ i 1)))) d))
+
+(publish (defn ed25519-secret :doc "The number that a seed's digest d says, into the 32 words at 576." :rgn (r a) :in ((w (&! r (arr i64))) (d (& a str))) :out (u unit) :eff (div)
+  :body (ed25519-bytes w 576 d 0 32) (set-at w 576 (bit-and (get w 576) 248)) (set-at w 607 (bit-or (bit-and (get w 607) 127) 64))))
+
+; ---- what is for others
+
+(publish (defn ed25519-seed :doc "32 new secret bytes from /dev/urandom." :rgn (r) :in () :out (s (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail))
+  :body
+  (let d (new-arr r 32 (the u8 0)))
+  (let fd (file-open "/dev/urandom" 0))
+  (let n (file-fill fd d))
+  (os-close fd)
+  (when (< n 32) (raise (file-fail 0)))
+  d))
+
+(publish (defn ed25519-public
+  :doc "The public key of the seed (32 bytes, else the program stops), 32 bytes."
+  :rgn (r a) :in ((seed (& a str))) :out (key (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let w (ed25519-room g))
+    (ed25519-secret w (sha-512 g (ed25519-32 seed)))
+    (ed25519-base w 576)
+    (ed25519-point-out w)
+    (ed25519-string r w 416))))
+
+(publish (defn ed25519-32 :doc "s, which must have 32 bytes: else the program stops." :rgn (a) :in ((s (& a str))) :out (r (& a str)) :eff () :body (let b (get s (if (= (len s) 32) 0 (len s)))) s))
+
+(publish (defn ed25519-sign
+  :doc "The signature of the message s by the seed, 64 bytes. The same message has always the same."
+  :rgn (r a b) :in ((seed (& a str)) (s (& b str))) :out (sig (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (region g
+    (let key (ed25519-public g seed))
+    (let w (ed25519-room g))
+    (let d (sha-512 g seed))
+    (ed25519-secret w d)
+    (let half (new-arr g 32 (the u8 0)))
+    (loop ((i (the u64 0))) (when (< i 32) (set-at half i (get d (+ 32 i))) (recur (+ i 1))))
+    ; r at 512, the point r times the first; then 448: the digest h of it, the key and the message, and r + h a
+    (ed25519-digest w 512 half "" s)
+    (ed25519-base w 512)
+    (ed25519-point-out w)
+    (let point (ed25519-string g w 416))
+    (ed25519-digest w 448 point key s)
+    (loop ((i (the u64 0))) (when (< i 32) (set-at w (+ 608 i) (get w (+ 448 i))) (recur (+ i 1))))
+    (loop ((i (the u64 0))) (when (< i 64) (set-at w (+ 448 i) (if (< i 32) (get w (+ 512 i)) 0)) (recur (+ i 1))))
+    (loop ((i (the u64 0)))
+      (when (< i 32)
+        (loop ((j (the u64 0))) (when (< j 32) (let k (+ 448 (+ i j))) (set-at w k (+% (get w k) (*% (get w (+ 608 i)) (get w (+ 576 j))))) (recur (+ j 1))))
+        (recur (+ i 1))))
+    (ed25519-order w 448)
+    (let out (new-arr r 64 (the u8 0)))
+    (loop ((i (the u64 0))) (when (< i 64) (set-at out i (if (< i 32) (get point i) (cast% u8 (get w (+ 416 i))))) (recur (+ i 1))))
+    out)))
+
+(publish (defn ed25519-check
+  :doc "Is sig the signature of the message s by who has the seed of the public key?"
+  :rgn (k a b) :in ((key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div heap (err oom))
+  :body
+  (region g
+    (if (or (!= (len key) 32) (!= (len sig) 64)) false
+      (do
+        (let w (ed25519-room g))
+        ; its second half has to be below the order, else there would be more than one for a message
+        (let below (loop ((i (the u64 32)))
+          (if (= i 0) false
+            (do (let i (- i 1)) (let x (cast i64 (get sig (+ 32 i)))) (let y (get (ed25519-order-of) i)) (cond ((< x y) true) ((> x y) false) (else (recur i)))))))
+        (if (not (and below (ed25519-point-in w key))) false
+          (do
+            (let point (new-arr g 32 (the u8 0)))
+            (loop ((i (the u64 0))) (when (< i 32) (set-at point i (get sig i)) (recur (+ i 1))))
+            (ed25519-digest w 448 point key s)
+            ; minus the key's point h times, plus the first point as often as the second half says: that is the point of the first half
+            (ed25519-times w 448)
+            (ed25519-copy w 512 80 64)
+            (ed25519-bytes w 576 sig 32 32)
+            (ed25519-base w 576)
+            (ed25519-plus w 80 512)
+            (ed25519-point-out w)
+            (loop ((i (the u64 0))) (cond ((>= i 32) true) ((= (get w (+ 416 i)) (cast i64 (get point i))) (recur (+ i 1))) (else false))))))))))

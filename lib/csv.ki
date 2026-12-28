@@ -1,0 +1,105 @@
+; csv: tables as text, one row a line, the cells parted by commas (or another byte), as spreadsheets write them (RFC 4180).
+;
+;   (let t (csv-read g (file-read g "people.csv") 44))      ; 44 is the comma, 9 a tab, 59 a semicolon
+;   (let age (csv-col t "age"))                             ; which column has this in the first row; raises csv-bad if none has
+;   (loop ((i (the u64 1)))                                 ; row 0 is the head
+;     (when (< i (csv-rows t)) (use-it (csv-cell t i age)) (recur (+ i 1))))
+;
+; To write, add cells to a text (lib/text.ki); quotes come by themselves where a cell needs them:
+;
+;   (csv-add out "Smith, John" 44) (csv-add out "42" 44) (csv-end out)      ; "Smith, John",42
+
+(import vec text)
+
+(publish (deftype csv :doc "the cells of all rows, one after another, and where each row ends in them" :rgn (r) :body (struct (cells (arr (& r str))) (n u64) (ends (arr u64)) (rows u64))))
+(publish (deftype csv-bad :doc "what is wrong: kind 1 a quote that is not closed, 2 something after a closed quote, 3 no such column; at: the byte of the text" :body (struct (kind u64) (at u64))))
+
+(publish (defn csv-read
+  :doc "The table that s says, sep between the cells. A cell in quotes may hold sep, new lines and \"\" for a quote. Lines end in LF or CR LF; empty lines are no rows; a mark of UTF-8 at the start is passed over."
+  :rgn (r a) :in ((s (& a str)) (sep u64)) :out (t (&! r (csv r))) :eff (div heap (alloc r) (err oom) (err csv-bad))
+  :body
+  (let cells (new-arr r 64 (text-part r "" 0 0)))
+  (let ends (new-arr r 16 (the u64 0)))
+  (let t (new r (csv cells 0 ends 0)))
+  (let n (len s))
+  (region g
+    (let b (text-new g))
+    ; i: where a cell begins; row: does it go on with a row?
+    (loop ((i (the u64 (if (and (= (bytes-at s 0) 239) (and (= (bytes-at s 1) 187) (= (bytes-at s 2) 191))) 3 0))) (row false))
+      (let c (bytes-at s i))
+      (cond
+        ((and (not row) (= c 10)) (recur (+ i 1) false))
+        ((and (not row) (and (= c 13) (= (bytes-at s (+ i 1)) 10))) (recur (+ i 2) false))
+        ((and (not row) (>= i n)) ())
+        (else
+          (bvec-clear b)
+          (let e (if (= c 34)
+            (loop ((j (+ i 1)))
+              (let d (bytes-at s j))
+              (cond ((= d 256) (raise (csv-bad 1 i)))
+                    ((!= d 34) (bvec-push b d) (recur (+ j 1)))
+                    ((= (bytes-at s (+ j 1)) 34) (bvec-push b 34) (recur (+ j 2)))
+                    (else (+ j 1))))
+            (loop ((j i))
+              (let d (bytes-at s j))
+              (cond ((or (= d 256) (or (= d sep) (or (= d 10) (and (= d 13) (= (bytes-at s (+ j 1)) 10))))) j)
+                    (else (bvec-push b d) (recur (+ j 1)))))))
+          (let cell (text-done r b))
+          (let k (deref (. t n)))
+          (when (>= k (len (. t cells))) (grow! (. t cells) (* 2 k) cell))
+          (set-at (. t cells) k cell)
+          (set! (. t n) (+ k 1))
+          (let d (bytes-at s e))
+          (cond ((= d sep) (recur (+ e 1) true))
+                ((or (= d 256) (or (= d 10) (and (= d 13) (= (bytes-at s (+ e 1)) 10))))
+                  (let m (deref (. t rows)))
+                  (when (>= m (len (. t ends))) (grow! (. t ends) (* 2 m) (the u64 0)))
+                  (set-at (. t ends) m (+ k 1))
+                  (set! (. t rows) (+ m 1))
+                  (recur (cond ((= d 256) e) ((= d 10) (+ e 1)) (else (+ e 2))) false))
+                (else (raise (csv-bad 2 e))))))))
+  t))
+
+(publish (defn csv-rows :doc "How many rows t has." :rgn (q r) :in ((t (& q (csv r)))) :out (n u64) :eff () :body (deref (. t rows))))
+
+(publish (defn csv-from :doc "Where the cells of row i begin (0 for the first)." :rgn (q r) :in ((t (& q (csv r))) (i u64)) :out (k u64) :eff () :body (if (= i 0) 0 (get (. t ends) (- i 1)))))
+
+(publish (defn csv-cols :doc "How many cells row i has; i must be below csv-rows." :rgn (q r) :in ((t (& q (csv r))) (i u64)) :out (n u64) :eff () :body (- (get (. t ends) (if (< i (deref (. t rows))) i (len (. t ends)))) (csv-from t i))))
+
+(publish (defn csv-cell
+  :doc "Cell k of row i; \"\" if the row is shorter. i must be below csv-rows."
+  :rgn (q r) :in ((t (& q (csv r))) (i u64) (k u64)) :out (s (& r str)) :eff ()
+  :body (if (< k (csv-cols t i)) (get (. t cells) (+ (csv-from t i) k)) "")))
+
+(publish (defn csv-col
+  :doc "The column whose cell in the first row is name."
+  :rgn (q r a) :in ((t (& q (csv r))) (name (& a str))) :out (k u64) :eff (div (err csv-bad))
+  :body
+  (loop ((k (the u64 0)))
+    (cond ((or (= (csv-rows t) 0) (>= k (csv-cols t 0))) (raise (csv-bad 3 0)))
+          ((text-eq (csv-cell t 0 k) name) k)
+          (else (recur (+ k 1)))))))
+
+(publish (defn csv-add
+  :doc "Add the cell s to the row that is written at the end of t, with sep before it if it is not the first; in quotes if it needs them."
+  :rgn (r a) :in ((t (&! r bvec)) (s (& a str)) (sep u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let n (deref (. t n)))
+  (let first (or (= n 0) (= (bvec-get t (- n 1)) 10)))
+  (when (not first) (bvec-push t sep))
+  ; an empty first cell is in quotes, for alone in its row it would be an empty line
+  (let marks (loop ((i (the u64 0)))
+    (cond ((>= i (len s)) (and first (= i 0)))
+          (else (let c (cast u64 (get s i))) (if (or (= c sep) (or (= c 34) (or (= c 10) (= c 13)))) true (recur (+ i 1)))))))
+  (if (not marks) (text-add t s)
+    (do
+      (bvec-push t 34)
+      (loop ((i (the u64 0)))
+        (when (< i (len s))
+          (let c (cast u64 (get s i)))
+          (when (= c 34) (bvec-push t 34))
+          (bvec-push t c)
+          (recur (+ i 1))))
+      (bvec-push t 34)))))
+
+(publish (defn csv-end :doc "End the row that is written at the end of t." :rgn (r) :in ((t (&! r bvec))) :out (u unit) :eff ((alloc r) (err oom)) :body (bvec-push t 10)))

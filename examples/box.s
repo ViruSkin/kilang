@@ -6,7 +6,7 @@
 #   144  1 when the lists below are in use                                          144 + 8 k  the first free cell of the size k, 0 for none
 # A cell is of 16 k bytes for k to 64, then of 2048, 4096, ... 65536 (k from 65 to 70; those of arrays, arr.s, to 89). A free one begins with the address of the next.
 # The main thread has 48 GiB from 0x3000000000 on, up to 240 GiB (a program has 256 GiB of addresses on RISC-V with Sv39, and its stack is at their end; 256 MiB from 0x30000000 on if the memory at 64 GiB could not be had), a worker of par what
-# lies after its memory for arrays. (0x11111111 stands for the bytes of a cell, 0x22222222 for 144 + 8 k: box-code puts them in.)
+# lies after its memory for arrays. (All is given in registers: each part says which.)
 ## x_take
 # the cell into rax: rsi its bytes, rdi 144 + 8 k
 .intel_syntax noprefix
@@ -117,53 +117,53 @@
 2:  mov qword ptr [rcx+144], 0
 3:
 ## a_take
+# the cell into x0: x2 its bytes, x3 144 + 8 k
 .text
     mrs x9, tpidr_el0
     ldr x9, [x9, #8]
     ldr x10, [x9, #144]
-    cbz x10, 1f
-    ldr x1, [x9, #0x238]
-    cbz x1, 1f
-    ldr x10, [x1]
-    str x10, [x9, #0x238]
-    b 4f
-1:  ldr x1, [x9, #128]
-    cbnz x1, 3f
-    movz x1, #0x3c, lsl #32
+    cbz x10, 81f
+    ldr x0, [x9, x3]
+    cbz x0, 81f
+    ldr x10, [x0]
+    str x10, [x9, x3]
+    b 84f
+81: ldr x0, [x9, #128]
+    cbnz x0, 83f
+    movz x0, #0x3c, lsl #32
     movz x10, #0x30, lsl #32
     lsr x11, x9, #32
-    cbnz x11, 5f
-    movz x1, #0x4000, lsl #16
+    cbnz x11, 85f
+    movz x0, #0x4000, lsl #16
     movz x10, #0x3000, lsl #16
-5:  str x10, [x9, #136]
-3:  movz x10, #0x1111
-    movk x10, #0x1, lsl #16
-    sub x1, x1, x10
-    ldr x10, [x9, #136]
-    cmp x1, x10
-    b.hs 6f
+85: str x10, [x9, #136]
+83: ldr x10, [x9, #136]
+    sub x10, x0, x10
+    cmp x10, x2
+    b.hs 86f
     mov x0, #3
     mov x8, #93
     svc #0
-6:  str x1, [x9, #128]
-4:
+86: sub x0, x0, x2
+    str x0, [x9, #128]
+84:
 ## a_give
+# the cell x1 goes to its list: x3 144 + 8 k
 .text
-    ldr x1, [sp], #16
     mrs x9, tpidr_el0
     ldr x9, [x9, #8]
     ldr x10, [x9, #144]
-    cbnz x10, 2f
+    cbnz x10, 92f
     add x10, x9, #144
     add x11, x9, #856
-1:  str xzr, [x10, #8]!
+91: str xzr, [x10, #8]!
     cmp x10, x11
-    b.lo 1b
+    b.lo 91b
     mov x10, #1
     str x10, [x9, #144]
-2:  ldr x10, [x9, #0x238]
+92: ldr x10, [x9, x3]
     str x10, [x1]
-    str x1, [x9, #0x238]
+    str x1, [x9, x3]
 ## a_in
 .text
     mrs x9, tpidr_el0
@@ -186,32 +186,28 @@
     stp x11, x12, [x9, #128]
     str xzr, [x9, #144]
 ## a_out
+# only x16 and x17 are lost
+.text
+    mrs x16, tpidr_el0
+    ldr x16, [x16, #8]
+    ldr x17, [x16, #128]
+    ldr x16, [sp]
+    str x17, [x16, #128]
+## a_job
+# as x_job
 .text
     mrs x9, tpidr_el0
     ldr x9, [x9, #8]
     ldr x10, [sp]
-    ldr x11, [x9, #128]
-    str x11, [x10, #128]
-## a_job
-# x29 is the frame of the worker, 0xfffbe0 after its base; 1040 bytes on its state, 5 if there is no worker: 1032 bytes on the stack before the par then, and
-# there at 88 the end of the memory for arrays
-.text
-    mrs x9, tpidr_el0
-    ldr x9, [x9, #8]
-    ldr w10, [x29, #1040]
-    cmp w10, #5
-    b.eq 1f
-    movz x10, #0x7e00, lsl #16
-    add x11, x29, x10
-    movz x10, #0x0420
-    add x11, x11, x10
-    str x11, [x9, #128]
-    movz x10, #0x3e00, lsl #16
-    sub x11, x11, x10
-    str x11, [x9, #136]
+    cbz x10, 1f
+    movz x11, #0x7f00, lsl #16
+    add x10, x10, x11
+    str x10, [x9, #128]
+    movz x11, #0x3e00, lsl #16
+    sub x10, x10, x11
+    str x10, [x9, #136]
     b 2f
-1:  ldr x10, [x29, #1032]
-    ldr x10, [x10, #88]
+1:  ldr x10, [sp, #40]
     cmp x10, x9
     b.eq 3f
     ldp x11, x12, [x10, #128]
@@ -219,55 +215,56 @@
 2:  str xzr, [x9, #144]
 3:
 ## r_take
+# as a_take: a2, a3, into a0
 .option norelax
 .text
     ld t0, 8(tp)
     ld t1, 144(t0)
-    beqz t1, 1f
-    ld a1, 0x238(t0)
-    beqz a1, 1f
-    ld t1, 0(a1)
-    sd t1, 0x238(t0)
-    j 4f
-1:  ld a1, 128(t0)
-    bnez a1, 3f
-    li a1, 0x40000000
+    beqz t1, 81f
+    add t2, t0, a3
+    ld a0, 0(t2)
+    beqz a0, 81f
+    ld t1, 0(a0)
+    sd t1, 0(t2)
+    j 84f
+81: ld a0, 128(t0)
+    bnez a0, 83f
+    li a0, 0x40000000
     li t1, 0x30000000
     srli t2, t0, 32
-    beqz t2, 5f
-    li a1, 15
-    slli a1, a1, 34
+    beqz t2, 85f
+    li a0, 15
+    slli a0, a0, 34
     li t1, 3
     slli t1, t1, 36
-5:  sd t1, 136(t0)
-3:  lui t1, 0x11
-    addi t1, t1, 0x111
-    sub a1, a1, t1
-    ld t1, 136(t0)
-    bgeu a1, t1, 6f
+85: sd t1, 136(t0)
+83: ld t1, 136(t0)
+    sub t1, a0, t1
+    bgeu t1, a2, 86f
     li a0, 3
     li a7, 93
     ecall
-6:  sd a1, 128(t0)
-4:
+86: sub a0, a0, a2
+    sd a0, 128(t0)
+84:
 ## r_give
+# as a_give: a1, a3
 .option norelax
 .text
-    ld a1, 0(sp)
-    addi sp, sp, 16
     ld t0, 8(tp)
     ld t1, 144(t0)
-    bnez t1, 2f
+    bnez t1, 92f
     addi t1, t0, 144
     addi t2, t0, 856
-1:  addi t1, t1, 8
+91: addi t1, t1, 8
     sd zero, 0(t1)
-    bltu t1, t2, 1b
+    bltu t1, t2, 91b
     li t1, 1
     sd t1, 144(t0)
-2:  ld t1, 0x238(t0)
+92: add t2, t0, a3
+    ld t1, 0(t2)
     sd t1, 0(a1)
-    sd a1, 0x238(t0)
+    sd a1, 0(t2)
 ## r_in
 .option norelax
 .text
@@ -295,28 +292,28 @@
 3:  sd t3, 136(t0)
     sd zero, 144(t0)
 ## r_out
+# only t0 and t1 are lost
+.option norelax
+.text
+    ld t0, 8(tp)
+    ld t1, 128(t0)
+    ld t0, 0(sp)
+    sd t1, 128(t0)
+## r_job
+# as x_job
 .option norelax
 .text
     ld t0, 8(tp)
     ld t1, 0(sp)
-    ld t2, 128(t0)
-    sd t2, 128(t1)
-## r_job
-.option norelax
-.text
-    ld t0, 8(tp)
-    lw t1, 1040(s0)
-    li t2, 5
-    beq t1, t2, 1f
-    li t1, 0x7e000420
-    add t1, s0, t1
+    beqz t1, 1f
+    lui t2, 0x7f000
+    add t1, t1, t2
     sd t1, 128(t0)
     lui t2, 0x3e000
     sub t1, t1, t2
     sd t1, 136(t0)
     j 2f
-1:  ld t1, 1032(s0)
-    ld t1, 88(t1)
+1:  ld t1, 40(sp)
     beq t1, t0, 3f
     ld t2, 128(t1)
     sd t2, 128(t0)
