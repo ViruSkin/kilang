@@ -21,6 +21,18 @@ def ofCopies (t : String) (m : Ki.Read.Claims) : Ki.Read.Claims := Id.run do
       if let (1, some p, some c, some (g + 1)) := (k.length, p.toNat?, c.toNat?, g.toNat?) then m := m.insert (k.front, p, c + 2 * (g + 1)) (o = "1")
   return m
 
+/-- The lines `U PLACE COPY G NAME K` of the list: `Tab.cleans`. NAME is where the variable is named in the text. -/
+def freed (text : ByteArray) (t : String) : Std.HashMap (Nat × Nat) (List (String × Nat)) := Id.run do
+  let mut m : Std.HashMap (Nat × Nat) (List (String × Nat)) := {}
+  for l in t.splitOn "\n" do
+    if let ["U", p, c, g, n, k] := l.splitOn " " then
+      if let (some p, some c, some g, some n, some k) := (p.toNat?, c.toNat?, g.toNat?, n.toNat?, k.toNat?) then
+        let mut e := n
+        while (text[e]?.map fun b => b > 32 && b != 40 && b != 41 && b != 59).getD false do e := e + 1
+        let v := ((String.fromUTF8? (text.extract n e)).getD "", k)
+        m := m.insert (p, c + 2 * g) (v :: m.getD (p, c + 2 * g) [])
+  return m
+
 /-- The names of the functions in the file with their addresses, and where the code of the file lies in memory. -/
 def symbols (b : ByteArray) : Std.HashMap String Nat × Nat := Id.run do
   let mut m : Std.HashMap String Nat := {}
@@ -107,6 +119,8 @@ def guards (ins : Array (Nat × Ins)) (i : Nat) : Option (Nat × Nat × List Int
 slots written between. -/
 def tries (ins : Array (Nat × Ins)) : List (Nat × Nat × List Int) := Id.run do
   let mut r := []
+  -- words saved on the stack below the frame: the arguments, gone when the call is made
+  let below := (List.range 256).map fun (i : Nat) => -8 * ((i : Int) + 1)
   for i in List.range ins.size do
     if let some x := guards ins i then r := x :: r
     match ins[i]?, ins[i + 1]?, ins[i + 6]? with
@@ -119,6 +133,21 @@ def tries (ins : Array (Nat × Ins)) : List (Nat × Nat × List Int) := Id.run d
         r := (q, h, ((rest.takeWhile (·.1 != h)).filterMap fun (_, i) => match i with
           | .store 8 { base := 5, index := none, disp } _ => some disp.toInt
           | _ => none).eraseDups) :: r
+    | _, _, _ => pure ()
+    -- what kic frees when an error leaves: from two nops on, to where the stack is again as at the beginning
+    match ins[i]?, ins[i + 1]?, ins[i + 2]? with
+    | some (_, .nop), some (_, .nop), some (q, _) =>
+      let rest := (ins.toList.drop (i + 2))
+      let back := (rest.zip (rest.drop 1)).find? fun ((_, a), (_, b)) => match a, b with
+        | .mov 4 5, _ => true
+        | .load 8 _ 0 { base := 5, index := none, .. }, .mov 4 0 => true
+        | _, _ => false
+      if let some ((h, _), (_, b)) := back then
+        -- at the frame of the function: what was saved below it is lost
+        let below := match b with | .mov 4 0 => [] | _ => below
+        r := (q, h, ((rest.takeWhile (·.1 != h)).filterMap fun (_, i) => match i with
+          | .store 8 { base := 5, index := none, disp } _ => some disp.toInt
+          | _ => none).eraseDups ++ below) :: r
     | _, _, _ => pure ()
   return r
 
@@ -204,7 +233,7 @@ def main (args : List String) : IO UInt32 := do
   let code := decode elf base
   let ends := (syms.toList.map (·.2)).mergeSort
   let forms := parse bytes
-  let mut tab : Tab := { claims := cl, file := elf, base }
+  let mut tab : Tab := { claims := cl, file := elf, base, cleans := freed bytes lines }
   let mut defs : List Def := []
   let mut why : List (String × String) := []
   let mut total := 0

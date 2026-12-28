@@ -44,6 +44,15 @@ structure Tab where
   frames : Std.HashMap (String × Nat) Nat := {}
   /-- where in the text a `grow!` is of an array on the heap -/
   heaps : List Nat := []
+  /-- the variables that `kic` frees when an error leaves the form that begins here, in this copy of a function: the name, and how many with
+  this name were made after it; the last made first -/
+  cleans : Std.HashMap (Nat × Nat) (List (String × Nat)) := {}
+
+/-- A value: its word (`none`: it takes no space) and its type. -/
+structure Val where
+  a : Option Atom
+  ty : Ty
+  deriving Inhabited
 
 structure St where
   n : Nat
@@ -57,6 +66,8 @@ structure St where
   loop : List Ty := []
   /-- where the memory for values of structs and enums is free, now and where the loop around began -/
   cur : Atom := .var 0
+  /-- of the forms around: what is freed when an error leaves them (`Tab.cleans`) -/
+  lost : List (Nat × List Val) := []
   base : Atom := .var 0
   /-- where the memory of regions is free, if the function takes any -/
   hp : Option Atom := none
@@ -66,12 +77,6 @@ structure St where
   heaps : List Nat := []
 
 abbrev M := StateT St (ReaderT Tab (Except String))
-
-/-- A value: its word (`none`: it takes no space) and its type. -/
-structure Val where
-  a : Option Atom
-  ty : Ty
-  deriving Inhabited
 
 abbrev Vars := List (String × Val)
 
@@ -145,8 +150,9 @@ partial def resolve (types : Std.HashMap String S) (sub : List (String × Ty) :=
       | none => .unk
       | some d => match d.field ":body" with
         | some b =>
-          let as := as.map (resolve types sub)
           let gs := genNames d
+          -- regions come before the types, and say nothing here
+          let as := (as.drop (as.length - gs.length)).map (resolve types sub)
           if b.head = "struct" || b.head = "enum" then .name n as
           else if as.length = gs.length then resolve types (gs.zip as) (typ' b) else .unk
         | none => .unk
@@ -442,21 +448,6 @@ def hidden (heap : Bool) (p : Nat) : M (List Atom) := do
   let some h := (← get).hp | throw s!"the effect of the call at {p}"
   return [cur, h]
 
-/-- Memory of regions for n values of `size` bytes: where it is free. If there is not enough, `oom`. -/
-def heapFor (n : Atom) (size : Nat) (p : Nat) : M Atom := do
-  let some h := (← get).hp | throw s!"the memory of a region at {p}"
-  let e ← push .heapEnd
-  let e ← push (.arith .wsub u64 .kept e h)
-  let e ← push (.arith .wsub u64 .kept e (lit 16))
-  let q ← push (.arith .div u64 (.left 0) e (lit size))
-  let c ← push (.cmp .gt u64 n q)
-  let (x, _) ← closed do
-    let a ← alloc 16
-    run (.store u64 a (lit 1000000001))
-    return (.raise a (← get).cur, ())
-  run (.ite c x (.ret []))
-  return h
-
 /-- The region of what an expression refers to, if that is plain to see: its name, or nothing for what is made before; `bs`: the names given
 since, each with its region. -/
 partial def rgnOf (bs : List (String × Option String)) : S → Option String
@@ -561,6 +552,70 @@ def copied (a : Atom) (t : Ty) (p : Nat) : M Atom := do
   let b ← alloc n
   copy a b n p
   return b
+
+/-- The bytes of an element of an array on the heap. -/
+def el (t : Ty) (p : Nat) : M Nat := do return max 1 (← size t p)
+
+/-- What lies at a, taken from there: a struct in bytes of its own. -/
+def held (a : Atom) (t : Ty) (p : Nat) : M Atom := do
+  if isName t then copied a t p else
+    let some w := word t | throw s!"the type of what is read at {p}"
+    push (.load w a)
+
+/-- The function that `kic` adds to free a value of the declared type n, with the types it is made from. -/
+def dropFn (n : String) (as : List Ty) (p : Nat) : M (Option Def) := do
+  let w := "drop%" ++ n
+  if let some d := (← read).gens.get? w then return some (← inst w ((genNames d).zip as) p)
+  return (← read).fns.get? w
+
+/-- A value is given back to the heap with all it holds (`emit-drop` in kic.ki). -/
+partial def dropOf (v : Val) (p : Nat) : M Unit := do
+  let some a := v.a | return ()
+  match v.ty with
+  | .own (.arr u) => let _ ← push (← floatOp "arr-free" [a, lit (← el u p)] p)
+  | .own t =>
+    let more ← match t with | .own _ => pure true | .name n as => return ← next a t (← dropFn n as p).isSome | _ => pure false
+    next a t more
+  | .name n as =>
+    let some f ← dropFn n as p | return ()
+    let some i := (← read).at'.get? (f.name, 0) | throw s!"a call of {f.name}, which is not read, at {p}"
+    let _ ← take (← answer (.call i [(← get).cur, a]) .unit 0 false p)
+  | _ => return ()
+where
+  next (a : Atom) (t : Ty) (more : Bool) : M Unit := do
+    let x ← if more then some <$> held a t p else pure none
+    let _ ← push (← floatOp "box-give" [a, lit (cell (← size t p)).2] p)
+    if let some x := x then dropOf { a := some x, ty := t } p
+
+/-- An error leaves the form at p: the variables that are lost then are freed, the last made first. -/
+def cleanup (p : Nat) : M Unit := do for v in ((← get).lost.lookup p).getD [] do dropOf v p
+
+/-- What may end with an error, of the form at p: then `cleanup` is done, and the error goes on. -/
+def mayFail (p : Nat) (m : M R) : M R := do
+  if (((← get).lost.lookup p).getD []).isEmpty then return ← m
+  let s0 ← get
+  let (x, t) ← scope m
+  let (y, _) ← closed do
+    modify fun s => { s with n := s0.n + 2, cur := .var (s0.n + 1) }
+    cleanup p
+    return (.raise (.var s0.n) (← get).cur, ())
+  return { x := .try x y, ty := t, ar := true }
+
+/-- Memory of regions for n values of `size` bytes: where it is free. If there is not enough, `oom`. -/
+def heapFor (n : Atom) (size : Nat) (p : Nat) : M Atom := do
+  let some h := (← get).hp | throw s!"the memory of a region at {p}"
+  let e ← push .heapEnd
+  let e ← push (.arith .wsub u64 .kept e h)
+  let e ← push (.arith .wsub u64 .kept e (lit 16))
+  let q ← push (.arith .div u64 (.left 0) e (lit size))
+  let c ← push (.cmp .gt u64 n q)
+  let (x, _) ← closed do
+    let a ← alloc 16
+    run (.store u64 a (lit 1000000001))
+    cleanup p
+    return (.raise a (← get).cur, ())
+  run (.ite c x (.ret []))
+  return h
 
 /-- A new array of n elements v in the memory of regions: its address. `grown`: for `grow!`, which takes no new pages from the system for zeros. -/
 def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom := do
@@ -707,15 +762,6 @@ partial def place (a i : Atom) (w : Nat) : M Atom := do
   let b ← push (.arith .wadd u64 .kept a (lit 8))
   let o ← push (.arith .wmul u64 .kept i (lit w))
   push (.arith .wadd u64 .kept b o)
-
-/-- The bytes of an element of an array on the heap. -/
-partial def el (t : Ty) (p : Nat) : M Nat := do return max 1 (← size t p)
-
-/-- What lies at a, taken from there: a struct in bytes of its own. -/
-partial def held (a : Atom) (t : Ty) (p : Nat) : M Atom := do
-  if isName t then copied a t p else
-    let some w := word t | throw s!"the type of what is read at {p}"
-    push (.load w a)
 
 /-- A place whose value is replaced: a field that is an (own T), or what a reference leads to. -/
 partial def own (env : Vars) (s : S) : M (Atom × Ty) := do
@@ -937,6 +983,12 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     throw s!"the word {w} at {s.pos}"
   | .l [] _ => return { x := .ret [], ty := .unit }
   | .l (h :: xs) _ =>
+  if let some vs := (← read).cleans.get? (s.pos, (← get).copy) then
+    let mut vals : List Val := []
+    for (n, k) in vs do
+      let some (_, v) := (env.filter (·.1 = n))[k]? | throw s!"the variable {n}, freed at {s.pos}"
+      vals := vals ++ [v]
+    modify fun t => { t with lost := (s.pos, vals) :: t.lost }
   let h := match h with | .l (.a "rgn" _ :: f :: _) _ => f | _ => h
   let w := h.word
   if let some g := env.lookup w then
@@ -951,7 +1003,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let heap := hs == .unit
     let more := if heap then [u64] else []
     let sg : Sig := { params := u64 :: more ++ ps.filterMap word, outs := (word out).toList ++ more, grow, raises := e == .unit, heap }
-    return ← answer (.callv sg a ((← hidden heap s.pos) ++ as)) out grow heap s.pos
+    return ← mayFail s.pos do answer (.callv sg a ((← hidden heap s.pos) ++ as)) out grow heap s.pos
   if w = "" then throw s!"a call through a value at {s.pos}"
   match w, xs with
   | "let", [.l bs _, b] =>
@@ -1025,6 +1077,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let a ← alloc 16
     run (.store u64 (← plus a 8) (← atomOf v s.pos))
     run (.store u64 a (lit (← tag v.ty s.pos)))
+    cleanup s.pos
     return { x := .raise a (← get).cur, ty := .never }
   | "try", b :: cs =>
     let s0 ← get
@@ -1034,6 +1087,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     modify fun s => { s with n := s0.n + 2, loop := s0.loop, raises := s0.raises, hp := s0.hp, cur := .var (s0.n + 1) }
     let rec hands : List S → Ty → M R
       | [], _ => do
+        if (← get).raises then cleanup s.pos
         let s ← get
         return { x := if s.raises then .raise e s.cur else .never, ty := .never }
       | .l [_, .l [.a n' _, u] _, h] _ :: r, t => do
@@ -1285,6 +1339,12 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     | .own t => return { x := .load u64 a, ty := .ref t }
     | _ => return { x := .ret [a], ty := .ref u }
   | "deref", [p] =>
+    -- a borrow in a field: what is there is that borrow
+    if let .l [.a "." _, c, f] _ := p then
+      let st ← get
+      let (a, u) ← fieldAt env c f s.pos
+      if let .ref _ := u then return { x := .load u64 a, ty := u }
+      set st
     let (a, t) ← ref env p
     fetch a t s.pos
   | "set!", [.l [.a "." _, c, f] _, x] =>
@@ -1539,8 +1599,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       let c := if f.pre && said != some true then 1 else 0
       let some i := (← read).at'.get? (f.name, c) | throw s!"a call of {w}, which is not read, at {s.pos}"
       let grow ← if isName f.out then do pure (room (← size f.out s.pos)) else pure 0
-      return ← answer (.call i ((← hidden f.heap s.pos) ++ as)) f.out grow f.heap s.pos
+      return ← mayFail s.pos do answer (.call i ((← hidden f.heap s.pos) ++ as)) f.out grow f.heap s.pos
     if let some (t, _) := maker (← read).types w then return ← make env w t xs want s.pos
+    if w = "drop" || w = "drop%" then if let [e] := xs then
+      dropOf (← value env e .unk) s.pos
+      return { x := .ret [], ty := .unit }
     throw s!"the form {w} at {s.pos}"
 end
 
@@ -1560,7 +1623,7 @@ def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : N
   let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
   if (word out).isNone && out != .unit then throw "the type of the result"
-  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := eff.contains "heap" || eff.contains "alloc" || splits.contains name }
+  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := !name.startsWith "drop%" && (eff.contains "heap" || eff.contains "alloc" || splits.contains name) }
 
 def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })

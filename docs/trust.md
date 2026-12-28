@@ -83,7 +83,8 @@ the limits of size, with 1000 variables or 250 loops in each other.
 What a program confirmed by `ki-check` still takes on trust:
 
 - Lean; `Core.lean` (328 lines), that it says what Ki means; `Read.lean` (about 1400), that it turns the text into the core rightly;
-- that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique;
+- that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique, and what is freed when an
+  error leaves a function is taken from `kic` (which variables hold memory of the heap there; that the machine code frees just those is confirmed);
 - that `kic` writes the code for what the text says, and keeps the checks it says it keeps, unless `ki-check code` (below) confirms it too. The bounds of `slice`,
   `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
   `:pre`, are always checked, and are not in the list;

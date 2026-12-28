@@ -59,9 +59,9 @@ what is not.
     (strs-sort words)
     (let t (text-new g))
     (loop ((i (the u64 0)) (n (the u64 1)))
-      (let w (strs-get words i))
-      (cond ((>= (+ i 1) (strs-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
-            ((text-eq w (strs-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
+      (let w (list-get words i))
+      (cond ((>= (+ i 1) (list-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
+            ((text-eq w (list-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
             (else
               (text-add t w) (text-add t " ") (text-add-u64 t n) (text-add t "\n")
               (recur (+ i 1) 1))))
@@ -202,7 +202,7 @@ The order of the fields is fixed; `:in ()` is written when there are no paramete
 | `:in ((s (& str))) :out (r (& str))` | the result is of the region of the only borrow there is (with no borrow in `:in`: a literal, `static`) |
 | `:in ((a (& r str)) (b (& str))) :out (x (& r str))` | with several borrows, name the one that the result is from |
 | `:in ((n u64)) :out (r (&! g (arr u64)))` | the result is made in a region `g` that the caller gives: `(f g n)` |
-| `:in ((l (&! strs)))`, `(& (strs r))` | a type of the library that holds borrows (`strs`); `(strs r)` names their region |
+| `:in ((l (& (list (& str)))))`, `(&! g (list (& g str)))` | a list of strings, and one in the region `g` whose strings are there too |
 
 The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
@@ -345,10 +345,13 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :in ((s (& str))) …)`; `run` passes
   a literal to it: `(run n "abc")`.
 - Memory taken in a region can run out: that is the error `oom`; `region` has the effect `heap`, `new-arr` in a region of the caller `(alloc g)`.
-- A list of the library, `(list T)`, holds what can be copied: numbers, structs and enums of them. Strings go in a `strs`; or keep numbers that say where they are.
+- A list of the library, `(list T)`, and a table, `(dict K V)`, hold all that can be copied: numbers, strings and other shared borrows, structs and enums of them.
+  `(list-new g "")` is an empty list of strings, `(dict-text g (the u64 0))` an empty table from strings to numbers. All the strings in one are of one region: that
+  of the list, or literals; `(text-part g s 0 (len s))` copies one there. What must be used exactly once (an `own`) goes into neither.
 - **The heap**, for lists and trees: `(box e)` is an `(own T)`, `(unbox x)` gives the value back and frees it. A type that holds itself does so through `own`. A value
   with an `own` in it is used exactly once on every way (`E-LIN-UNUSED`, `E-LIN-REUSE`): given on, put in another, or taken apart by `match`; to look at it, `(borrow x b (f b))`,
-  where a part `rest` of type `(own T)` is seen as `(& _ T)`. While it is held no error may be raised past it (`E-LIN-ESCAPE`): so take what may fail (`text-add`, `new-arr`) before or after.
+  where a part `rest` of type `(own T)` is seen as `(& _ T)`; to throw it away, `(drop x)`, which frees all of it. When an error is raised past it, `kic` frees it by itself.
+  Only a value that a function of its own must close (`file`) is not freed so: there it is `E-LIN-ESCAPE`, and `try` closes it.
   A tree in an array, with indexes for pointers, has none of these rules.
 - A part of an array, without a copy: `(slice a off n r body)` — `a : (&! g (arr T))`, and while `body` runs, `r : (&! ρ (arr T))`
   is its `n` elements from `off` (`(slice m (* i cols) cols row (row-times row v))`). `off + n` beyond `(len a)` is an abort, as an index
@@ -504,19 +507,19 @@ The type parameter is inferred from the arguments. A function value is the name 
     (let lines (strs-split g (file-read g (file-arg g 1)) 10))   ; 10: the newline
     (let items (list-new g (item 0 0.0)))                        ; the value only says the type
     (let sum (loop ((i (the u64 0)) (sum (the f64 0.0)))
-      (if (>= i (strs-len lines)) sum
+      (if (>= i (list-len lines)) sum
         (do
-          (let words (strs-words g (strs-get lines i)))
-          (if (< (strs-len words) 2) (recur (+ i 1) sum)         ; an empty line
+          (let words (strs-words g (list-get lines i)))
+          (if (< (list-len words) 2) (recur (+ i 1) sum)         ; an empty line
             (do
-              (let price (text-f64 (strs-get words 1)))
+              (let price (text-f64 (list-get words 1)))
               (list-push items (item i price))
               (recur (+ i 1) (+ sum price))))))))
     (list-sort items cheaper)
     (let t (text-new g))
     (loop ((i (the u64 0)))
       (when (< i (list-len items))
-        (match (list-get items i) ((item line _) (text-add t (strs-get lines line))))
+        (match (list-get items i) ((item line _) (text-add t (list-get lines line))))
         (text-add t "\n")
         (recur (+ i 1))))
     (text-add t "mean ")
@@ -588,7 +591,7 @@ The type parameter is inferred from the arguments. A function value is the name 
     (chain.end 0)
     ((chain.link y rest) (+ (deref y) (total rest)))))
 
-; c is used up and its memory given back. While a value of own is held nothing may raise an error past it (text-add may, oom)
+; c is used up and its memory given back; (drop c) would do that without the printing, and kic does it when an error is raised past c
 (defn show :in ((c chain)) :out (u unit) :body
   (match c
     (chain.end ())
@@ -758,7 +761,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -812,6 +815,8 @@ T ::= i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | f32 | f64 | bool | unit
 
 A type parameter is declared with a universe: `:gen ((a lin))`. Polymorphism is parametric and
 compiled by monomorphization. There are no type classes: dictionaries of operations are passed as explicit arguments.
+In `kic` a type parameter may stand for a shared borrow too, `(& r str)`, `(& r T)`, `(& r (arr T))`: all such borrows a value holds are of one region. There is no
+borrow of a borrow: where `(& r a)` or `(own a)` is asked for, `a` is no borrow; a field that is a borrow is read by `(deref (. b f))`.
 
 **Finite size.** A type cannot contain itself by value: a struct field or the data of an `enum` variant
 of type `T` does not hold `T`, neither directly nor through other types and their arguments (`(option T)` holds `T`). A type
@@ -963,8 +968,10 @@ have none, else `E-RGN-UNKNOWN`. With no `:rgn` the regions that `:in` and `:out
 "outlives" relation is inferred from the nesting of `region`/`borrow`.
 
 **Errors and linearity.** `raise` (and a call of a function with `err`) cannot cross a live linear
-value: it would leak. This is the error `E-LIN-ESCAPE`; the fix is to consume the value before the call,
-or to catch, clean up and rethrow. Data in regions is not affected by this, so the path of least
+value: it would leak. In `kic` a value that holds only memory of the heap (`own`, and structs and enums of them) is freed there by
+the compiler, the variable made last first; `(drop x)` does the same where the program says so. For any other linear value
+(a type with `:univ lin`, an extern's resource) it is the error `E-LIN-ESCAPE`; the fix is to consume the value before the call,
+or to catch, clean up and rethrow. What was given already as an argument of a call of which a later argument raises is not freed. Data in regions is not affected by this, so the path of least
 resistance is to keep data in arenas and make only real resources linear.
 
 ---
@@ -1557,7 +1564,7 @@ implicit destructors, but it makes code verbose and conflicts with errors (the r
 `E-LIN-ESCAPE`, the manual `catch` in 10.2). The Rust alternative is affine types with `Drop`:
 shorter, but code appears that is not in the tree. A compromise is the form
 `(defer x cleanup body)`, which writes the cleanup explicitly once for all paths; it is worth
-adding if 10.2 turns out to be typical.
+adding if 10.2 turns out to be typical. Memory of the heap needs none of this since 0.36: `kic` frees it on an error (section 5).
 
 **5. Overflow is a proof obligation by default.** Every `+` needs a proof. This is the main
 source of proof load in ordinary code. Alternatives: checked arithmetic with `(err overflow)` by
@@ -1657,7 +1664,7 @@ scheduler of the OS, not by the language.
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
    `lib/live.ki` works on it where
    it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
    write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),

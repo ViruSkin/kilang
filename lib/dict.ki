@@ -1,0 +1,158 @@
+; dict: a table from keys to values, both of any type that is copied: numbers, strings, structs and enums of them. It grows.
+;
+;   (do
+;     (let d (dict-text g (the u64 0)))       ; the keys are strings; the value only says the type; the table is empty
+;     (dict-set d "pear" 3)
+;     (dict-set d "fig" (+ 1 (dict-get d "fig" 0)))
+;     (loop ((i (the u64 0)))                 ; all of it, in the order in which the keys came (dict-remove changes it)
+;       (when (< i (dict-len d))
+;         (use (dict-key d i) (dict-val d i))
+;         (recur (+ i 1)))))
+;
+; dict-num: the keys are u64. dict-new: any other keys; after the two samples it takes a function that gives a number for a key (the same for equal
+; keys) and one that says whether two are equal. A string is kept as it is, not copied: it must be in the region of the table
+; (text-part g s 0 (len s) makes a copy there).
+
+(import text)
+
+(publish (deftype dict
+  :doc "keys, vals, hs (the number of each key): [0..n) are used; slots: where a key is + 2, 0 an empty place, 1 one whose key was taken out; used: how many slots are not 0"
+  :gen ((k val) (v val))
+  :body (struct (keys (arr k)) (vals (arr v)) (hs (arr u64)) (slots (arr u64)) (n u64) (used u64) (hash (-> (k) u64 (div))) (same (-> (k k) bool (div))))))
+
+(publish (defn dict-new
+  :doc "An empty table in the region r, for keys of the type of x and values of the type of y (x and y are not in it)."
+  :rgn (r) :gen ((k val) (v val)) :in ((x k) (y v) (hash (-> (k) u64 (div))) (same (-> (k k) bool (div)))) :out (d (&! r (dict k v))) :eff ((alloc r) (err oom))
+  :body
+  (do
+    (let ks (new-arr r 8 x))
+    (let vs (new-arr r 8 y))
+    (let hs (new-arr r 8 (the u64 0)))
+    (let sl (new-arr r 16 (the u64 0)))
+    (new r (dict ks vs hs sl 0 0 hash same)))))
+
+(publish (defn dict-len :doc "How many keys d holds." :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v)))) :out (n u64) :eff () :body (deref (. d n))))
+
+(publish (defn dict-find
+  :doc "The number of the key x in d; dict-len if it is not there."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (x k)) :out (i u64) :eff (div)
+  :body
+  (do
+    (let m (len (. d slots)))
+    (let hash (deref (. d hash)))
+    (let same (deref (. d same)))
+    (let h (hash x))
+    (if (= m 0) (deref (. d n))
+      (loop ((j (mod h m)) (c (the u64 0)))
+        (let s (get (. d slots) j))
+        (cond
+          ((or (= s 0) (>= c m)) (deref (. d n)))
+          ((and (> s 1) (if (= (get (. d hs) (- s 2)) h) (same (get (. d keys) (- s 2)) x) false)) (- s 2))
+          (else (recur (if (< (+ j 1) m) (+ j 1) 0) (+ c 1)))))))))
+
+(publish (defn dict-has :doc "Is the key x in d?" :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (x k)) :out (b bool) :eff (div) :body (< (dict-find d x) (dict-len d))))
+
+(publish (defn dict-get
+  :doc "The value of the key x, or other if it is not in d."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (x k) (other v)) :out (y v) :eff (div)
+  :body (do (let i (dict-find d x)) (if (< i (dict-len d)) (get (. d vals) i) other))))
+
+(publish (defn dict-key
+  :doc "The key at i; i must be below the length."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (i u64)) :out (x k) :eff ()
+  :body (get (. d keys) (if (< i (deref (. d n))) i (len (. d keys))))))
+
+(publish (defn dict-val
+  :doc "The value at i; i must be below the length."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (i u64)) :out (y v) :eff ()
+  :body (get (. d vals) (if (< i (deref (. d n))) i (len (. d vals))))))
+
+(publish (defn dict-place
+  :doc "Note in slots that the key i, whose number is h, is there: at the first empty place from that of h on."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v))) (h u64) (i u64)) :out (u unit) :eff (div)
+  :body
+  (do
+    (let m (len (. d slots)))
+    (when (> m 0)
+      (loop ((j (mod h m)) (c (the u64 0)))
+        (when (< c m)
+          (if (= (get (. d slots) j) 0)
+            (do (set-at (. d slots) j (+ i 2)) (set! (. d used) (+ (deref (. d used)) 1)))
+            (recur (if (< (+ j 1) m) (+ j 1) 0) (+ c 1)))))))))
+
+(publish (defn dict-set
+  :doc "Give the key x the value y: a new key is added at the end, one that is there gets y."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v))) (x k) (y v)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (do
+    (let n (deref (. d n)))
+    (let i (dict-find d x))
+    (if (< i n) (set-at (. d vals) i y)
+      (do
+        (when (>= n (len (. d keys)))
+          (grow! (. d keys) (+ (* 2 n) 8) x)
+          (grow! (. d vals) (+ (* 2 n) 8) y)
+          (grow! (. d hs) (+ (* 2 n) 8) 0))
+        (let hash (deref (. d hash)))
+        (let h (hash x))
+        (set-at (. d keys) n x)
+        (set-at (. d vals) n y)
+        (set-at (. d hs) n h)
+        (set! (. d n) (+ n 1))
+        ; at least half of the slots stay empty
+        (if (<= (* 2 (+ (deref (. d used)) 1)) (len (. d slots))) (dict-place d h n)
+          (do
+            (grow! (. d slots) (+ (* 4 n) 16) 0)
+            (loop ((j (the u64 0))) (when (< j (len (. d slots))) (set-at (. d slots) j 0) (recur (+ j 1))))
+            (set! (. d used) 0)
+            (loop ((j (the u64 0))) (when (<= j n) (dict-place d (get (. d hs) j) j) (recur (+ j 1)))))))))))
+
+(publish (defn dict-slot
+  :doc "Where in slots the key i is noted."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (& r (dict k v))) (i u64)) :out (j u64) :eff (div)
+  :body
+  (do
+    (let m (len (. d slots)))
+    (if (= m 0) 0
+      (loop ((j (mod (get (. d hs) i) m)) (c (the u64 0)))
+        (if (or (>= c m) (= (get (. d slots) j) (+ i 2))) j (recur (if (< (+ j 1) m) (+ j 1) 0) (+ c 1))))))))
+
+(publish (defn dict-remove
+  :doc "Take the key x out of d, if it is there; the last key takes its place."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v))) (x k)) :out (u unit) :eff (div)
+  :body
+  (do
+    (let i (dict-find d x))
+    (let n (deref (. d n)))
+    (when (< i n)
+      (let e (- n 1))
+      (set-at (. d slots) (dict-slot d i) 1)
+      (when (< i e)
+        (set-at (. d slots) (dict-slot d e) (+ i 2))
+        (set-at (. d keys) i (get (. d keys) e))
+        (set-at (. d vals) i (get (. d vals) e))
+        (set-at (. d hs) i (get (. d hs) e)))
+      (set! (. d n) e)))))
+
+(publish (defn dict-clear
+  :doc "Take every key out of d."
+  :rgn (r) :gen ((k val) (v val)) :in ((d (&! r (dict k v)))) :out (u unit) :eff (div)
+  :body
+  (do
+    (loop ((j (the u64 0))) (when (< j (len (. d slots))) (set-at (. d slots) j 0) (recur (+ j 1))))
+    (set! (. d used) 0)
+    (set! (. d n) 0))))
+
+(publish (defn dict-text-hash :doc "The number of a string (dict-text)." :rgn (a) :in ((s (& a str))) :out (h u64) :eff (div) :body (bytes-hash s 0 (len s))))
+(publish (defn dict-num-hash :doc "The number of a number (dict-num)." :in ((x u64)) :out (h u64) :eff () :body (do (let y (*% x 11400714819323198485)) (bit-xor y (shr y 32)))))
+(publish (defn dict-num-same :in ((x u64) (y u64)) :out (b bool) :eff () :body (= x y)))
+
+(publish (defmacro dict-text
+  :doc "(dict-text r y): an empty table in the region r whose keys are strings, for values of the type of y."
+  :in ((r (syn ident)) (y (syn expr))) :out (syn expr)
+  :body (quasi (dict-new (unq r) "" (unq y) dict-text-hash text-eq))))
+
+(publish (defn dict-num
+  :doc "An empty table in the region r whose keys are u64, for values of the type of y."
+  :rgn (r) :gen ((v val)) :in ((y v)) :out (d (&! r (dict u64 v))) :eff ((alloc r) (err oom))
+  :body (dict-new r (the u64 0) y dict-num-hash dict-num-same)))

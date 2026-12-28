@@ -41,9 +41,9 @@ declare effects the code does not have. If you cannot meet a contract, say which
     (strs-sort words)
     (let t (text-new g))
     (loop ((i (the u64 0)) (n (the u64 1)))
-      (let w (strs-get words i))
-      (cond ((>= (+ i 1) (strs-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
-            ((text-eq w (strs-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
+      (let w (list-get words i))
+      (cond ((>= (+ i 1) (list-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
+            ((text-eq w (list-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
             (else
               (text-add t w) (text-add t " ") (text-add-u64 t n) (text-add t "\n")
               (recur (+ i 1) 1))))
@@ -88,6 +88,10 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   writes. `(. p x)` on a value is an error. Values of a struct are taken apart with `match`.
 - **Enums**: `(deftype shape :body (enum (circle u64) (rect u64 u64) (empty)))`; build `(shape.circle 5)`,
   nullary without parentheses `shape.empty`; `match` lists every variant or has `_`.
+- **The heap**: `(box e)` makes an `(own T)`, `(unbox x)` takes the value back; a value that holds one is used exactly
+  once, or thrown away with `(drop x)`; when an error passes it, `kic` frees it.
+- **Collections**: `(list-new g "")` (module `list`) and `(dict-text g (the u64 0))` (module `dict`) grow and hold anything that is
+  copied, strings too; the strings must be in the region of the collection: `(text-part g s 0 (len s))`.
 - **No closures.** A function value is the name of a top-level function, with type `(-> (T...) R (effects...))`.
   There are no type classes: pass the comparison or the addition as a function.
 - **Names share one space.** Words of the language (`dot`, `split`, `par`, type names such as `u8`) cannot name a

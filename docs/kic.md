@@ -67,6 +67,15 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   cannot be reached and does not count (targs 1176). With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
   `c` written out lies in 0 to c - 1, and the value x + c of an unsigned type, x a node of the facts, does not
   exceed what the facts bound x by even when nothing bounds it from below (`iv-up`).
+- **Memory of the heap when an error leaves.** After each type that holds an `own` (and is not `:univ lin`) `drop-pass` writes a function `drop%T` into the
+  text; `emit-drop` frees a value of any such type. Where a call or a form may raise, `clean-on` and `clean-off` catch the error jumps, free the variables
+  that `lin-escape` finds live (tlev from 4100 on), and let the error go on; `throw-now` does it for `raise`. With `why` a line `U` for each says what is
+  freed, by which `ki-check code` reads the same from the source; two `nop` before the call are its mark in the code. A program of the store and a library get the functions
+  for the types they name.
+- **Errors in separate compilation**: the number of an error of a declared type is that of the type in a whole program (`err-tag`), and in units and libraries
+  one made of its name (`err-num`), for there each has its own numbering. The heads of a library say the effects that were inferred (`kl-found`).
+- **Borrows as type arguments**: what the type parameters of a call hold is of the region 998 of its signature (`arg-rgn`, `rg-slot`), and a type parameter in a
+  copy has that region too (`parse-type`, `fnty-gen`). A field that is a borrow gives that borrow (`gen-dot`, `gen-deref`, targs 1191).
 - **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
   macros (`inv-pass`, before the runtime is added) writes `(f p)` into `:pre` and `:post` of the functions it concerns, and
   notes what it wrote in the map of the state as an expansion, so places in reports are those of the source. All that comes

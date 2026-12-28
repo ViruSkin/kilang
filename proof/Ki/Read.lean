@@ -1154,6 +1154,10 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     let m ← push (.arith .wsub u64 .kept n k) (.eq (.val (← get).n) (.sub n.num k.num))
     part env v.a (.le k.num n.num) [(l, k), (r, m)] v.ty e want
   | "rgn", _ => return (← other .unk, .unk)
+  | "box", [.l [.a "new-arr" _, n, x] _] =>
+    let _ ← number env n u64
+    let v ← value env x .unk
+    return (← other .unk [v.a], .own (.arr v.ty))
   | "box", [x] =>
     let v ← value env x (match want with | .own u => u | _ => .unk)
     return (← other .unk [v.a] (t.takes v.ty), .own v.ty)
@@ -1264,6 +1268,9 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     match w.splitOn "." with
     | [n, v] => if t.types.contains n then return ← make env xs n (some v) want
     | _ => pure ()
+    if w = "drop" || w = "drop%" then if let [x] := xs then
+      let v ← value env x .unk
+      return (← other .unit [v.a], .unit)
     throw s!"the form {w} at {s.pos}"
 where
   /-- Parts of the array a as arrays of their own, if c holds; what is written to them is written to a. -/

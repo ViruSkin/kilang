@@ -1,4 +1,4 @@
-; map: a table from keys (bytes) to numbers. The keys are copied into the table. map-put keeps its size (and
+; map: a table from keys (bytes) to numbers, over arrays the program gives (dict grows by itself and holds anything). The keys are copied into the table. map-put keeps its size (and
 ; raises map-full); map-set grows it in its region instead, as a vec grows (lib/vec.ki): pass the map itself to it, not a
 ; borrow! of it, and declare (alloc r). A map that grows may start with empty arrays: (new g (map kb 0 sl 0)) with
 ; kb and sl of length 0.
