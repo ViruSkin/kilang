@@ -35,7 +35,7 @@ These are the only places where a program's author can make `kic` believe someth
 - **`(admit p)`** — `p` is taken as true, and the checks it shows needless are left out. A false `p` can remove an
   index check, so `admit` voids the guarantee of no undefined behavior for the code after it. The function
   must declare the effect `admit`, and so must each caller up to `main`: a program without `admit` in `main`'s
-  effects has none.
+  effects has none (write `:eff` in `main`, so that it is checked; or `kic check FILE trust`).
 - **`(device d (u T address) body)`** — the address is believed to be that of a device whose registers are a `T`.
   A wrong address writes over memory. The effect `dev` marks the functions that do this. `kic` and `ki-check` both rely
   on it: what is read or written there is no memory of the program, so what is known of that memory stays known.

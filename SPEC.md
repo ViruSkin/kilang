@@ -53,7 +53,7 @@ what is not.
 ; count.ki: how often each word of a file occurs
 (import text strs map file)
 
-(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+(defn main :in () :out (code u64) :body
   (region g
     (let words (strs-words g (file-read g (file-arg g 1))))
     (strs-sort words)
@@ -75,6 +75,13 @@ kic run count.ki FILE          # compile it and run it; the exit code is main's 
 kic x86_64 count.ki count      # an executable for Linux (also arm64, riscv64)
 kic check count.ki             # only check: every error, with its place
 ~~~
+
+**Do not check a program in your head.** Write it, run `kic`: it checks types, borrows, regions, effects and parentheses, says the line
+and column of each error and what was expected, and takes a moment. A whole program is written once and mended by the reports.
+
+**A signature says only what is needed.** `:eff` may be left out: `kic` finds what the function does (write it where you want
+the promise kept: `:eff ()` is "does nothing but compute"). `:rgn` may be left out, and so may the region of a borrow: `(& str)`, `(& (arr u64))`, `(&! bvec)`.
+See "Regions in a signature" below.
 
 **Write flat, with few parentheses.** A body — of `:body`, `let`, `loop`, `region`, `borrow`, an arm of `match` or `cond`, `catch`, `when`, `do` —
 is several forms done in order; the value of the last is its value, the others must give `unit`. In a body
@@ -106,10 +113,10 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 ~~~lisp
 (extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
 (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io))             ; byte j of argument i, 0 at its end and past it, and past the last argument
-(extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs))
+(extern os-open :in ((path (& (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs))
                                                                         ; path ends with a 0 byte; flags 0 = read, else create
-(extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
-(extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
+(extern os-read :in ((fd u64) (buf (&! (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
+(extern os-write :in ((fd u64) (buf (& (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
 (extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
 (extern os-size :in ((fd u64)) :out (n u64) :eff (fs))                  ; kic: the size of an open file (fstat), then map-file
 (extern os-lock :in ((fd u64)) :out (r u64) :eff (fs))                  ; kic: flock: 0 if the lock on the file is now had (until it is closed), else another has it
@@ -124,13 +131,13 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
-(extern print-str :rgn (p) :in ((s (& p str))) :out (u unit) :eff (io))
+(extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string alone, no newline
 (extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
 (extern os-time :in () :out (ns u64) :eff (io))                         ; kic: the time of the day: nanoseconds since 1970, UTC (lib/date.ki)
-(extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
+(extern os-rm :in ((path (& (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
 (extern os-exec :in ((fd u64) (from u64)) :out (r u64) :eff (fs))      ; become the program in open file fd, with arguments from - 1 on
-(extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)) ; kic: run cmd (path, args, each 0-ended, then a 0), output to out; its exit code
-(extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)) ; kic: getdents64 of an open directory
+(extern os-spawn :in ((cmd (& (arr u8))) (out u64)) :out (r u64) :eff (fs)) ; kic: run cmd (path, args, each 0-ended, then a 0), output to out; its exit code
+(extern os-dents :in ((fd u64) (buf (&! (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)) ; kic: getdents64 of an open directory
 ~~~
 
 **Numbers with a point** have these external functions, each one instruction (or none) of the processor,
@@ -181,10 +188,23 @@ In a program a function stands before those that call it (there is no mutual rec
 ### Defining a function
 
 ~~~lisp
-(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…) :slot true? :total true? :pre p? :post q? :dec (m)? :body e)
+(defn name :in ((x T)…) :out (r T) :body e…)                       ; what most functions need
+(defn name :rgn (r…)? :gen ((a val)…)? :in ((x T)…) :out (r T) :eff (effects…)? :slot true? :total true? :pre p? :post q? :dec (m)? :body e)
 ~~~
 
-The order of the fields is fixed. `:out` names the result (`r`); it can be mentioned in `:post`.
+The order of the fields is fixed; `:in ()` is written when there are no parameters. `:out` names the result (`r`); it can be mentioned in `:post`.
+
+**Regions in a signature.** A region is where a borrowed value lives; a signature names one only to say that two things are of the same.
+
+| Written | Meaning |
+|---|---|
+| `:in ((s (& str)) (a (&! (arr u64))))` | borrows of any regions: nothing to name |
+| `:in ((s (& str))) :out (r (& str))` | the result is of the region of the only borrow there is (with no borrow in `:in`: a literal, `static`) |
+| `:in ((a (& r str)) (b (& str))) :out (x (& r str))` | with several borrows, name the one that the result is from |
+| `:in ((n u64)) :out (r (&! g (arr u64)))` | the result is made in a region `g` that the caller gives: `(f g n)` |
+| `:in ((l (&! strs)))`, `(& (strs r))` | a type of the library that holds borrows (`strs`); `(strs r)` names their region |
+
+The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
 `:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns.
 `kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
@@ -213,12 +233,15 @@ not `(+ (f x) 1)`). An operand of `or` may rely on those before it being false, 
 | `(-> (T…) R (effects…))` | a function as a value |
 | your own name | a type from `deftype`; with parameters — `(opt u64)` |
 
+No conversion is made by itself: a `u8` is no `u64` (`(cast u64 (get s i))` for a byte of a string that is counted with), an integer is no `f64`
+(`(cast f64 n)`), and a literal of an `f64` has a point: `(* x 2.0)`, not `(* x 2)`. `(= c 65)` with `c : u8` is right: a literal takes the type of the other side.
+
 ### Number literals
 
 A number without an annotation takes its type from the place where it stands: `(+ x 1)`, an `if` branch
 when `:out` is known, a function argument, the other branch of an `if` when that one is of an integer type:
 `(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`. Where nothing tells the type — in `let`, in the initial
-value of `loop` — an annotation is needed: `(let ((n (the u64 5))) …)`, `(loop ((i (the u64 0))) …)`. Otherwise `E-TYPE-LITERAL`.
+value of `loop` — an annotation is needed: `(let n (the u64 5))`, `(loop ((i (the u64 0)) (sum (the f64 0.0))) …)`. Otherwise `E-TYPE-LITERAL`.
 An integer is digits only, with `-` before them or without: `0x10`, `1_000`, `1e3` are unknown names (`E-NAME-UNBOUND`), and
 a number that does not fit its type, or is 2^64 or more, is `E-TYPE-LITERAL-RANGE` (in conditions too).
 Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(- a)`.
@@ -252,11 +275,14 @@ you write them yourself.
 ~~~
 
 A loop is `loop` with `recur` in tail position. Without `:dec` (a measure that decreases and is not below zero)
-the function must declare the effect `div` (may not terminate); with `:dec` it is not needed (an extra one gives the warning
-`W-EFF-UNUSED`). A measure is a
+the function has the effect `div` (may not terminate); with `:dec` it has not. A measure is a
 list of expressions: `:dec (i)`, `:dec ((- n i))`, `:dec ((- (len s) i))`. It is checked by `prove`: at each `recur` the new
 value is less than the previous one and not below zero (on loop exit the measure is not needed). At run time the measure is not
 computed: a wrong `:dec` without `prove` goes unnoticed.
+
+A variable never changes: there is no assignment to one. What changes from round to round is a variable of `loop`, given anew by `recur`; what
+must change in place is an element of an array (`set-at`) or a field behind a `&!` (`set!`). `recur` is the last thing done in its round, and
+stands directly in the loop, not in a `region`, `try` or call inside it.
 
 Names can be shadowed: a loop variable or a pattern variable may have the same name as a parameter or the result.
 Two functions of one name in a program are an error in `kic` (`E-NAME-TWICE`, at the second); a function of a library
@@ -280,30 +306,33 @@ compiled before (`with LIB`) may be defined anew.
 - A **struct field** is read like this: by value — `(match p ((point x y) x))`; through a borrow —
   `(borrow p b (deref (. b x)))`. A field is written through a unique borrow of the variable:
   `(borrow! p b (set! (. b x) 40))`. The form `(. b x)` works only on a borrow; `(. p x)` on a value is
-  the error "field access needs a borrow".
+  the error "field access needs a borrow". So with an error caught, `(catch (e bad) (match e ((bad at) at)))`.
+- `match` works on a value and through a borrow: with `x : (& _ shape)`, `(match x ((shape.circle r) (deref r)) …)` gives `r : (& _ u64)`,
+  read by `deref`; `(match (deref x) …)` gives the parts themselves, if the value can be copied (numbers, structs and enums of them).
+- The arms of a `match`, `cond` and `when` are bodies: several forms, `let` among them.
 
 ### Arrays and regions
 
 Memory is taken in a region: `(region g …)` opens a region; on exit it is freed as a whole.
 
 ~~~lisp
-(defn sum :rgn (q) :in ((a (& q (arr u64)))) :out (s u64) :eff (div)
+(defn sum :in ((a (& (arr u64)))) :out (s u64)
   :body (loop ((i (the u64 0)) (s (the u64 0)))
           (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i))))))
 
-(defn fill :rgn (q) :in ((a (&! q (arr u64)))) :out (u unit) :eff (div)
+(defn fill :in ((a (&! (arr u64)))) :out (u unit)
   :body (loop ((i (the u64 0)))
           (if (>= i (len a)) () (do (set-at a i (* i i)) (recur (+ i 1))))))
 
-(defn squares :in ((n u64)) :out (s u64) :eff (heap (err oom) div)
+(defn squares :in ((n u64)) :out (s u64)
   :body (region g
-          (let ((a (new-arr g n (the u64 0))))   ; a : (&! g (arr u64))
-            (do (borrow! a aw (fill aw))         ; pass for writing
-                (borrow a ar (sum ar))))))       ; pass for reading
+          (let a (new-arr g n (the u64 0)))      ; a : (&! g (arr u64))
+          (fill a)                               ; lent for writing
+          (sum a)))                              ; lent for reading
 ~~~
 
 - `get`, `set-at`, `len` work directly on `a` and do not consume it.
-- An array is passed to a function through `borrow` (an `&` parameter) or `borrow!` (an `&!` parameter). A variable
+- An array is passed as it is: `(fill a)`, `(sum a)`. (`borrow` and `borrow!` say the same at length, and are needed for a value that is no borrow, a struct or an `own`: `(borrow p b (f b))`.) A variable
   `a` of an `&!` type passed itself to an `&!` parameter is lent for the call (an implicit reborrow, as in Rust): `a` is
   usable again after it, also in a loop: `(do (fill a) (fill a))`, `(put a (put a 0 7) 9)`. It is consumed only if the
   result of the call may hold the borrow (its `:out` is a reference or an array in the same region); after that
@@ -313,9 +342,14 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - An index out of the array's bounds is an abort (unless `prove` has proved that it cannot happen).
 - An array of structs: `(get a i)` gives a copy of the element (a struct of numbers is copied); it is taken apart with `match`;
   `(set-at a i (point 1 2))` writes.
-- Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :rgn (q) :in ((s (& q str))) …)`; `run` passes
+- Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :in ((s (& str))) …)`; `run` passes
   a literal to it: `(run n "abc")`.
-- `region` takes memory from the system, so a function with `new`/`new-arr` declares `heap`, and out-of-memory as `(err oom)`.
+- Memory taken in a region can run out: that is the error `oom`; `region` has the effect `heap`, `new-arr` in a region of the caller `(alloc g)`.
+- A list of the library, `(list T)`, holds what can be copied: numbers, structs and enums of them. Strings go in a `strs`; or keep numbers that say where they are.
+- **The heap**, for lists and trees: `(box e)` is an `(own T)`, `(unbox x)` gives the value back and frees it. A type that holds itself does so through `own`. A value
+  with an `own` in it is used exactly once on every way (`E-LIN-UNUSED`, `E-LIN-REUSE`): given on, put in another, or taken apart by `match`; to look at it, `(borrow x b (f b))`,
+  where a part `rest` of type `(own T)` is seen as `(& _ T)`. While it is held no error may be raised past it (`E-LIN-ESCAPE`): so take what may fail (`text-add`, `new-arr`) before or after.
+  A tree in an array, with indexes for pointers, has none of these rules.
 - A part of an array, without a copy: `(slice a off n r body)` — `a : (&! g (arr T))`, and while `body` runs, `r : (&! ρ (arr T))`
   is its `n` elements from `off` (`(slice m (* i cols) cols row (row-times row v))`). `off + n` beyond `(len a)` is an abort, as an index
   is. `a` is not usable in `body` (`E-LIN-BORROWED`); `body` cannot raise errors (`E-SLICE-ERR`; catch them in it with `try`)
@@ -393,14 +427,14 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 
 ~~~lisp
 (deftype bad-input :body (struct (code u64)))
-(defn check :in ((a u64)) :out (r u64) :eff ((err bad-input))
+(defn check :in ((a u64)) :out (r u64)            ; its effects: (err bad-input)
   :body (if (= a 0) (raise (bad-input 7)) a))
-(defn safe :in ((a u64)) :out (r u64) :eff ()
+(defn safe :in ((a u64)) :out (r u64) :eff ()     ; promised, and checked: nothing gets out
   :body (try (check a) (catch (e bad-input) (match e ((bad-input c) c)))))
 ~~~
 
 An error is a value of a declared type; a function that can raise it (itself or through a call)
-declares `(err T)` in `:eff`. `try` with `catch` removes the effect. Out-of-memory is the error `oom`.
+has the effect `(err T)`. `try` with `catch` removes the effect. Out-of-memory is the error `oom`.
 The error type is any declared type, including an empty struct `(struct)`. `raise` fits in place of a
 value of any type (for example, an `if` branch of type `u64`).
 
@@ -438,20 +472,161 @@ new one. One program at a time is in a value. The errors are of the type `kept-b
 
 ### Effects
 
-`:eff` lists everything that can happen: `div` (may not terminate), `heap` (takes memory),
+What a function does besides its result: `div` (may not terminate), `heap` (takes memory),
 `(err T)` (raises error `T`), `(alloc r)` (takes memory in the caller's region), `io`, `fs` and others
-(section 4). An undeclared effect is `E-EFF-UNDECLARED`; an edit is attached to it.
+(section 4). Without `:eff` the compiler finds them, and `kis` shows them. With `:eff` they are a promise: one that is not in it is `E-EFF-UNDECLARED`, one
+that never happens only the warning `W-EFF-UNUSED`. A loop or a recursion without `:dec` has `div`: nothing need be done about it, unless `:eff` is written.
+The type of a function value names its effects exactly, `(-> (a a) bool (div))`; a function without `:eff` given there takes them.
 
 ### Generic functions and functions as values
 
 ~~~lisp
-(defn max2 :gen ((a val)) :in ((gt (-> (a a) bool ())) (x a) (y a)) :out (r a) :eff ()
+(defn max2 :gen ((a val)) :in ((gt (-> (a a) bool ())) (x a) (y a)) :out (r a)
   :body (if (gt x y) x y))
-(defn gt-u64 :in ((x u64) (y u64)) :out (r bool) :eff () :body (> x y))
-(defn max-u :in ((x u64) (y u64)) :out (r u64) :eff () :body (max2 gt-u64 x y))
+(defn gt-u64 :in ((x u64) (y u64)) :out (r bool) :body (> x y))
+(defn max-u :in ((x u64) (y u64)) :out (r u64) :body (max2 gt-u64 x y))
 ~~~
 
 The type parameter is inferred from the arguments. A function value is the name of a top-level function; there are no closures.
+
+### Four whole programs
+
+~~~lisp
+; prices.ki: a file of lines `name price`: the lines sorted by price, then the mean
+(import text strs list file)
+(deftype item :body (struct (line u64) (price f64)))
+
+(defn cheaper :in ((a item) (b item)) :out (r bool) :body
+  (match a ((item _ x) (match b ((item _ y) (< x y))))))
+
+(defn main :in () :out (code u64) :body
+  (region g
+    (let lines (strs-split g (file-read g (file-arg g 1)) 10))   ; 10: the newline
+    (let items (list-new g (item 0 0.0)))                        ; the value only says the type
+    (let sum (loop ((i (the u64 0)) (sum (the f64 0.0)))
+      (if (>= i (strs-len lines)) sum
+        (do
+          (let words (strs-words g (strs-get lines i)))
+          (if (< (strs-len words) 2) (recur (+ i 1) sum)         ; an empty line
+            (do
+              (let price (text-f64 (strs-get words 1)))
+              (list-push items (item i price))
+              (recur (+ i 1) (+ sum price))))))))
+    (list-sort items cheaper)
+    (let t (text-new g))
+    (loop ((i (the u64 0)))
+      (when (< i (list-len items))
+        (match (list-get items i) ((item line _) (text-add t (strs-get lines line))))
+        (text-add t "\n")
+        (recur (+ i 1))))
+    (text-add t "mean ")
+    (text-add-f64 t (/ sum (cast f64 (list-len items))) 2)
+    (text-add t "\n")
+    (text-out (text-done g t))
+    0))
+~~~
+
+~~~lisp
+; rpn.ki: the value of "2 3 + 4 *": a stack in an array, a string taken apart, errors
+(import text file)
+(deftype wrong :body (enum (word u64) (few) (many)))             ; an error is a value of a declared type
+
+(defn digit? :in ((c u8)) :out (r bool) :body (and (>= c 48) (<= c 57)))
+
+(defn value :in ((s (& str)) (stack (&! (arr u64)))) :out (r u64) :body
+  (loop ((p (text-word s 0)) (n (the u64 0)))                    ; p: where a word begins; n: how many are on the stack
+    (cond
+      ((< p (len s))
+        (let e (text-word-end s p))
+        (let c (get s p))                                        ; c : u8
+        (cond
+          ((digit? c)
+            (set-at stack n (loop ((i p) (v (the u64 0)))
+              (if (>= i e) v (recur (+ i 1) (+ (* v 10) (cast u64 (- (get s i) 48)))))))
+            (recur (text-word s e) (+ n 1)))
+          ((< n 2) (raise wrong.few))
+          (else
+            (let a (get stack (- n 2)))
+            (let b (get stack (- n 1)))
+            (set-at stack (- n 2)
+              (cond ((= c 43) (+ a b)) ((= c 42) (* a b)) (else (raise (wrong.word p)))))
+            (recur (text-word s e) (- n 1)))))
+      ((= n 1) (get stack 0))
+      ((= n 0) (raise wrong.few))
+      (else (raise wrong.many)))))
+
+(defn main :in () :out (code u64) :body
+  (region g
+    (let t (text-new g))
+    (let stack (new-arr g 100 (the u64 0)))
+    (let code (try (do (text-add-u64 t (value (file-arg g 1) stack)) (the u64 0))
+      (catch (e wrong)
+        (match e
+          ((wrong.word p) (text-add t "unknown word at ") (text-add-u64 t p))
+          (wrong.few (text-add t "too few numbers"))
+          (wrong.many (text-add t "too many numbers")))
+        1)))
+    (text-add t "\n")
+    (text-out (text-done g t))
+    code))
+~~~
+
+~~~lisp
+; heap.ki: a sorted list on the heap, (own T): made by box, taken apart by unbox, each value used exactly once
+(extern print-u64 :in ((n u64)) :out (u unit) :eff (io))         ; writes the number and a new line
+(deftype chain :body (enum (end) (link u64 (own chain))))
+
+(defn insert :in ((c chain) (x u64)) :out (r chain) :body        ; c is used up, the result is the new list
+  (match c
+    (chain.end (chain.link x (box chain.end)))
+    ((chain.link y rest)
+      (if (<= x y) (chain.link x (box (chain.link y rest)))
+        (chain.link y (box (insert (unbox rest) x)))))))
+
+(defn total :in ((c (& chain))) :out (n u64) :body               ; c is only looked at: y : (& _ u64), rest : (& _ chain)
+  (match c
+    (chain.end 0)
+    ((chain.link y rest) (+ (deref y) (total rest)))))
+
+; c is used up and its memory given back. While a value of own is held nothing may raise an error past it (text-add may, oom)
+(defn show :in ((c chain)) :out (u unit) :body
+  (match c
+    (chain.end ())
+    ((chain.link y rest) (print-u64 y) (show (unbox rest)))))
+
+(defn main :in () :out (code u64) :body
+  (let c (insert (insert (insert chain.end 5) 9) 7))
+  (print-u64 (borrow c b (total b)))
+  (show c)
+  0)
+~~~
+
+~~~lisp
+; merge.ki: two regions: h for what is needed for a while, g for what is given back
+(extern print-u64 :in ((n u64)) :out (u unit) :eff (io))         ; writes the number and a new line
+
+; the result is of a region g that no parameter names: the caller gives it, (merge g a b)
+(defn merge :in ((a (& (arr u64))) (b (& (arr u64)))) :out (r (&! g (arr u64))) :body
+  (let r (new-arr g (+ (len a) (len b)) (the u64 0)))
+  (loop ((i (the u64 0)) (j (the u64 0)))
+    (cond
+      ((and (< i (len a)) (or (>= j (len b)) (<= (get a i) (get b j))))
+        (set-at r (+ i j) (get a i)) (recur (+ i 1) j))
+      ((< j (len b))
+        (set-at r (+ i j) (get b j)) (recur i (+ j 1)))))
+  r)
+
+(defn powers :in ((x u64) (n u64)) :out (r (&! g (arr u64))) :body
+  (let r (new-arr g n (the u64 1)))
+  (loop ((i (the u64 1))) (when (< i n) (set-at r i (* x (get r (- i 1)))) (recur (+ i 1))))
+  r)
+
+(defn main :in () :out (code u64) :body
+  (region g
+    (let m (region h (merge g (powers h 2 6) (powers h 3 4))))    ; m outlives h
+    (loop ((i (the u64 0))) (when (< i (len m)) (print-u64 (get m i)) (recur (+ i 1))))
+    0))
+~~~
 
 ### Proofs (optional)
 
@@ -529,7 +704,8 @@ type-checked (for each hole, the expected type and context are reported), but it
 | `extern` | external function/primitive with a declared (trusted) contract |
 | `:slot true` | a function whose place another one may take while the program runs (`slot!`, section 9) |
 
-Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
+Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff? :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
+Without `:eff` (`kic` only) the effects are those that the body has: the definition is kept, hashed and checked by `ki-check` with them written out.
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
 Fields of `defspec`: `:doc? :gen? :in :out :inv? :pre? :post? :dec? :body` (`:inv`: `kic` only, see below).
 Fields of `deftype`: `:doc? :rgn? :gen? :tag? :univ? :body`, where `:body` is `(struct (field T)…)` or
@@ -781,7 +957,9 @@ a function without losing it: `(borrow! buf q (put-le q 0 8 x))`; for a variable
 parameter this is done implicitly (see Arrays): `(put-le buf 0 8 x)`. A unique borrow given up on one branch of an
 `if` or `match` and only lent on another is gone after them (not `E-LIN-BRANCH`).
 
-**Regions in signatures** are written explicitly (`:rgn (r)`); inside bodies they are inferred. The
+**Regions in signatures** may be left out (`kic` only; section 0, "Regions in a signature"): `kic` writes them out before anything else looks at the
+program. A borrow without a region in a parameter `p` is of a region `p%` (`p%2` the next); one in the result is of the region of the parameters if they have one only, `static` if they
+have none, else `E-RGN-UNKNOWN`. With no `:rgn` the regions that `:in` and `:out` name are its parameters, those that only `:out` names first. Inside bodies regions are inferred. The
 "outlives" relation is inferred from the nesting of `region`/`borrow`.
 
 **Errors and linearity.** `raise` (and a call of a function with `err`) cannot cross a live linear

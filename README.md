@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.34.0 — an early draft: the language and both implementations work, but much is
+Version 0.35.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.34.0/ki-0.34.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.34.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.34.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.35.0/ki-0.35.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.35.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.35.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -88,7 +88,7 @@ kic check examples/echo.ki              # only check
 ~~~lisp
 ; count the words of a file
 (import text strs file)
-(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+(defn main :in () :out (code u64) :body
   (region g
     (let words (strs-words g (file-read g (file-arg g 1))))
     (let t (text-new g))
@@ -177,7 +177,7 @@ definitions with status `checked` are compiled.
 ## What is checked
 
 - types without implicit conversions, literals with a range, exhaustive `match`, parametric polymorphism;
-- effects: an undeclared effect is an error with an `:eff` edit, an extra one is a warning; `region` removes `alloc`, `try` removes `err`, recursion and a loop without `:dec` give `div`;
+- effects: found by the compiler where a function does not write `:eff`, a checked promise where it does (an undeclared effect is an error, an extra one a warning); `region` removes `alloc`, `try` removes `err`, recursion and a loop without `:dec` give `div`;
 - linearity: exactly one use on each path, no use during a borrow, escape through `raise` (`E-LIN-ESCAPE`);
 - regions: the result of `region`/`borrow` cannot refer to its own region;
 - specifications (`:pre`, `:post`, `:inv`, `:dec`, `defspec`, `deflemma`, proof forms) are typed at `check` and proved at `prove`.

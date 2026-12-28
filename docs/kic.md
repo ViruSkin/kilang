@@ -218,6 +218,14 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   exit code. `examples/kj.ki` (a small jq) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.
 
+**What a signature leaves out** is written out before the program is compiled, so that everything after it (the checks, `kis`, `ki-check`, a library)
+sees whole signatures. Regions: the pass over the text that writes out the flat forms (`flat-pass`) also writes the regions of borrows and `:rgn`
+(`sig-rgns` lists them, `sig-put` writes). Effects: the same pass leaves `:eff (~ …)` with 500 bytes of room; each pass of the compiler adds what the
+body does to what is known of the function (`eff-more`, four words a function in `feff` from 393216 on) and there is one more pass while something is
+new; then `eff-text` writes the effects in that room, and the last pass checks them as if the author had written them. A function
+that is given where a function type asks for more effects takes those (`fn-fits`). `div` is not taken in by a `:total` function, so it is reported. If the names of the effects do
+not fit in the room, the function must write its `:eff` (`E-SHAPE-FIELD`).
+
 ## Limits
 
 `kic` compiles a whole program at once into fixed tables:

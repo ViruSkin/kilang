@@ -35,7 +35,7 @@ declare effects the code does not have. If you cannot meet a contract, say which
 ; count.ki: how often each word of a file occurs
 (import text strs map file)
 
-(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail)) :body
+(defn main :in () :out (code u64) :body
   (region g
     (let words (strs-words g (file-read g (file-arg g 1))))
     (strs-sort words)
@@ -59,10 +59,16 @@ declare effects the code does not have. If you cannot meet a contract, say which
 `(let x e)` in it names `e` for the rest of it: no nesting, few parentheses to count. `(cond (c a…) … (else z…))` instead of nested `if`s.
 `(f g x)` takes the memory of the result in the region `g`. In `lib/` and `examples/` you will also find the older nested style.
 
+**Leave out what the compiler finds**: `:eff` (the effects are those that the body has; write it where you want the promise kept) and `:rgn`, with the
+regions of borrows: `(& str)`, `(&! (arr u64))`. Name a region only to say that two things are of the same, `(& r str)` in a parameter and in the
+result, or that the result is made in the region the caller gives: `:out (a (&! g (arr u64)))`, called `(f g n)`.
+
+**Run `kic` instead of checking in your head**: it says the line, the column and what was expected.
+
 ## Rules that cause most rejections
 
-- **Fixed shape.** `(defn NAME :rgn (r...) :gen ((a val)...) :in ((x T)...) :out (r T) :eff (...) :pre p :post q :dec (m) :body e)`:
-  the fields in this order, the optional ones left out. `:in ()` and `:eff ()` are written even when empty.
+- **Fixed shape.** `(defn NAME :in ((x T)...) :out (r T) :body e...)`, with
+  `:rgn (r...) :gen ((a val)...)` before `:in` and `:eff (...) :pre p :post q :dec (m)` after `:out` where wanted, in this order. `:in ()` is written even when empty.
   At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`.
 - **No forward references.** A function is defined before every call to it; there is no mutual recursion.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
@@ -70,14 +76,14 @@ declare effects the code does not have. If you cannot meet a contract, say which
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.
 - **No unary minus**: `(- 0 a)`. Negative literals are written `-4`.
 - **`if` always has an else** and takes one form in each branch; `when` and `cond` take several and need no else. In `(do e1 ... en)` every value but the last is `unit`.
-- **Effects are exact.** `E-EFF-UNDECLARED` names the one to add. `W-EFF-UNUSED` means one is declared that
+- **Effects, if written, are exact.** `E-EFF-UNDECLARED` names the one to add. `W-EFF-UNUSED` means one is declared that
   never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
   not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
   need `heap` and `(err oom)`. Each extern's declaration names its effect: files and sockets (`os-open`,
   `os-read`, `os-write`, ...) are `fs`; `print-*`, `os-arg`, `os-argc`, `os-clock`, `os-put` are `io`.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
-  lends it for the call). A function that takes one declares the region: `:rgn (q) :in ((a (& q (arr T))))`.
+  lends it for the call). A function that takes one: `:in ((a (& (arr T))))`.
 - **Struct fields only through a borrow**: `(borrow p b (deref (. b x)))` reads, `(borrow! p b (set! (. b x) 1))`
   writes. `(. p x)` on a value is an error. Values of a struct are taken apart with `match`.
 - **Enums**: `(deftype shape :body (enum (circle u64) (rect u64 u64) (empty)))`; build `(shape.circle 5)`,
@@ -110,7 +116,7 @@ no calls through function values, no `div`. Running out of memory is still allow
 
 ## Errors as values
 
-An error is a value of a declared type, raised with `raise` and declared as `(err T)` in `:eff`; `try` with
+An error is a value of a declared type, raised with `raise` (the effect `(err T)`); `try` with
 `catch` removes the effect. Running out of memory in a region is the error `oom`. A branch of `par`, the body of
 `split` and of `slice` cannot raise: catch inside them.
 

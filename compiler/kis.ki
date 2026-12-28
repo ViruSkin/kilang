@@ -1557,7 +1557,9 @@
           (let ((hc (run-kic t true path (deref (. st nx)))))
             (let ((n (read-tmp t ".h" path fbuf)))
               (do (rm-tmp t path) (set! (. st nx) (expansions fbuf n (deref (. st nx))))
-                (if (or (!= hc 0) (> n (len fbuf)) (= n 0)) (err-res st "E-INTERNAL" "kic hash did not give the hash" 0 0)
+                (if (or (!= hc 0) (> n (len fbuf)) (= n 0))
+                  ; its effects are to be inferred, and it does not check: there is nothing to keep
+                  (if (> d 0) (let ((v (bit-or 9223372036854775808 (let ((ds (diags-of st (bit-and said 1099511627775) x xl at)) (o (b-open st))) (do (let ((z (b-sym st "rejected")) (y (b-kw st ":diags")) (l (b-open st))) (do (copy-diags st ds false) (let ((w (b-close st l))) ()))) (b-close st o)))))) (do () v)) (err-res st "E-INTERNAL" "kic hash did not give the hash" 0 0))
                   (let ((id (canon-store st x n (if over at (deref (. st nid))) marks path fbuf)))
                     (if (>= id (len (. st cs))) (err-res st "E-INTERNAL" "the store is full, or kic hash gave a text that cannot be read" 0 0)
                       (do (set-at (. st cs) id (if bad 2 1))
