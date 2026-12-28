@@ -36,14 +36,15 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   as the Rust implementation and stops at the first error.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
-  operating system to the UART), and seventeen external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
+  operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
   put a byte, a TCP socket (make one, bind and listen, accept), a monotonic clock (`os-clock`), remove a file
   (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
   from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
   arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it
   is below 2^32; the result is its exit code, 128 and the signal that ended it, or 127 if it could not be run; kic only),
   and read the entries of a directory (`os-dents fd buf at n`, as `os-read`: Linux `getdents64`; kic only), and the size of
-  an open file (`os-size fd`: `fstat`, 2^64 - 1 if `fd` is not open; kic only), so that `map-file` can take all of it; the last six not
+  an open file (`os-size fd`: `fstat`, 2^64 - 1 if `fd` is not open; kic only), so that `map-file` can take all of it, and to lock, seek in and cut
+  an open file and to sleep (`os-lock`, `os-seek`, `os-cut`, `os-nap`; kic only); the last ten not
   with no operating system. A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
   SPEC §0, Arrays).
 - **A stop says where:** a program that stops (an overflow, an index out of bounds, a division by zero, a cast out of
@@ -192,16 +193,15 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   compiles some twenty units again in a second instead of all in twenty.
 - **Libraries: compiled once.** `kic TARGET LIB OUT lib` compiles the definitions of `LIB` (no `main` needed) as a
   unit compiles its function, every copy of each, into a file of a library: a table of the functions and the
-  offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole if `LIB` has a
-  macro, for an expansion may compute them) and the code. `kic TARGET SOURCE OUT with LIB` reads the heads before
+  offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole those that an expansion
+  may compute: the macros, the functions with the effect `expand`, and what these name, `kl-whole`) and the code. `kic TARGET SOURCE OUT with LIB` reads the heads before
   `SOURCE`, compiles `SOURCE` as a unit, puts the code of the library first and that of `SOURCE` after it, and makes
   each call of a function of the library go there; `kic check SOURCE with LIB` checks `SOURCE` against the heads. A
   library is for one target (kic says so otherwise). The lines of an error are those of `SOURCE`. A session that
   compiles many small programs against the same definitions reads only their heads each time: an operating system
   in Ki that compiles each form typed against a large library (some 250 functions) does it in 0.9 s instead of 2.1.
   Of the heads only those the source needs are compiled with it: every one that is not a function (a type, an extern,
-  a spec), and each function whose name is a word of the source or of a head kept, and so on (a library or a source
-  with a macro keeps them all). A small program against a library of 250 functions is compiled in 15 ms instead of 36.
+  a spec, a macro), and each function whose name is a word of the source or of a head kept, and so on. A small program against a library of 250 functions is compiled in 15 ms instead of 36.
 - **A library on a library.** `kic TARGET SOURCE OUT lib with LIB` compiles `SOURCE` against the heads of `LIB`, as
   `with` does, and writes a library that is both: the code of `LIB` and then that of `SOURCE` (its calls into `LIB`
   linked), the table of `LIB` and then the functions of `SOURCE`, the heads of `LIB` and then those of `SOURCE`. So

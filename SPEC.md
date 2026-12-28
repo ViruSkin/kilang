@@ -82,6 +82,10 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
 (extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
 (extern os-size :in ((fd u64)) :out (n u64) :eff (fs))                  ; kic: the size of an open file (fstat), then map-file
+(extern os-lock :in ((fd u64)) :out (r u64) :eff (fs))                  ; kic: flock: 0 if the lock on the file is now had (until it is closed), else another has it
+(extern os-seek :in ((fd u64) (at u64)) :out (r u64) :eff (fs))         ; kic: the next read or write is at byte at
+(extern os-cut :in ((fd u64) (n u64)) :out (r u64) :eff (fs))           ; kic: the file has n bytes from now on
+(extern os-nap :in ((s u64) (ns u64)) :out (r u64) :eff (fs))           ; kic: sleep for s seconds and ns nanoseconds
 (extern os-exit :in ((code u64)) :out (u unit) :eff (io))
 (extern os-put :in ((c u64)) :out (u unit) :eff (io))                   ; one byte to stderr
 (extern os-sock :in () :out (fd u64) :eff (fs))                         ; a TCP socket (IPv4), SO_REUSEADDR
@@ -873,7 +877,8 @@ inference, the agent. The code generator is trusted (see section 11).
   **Functions over trees: the type `tree` and the effect `expand`.** A function that declares the effect `expand` can
   work with program trees: the type `tree` — for parameters, the result, `let`, `the`. It has the forms of a macro
   body: `(quasi T)` — a tree (in the template `(unq e)` takes a tree, a `u64` or a `bool`, `(unq* e)` — a tree),
-  `(len t)` — `u64`, `(at t i)` and `(drop t i)` — trees, `(num t)` — `u64`, `(is-word t w)`, `(is-name t)`,
+  `(len t)` — `u64`, `(at t i)` and `(drop t i)` — trees, `(join a b)` — one word made of two, `(as-str t)` — the string that writes `t`,
+  `(same a b)` — `bool`, are both the same word (these three `kic` only), `(num t)` — `u64`, `(is-word t w)`, `(is-name t)`,
   `(is-list t)` — `bool`, `(fail)` and `(fail s)` give no value, `(quote T)` — the tree `T` as written: `unq` in it
   is not read, and names are not made private to the expansion (in `quasi` every name `x` not bound globally becomes
   `x%N`), so `quote` is the way to give a name to the caller's code: `(quasi (let (((unq (quote it)) (unq c))) (unq b)))`
@@ -912,6 +917,8 @@ inference, the agent. The code generator is trusted (see section 11).
   (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-acc xs (quasi ())))
   ; (rev 3 10 -) expands to (- 10 3)
   ~~~
+  A call where definitions stand may expand to several: `(do (publish …) (publish …) …)` (`kic` only; `publish` is written into the
+  template as `(unq (quote publish))`, for it is no word of the language). So a macro makes the functions of a type: `deflive` of `lib/kept.ki`.
   The result of an expansion can also contain macro calls — the next pass will expand them (this is how `cond` is written).
   Schemas: `(syn expr)` and `(syn expr T)`: an argument with type `T`, inserted into the expansion as is (`(unq x)` or
   `x` as the value of the body), becomes `(the T argument)`, and the whole expansion with `:out (syn expr T)` becomes `(the T expansion)`;
@@ -1403,7 +1410,9 @@ scheduler of the OS, not by the language.
 4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
    (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
    region ends. What lives long and changes in size is kept in `(own T)` and `(own (arr T))`, freed one by one (`unbox`, section on the heap).
-   What is missing: data that outlives the program.
+   A value that outlives the program: `lib/kept.ki`, `(deflive T body)` and `(with-kept T "path" b body)`: programs share it one at a time,
+   a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
+   What is missing: working on it where it lies, without reading and writing the whole of it each time.
 5. **A library for ordinary programs.** Text (UTF-8, numbers to text and back), exact decimals, time, files,
    sockets — enough to write a server or a utility on Linux and so to try the language on real work.
 

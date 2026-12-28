@@ -17,6 +17,7 @@ definition in it is named with the module's name in front.
 | `float` | numbers with a point — the externs `f64-bits`, `bits-f64`, `f32-bits`, `bits-f32`, `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma`; `float-exp`, `float-log`, `float-sin`, `float-cos`, `float-pow`, `float-floor`, `float-ceil`, `float-trunc`, `float-round`, `float-abs`, `float-min`, `float-max`, `float-is-nan`, `float-is-inf`, the halves: `float-of-f16`, `float-to-f16`, `float-of-bf16`, `float-to-bf16`; numbers kept as bytes (little-endian): `float-le`, `float-f32-at`, `float-f64-at`, `float-f16-at`, `float-bf16-at`, `float-take` (a whole array of f32 from f32, f16 or bf16 bytes, a copy; f32 bytes can also be seen in place with `(slice-as f32 …)`) |
 | `sort` | heapsort in place — `sort-u64`, `sort-f32` (ascending), `sort-by-f32` (indexes by descending keys, for top-k), `sort-iota` |
 | `map` | `map`: a table from keys (bytes) to numbers — `map-set` (grows), `map-put` (fixed size, raises `map-full`), `map-get`, `map-has`, `map-count`, `map-clear`, `map-grow` |
+| `kept` | values that live longer than the program (`kic` only): `deflive` declares a type, `(with-kept T "path" b body)` works on the value kept there, `kept-put` puts one there, `kept-as` turns one of an older type into one of the new |
 
 `examples/kj.ki` uses `buf`, `fmt`, `bytes` and `vec`; `examples/serve.ki` uses `net` and `http` too, `examples/llm-serve.ki` (the API of OpenAI's chat completions for a language model) `json` as well.
 

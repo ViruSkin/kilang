@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.29.0 — an early draft: the language and both implementations work and are tested, but much is
+Version 0.30.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -37,7 +37,7 @@ itself) and then rebuilds itself; `sh examples/build.sh` builds both in seconds 
 
 The first implementation is in **`old/rust/`, in Rust** (the `ki` command): the store, tree editing, type checking,
 proof checking and a compiler on Cranelift (JIT and object files). It is frozen at 0.7: what is new since then is
-in `kic` only. The answers it gave are kept as the expected answers of the tests.
+in `kic` only.
 
 | Module (`old/rust/src/*.rs`) | What it does |
 |---|---|
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.29.0/ki-0.29.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.29.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.29.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.30.0/ki-0.30.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.30.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.30.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
