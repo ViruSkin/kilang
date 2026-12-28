@@ -1980,6 +1980,14 @@
       ((= a 2061) (say "the closure takes a function, or a value whose type cannot be written, from around it"))
       ((= a 2064) (say "here a borrow of a borrow, or of an own, would come out: there is no such type; put what the elements are in a struct"))
       ((= a 2063) (say "a function that takes a closure can only be called: it is compiled anew for each closure, and is no value"))
+      ((= a 2069) (say "a type of closures is (deftype NAME :rgn (r) :body (fn (T ...) R)), without effects: they are found"))
+      ((= a 2070) (say "a type of closures takes no type parameters: write one for each type"))
+      ((= a 2071) (say "a closure that is kept cannot take a unique borrow (&!) from around it: give it as an argument of each call"))
+      ((= a 2072) (say "a closure that is kept cannot depend on the type parameters of the function it stands in"))
+      ((= a 2076) (say "a type of closures cannot be in what is compiled ahead, a library or a definition of the store: its closures are known only with the whole program; import the source"))
+      ((= a 2075) (say "the closure takes from around it a value of the type it is kept as: that would hold itself; let it take a borrow of it, (new g f), called as ((deref f) x) or (f x)"))
+      ((= a 2074) (say "a closure that is kept cannot give back a borrow that came with its argument: the type promises one of its own region"))
+      ((= a 2073) (say "the closure takes a borrow from around it, or allocates there: the type it is kept as must say so with a region, (deftype NAME :rgn (r) :body (fn (T ...) R))"))
       ((= a 2062) (say "closures without end: the function gives itself another closure each time"))
       ((= a 2055) (say "a definition is expected: (defn ...), (deftype ...), (extern ...), (import ...)"))
       (else ()))))
@@ -2747,11 +2755,11 @@ pos)
         (let ((d (get (. ks fdef) f))) (and (> d 0) (< d (len src)) (!= (total-at src d) 0)))))))
 
 (publish (defn made-name
-    :doc "Is the word of the source at p a name that is given only to what is made of closures (clo-lift, clo-copy): % and one of q r g c x o, then a digit? The source as it was written may not have one (tops-ok)."
+    :doc "Is the word of the source at p a name that is given only to what is made of closures (clo-lift, clo-copy): % and one of q r s g c x o, then a digit? The source as it was written may not have one (tops-ok)."
     :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r bool) :eff ()
     :body
     (let ((c (peek src (+% p 1))) (d (peek src (+% p 2))))
-      (and (= (peek src p) 37) (or (= c 113) (= c 114) (= c 103) (= c 99) (= c 120) (= c 111)) (>= d 48) (<= d 57)))))
+      (and (= (peek src p) 37) (or (= c 113) (= c 114) (= c 115) (= c 103) (= c 99) (= c 120) (= c 111)) (>= d 48) (<= d 57)))))
 
 (publish (defn bad-name
     :doc "Is the word of the source from p to e not a name a definition may have? As the Rust implementation reads it: not a name at all (nothing, a list, a string, a number), one that starts with % or has a dot in it, or a word the language keeps for itself."
@@ -3028,6 +3036,10 @@ pos)
         (set-at (. ks feff) (+ b 2) a1)
         (set-at (. ks feff) (+ b 3) m1)
         (eff-known ks nf)
+        ; it can fail: a function that stands before it must know so in the next pass
+        (when (!= x1 0)
+          (let fv (bit-or (borrow ks kq (fn-params (. kq funs) nf)) 65536))
+          (borrow! ks kq (fn-put (. kq funs) nf 3 fv)))
         (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1))))))
 
 (publish (defn fn-fits
@@ -6940,6 +6952,11 @@ h))))))
 ;   9 where the text written ends (in buf)   10 names given   11 the round   12 a type that cannot be written   13 where the notes end (from 357000, clo-note)
 ;   from 402000 the variables, from 406100 the regions taken   from 356200, 406300 the regions and type parameters written
 
+(publish (defn clo-w
+    :doc "Word i of the notes on closures (targs from 400000)."
+    :rgn (kz) :in ((ks (& kz kstate)) (i u64)) :out (r u64) :eff ()
+    :body (if (< (+% 400000 i) (len (. ks targs))) (get (. ks targs) (+% 400000 i)) 0)))
+
 (publish (defn clo-on
     :doc "Is this the pass that looks for closures?"
     :rgn (kz) :in ((ks (& kz kstate))) :out (r bool) :eff ()
@@ -8616,7 +8633,9 @@ pt
       (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 48) () (do (if (!= (bit-and (shr am j) 1) 0)
               (let ((a (get (. ks frs) (+ fr j))))
                 (if (or (= a 1000000000) (= a 999) (= (get (. ks rgns) (+ 3 (* 2 a))) 0))
-                  (borrow ks ksq (diag ksq (the u64 (if (= a 1000000000) 49 14)) pos 0 0))
+                  ; in a closure that of a parameter may be such a region: what it is is seen when the closure is a function (clo-lift)
+                  (when (not (and (and (< a 64) (borrow ks ksq (clo-on ksq))) (and (!= (borrow ks ksq (clo-w ksq 2)) 0) (>= a (borrow ks ksq (clo-w ksq 4))))))
+                    (borrow ks ksq (diag ksq (the u64 (if (= a 1000000000) 49 14)) pos 0 0)))
                   (set! (. ks allocs) (al-or (deref (. ks allocs)) (al-bit a)))))
               ()) (recur (+ j 1))))))))
 
@@ -8744,12 +8763,13 @@ pt
               ; the region of the elements, or of what the value referred to holds
               (if (borrow! ks ksq (holds ksq (behind ta)))
                 (if (>= arg 2048)
-                  (let ((ex (or (not (is-lent ta)) (borrow! ks ksq (is-aff ksq (behind ta)))))) (borrow! ks ksq (bind-region ksq fr (the u64 (if (>= j 2048) (rg2 j) 998)) (rg2 arg) x ex)))
+                  ; a unique borrow given where a shared one is asked for is a shared one
+                  (let ((ex (or (not (or (is-lent ta) (is-lent pt))) (borrow! ks ksq (is-aff ksq (behind ta)))))) (borrow! ks ksq (bind-region ksq fr (the u64 (if (>= j 2048) (rg2 j) 998)) (rg2 arg) x ex)))
                   (borrow ks ksq (diag ksq 1 x 2023 ta)))
                 ()))
-            ; a value that holds none but static borrows fits any region
+            ; a value that holds none but static borrows fits any region: that is static, if nothing tells more
             (if (= arg 999)
-              ()
+              (if sg (borrow! ks ksq (bind-region ksq fr (rg1 j) 999 x false)) ())
               (let ((ex (borrow! ks ksq (is-aff ksq ta)))) (do
                 (if sg (borrow! ks ksq (bind-region ksq fr (rg1 j) (rg1 arg) x ex)) ())
                 (if (or (not sg) (borrow! ks ksq (loose ksq pt))) (borrow! ks ksq (bind-region ksq fr 998 (rg1 arg) x ex)) ()))))))))))
@@ -8788,6 +8808,31 @@ pt
                 false))
             false))))))
 
+(publish (defn sto-fn
+    :doc "The function T%mk (w = 7040293) or T%do (7300133) of the type t, a T, or 1000000000: only while closures are looked for."
+    :rgn (kz) :in ((ks (&! kz kstate)) (t u64) (w u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (< t 10000) (>= t 1000000) (not (borrow ks kq (clo-on kq)))) 1000000000
+      (do
+        (let ti (- t 10000))
+        (let tn (borrow ks kq (td-name (. kq types) ti)))
+        (let tl (borrow ks kq (td-size (. kq types) ti)))
+        (if (!= (borrow ks kq (td-kind (. kq types) ti)) 2) 1000000000
+          (loop ((i (the u64 0))) :inv (ok-ks ks)
+            (if (or (>= i 65536) (>= i (deref (. ks nfun)))) 1000000000
+              (do
+                (let p (borrow ks kq (fn-name (. kq funs) i)))
+                (let n (borrow ks kq (fn-size (. kq funs) i)))
+                (if (and (= n (+% tl 3)) (= (word (. ks text) (+% p tl) (+% p n)) w) (same (. ks text) p tn tl)) i
+                  (recur (+ i 1)))))))))))
+
+(publish (defn sto-head
+    :doc "The type of the kept closure at the head of a call, whose type is t: t itself, or what t borrows."
+    :in ((t u64)) :out (r u64) :eff ()
+    :body (if (and (>= t 10000000) (< t 30000000)) (- t (the u64 (if (< t 20000000) 10000000 20000000))) t)))
+
 (publish (defn resolve
     :doc "What does the head of a call, the word from p1 to e, name?"
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p1 u64) (e u64) (w u64)) :out (r callee) :eff (div io)
@@ -8800,12 +8845,15 @@ pt
         ((vres.some ord pay ti) (callee 2 (+ (borrow ks ksq (td-first (. ksq types) ti)) ord) pay (+ 10000 ti) ord))
         (vres.none
           (let ((ti (let ((t0 (borrow! ks ksq (find-type src ksq p1 (- e p1))))) (if (and (!= t0 1000000000) (!= (borrow! ks ksq (fn-later src ksq p1 (- e p1) t0)) 1000000000)) (the u64 1000000000) t0))))
+            (if (and (!= ti 1000000000) (!= (borrow! ks ksq (sto-fn ksq (+ 10000 ti) 7040293)) 1000000000))
+              ; (T (fn (x) e)): a closure to be kept
+              (let ((j (borrow! ks ksq (sto-fn ksq (+ 10000 ti) 7040293)))) (callee 4 j 1 (borrow ks ksq (fn-result (. ksq funs) j)) 0))
             (if (!= ti 1000000000)
               (callee 3 (borrow ks ksq (td-first (. ksq types) ti)) (borrow ks ksq (td-count (. ksq types) ti)) (+ 10000 ti) 0)
               (let ((j (borrow! ks ksq (lookup-fn src ksq p1 (- e p1) 1))))
                 (if (= j 1000000000)
                   (callee 0 0 255 0 0)
-                  (callee 4 j (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535) (borrow ks ksq (fn-result (. ksq funs) j)) 0))))))))))
+                  (callee 4 j (bit-and (borrow ks ksq (fn-params (. ksq funs) j)) 65535) (borrow ks ksq (fn-result (. ksq funs) j)) 0)))))))))))
 
 (publish (defn param-type
     :doc "The type of parameter i of a callee of kind ck."
@@ -21570,11 +21618,6 @@ r))))))))))))))))
 
 ; ---- closures, continued: the body where it stands, and the text of the functions made ----
 
-(publish (defn clo-w
-    :doc "Word i of the notes on closures (targs from 400000)."
-    :rgn (kz) :in ((ks (& kz kstate)) (i u64)) :out (r u64) :eff ()
-    :body (if (< (+% 400000 i) (len (. ks targs))) (get (. ks targs) (+% 400000 i)) 0)))
-
 (publish (defn clo-set
     :doc "Word i of the notes on closures becomes v."
     :rgn (kz) :in ((ks (&! kz kstate)) (i u64) (v u64)) :out (r unit) :eff ()
@@ -21654,21 +21697,33 @@ r))))))))))))))))
       (if (>= n 10) (borrow! ks ksq (knum ksq (/ n 10))) ())
       (borrow! ks ksq (kput ksq (+ 48 (mod n 10)))))))
 
+(publish (defn sto-is
+    :doc "Is the name at w, of a function, that of a pattern T%mk?"
+    :rgn (s) :in ((src (& s (arr u8))) (w u64)) :out (r bool) :eff (div)
+    :body (let ((e (sym-end src w))) (and (> e (+ w 3)) (= (word src (- e 3) e) 7040293))))) 
+
 (publish (defn put-rgn
     :doc "The name of region ri in the functions being made (see made-num); it is noted as written."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (ri u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (= ri 999) (borrow! ks ksq (ksay ksq "static"))
+    (if (and (= ri 999) (or (= (borrow ks ksq (clo-w ksq 18)) 0) (= (borrow ks ksq (clo-w ksq 16)) 1))) (borrow! ks ksq (ksay ksq "static"))
+      ; in a function made of a closure whose type has a region static is one region more, 63: a field of such a type is of the region of the type
+      (let ((ri (the u64 (if (= ri 999) 63 ri))))
+      ; in a variant of a type of closures: the region of the type (sto-site)
+      (if (!= (borrow ks ksq (clo-w ksq 16)) 0)
+        (let ((p (borrow ks ksq (clo-w ksq 16)))) (if (= p 1) (borrow! ks ksq (clo-set ksq 12 2)) (borrow! ks ksq (ktext src ksq p (sym-end src p)))))
       (if (>= ri 64) (borrow! ks ksq (clo-set ksq 12 1))
         (do
           (borrow! ks ksq (clo-set ksq (+ 6200 ri) 1))
+          ; of the regions of a kept closure none is known to outlive another
+          (if (and (!= (borrow ks ksq (clo-w ksq 20)) 0) (sto-is src (borrow ks ksq (clo-w ksq 20)))) (do (borrow! ks ksq (ksay ksq "%s")) (let ((k (borrow ks ksq (clo-w ksq 11)))) (borrow! ks ksq (knum ksq (+% (*% 100 k) ri)))))
           (if (!= (borrow ks ksq (made-num src ksq ri)) 0)
             (let ((p (get (. ks rgns) (+ 2 (* 2 ri))))) (borrow! ks ksq (ktext src ksq p (sym-end src p))))
             (do
               (let ((np (get (. ks fnrgn) (deref (. ks curfn))))) (borrow! ks ksq (ksay ksq (if (< ri np) "%q" "%r"))))
-              (let ((k (borrow ks ksq (clo-w ksq 11)))) (borrow! ks ksq (knum ksq (+% (*% 100 k) ri)))))))))))
+              (let ((k (borrow ks ksq (clo-w ksq 11)))) (borrow! ks ksq (knum ksq (+% (*% 100 k) ri))))))))))))))
 
 (publish (defn put-gen
     :doc "The name of type parameter j in the functions being made; it is noted as written."
@@ -21787,8 +21842,10 @@ r))))))))))))))))
       (if wrt trg
         (do
           (let z (borrow! ks ksq (clo-slot ksq fr (if (= rc 1000000000) rc (rg1 rc)))))
-          (let r1 (borrow! ks ksq (clo-fresh ksq z q)))
           (let z2 (borrow! ks ksq (clo-slot ksq fr (if (or (= rc 1000000000) (< rc 2048)) 1000 (rg2 rc)))))
+          ; a closure to be kept: what the parameter refers to has a region of its own, which outlives that of the borrow
+          (let z2 (if (and (and (= (borrow ks ksq (clo-w ksq 17)) 1) (= z2 1000000000)) (and (!= rc 1000000000) (>= rc 2048))) (borrow! ks ksq (clo-fresh ksq z2 q)) z2))
+          (let r1 (borrow! ks ksq (clo-fresh ksq z q)))
           (borrow! ks ksq (clo-rg2 ksq vt r1 z2)))))))
 
 (publish (defn clo-type
@@ -22204,6 +22261,193 @@ r))))))))))))))))
                                 (do (let d (get (. ks facts) (+ 2 (* 4 q)))) (borrow! ks ksq (clo-rel src ksq i mode x y d 1)) (recur (+ q 1) (+% f 1)))
                                 (recur (+ q 1) f)))))))))))))))))
 
+(publish (defn sto-room
+    :doc "The k-th blank of the list at b, at or after a, that is in none of its forms: there a variant or an arm can be put. 0 if there is none."
+    :rgn (s) :in ((src (& s (arr u8))) (b u64) (a u64) (k u64)) :out (r u64) :eff (div io)
+    :body
+    (let ((e (skip-form src b)))
+      (loop ((i a) (n (the u64 0)))
+        (if (>= (+ i 1) e) 0
+          (if (= (peek src i) 32) (if (= n k) i (recur (+ i 1) (+ n 1)))
+            (recur (let ((z (skip-form src i))) (if (> z i) z (+ i 1))) n)))))))
+
+(publish (defn sto-note
+    :doc "One more place of the text to be written anew (clo-write): p to e, in the definition at pub, becomes what was written from s1 on; before the definition goes what was written from s0 to s1."
+    :rgn (kz) :in ((ks (&! kz kstate)) (pub u64) (p u64) (e u64) (s0 u64) (s1 u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (let k (borrow ks ksq (clo-w ksq 1)))
+      (let r (+% 16500 (*% 7 k)))
+      (let s2 (borrow ks ksq (clo-w ksq 9)))
+      (borrow! ks ksq (clo-set ksq r pub))
+      (borrow! ks ksq (clo-set ksq (+% r 1) p))
+      (borrow! ks ksq (clo-set ksq (+% r 2) e))
+      (borrow! ks ksq (clo-set ksq (+% r 3) s0))
+      (borrow! ks ksq (clo-set ksq (+% r 4) s1))
+      (borrow! ks ksq (clo-set ksq (+% r 5) s2))
+      (borrow! ks ksq (clo-set ksq 1 (+% k 1))))))
+
+(publish (defn sto-call
+    :doc "The call at p, whose head at h is a kept closure of the type that function ci (T%do) takes, is noted to be written as (T%do h ...), or, if h is a borrow (dr), (T%do (deref h) ...)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (h u64) (ci u64) (dr bool)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (and (and (borrow ks ksq (clo-on ksq)) (= (borrow ks ksq (clo-w ksq 2)) 0)) (and (and (= (deref (. ks incopy)) 0) (= (deref (. ks copy)) 0)) (< (borrow ks ksq (clo-w ksq 1)) 480)))
+      (when (= (borrow ks ksq (clo-w ksq 9)) 0) (borrow! ks ksq (clo-set ksq 9 100000000)))
+      (let s0 (borrow ks ksq (clo-w ksq 9)))
+      (let w (borrow ks ksq (fn-name (. ksq funs) ci)))
+      (borrow! ks ksq (kput ksq 40))
+      (borrow! ks ksq (ktext src ksq w (sym-end src w)))
+      (borrow! ks ksq (kput ksq 32))
+      (let e (if dr (skip-form src h) h))
+      (when dr (borrow! ks ksq (ksay ksq "(deref ")) (borrow! ks ksq (ktext src ksq h e)) (borrow! ks ksq (kput ksq 41)))
+      (let pub (deref (. ks pubpos)))
+      (borrow! ks ksq (sto-note ksq pub p e s0 s0)))))
+
+(publish (defn sto-var
+    :doc "The name of the variant made of the closure at hand of the type whose name is at a: T.c%N."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (a u64) (id u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (borrow! ks ksq (ktext src ksq a (sym-end src a)))
+      (borrow! ks ksq (ksay ksq ".c%"))
+      (borrow! ks ksq (knum ksq id)))))
+
+(publish (defn sto-names
+    :doc "The names s0 ... of n variables, each after a blank."
+    :rgn (kz a) :in ((ks (&! kz kstate)) (s (& a str)) (n u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((j (the u64 0))) :inv (ok-ks ks) (when (< j n) (borrow! ks ksq (kput ksq 32)) (borrow! ks ksq (ksay ksq s)) (borrow! ks ksq (knum ksq j)) (recur (+ j 1))))))
+
+(publish (defn sto-site
+    :doc "The call at p of a pattern T%mk (its name at w), whose closure is written as a function already (clo-lift; from s0 on): the value that takes its place, the variant for it and the arm of T%do."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (w u64) (ci u64) (s0 u64) (id u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (let s1 (borrow ks ksq (clo-w ksq 9)))
+      (let k0 (borrow ks ksq (clo-w ksq 1)))
+      (let ti (borrow ks ksq (fn-result (. ksq funs) ci)))
+      (let dc (borrow! ks ksq (sto-fn ksq ti 7300133)))
+      (when (or (< ti 10000) (= dc 1000000000) (>= k0 470)) (borrow ks ksq (diag ksq 22 p 0 0)))
+      (let a (borrow ks ksq (td-name (. ksq types) (-% ti 10000))))
+      (let td (def-open src a))
+      (let fd (def-open src (borrow ks ksq (fn-name (. ksq funs) dc))))
+      (let lit (= (borrow ks ksq (clo-w ksq 100)) 1))
+      (let rec (borrow ks ksq (clo-w ksq 101)))
+      (let m (if lit (+% (+% rec 5) (*% 2 (borrow ks ksq (clo-w ksq (+% rec 1))))) 0))
+      (let nc (if lit (borrow ks ksq (clo-w ksq m)) 0))
+      (when (and lit (!= (borrow ks ksq (+% (clo-w ksq 6300) (+% (clo-w ksq 6301) (+% (clo-w ksq 6302) (clo-w ksq 6303))))) 0)) (borrow ks ksq (diag ksq 0 p 2072 0)))
+      (loop ((j (the u64 0))) :inv (ok-ks ks)
+        (when (< j nc)
+          (let v (borrow ks ksq (clo-w ksq (+% (+% m 1) j))))
+          (let t (borrow ks ksq (var-type (. ksq vars) v)))
+          (when (or (is-uref t) (borrow! ks ksq (is-aff ksq t))) (borrow ks ksq (diag ksq 0 p 2071 0)))
+          (when (= t ti) (borrow ks ksq (diag ksq 0 p 2075 0)))
+          (recur (+ j 1))))
+      (when lit
+        (let rr (rg1 (borrow ks ksq (clo-w ksq (+% rec 3)))))
+        (let rt (borrow ks ksq (clo-w ksq (+% rec 2))))
+        (let hs (borrow! ks ksq (holds ksq rt)))
+        (when (and hs (and (< rr 64) (>= rr (deref (. ks nrgn))))) (borrow ks ksq (diag ksq 0 (borrow ks ksq (clo-w ksq 105)) 2074 0))))
+      ; the value
+      (when (> nc 0) (borrow! ks ksq (kput ksq 40)))
+      (borrow! ks ksq (sto-var src ksq a id))
+      (borrow! ks ksq (clo-caps src ksq 0 2))
+      (when (> nc 0) (borrow! ks ksq (kput ksq 41)))
+      (let pub (deref (. ks pubpos)))
+      (borrow! ks ksq (sto-note ksq pub p (skip-form src p) s0 s1))
+      ; the variant: every region is the one the type has
+      (let v0 (borrow ks ksq (clo-w ksq 9)))
+      (borrow! ks ksq (ksay ksq " (c%"))
+      (borrow! ks ksq (knum ksq id))
+      (let rg (fn-field src td 1852273210))
+      (borrow! ks ksq (clo-set ksq 16 (if (= rg 0) 1 (kid-at src rg 0))))
+      (loop ((j (the u64 0))) :inv (ok-ks ks)
+        (when (< j nc)
+          (let v (borrow ks ksq (clo-w ksq (+% (+% m 1) j))))
+          (borrow! ks ksq (kput ksq 32))
+          (let t (borrow ks ksq (var-type (. ksq vars) v)))
+          (let vg (get (. ks vrgn) v))
+          (borrow! ks ksq (put-type src ksq t vg))
+          (recur (+ j 1))))
+      (borrow! ks ksq (clo-set ksq 16 0))
+      (when (= (borrow ks ksq (clo-w ksq 12)) 2) (borrow ks ksq (diag ksq 0 p 2073 0)))
+      (borrow! ks ksq (ksay ksq ") "))
+      (let tb (fn-field src td 521376064058))
+      (let vp (sto-room src tb (sym-end src (+ tb 1)) k0))
+      (borrow! ks ksq (sto-note ksq (def-open src (-% td 1)) vp vp v0 v0))
+      ; the arm
+      (let a0 (borrow ks ksq (clo-w ksq 9)))
+      (borrow! ks ksq (ksay ksq " ("))
+      (when (> nc 0) (borrow! ks ksq (kput ksq 40)))
+      (borrow! ks ksq (sto-var src ksq a id))
+      (borrow! ks ksq (sto-names ksq "c%a" nc))
+      (when (> nc 0) (borrow! ks ksq (kput ksq 41)))
+      (borrow! ks ksq (ksay ksq " ("))
+      (if (not lit) (do (let q (borrow ks ksq (clo-w ksq 105))) (borrow! ks ksq (ktext src ksq q (sym-end src q))))
+        (do
+          (let u (borrow ks ksq (clo-w ksq 102)))
+          (let t (borrow ks ksq (clo-w ksq 103)))
+          (let some (!= (bit-and u (bit-xor t 18446744073709551615)) 0))
+          (when some (borrow! ks ksq (ksay ksq "(rgn ")))
+          (borrow! ks ksq (clo-name src ksq 0))
+          (when some
+            (when (= rg 0) (borrow ks ksq (diag ksq 0 p 2073 0)))
+            (loop ((n (the u64 0))) :inv (ok-ks ks)
+              (when (< n 64)
+                (when (= (bit-and (shr u n) 1) 1)
+                  (borrow! ks ksq (kput ksq 32))
+                  (if (= (bit-and (shr t n) 1) 1) (borrow! ks ksq (kput ksq 95)) (do (let q (kid-at src rg 0)) (borrow! ks ksq (ktext src ksq q (sym-end src q))))))
+                (recur (+ n 1))))
+            (borrow! ks ksq (kput ksq 41)))))
+      (borrow! ks ksq (sto-names ksq "c%a" nc))
+      (let na (borrow ks ksq (clo-w ksq 104)))
+      (borrow! ks ksq (sto-names ksq "c%x" na))
+      (borrow! ks ksq (ksay ksq ")) "))
+      (let mb (fn-field src fd 521376064058))
+      (let ap (sto-room src mb (skip-form src (kid-at src mb 1)) k0))
+      (borrow! ks ksq (sto-note ksq (def-open src (-% fd 1)) ap ap a0 a0)))))
+
+(publish (defn sto-tidy
+    :doc "No closure is left in the text. A type of closures that has got variants needs c%z no longer: it and its arm become blanks."
+    :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((p (borrow text s (skip-ws s 0)))) :inv (ok-ks ks)
+      (when (= (borrow text s (peek s p)) 40)
+        (let e (borrow text s (skip-form s p)))
+        ; the form of c%z: the first of the body of the enum, or the second after match
+        (let z (borrow text s (do
+          (let d (kid-at s p 1))
+          (let b (if (or (= d 0) (!= (peek s d) 40)) 0 (fn-field s d 521376064058)))
+          (if (or (= b 0) (!= (peek s b) 40)) 0
+            (do
+              (let w (word s (kid-at s b 0) (sym-end s (kid-at s b 0))))
+              (let j0 (the u64 (if (= w 1836412517) 1 2)))
+              ; alone it stays
+              (if (or (and (!= w 1836412517) (!= w 448345170285)) (= (kid-at s b (+ j0 1)) 0)) 0
+                (loop ((j j0))
+                  (let q (kid-at s b j))
+                  (if (or (= q 0) (!= (peek s q) 40)) 0
+                    (do
+                      (let h (kid-at s q 0))
+                      (let he (sym-end s h))
+                      (if (and (>= he (+ h 3)) (= (word s (- he 3) he) 8004963) (or (= w 1836412517) (= (peek s (- he 4)) 46))) q (recur (+ j 1))))))))))))
+        (when (!= z 0)
+          (let ze (borrow text s (skip-form s z)))
+          (loop ((i z)) :inv (ok-ks ks) (when (< i ze) (set-at text i (the u8 32)) (set-at (. ks text) i (the u8 32)) (recur (+ i 1)))))
+        (recur (borrow text s (skip-ws s e)))))))
+
 (publish (defn clo-lift
     :doc "Closure number i of the call (its notes are found), written as a function: what it takes from around it are its first parameters. The regions it names go into words 102 + 8 i, those its parameters tell into 103 + 8 i."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (i u64) (nl u64)) :out (r unit) :eff (div io)
@@ -22243,7 +22487,7 @@ r))))))))))))))))
       (borrow! ks ksq (ksay ksq " :is ("))
       (loop ((n (the u64 0))) :inv (ok-ks ks)
         (when (< n 64)
-          (when (and (= (bit-and (shr m n) 1) 1) (= (borrow ks ksq (made-num src ksq n)) 0))
+          (when (and (= (bit-and (shr m n) 1) 1) (or (= (borrow ks ksq (made-num src ksq n)) 0) (sto-is src (borrow ks ksq (clo-w ksq 20)))))
             (let p (get (. ks rgns) (+ 2 (* 2 n))))
             (borrow! ks ksq (kput ksq 40))
             (borrow! ks ksq (ktext src ksq p (+ p (get (. ksq rgns) (+ 3 (* 2 n))))))
@@ -22275,7 +22519,7 @@ r))))))))))))))))
       (when (and (!= tt 0) (= (word src tt (sym-end src tt)) 1702195828)) (borrow! ks ksq (ksay ksq " :total true")))
       (let at1 (borrow ks ksq (clo-w ksq 9)))
       (borrow! ks ksq (ksay ksq " :pre (and true"))
-      (let nf (borrow! ks ksq (clo-facts src ksq i 0 nl)))
+      (let nf (if (sto-is src (borrow ks ksq (clo-w ksq 20))) 0 (borrow! ks ksq (clo-facts src ksq i 0 nl))))
       (if (= nf 0) (borrow! ks ksq (clo-set ksq 9 at1)) (borrow! ks ksq (kput ksq 41)))
       (borrow! ks ksq (ksay ksq " :body "))
       (borrow! ks ksq (clo-mark ksq 1))
@@ -22512,6 +22756,10 @@ r))))))))))))))))
         (borrow! ks ksq (clo-set ksq 20 w))
         (borrow! ks ksq (clo-set ksq 23 p))
         (borrow! ks ksq (clo-set ksq 22 0))
+        ; 18: the closure is kept as a type that has a region
+        (let sti (if (sto-is src w) (borrow ks ksq (fn-result (. ksq funs) ci)) 0))
+        (let srg (if (and (>= sti 10000) (< sti 1000000)) (fn-field src (def-open src (borrow ks ksq (td-name (. ksq types) (- sti 10000)))) 1852273210) 0))
+        (borrow! ks ksq (clo-set ksq 18 (the u64 (if (= srg 0) 0 1))))
         (let s0 (borrow ks ksq (clo-w ksq 9)))
         (loop ((i (the u64 0)) (a (skip-ws src as))) :inv (ok-ks ks)
           (let q (kid-at src ins i))
@@ -22534,6 +22782,8 @@ r))))))))))))))))
               (borrow! ks ksq (clo-set ksq 22 (+ c 1)))
               (when lit (borrow! ks ksq (clo-lift src ksq c nl))))
             (recur (+ i 1) (skip-ws src (skip-form src a)))))
+        (if (sto-is src w) (borrow! ks ksq (sto-site src ksq p w ci s0 id))
+         (do
         (let nr (deref (. ks nrgn)))
         (borrow! ks ksq (clo-copy src ksq ci tfr fr nr nl))
         (let s1 (borrow ks ksq (clo-w ksq 9)))
@@ -22557,7 +22807,7 @@ r))))))))))))))))
         (borrow! ks ksq (clo-set ksq (+ r 4) s1))
         (let s2 (borrow ks ksq (clo-w ksq 9)))
         (borrow! ks ksq (clo-set ksq (+ r 5) s2))
-        (borrow! ks ksq (clo-set ksq 1 (+ k 1)))))))
+        (borrow! ks ksq (clo-set ksq 1 (+ k 1)))))))))
 
 (publish (defn made-order
     :doc "Function ci was made of a closure or for one, and its name says so (%): of its region parameters some are known to outlive others (made-num), and the regions they are in the call at pos (at fr) must do so too."
@@ -22604,9 +22854,12 @@ r))))))))))))))))
                                   (borrow! ks ksq (g src ksq p1 nl)))))
                         (let ((ft (deref (. ks ty))))
                           (do
-                            (if (or (is-fn ft) (= ft 0)) () (if (= ft 6) (borrow ks ksq (diag ksq 32 p1 1 0)) (borrow ks ksq (diag ksq 19 p1 0 ft))))
+                            (if (or (is-fn ft) (= ft 0) (!= (borrow! ks ksq (sto-fn ksq (sto-head ft) 7300133)) 1000000000)) () (if (= ft 6) (borrow ks ksq (diag ksq 32 p1 1 0)) (borrow ks ksq (diag ksq 19 p1 0 ft))))
                             (borrow! ks ksq (push ksq))
-                            (borrow! ks ksq (fn-callee ksq ft)))))
+                            ; a closure that was kept: a call of T%do, the head its first argument (aux: 1 + the region of it)
+                            (let ((dc (borrow! ks ksq (sto-fn ksq (sto-head ft) 7300133))) (hr (deref (. ks rgn))))
+                              (if (= dc 1000000000) (borrow! ks ksq (fn-callee ksq ft))
+                                (callee 4 dc (- (bit-and (borrow ks ksq (fn-params (. ksq funs) dc)) 65535) 1) (borrow ks ksq (fn-result (. ksq funs) dc)) (if (= (sto-head ft) ft) (+ 1 hr) (+ 1099511627777 (if (>= hr 2048) (rg2 hr) (rg1 hr))))))))))
                       (borrow! ks ksq (resolve src ksq p1 e w)))
                     ((callee ck ci ar rt aux)
                       (let ((tfr (+ 12288 (* 4 (deref (. ks depth))))))
@@ -22638,7 +22891,8 @@ r))))))))))))))))
                           (if (and (= ck 3) (!= nrg 0)) (set! (. ks sfown) p) ())
                           ; how many arguments, before what they are, as Rust checks them
                           (let ((na (count-forms src as))) (if (or (= ar 255) (= na ar)) () (borrow ks ksq (diag ksq 18 p1 ar na))))
-                          (let ((after (loop ((ap as) (n (the u64 0)) (na nl)) :inv (ok-ks ks)
+                          (if (and (= ck 4) (!= aux 0)) (let ((q0 (borrow! ks ksq (param-type ksq ck ci 0)))) (borrow! ks ksq (arg-rgn ksq ci 0 fr q0 q0 (bit-and (- aux 1) 1099511627775) p0))) ())
+                          (let ((after (loop ((ap as) (n (the u64 (if (and (= ck 4) (!= aux 0)) 1 0))) (na nl)) :inv (ok-ks ks)
                                   (let ((x (skip-ws src ap)))
                                     (if (= (peek src x) 41)
                                       (do
@@ -22659,7 +22913,7 @@ r))))))))))))))))
                                                   (let ((ft (let ((sh3 (+ (borrow ks ksq (mb-first (. ksq membs) ci)) n))) (borrow ks ksq (ft-at (. ksq ftys) sh3))))) (if (>= ft 60000000) (set-at (. ks targs) 1181 1) ()))
                                                   ())
                                                 ; for a closure: the type of the parameter, and where what is known of the call lies
-                                                (if (borrow ks ksq (clo-on ksq)) (do (let ((q0 (borrow! ks ksq (param-type ksq ck ci n)))) (borrow! ks ksq (clo-set ksq 6 q0))) (borrow! ks ksq (clo-set ksq 7 tfr)) (borrow! ks ksq (clo-set ksq 8 fr))) ())
+                                                (if (borrow ks ksq (clo-on ksq)) (do (let ((sf (and (= ck 4) (sto-is src (borrow ks ksq (fn-name (. ksq funs) ci)))))) (borrow! ks ksq (clo-set ksq 17 (the u64 (if sf 1 0))))) (let ((q0 (borrow! ks ksq (param-type ksq ck ci n)))) (borrow! ks ksq (clo-set ksq 6 q0))) (borrow! ks ksq (clo-set ksq 7 tfr)) (borrow! ks ksq (clo-set ksq 8 fr))) ())
                                                 (borrow! ks ksq (g src ksq x na)))))
                                           ; a unique borrow lent where a shared one is asked for is given as a shared one
                                           (let ((ta (let ((t0 (deref (. ks ty)))) (if (and (is-uref t0) (!= (borrow! ks ksq (lend-arg src ksq ck ci n x nl)) 1000000000) (let ((pt (borrow! ks ksq (param-type ksq ck ci n)))) (or (is-sref pt) (= pt 17)))) (shared-of t0) t0))))
@@ -22707,11 +22961,11 @@ r))))))))))))))))
                             (let ((n (deref (. ks res2))))
                               (do
                                 (set! (. ks depth) (- (deref (. ks depth)) 1))
-                                (if (or (= ar 255) (= n ar))
+                                (if (or (= ar 255) (= n (if (and (= ck 4) (!= aux 0)) (+% ar 1) ar)))
                                   ()
                                   (borrow ks ksq (diag ksq 18 p1 ar n)))
                                 (borrow! ks ksq (lend-check src ksq ck ci as nl fr rt))
-                                (if (= ck 4) (borrow! ks ksq (clo-site src ksq p ci tfr fr nl as)) ())
+                                (if (= ck 4) (if (= aux 0) (borrow! ks ksq (clo-site src ksq p ci tfr fr nl as)) (borrow! ks ksq (sto-call src ksq p p0 ci (>= aux 1099511627776)))) ())
                                 (if (= ck 1)
                                   (do
                                     (borrow! ks ksq (add-eff ksq (prim-eff w)))
@@ -23055,6 +23309,8 @@ e))
                             (let ((e (sym-end src p)))
                               (let ((w (word src p e)))
                                 (do
+                                  ; what no value can come to (sto-pass)
+                                  (if (= w 125780103622181) (do (borrow! ks ksq (num ksq 0)) (set! (. ks ty) 5) (set! (. ks rgn) 0))
                                   (if (= w 1702195828)
                                     (do
                                       (borrow! ks ksq (num ksq 1))
@@ -23089,7 +23345,7 @@ e))
                                                 (borrow! ks ksq (refine-var ksq k hint 0 p))
                                                 (let ((ty2 (the u64 (if (and (is-fn hint) (is-fn ty) (!= ty hint)) (borrow! ks ksq (gs-hint src ksq k ty hint p)) (borrow ks ksq (var-type (. ksq vars) k)))))) (set! (. ks ty) ty2))
                                                 (set! (. ks rgn) (get (. ks vrgn) k))
-                                                (borrow! ks ksq (var-sym ksq k ty))))))))))
+                                                (borrow! ks ksq (var-sym ksq k ty)))))))))))
                                   e)))
                             (let ((p0 (skip-ws src (+ p 1))))
                               (if (= (peek src p0) 41)
@@ -26300,7 +26556,7 @@ nf)
     (loop ((q (skip-ws src 0)) (n (the u64 0)))
       (if (or (>= q end) (!= (peek src q) 40)) ()
         (let ((d (if (is-def-word (word src (skip-ws src (+ q 1)) (sym-end src (skip-ws src (+ q 1))))) q (kid-at src q 1))) (nx (skip-ws src (skip-form src q))))
-          (let ((w (if (or (= d 0) (!= (peek src d) 40)) 0 (word src (skip-ws src (+ d 1)) (sym-end src (skip-ws src (+ d 1)))))) (ty (= (word src (skip-ws src (+ d 1)) (sym-end src (skip-ws src (+ d 1)))) 28552639593997668)))
+          (let ((w (if (or (and (= d 0) (!= q 0)) (!= (peek src d) 40)) 0 (word src (skip-ws src (+ d 1)) (sym-end src (skip-ws src (+ d 1)))))) (ty (= (word src (skip-ws src (+ d 1)) (sym-end src (skip-ws src (+ d 1)))) 28552639593997668)))
             (if (or (not (or (= w 1852204388) (= w 121437607458917) (and ty (!= w 0)))) (>= n 200000)) (recur nx n)
               (let ((rg (fn-field src d 1852273210)) (a (kid-at src d 1)))
                 (let ((nr (if ty (if (or (= rg 0) (!= (peek src rg) 40)) 0 (count-forms src (+ rg 1))) (do (borrow tb tq (sig-rgns src tq f d)) (get f 4)))))
@@ -27323,7 +27579,7 @@ nf)
           (let ((top (cn-binds src mark env st (cn-field src d 1852139322) 1 t1)))
             (if (= (cn-head src d) 28552639593997668)
               (let ((b (cn-field src d 521376064058)))
-                (if (= (cn-head src b) 15917) (cn-walk src mark env st b 1 top)
+                (if (or (= (cn-head src b) 15917) (= (cn-head src b) 28262)) (cn-walk src mark env st b 1 top)
                   (loop ((q (cn-from src b 1))) (if (= q 0) () (do (if (= (peek src q) 40) (cn-walk src mark env st q 12 top) ()) (recur (cn-next src q)))))))
               (let ((inl (cn-field src d 7235898)) (o (cn-field src d 1953853242)))
                 (do
@@ -27685,6 +27941,150 @@ nf)
                     ())
                   (if (>= (os-argc) 5) (do (set-at st 5 (get tn 0)) (loop ((i (the u64 0))) (if (or (>= i (get tn 0)) (>= i (len out))) () (do (set-at out i (get tx i)) (recur (+ i 1)))))) ()) (borrow out oq (loop ((at (the u64 0))) (if (>= at (get st 5)) () (let ((w (os-write fd oq at (- (get st 5) at)))) (if (or (= w 0) (> w 1000000000)) () (recur (+ at w)))))))
                   (os-close fd))))))))))
+
+; ---- closures that are kept: (deftype T :rgn (r) :body (fn (A ...) R)) ----
+; sto-pass writes T as an enum, with a pattern T%mk that takes a closure, and a function T%do that takes a T and what a closure of it is called with:
+;   (deftype T :rgn (r) :body (enum (c%z)))
+;   (defn T%mk :rgn (r) :in ((c%f (fn (A ...) R))) :out (c%o (T r)) :body c%f)
+;   (defn T%do :rgn (r) :in ((c%h (T r)) (c%x0 A) ...) :out (c%o R) :body (match c%h (T.c%z %never)))
+; (T (fn (x) e)) is a call of T%mk (sto-fn), and (h x), h a T, one of T%do. When the closures are taken out (clo-site), the one given to T%mk becomes a function as any other;
+; what it takes from around it are the fields of a new variant T.c%N, the call of T%mk is that variant made, and T%do gets an arm that calls the function
+; (sto-site). The blanks in both are where these go (sto-room). At the end c%z goes (sto-tidy). So what is kept is an ordinary value, and a call of it a match.
+
+(publish (defn sto-body
+    :doc "Is the form at d (deftype NAME ... :body (fn ...))? Where that body is, or 0."
+    :rgn (s) :in ((src (& s (arr u8))) (d u64)) :out (r u64) :eff (div io)
+    :body
+    (if (or (!= (peek src d) 40) (!= (word src (kid-at src d 0) (sym-end src (kid-at src d 0))) 28552639593997668)) 0
+      (do
+        (let b (fn-field src d 521376064058))
+        (if (or (= b 0) (!= (peek src b) 40) (!= (word src (kid-at src b 0) (sym-end src (kid-at src b 0))) 28262)) 0 b)))))
+
+(publish (defn sto-type
+    :doc "What flat-put wrote last goes on with the type declared at d, with its regions."
+    :rgn (s o f kz) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (f (&! f (arr u64))) (ks (&! kz kstate)) (d u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (let a (kid-at src d 1))
+      (let rg (fn-field src d 1852273210))
+      (when (!= rg 0) (flat-more src out f ks 0 0 "("))
+      (flat-more src out f ks a (sym-end src a) "")
+      (when (!= rg 0) (flat-more src out f ks 0 0 " ") (flat-more src out f ks (+ rg 1) (skip-form src rg) "")))))
+
+(publish (defn sto-blanks
+    :doc "What flat-put wrote last goes on with 512 blanks (sto-room)."
+    :rgn (s o f kz) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (f (&! f (arr u64))) (ks (&! kz kstate))) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 32) (flat-more src out f ks 0 0 "                ") (recur (+ i 1))))))
+
+(publish (defn sto-num
+    :doc "What flat-put wrote last goes on with the number i, less than 100."
+    :rgn (s o f kz) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (f (&! f (arr u64))) (ks (&! kz kstate)) (i u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (when (>= i 10) (sto-num src out f ks (/ i 10)))
+      (let d (mod i 10))
+      (flat-more src out f ks 0 0 (if (= d 0) "0" (if (= d 1) "1" (if (= d 2) "2" (if (= d 3) "3" (if (= d 4) "4" (if (= d 5) "5" (if (= d 6) "6" (if (= d 7) "7" (if (= d 8) "8" "9")))))))))))))
+
+(publish (defn sto-type-fns
+    :doc "The two functions of the type of closures at d, whose body is at b."
+    :rgn (s o f kz) :in ((src (& s (arr u8))) (out (&! o (arr u8))) (f (&! f (arr u64))) (ks (&! kz kstate)) (d u64) (b u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (let a (kid-at src d 1))
+      (let ae (sym-end src a))
+      (let rg (fn-field src d 1852273210))
+      (let l (kid-at src b 1))
+      (let rt (kid-at src b 2))
+      (loop ((k (the u64 0))) :inv (ok-ks ks)
+        (when (< k 2)
+          (flat-more src out f ks 0 0 " (publish (defn ")
+          (flat-more src out f ks a ae "")
+          (flat-more src out f ks 0 0 (if (= k 0) "%mk" "%do"))
+          (when (!= rg 0) (flat-more src out f ks 0 0 " :rgn ") (flat-more src out f ks rg (skip-form src rg) ""))
+          (if (= k 0)
+            (do
+              (flat-more src out f ks 0 0 " :in ((c%f ") (flat-more src out f ks b (skip-form src b) "") (flat-more src out f ks 0 0 ")) :out (c%o ")
+              (sto-type src out f ks d) (flat-more src out f ks 0 0 ") :body c%f))"))
+            (do
+              (flat-more src out f ks 0 0 " :in ((c%h ") (sto-type src out f ks d) (flat-more src out f ks 0 0 ")")
+              (loop ((i (the u64 0))) :inv (ok-ks ks)
+                (let q (kid-at src l i))
+                (when (!= q 0)
+                  (flat-more src out f ks 0 0 " (c%x")
+                  (when (>= i 100) (borrow ks kq (diag kq 22 q 0 0)))
+                  (sto-num src out f ks i)
+                  (flat-more src out f ks 0 0 " ") (flat-more src out f ks q (skip-form src q) "") (flat-more src out f ks 0 0 ")")
+                  (recur (+ i 1))))
+              (flat-more src out f ks 0 0 ") :out (c%o ") (flat-more src out f ks rt (skip-form src rt) "") (flat-more src out f ks 0 0 ") :body (match c%h (")
+              (flat-more src out f ks a ae "") (flat-more src out f ks 0 0 ".c%z %never) ") (sto-blanks src out f ks) (flat-more src out f ks 0 0 ")))")))
+          (recur (+ k 1)))))))
+
+(publish (defn sto-any
+    :doc "Is there a type of closures in the text (up to end)?"
+    :rgn (s) :in ((s (& s (arr u8))) (end u64)) :out (r bool) :eff (div io)
+    :body
+    (loop ((q (skip-ws s 0)))
+      (if (or (>= q end) (!= (peek s q) 40)) false
+        (if (!= (sto-body s (if (is-def-word (word s (skip-ws s (+ q 1)) (sym-end s (skip-ws s (+ q 1))))) q (kid-at s q 1))) 0) true (recur (skip-ws s (skip-form s q))))))))
+
+(publish (defn sto-pass
+    :doc "The types of closures of the text (up to end) are written as enums, each with its two functions after it: a pass like flat-pass. Result: where the text ends."
+    :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (div io heap (err oom))
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (not (borrow text s (sto-any s end))) end
+      (region h
+        (do
+          (let xb (new-arr h 67108864 (the u8 0)))
+          (let f (new-arr h 200 (the u64 0)))
+          (let k (+ (get (. ks xmap) 1) 1))
+          (when (= k 1) (borrow text s (loop ((i (the u64 0))) :inv (ok-ks ks) (when (and (< i end) (< i (len (. ks orig)))) (set-at (. ks orig) i (get s i)) (recur (+ i 1))))))
+          (borrow text s (borrow! xb xq (borrow! f fq (loop ((q (skip-ws s 0))) :inv (ok-ks ks)
+            (when (and (< q end) (= (peek s q) 40))
+              (let e (skip-form s q))
+              (let d (if (is-def-word (word s (skip-ws s (+ q 1)) (sym-end s (skip-ws s (+ q 1))))) q (kid-at s q 1)))
+              (let b (sto-body s d))
+              (when (!= b 0)
+                ; what is compiled ahead has a T%do of its own, with none of the closures of others in it
+                (let v12 (get (. ks vbits) 12))
+                (when (or (= (bit-and v12 1) 1) (and (= v12 0) (= (get (. ks vbits) 28) 1))) (borrow ks kq (diag kq 0 b 2076 0)))
+                (when (or (!= (count-forms s (+ b 1)) 3) (!= (peek s (kid-at s b 1)) 40)) (borrow ks kq (diag kq 0 b 2069 0)))
+                (when (!= (fn-field s d 1852139322) 0) (borrow ks kq (diag kq 0 b 2070 0)))
+                (flat-put s xq fq ks b (skip-form s b) "(enum (c%z) " 0)
+                (sto-blanks s xq fq ks)
+                (flat-more s xq fq ks 0 0 ")")
+                (flat-put s xq fq ks e e " " 0)
+                (sto-type-fns s xq fq ks d b))
+              (recur (skip-ws s e)))))))
+          (let c (get f 0))
+          (let o (get f 1))
+          (let n (borrow text s (borrow! xb xq (copy-into xq o s c end))))
+          (when (>= n 67108863) (borrow ks kq (diag kq 22 0 22 0)))
+          (set-at (. ks xmap) 1 k)
+          (borrow xb s (loop ((i (the u64 0))) :inv (ok-ks ks) (when (and (< i (len text)) (or (< i n) (!= (get text i) (the u8 0)))) (set-at text i (if (< i n) (get s i) (the u8 0))) (recur (+ i 1)))))
+          n)))))
+
+(publish (defn sto-kept
+    :doc "kic hash of a text (up to end) with types of closures: kept gets it as it is to be hashed, with them as they are written; text goes on as in every pass. Result: where that ends."
+    :rgn (t o kz a) :in ((text (&! t (arr u8))) (kept (&! o (arr u8))) (ks (&! kz kstate)) (end u64) (outpath (& a (arr u8)))) :out (r u64) :eff (div io fs heap (err oom))
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (loop ((i (the u64 0))) :inv (ok-ks ks) (when (and (< i end) (< i (len kept))) (set-at kept i (get text i)) (recur (+ i 1))))
+      (let e1 (inv-pass kept ks (flat-pass kept ks end)))
+      (when (= (get (. ks feff) 655360) 0) (borrow kept k (cn-run k e1 outpath (+ (get (. ks targs) 1161) (get (. ks targs) 1162)))) (os-exit 0))
+      (inv-pass text ks (flat-pass text ks (sto-pass text ks end))))))
 
 ; ---- a program from a store (SPEC.md, section 2): kic1 TARGET STORE OUTPUT, STORE a directory with names and objects/ ----
 ; The root is the definition bound to kic-main, else to main; every definition it refers to (#hash in its text, a
@@ -29045,6 +29445,7 @@ nf)
           (clo-write text ks))
         (borrow! ks ksq (clo-reset ksq))
         (when (!= n 0) (recur (+ k 1))))
+      (sto-tidy text ks)
       (let z1 (clo-any text (deref (. ks srcend)) (if (or (cn-mode) (= (get (. ks vbits) 15) 2)) 2 1)))
       (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i (deref (. ks srcend))) (set-at (. ks text) i (get text i)) (recur (+ i 1)))))))
 
@@ -29156,14 +29557,17 @@ nf)
 (if (= (get (. ks vbits) 28) 3) (do (if (borrow text tq (borrow outpath op (wr-file op tq end 420))) () (fail 0)) (os-exit 0)) ())
 (if (= (get (. ks vbits) 28) 2) (do (borrow text tq (borrow inpath ip (borrow outpath op (borrow! ks ksq (ln-link ksq tq end ip op))))) (os-exit 0)) ())
 ; the functions of the runtime that the program asks for
-(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((end2 (borrow! text tq (borrow! ks ksq (inv-pass tq ksq (flat-pass tq ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1))))))))) (do
+(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((endm (borrow! text tq (borrow! ks ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1)))))))
+; kic hash: the types of closures are hashed as they are written
+(let ((sto (if (cn-mode) (borrow text s (sto-any s endm)) false)))
+(let ((end2 (if sto (borrow! kept kq (borrow! ks ksq (sto-kept text kq ksq endm outpath))) (borrow! text tq (borrow! ks ksq (inv-pass tq ksq (flat-pass tq ksq (sto-pass tq ksq endm)))))))) (do
 ; kic1 hash: the names of the definitions in the store, and no more
 (if (and (cn-mode) (= (get (. ks feff) 655360) 0)) (do (borrow text tq (borrow outpath op (cn-run tq end2 op (+ (get (. ks targs) 1161) (get (. ks targs) 1162))))) (os-exit 0)) ())
-(let ((end3 (borrow! text tq (borrow! ks ksq (drop-pass tq ksq end2))))) (borrow! text tq (borrow! ks ksq (add-runtime tq ksq end3)))))))))))
+(let ((end3 (borrow! text tq (borrow! ks ksq (drop-pass tq ksq end2))))) (borrow! text tq (borrow! ks ksq (add-runtime tq ksq end3)))))))))))))
                     ; the text once more, where every function that has the state can read it: an error is reported with its line
 (borrow text tq (loop ((i (the u64 0))) (if (or (>= i 67108864) (= (get tq i) 0)) () (do (set-at (. ks text) i (get tq i)) (recur (+ i 1))))))
 ; kic hash: the text with its closures is kept, for it is what is hashed
-(if (cn-mode) (loop ((i (the u64 0))) (if (or (>= i (deref (. ks srcend))) (>= i (len kept))) () (do (set-at kept i (get text i)) (recur (+ i 1))))) ())
+(if (and (cn-mode) (= (get kept 0) (the u8 0))) (loop ((i (the u64 0))) (if (or (>= i (deref (. ks srcend))) (>= i (len kept))) () (do (set-at kept i (get text i)) (recur (+ i 1))))) ())
 (borrow! text tq (borrow! ks ksq (clo-pass tq ksq)))
 ; a guard in the text: calls and rounds of loops are counted (guard-step); all of the library must do so then, and what is compiled against one that does, does
 (let ((gown (borrow text tq (has-guard tq))) (glib (if (>= (get (. ks vbits) 12) 2) (kl-steps (kl-arg)) false)))
@@ -29190,7 +29594,7 @@ nf)
   (do
     (set-at (. ks feff) 655361 0)
     (borrow! text tq (borrow! ks ksq (eff-text tq ksq total)))
-    (if (cn-mode) (do (if (borrow! kept kq (clo-any kq (len kq) 0)) (do (borrow text tq (borrow! kept kq (rooms-back kq tq))) (set! (. ks srcend) (loop ((i (the u64 0))) (do (set-at text i (get kept i)) (if (= (get kept i) 0) i (recur (+ i 1))))))) ()) (let ((e2 (deref (. ks srcend))) (nx (+ (get (. ks targs) 1161) (get (. ks targs) 1162)))) (borrow text tq (borrow outpath op (cn-run tq e2 op nx)))) (os-exit 0)) ()))
+    (if (cn-mode) (do (if (or (borrow kept kr (sto-any kr (len kr))) (borrow! kept kq (clo-any kq (len kq) 0))) (do (borrow text tq (borrow! kept kq (rooms-back kq tq))) (set! (. ks srcend) (loop ((i (the u64 0))) (do (set-at text i (get kept i)) (if (= (get kept i) 0) i (recur (+ i 1))))))) ()) (let ((e2 (deref (. ks srcend))) (nx (+ (get (. ks targs) 1161) (get (. ks targs) 1162)))) (borrow text tq (borrow outpath op (cn-run tq e2 op nx)))) (os-exit 0)) ()))
   ())
                       (let ((again (let ((a0 (borrow text src (borrow! ks ksq (program src ksq 120 total 1))))) (do (borrow ks ksq (diag-late ksq)) a0))))
                         (let ((size (deref (. ks outp))))

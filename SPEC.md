@@ -524,8 +524,8 @@ A function that is given a piece of code says so with a parameter of the type `(
 - The body may be several forms done in order, as that of a function.
 - `e` may do anything that is allowed where it stands: read variables, change what a `&!` refers to, raise errors. Its effects are those of the call; the type `(fn (T…) R)` names none.
 - The name of a top-level function can be given too: `(list-sort l text-less)`.
-- A closure is no value: it can only be an argument of such a parameter. It cannot be kept in a variable, a struct or a list, nor returned; the function that has it calls it,
-  gives it on by its name, or uses it in a closure of its own. For a function that is kept, use `(-> (T…) R (effects…))` and the name of a top-level function.
+- To keep a closure, give it a type: see below. A bare one is no value: it can only be an argument of such a parameter; the function that has it calls it,
+  gives it on by its name, or uses it in a closure of its own.
 - It cannot take from around it a value that must be used exactly once (an `own`): `borrow` it first. A variable lent with `&!` in the same call cannot be used in it.
 - A closure may call the function it stands in; it cannot `recur` to a loop outside it.
 - `:pre` and `:post` of the function that takes it hold as ever. One that is `:total` takes only closures that are total. What is proved around a closure of the numbers it takes
@@ -533,6 +533,31 @@ A function that is given a piece of code says so with a parameter of the type `(
 
 Nothing is made at run time: the function is compiled anew for each closure given to it, with the closure as a function of its own, and what that takes from around it as parameters. So it costs
 what the loop written by hand would.
+
+**Closures that are kept.** A type whose body is `(fn (T…) R)` holds closures. `(handler (fn (x) e))` makes a value of it, `(h x)` calls it. The value is an ordinary one: copied, put in a
+variable, a struct or a list, given back by a function (`kic` only).
+
+~~~lisp
+(deftype handler :rgn (r) :body (fn ((& req)) (& r str)))
+(deftype route :rgn (r) :body (struct (path (& r str)) (run (handler r))))
+
+(list-push routes (route "/big" (handler (fn (q) (if (> (deref (. q n)) limit) "big" "small")))))   ; limit is copied into the value
+(match (list-get routes i) ((route path run) (run q)))                                              ; or ((. e run) q), if e is a borrow of a route
+
+(deftype op :body (fn (u64) u64))
+(defn adder :in ((k u64)) :out (f op) :body (op (fn (x) (+ x k))))
+~~~
+
+- What the closure takes from around it is copied into the value when it is made: numbers, structs, shared borrows, other kept closures. Not a `&!` (give it as an argument of the call:
+  `(deftype act :rgn (r) :body (fn ((&! (list u64))) unit))`) and not an `own`.
+- If it takes a borrow, or allocates in a region from around it, the type needs a region, `:rgn (r)`: the value lives no longer than what it refers to. A borrow that comes with an argument
+  cannot be given back.
+- It cannot take a value of its own type, which would hold itself: let it take a borrow, `(new g f)`; a borrow of a kept closure is called in the same way.
+- The name of a top-level function will do: `(op double)`.
+- The type has no `:gen` and names no effects: a call has the effects of all the closures the program makes of that type. A function that is `:total` cannot call one.
+- All closures of a type must be known when the program is compiled: such a type cannot be in a library compiled ahead or in the store (`E-COMPILE` says so); in a module it can.
+
+Such a type is an enum, with one variant for each closure of the program, and a call of it a `match`: no pointer to code, nothing allocated.
 
 ### Four whole programs
 
@@ -819,7 +844,7 @@ A struct is built by calling the type name, `(point 1 2)`; an enum variant is `t
 `(option.some x)`, `option.none`. A function's region parameters are inferred from the arguments; if a region
 appears only in the result, it is given explicitly: `((rgn fs-read-all r _) fb)`, where `_` means "infer".
 The value of a non-last expression in `do` must have type `unit`: a result cannot be silently discarded.
-A function value is a reference to a top-level definition. A closure `(fn (x…) e)` is an argument only, for a parameter of the type `(fn (T…) R)` (section 0, `kic` only).
+A function value is a reference to a top-level definition. A closure `(fn (x…) e)` is an argument, for a parameter of the type `(fn (T…) R)`, or is made a value of a type declared so (section 0, `kic` only).
 
 ---
 
@@ -1633,9 +1658,10 @@ Austral: an effect is a linear argument. It is even simpler, but it clutters sig
 express `div`/`admit`.
 Since there are no handlers, there is no built-in concurrency either; linearity leaves room for it (passing ownership between tasks), but it is not designed.
 
-**7. Closures only as arguments, and no type classes.** Both are hidden mechanics (environment capture, instance
+**7. Closures without hidden parts, and no type classes.** Both are hidden mechanics (environment capture, instance
 lookup). A closure (0.39.0) is an argument and never a value: so nothing of it is kept, no region or effect has to be written for it, and the function
-that takes it is compiled for it. What still costs something is a function that is kept with its environment: a struct for that, and `(-> (T…) T eff)`. Type classes: explicit dictionaries.
+that takes it is compiled for it. One that is kept (0.42.0) is a value of a type declared for that, which is an enum of the closures of the program: its size is known, what it holds is
+copied and checked as in any enum, and the proofs and `ki-check` see a `match`. The price: the whole program must be there when it is compiled. Type classes: explicit dictionaries.
 
 **8. Regions are explicit in signatures.** ML Kit infers them fully, but then the type of a
 function depends on its body, and locality is lost. The choice: inference inside the body,

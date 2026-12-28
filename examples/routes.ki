@@ -1,0 +1,20 @@
+; routes.ki: a table of handlers, each a closure that is kept (SPEC.md, "Closures"). kic run examples/routes.ki
+(import list text)
+(extern print-str :in ((s (& str))) :out (u unit) :eff (io))
+(deftype req :rgn (r) :body (struct (path (& r str)) (n u64)))
+(deftype handler :rgn (r) :body (fn ((& req)) (& r str)))
+(deftype route :rgn (r) :body (struct (path (& r str)) (run (handler r))))
+(defn serve :rgn (r) :in ((rs (& (list (route r)))) (q (& req))) :out (a (& r str)) :body
+  (loop ((i (the u64 0)))
+    (if (>= i (list-len rs)) "404"
+      (do (let e (list-get rs i))
+        (match e ((route path run) (if (text-eq path (deref (. q path))) (run q) (recur (+ i 1)))))))))
+(defn main :in () :out (r u64) :body (region g (do
+  (let hello (join-2 g "hello, " "world"))
+  (let limit (the u64 3))
+  (let rs (list-new g (route "" (handler (fn (q) "")))))
+  (list-push rs (route "/hi" (handler (fn (q) hello))))
+  (list-push rs (route "/big" (handler (fn (q) (if (> (deref (. q n)) limit) "big" "small")))))
+  (print-str (serve rs (new g (req "/hi" 1)))) (print-str (serve rs (new g (req "/big" 4)))) (print-str (serve rs (new g (req "/big" 3)))) (print-str (serve rs (new g (req "/no" 3))))
+  0)))
+(defn join-2 :in ((a (& str)) (b (& str))) :out (p (& r str)) :body (region g (do (let t (text-new g)) (text-add t a) (text-add t b) (text-done r t))))

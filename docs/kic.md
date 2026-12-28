@@ -258,6 +258,12 @@ The field `:is ((name type)…)` says what the names of types and regions in the
 What the facts say, where the closure stands, of the integers it takes and of the lengths of the arrays (`clo-facts`: the bounds of each, and of each two of them) is
 written into `:pre` of `F%cNxI` and of `W%cN`; so it is proved at the call and known inside, and `ki-check` sees conditions like any others. A round is repeated until its passes find nothing
 new, as a first pass believes more of a loop than may hold.
+
+A type of closures, `(deftype T :rgn (r) :body (fn (A…) R))`, is written by `sto-pass`, before the flat forms are, as an enum with one variant `c%z`, a pattern `T%mk` that takes a closure and gives a `T`, and
+a function `T%do` that takes a `T` and the arguments, with one arm, `%never`. `(T f)` is a call of `T%mk` and `(h x)` one of `T%do` (`sto-fn`). `clo-site` makes no copy of `T%mk` (`sto-site`): `F%cNxI` is
+written as for any closure, but without facts, the call becomes `(T.c%N taken…)`, and the variant and the arm that calls `F%cNxI` go into blanks kept for them (`sto-room`). At the end `c%z` and its
+arm go (`sto-tidy`), if there is another. The regions of such an `F%cNxI` are `%sN`: none is known to outlive another, as nothing is known where it is called. `kic hash` hashes the type as it is written
+(`sto-kept`).
 `kic check` and `kic hash` also compile a pattern as it is where that can be done (`clo-alone`); `kic hash` hashes the text with its closures (`rooms-back` puts the effects found into it).
 
 ## Limits
