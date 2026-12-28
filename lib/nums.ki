@@ -1,0 +1,120 @@
+; nums: arrays of f64, taken as vectors.
+;
+;   (let a (nums-of g "1 2.5 -3"))      ; an array of three; (nums-new g 3 0.0) and (nums-range g 0.0 1.0 11) make others
+;   (nums-dot a a)  (nums-sum a)  (nums-norm a)
+;   (nums-add a b 2.0)                  ; a = a + 2 b, in place
+;   (nums-text t a 3)                   ; adds "1.000 2.500 -3.000" to the text t
+;
+; Two arrays that are worked on together must be of one length, else the program stops.
+
+(import float text bytes)
+
+(publish (defn nums-new :doc "n numbers, each x." :rgn (r) :in ((n u64) (x f64)) :out (a (&! r (arr f64))) :eff ((alloc r) (err oom)) :body (new-arr r n x)))
+
+(publish (defn nums-copy :doc "The same numbers in an array of their own." :rgn (r s) :in ((a (& s (arr f64)))) :out (b (&! r (arr f64))) :eff (div (alloc r) (err oom))
+  :body
+  (let b (new-arr r (len a) (the f64 0.0)))
+  (loop ((i (the u64 0))) (when (< i (len a)) (set-at b i (get a i)) (recur (+ i 1))))
+  b))
+
+(publish (defn nums-sep :doc "Does the byte c stand between numbers (space, line, comma, semicolon)?" :in ((c u64)) :out (r bool) :eff () :body (or (bytes-is-space c) (= c 44) (= c 59))))
+
+(publish (defn nums-end :doc "Where the word that begins at p in s ends." :rgn (s) :in ((s (& s str)) (p u64)) :out (e u64) :eff (div)
+  :body (loop ((i p)) (if (or (>= i (len s)) (nums-sep (bytes-at s i))) i (recur (+ i 1))))))
+
+(publish (defn nums-start :doc "Where the next word of s begins, from p on; the length of s if there is none." :rgn (s) :in ((s (& s str)) (p u64)) :out (e u64) :eff (div)
+  :body (loop ((i p)) (if (or (>= i (len s)) (not (nums-sep (bytes-at s i)))) i (recur (+ i 1))))))
+
+(publish (defn nums-count :doc "How many words (numbers) s has." :rgn (s) :in ((s (& s str))) :out (n u64) :eff (div)
+  :body (loop ((p (nums-start s 0)) (n (the u64 0))) (if (>= p (len s)) n (recur (nums-start s (nums-end s p)) (+ n 1))))))
+
+(publish (defn nums-of :doc "The numbers written in s, with spaces, lines, commas or semicolons between them; raises fmt-bad." :rgn (r s) :in ((s (& s str))) :out (a (&! r (arr f64))) :eff (div (alloc r) (err oom) (err fmt-bad))
+  :body
+  (let a (new-arr r (nums-count s) (the f64 0.0)))
+  (loop ((p (nums-start s 0)) (i (the u64 0)))
+    (when (< p (len s))
+      (let e (nums-end s p))
+      (set-at a i (text-f64-part s p e))
+      (recur (nums-start s e) (+ i 1))))
+  a))
+
+(publish (defn nums-range :doc "n numbers from x to y, both reached, at equal steps (n above 1)." :rgn (r) :in ((x f64) (y f64) (n u64)) :out (a (&! r (arr f64))) :eff (div (alloc r) (err oom))
+  :body
+  (let a (new-arr r n x))
+  (let h (/ (- y x) (cast f64 (- n 1))))
+  (loop ((i (the u64 1))) (when (< i n) (set-at a i (if (= (+ i 1) n) y (+ x (* h (cast f64 i))))) (recur (+ i 1))))
+  a))
+
+(publish (defn nums-text :doc "Add the numbers of a to the text t with d digits after the point, spaces between them." :rgn (r s) :in ((t (&! r bvec)) (a (& s (arr f64))) (d u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (loop ((i (the u64 0))) (when (< i (len a)) (when (> i 0) (text-add t " ")) (text-add-f64 t (get a i) d) (recur (+ i 1))))))
+
+(publish (defn nums-sum :doc "The sum, with what rounding loses kept apart and added at the end (Neumaier): 10^16 + 1 - 10^16 is 1." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div)
+  :body
+  (loop ((i (the u64 0)) (s (the f64 0.0)) (c (the f64 0.0)))
+    (if (>= i (len a)) (if (float-is-inf s) s (+ s c))
+      (do (let x (get a i))
+          (let t (+ s x))
+          (recur (+ i 1) t (+ c (if (>= (float-abs s) (float-abs x)) (+ (- s t) x) (+ (- x t) s)))))))))
+
+(publish (defn nums-dot :doc "The sum of the products a[i] b[i]." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
+  :body
+  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (loop ((i (the u64 0)) (s (the f64 0.0))) (if (>= i n) s (recur (+ i 1) (+ s (* (get a i) (get b i))))))))
+
+(publish (defn nums-norm :doc "The length of the vector a: the root of the sum of the squares." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div)
+  :body
+  ; by the greatest, so that no square is too large or too small
+  (let m (loop ((i (the u64 0)) (m (the f64 0.0))) (if (>= i (len a)) m (recur (+ i 1) (float-max m (float-abs (get a i)))))))
+  (if (or (= m 0.0) (float-is-inf m)) m
+    (loop ((i (the u64 0)) (s (the f64 0.0)))
+      (if (>= i (len a)) (* m (f64-sqrt s))
+        (do (let x (/ (get a i) m)) (recur (+ i 1) (+ s (* x x)))))))))
+
+(publish (defn nums-add :doc "a = a + k b." :rgn (r s) :in ((a (&! r (arr f64))) (b (& s (arr f64))) (k f64)) :out (u unit) :eff (div)
+  :body
+  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (loop ((i (the u64 0))) (when (< i n) (set-at a i (+ (get a i) (* k (get b i)))) (recur (+ i 1))))))
+
+(publish (defn nums-mul :doc "a[i] = a[i] b[i] for every i." :rgn (r s) :in ((a (&! r (arr f64))) (b (& s (arr f64)))) :out (u unit) :eff (div)
+  :body
+  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (loop ((i (the u64 0))) (when (< i n) (set-at a i (* (get a i) (get b i))) (recur (+ i 1))))))
+
+(publish (defn nums-scale :doc "a = k a + c." :rgn (r) :in ((a (&! r (arr f64))) (k f64) (c f64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i (len a)) (set-at a i (+ (* k (get a i)) c)) (recur (+ i 1))))))
+
+(publish (defn nums-map :doc "a[i] = f(a[i]) for every i: (nums-map a float-exp)." :rgn (r) :in ((a (&! r (arr f64))) (f (-> (f64) f64 ()))) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (when (< i (len a)) (set-at a i (f (get a i))) (recur (+ i 1))))))
+
+(publish (defn nums-running :doc "a[i] = a[0] + ... + a[i] for every i." :rgn (r) :in ((a (&! r (arr f64)))) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)) (s (the f64 0.0))) (when (< i (len a)) (let x (+ s (get a i))) (set-at a i x) (recur (+ i 1) x)))))
+
+(publish (defn nums-most :doc "Where the greatest number is (the first of equal ones); a must not be empty." :rgn (s) :in ((a (& s (arr f64)))) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 1)) (k (the u64 0)) (x (get a 0))) (if (>= i (len a)) k (if (> (get a i) x) (recur (+ i 1) i (get a i)) (recur (+ i 1) k x))))))
+
+(publish (defn nums-least :doc "Where the least number is (the first of equal ones); a must not be empty." :rgn (s) :in ((a (& s (arr f64)))) :out (r u64) :eff (div)
+  :body (loop ((i (the u64 1)) (k (the u64 0)) (x (get a 0))) (if (>= i (len a)) k (if (< (get a i) x) (recur (+ i 1) i (get a i)) (recur (+ i 1) k x))))))
+
+(publish (defn nums-sift :doc "Heapsort's step: the number at i sinks below the greater of its children until the heap a[0..end) holds." :rgn (r) :in ((a (&! r (arr f64))) (i u64) (end u64)) :out (u unit) :eff (div)
+  :body
+  (loop ((i i))
+    (let c (+ (* 2 i) 1))
+    (when (< c end)
+      (let k (if (and (< (+ c 1) end) (< (get a c) (get a (+ c 1)))) (+ c 1) c))
+      (when (< (get a i) (get a k))
+        (let x (get a i))
+        (set-at a i (get a k))
+        (set-at a k x)
+        (recur k))))))
+
+(publish (defn nums-sort :doc "a in ascending order, in place (heapsort). Numbers that are not one (nan) lie anywhere." :rgn (r) :in ((a (&! r (arr f64)))) :out (u unit) :eff (div)
+  :body
+  (let n (len a))
+  (loop ((i (/ n 2))) (when (> i 0) (nums-sift a (- i 1) n) (recur (- i 1))))
+  (loop ((e n))
+    (when (> e 1)
+      (let x (get a (- e 1)))
+      (set-at a (- e 1) (get a 0))
+      (set-at a 0 x)
+      (nums-sift a 0 (- e 1))
+      (recur (- e 1))))))

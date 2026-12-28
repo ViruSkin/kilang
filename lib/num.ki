@@ -1,0 +1,95 @@
+; num: whole numbers: divisors, powers, remainders, primes.
+;
+;   (num-gcd 12 18)              ; 6
+;   (num-pow 3 4)                ; 81 (stops the program where it does not fit)
+;   (num-pow-mod 2 100 1000007)  ; 2^100 mod 1000007
+;   (num-is-prime 97)            ; true, for every u64 exact
+
+(publish (deftype num-none :doc "there is no such number" :body (struct (why u64))))
+
+(publish (defn num-abs :doc "x without its sign." :in ((x i64)) :out (r i64) :eff () :body (if (< x 0) (- 0 x) x)))
+(publish (defn num-min :doc "The less of a and b." :in ((a i64) (b i64)) :out (r i64) :eff () :body (if (< b a) b a)))
+(publish (defn num-max :doc "The greater of a and b." :in ((a i64) (b i64)) :out (r i64) :eff () :body (if (> b a) b a)))
+(publish (defn num-mod :doc "a mod m from 0 to m - 1 also for a below 0 (m above 0): (num-mod -1 7) is 6." :in ((a i64) (m i64)) :out (r i64) :eff ()
+  :body (let r (mod a m)) (if (< r 0) (+ r m) r)))
+
+(publish (defn num-gcd :doc "The greatest common divisor; (num-gcd a 0) is a." :in ((a u64) (b u64)) :out (r u64) :eff (div)
+  :body (loop ((a a) (b b)) (if (= b 0) a (recur b (mod a b))))))
+
+(publish (defn num-lcm :doc "The least common multiple; 0 if one of them is 0." :in ((a u64) (b u64)) :out (r u64) :eff (div)
+  :body (if (or (= a 0) (= b 0)) 0 (* (/ a (num-gcd a b)) b))))
+
+(publish (defn num-pow :doc "b to the power n; the program stops if it does not fit." :in ((b i64) (n u64)) :out (r i64) :eff (div)
+  :body
+  (loop ((b b) (n n) (r (the i64 1)))
+    (cond ((= n 0) r)
+          ((= n 1) (* r b))
+          (else (recur (* b b) (/ n 2) (if (= (mod n 2) 1) (* r b) r)))))))
+
+(publish (defn num-mul-mod :doc "a b mod m, for all u64 (m above 0)." :in ((a u64) (b u64) (m u64)) :out (r u64) :eff (div)
+  :body
+  (let a (mod a m))
+  (let b (mod b m))
+  (if (and (< a 4294967296) (< b 4294967296)) (mod (* a b) m)
+    (loop ((x a) (y b) (r (the u64 0)))
+      (if (= y 0) r
+        (recur (if (>= x (- m x)) (- x (- m x)) (+ x x)) (/ y 2)
+               (if (= (mod y 2) 0) r (if (>= r (- m x)) (- r (- m x)) (+ r x)))))))))
+
+(publish (defn num-pow-mod :doc "b to the power n, mod m (m above 0)." :in ((b u64) (n u64) (m u64)) :out (r u64) :eff (div)
+  :body (loop ((b (mod b m)) (n n) (r (mod 1 m)))
+          (if (= n 0) r (recur (num-mul-mod b b m) (/ n 2) (if (= (mod n 2) 1) (num-mul-mod r b m) r))))))
+
+(publish (defn num-inv-mod :doc "The x below m with a x mod m = 1; raises num-none if a and m have a common divisor." :in ((a u64) (m u64)) :out (r u64) :eff (div (err num-none))
+  :body
+  ; r = t a mod m and r2 = t2 a mod m all along
+  (loop ((r (mod a m)) (r2 m) (t (mod 1 m)) (t2 (the u64 0)))
+    (cond ((= r 0) (if (= r2 1) t2 (raise (num-none r2))))
+          (else
+            (let q (/ r2 r))
+            (let s (num-mul-mod q t m))
+            (recur (- r2 (* q r)) r (if (>= t2 s) (- t2 s) (- m (- s t2))) t))))))
+
+(publish (defn num-sqrt :doc "The greatest whole number whose square is not above n." :in ((n u64)) :out (r u64) :eff (div)
+  :body
+  (loop ((bit (the u64 2147483648)) (r (the u64 0)))
+    (if (= bit 0) r
+      (do (let s (+ r bit))
+          (recur (/ bit 2) (if (<= (* s s) n) s r)))))))
+
+(publish (defn num-prime-round :doc "Does the base b say nothing against n (odd) being prime? n - 1 = d 2^s (Miller, Rabin)." :in ((n u64) (b u64) (d u64) (s u64)) :out (r bool) :eff (div)
+  :body
+  (if (= (mod b n) 0) true
+    (loop ((x (num-pow-mod b d n)) (i (the u64 0)))
+      (cond ((or (= x (- n 1)) (and (= i 0) (= x 1))) true)
+            ((>= (+ i 1) s) false)
+            (else (recur (num-mul-mod x x n) (+ i 1))))))))
+
+(publish (defn num-is-prime :doc "Is n prime? Exact for every u64." :in ((n u64)) :out (r bool) :eff (div)
+  :body
+  (cond ((< n 4) (>= n 2))
+        ((= (mod n 2) 0) false)
+        (else
+          (let s (loop ((d (- n 1)) (s (the u64 0))) (if (= (mod d 2) 0) (recur (/ d 2) (+ s 1)) s)))
+          (let d (shr (- n 1) s))
+          ; the first twelve primes as bases decide every number below 2^64
+          (loop ((b (the u64 2)))
+            (cond ((> b 37) true)
+                  ((and (> b 3) (or (= (mod b 2) 0) (= (mod b 3) 0) (= b 25) (= b 35))) (recur (+ b 1)))
+                  ((num-prime-round n b d s) (recur (+ b 1)))
+                  (else false)))))))
+
+(publish (defn num-factor :doc "The least prime that divides n (n itself if it is prime), for n above 1; by trial, so up to the root of n steps. Divide by it and go on to have them all." :in ((n u64)) :out (r u64) :eff (div)
+  :body
+  (cond ((= (mod n 2) 0) 2)
+        ((num-is-prime n) n)
+        (else (loop ((d (the u64 3))) (if (= (mod n d) 0) d (recur (+ d 2))))))))
+
+(publish (defn num-choose :doc "How many ways there are to take k things of n; the program stops if it does not fit." :in ((n u64) (k u64)) :out (r u64) :eff (div)
+  :body
+  (if (> k n) 0
+    (do (let m (if (> k (- n k)) (- n k) k))
+        (loop ((i (the u64 0)) (r (the u64 1)))
+          (if (>= i m) r
+            (do (let g (num-gcd r (+ i 1)))
+                (recur (+ i 1) (* (/ r g) (/ (- n i) (/ (+ i 1) g)))))))))))

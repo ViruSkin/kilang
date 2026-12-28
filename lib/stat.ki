@@ -1,0 +1,63 @@
+; stat: statistics of arrays of f64 (lib/nums.ki makes them).
+;
+;   (stat-mean a)  (stat-dev a)  (stat-median a)  (stat-quantile a 0.95)
+;   (stat-corr x y)
+;   (match (stat-line x y) ((stat-fit slope base r2) ...))      ; y = base + slope x, by least squares
+;
+; Of no numbers at all the answer is nan.
+
+(import float nums)
+
+(publish (deftype stat-fit :doc "the line y = base + slope x; r2: the part of the variance of y that it explains" :body (struct (slope f64) (base f64) (r2 f64))))
+
+(publish (defn stat-mean :doc "The mean." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div) :body (/ (nums-sum a) (cast f64 (len a)))))
+
+(publish (defn stat-co :doc "The sum of (a[i] - mean a) (b[i] - mean b)." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
+  :body
+  (let n (if (= (len a) (len b)) (len a) (/ (the u64 1) 0)))
+  (let ma (stat-mean a))
+  (let mb (stat-mean b))
+  (loop ((i (the u64 0)) (s (the f64 0.0)) (da (the f64 0.0)) (db (the f64 0.0)))
+    (if (>= i n) (- s (/ (* da db) (cast f64 n)))
+      (do (let x (- (get a i) ma)) (let y (- (get b i) mb)) (recur (+ i 1) (+ s (* x y)) (+ da x) (+ db y)))))))
+
+(publish (defn stat-var :doc "The variance of a sample: the squares of what is off the mean, by n - 1. (By n: (stat-var-all a).)" :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div)
+  :body (/ (stat-co a a) (- (cast f64 (len a)) 1.0))))
+(publish (defn stat-var-all :doc "The variance of a whole population: by n." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div) :body (/ (stat-co a a) (cast f64 (len a)))))
+(publish (defn stat-dev :doc "The standard deviation of a sample: the root of stat-var." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div) :body (f64-sqrt (stat-var a))))
+
+(publish (defn stat-sorted :doc "The quantile q (from 0 to 1) of numbers that are in ascending order, between two neighbours in proportion." :rgn (s) :in ((a (& s (arr f64))) (q f64)) :out (r f64) :eff ()
+  :body
+  (if (= (len a) 0) (float-nan)
+    (do (let p (* (float-min 1.0 (float-max 0.0 q)) (cast f64 (- (len a) 1))))
+        (let i (cast u64 p))
+        (let x (get a i))
+        (if (>= (+ i 1) (len a)) x (+ x (* (- p (cast f64 i)) (- (get a (+ i 1)) x))))))))
+
+(publish (defn stat-quantile :doc "The quantile q (from 0 to 1) of a, in any order: 0.95 for the number that 95% are not above. For several of one array sort it (nums-sort) and take stat-sorted." :rgn (s) :in ((a (& s (arr f64))) (q f64)) :out (r f64) :eff (div heap (err oom))
+  :body (region t (let b (nums-copy t a)) (nums-sort b) (stat-sorted b q))))
+
+(publish (defn stat-median :doc "The median." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div heap (err oom)) :body (stat-quantile a 0.5)))
+
+(publish (defn stat-corr :doc "The correlation of a and b (Pearson), from -1 to 1." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
+  :body (/ (stat-co a b) (* (f64-sqrt (stat-co a a)) (f64-sqrt (stat-co b b))))))
+
+(publish (defn stat-line :doc "The line nearest to the points (x[i], y[i]) by least squares." :rgn (s u) :in ((x (& s (arr f64))) (y (& u (arr f64)))) :out (r stat-fit) :eff (div)
+  :body
+  (let xy (stat-co x y))
+  (let xx (stat-co x x))
+  (let k (/ xy xx))
+  (stat-fit k (- (stat-mean y) (* k (stat-mean x))) (/ (* k xy) (stat-co y y)))))
+
+(publish (defn stat-counts :doc "How many numbers of a lie in each of the n equal parts from lo to hi (hi belongs to the last; those outside are not counted)." :rgn (r s) :in ((a (& s (arr f64))) (lo f64) (hi f64) (n u64)) :out (c (&! r (arr u64))) :eff (div (alloc r) (err oom))
+  :body
+  (let c (new-arr r n (the u64 0)))
+  (loop ((i (the u64 0)))
+    (when (< i (len a))
+      (let x (get a i))
+      (when (and (>= x lo) (<= x hi) (> n 0))
+        (let k (cast u64 (* (/ (- x lo) (- hi lo)) (cast f64 n))))
+        (let j (if (>= k n) (- n 1) k))
+        (set-at c j (+ (get c j) 1)))
+      (recur (+ i 1))))
+  c))

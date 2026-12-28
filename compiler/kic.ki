@@ -1081,15 +1081,15 @@
               (recur (+ i 1) (if (= c 40) (+ n 1) (if (and (= c 41) (> n 0)) (- n 1) n))))))))))
 
 (publish (defn paren-hint
-    :doc "After an error of parentheses (kind 1: one opened is not closed; 3: the ) at pos closes nothing): the field :hint, where the mistake is likely, when that is not where the report says. The forms of the top are read from the start of the text; the first that is not closed before the next one begins is looked at (open-end)."
+    :doc "After an error of parentheses (kind 1: one opened is not closed; 3: the ) at pos closes nothing; 5: at pos begins a form that does not stand by itself): the field :hint, where the mistake is likely, when that is not where the report says. The forms of the top are read from the start of the text; the first that is not closed before the next one begins is looked at (open-end)."
     :rgn (s) :in ((src (& s (arr u8))) (kind u64) (pos u64)) :out (r unit) :eff (div io)
     :body
     (loop ((i (the u64 0)) (from (the u64 0)) (end (the u64 0)))
       (let ((ch (peek src i)))
         (if (= ch 0) ()
           (if (= ch 59) (recur (skip-line src i) from end)
-            (if (= ch 41)
-              (if (or (!= kind 3) (= end 0)) ()
+            (if (or (= ch 41) (and (= kind 5) (= ch 40) (= i pos)))
+              (if (or (< kind 3) (= end 0)) ()
                 (do (say "            :hint ") (os-put 34) (say "the form at ") (say-at-lc src from) (say " ends at ") (say-at-lc src (- end 1)) (say ": a ) before there may be one too many") (os-put 34) (os-put 10)))
               (if (= ch 40)
                 (let ((e0 (top-end src i)))
@@ -1947,6 +1947,10 @@
       (if (and (= kind 22) (= pos 0)) () (say-at-up ks pos up))
       (if (and (= kind 50) (or (and (>= a 10) (<= a 16)) (= a 30)))
         (if (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))) (deep-hint (. ks text) pos) (deep-hint (. ks orig) (back-map (. ks xmap) pos up)))
+        ())
+      ; a form such as let at the top: the definition before it ended too early
+      (if (and (= kind 50) (= a 31))
+        (if (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))) (paren-hint (. ks text) 5 pos) (paren-hint (. ks orig) 5 (back-map (. ks xmap) pos up)))
         ())
       (say "            :msg ") (os-put 34)
       (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 73) (if (= a 1) "a function with :slot true has no :gen, :pre, :post or :total" (if (= a 2) "slot! is given the name of a function with :slot true" (if (= a 3) "slots and load-fn need an operating system, and a program compiled as a whole (not unit)" (if (= a 4) "load-fn is given the type of a function" (if (= a 5) "the type for load-fn names something of the program itself: only the library both are compiled with is known to both" "load-fn is given an array of u8"))))) (if (= kind 72) (if (= a 1) "the body of guard (or of with-live) cannot change or use up what was made outside it" (if (= a 6) "a live value is made of numbers, bool, unit, (own T), (own (arr T)) and structs and enums of these, 64512 bytes at most without what it owns" (if (= a 7) "the value of a body on live data cannot be or hold an (own T): it would be left in the file" (if (= a 2) "the body of guard only computes: no io, files or devices" (if (= a 3) "the body of guard cannot raise errors but oom (catch them in it with try) or take memory of a region outside it" "guard needs an operating system, and a program compiled as a whole (not unit)"))))) (if (= kind 71) "the program has another function of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 8) "the value of :slot is true" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" "a :total function always terminates: it cannot declare div"))))))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))

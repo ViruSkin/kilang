@@ -1,0 +1,63 @@
+; rand: random numbers (xoshiro256**): the same seed gives the same numbers. Not for keys and passwords.
+;
+;   (let q (rand-new g 42))          ; or (rand-new g (os-time))
+;   (rand-below q 6)                 ; 0..5, each as likely
+;   (rand-f64 q)                     ; from 0 up to 1, 1 not reached
+;   (rand-normal q)                  ; normal, mean 0, deviation 1
+
+(import float)
+
+(publish (deftype rand-src :doc "the state of a source of random numbers" :body (struct (a u64) (b u64) (c u64) (d u64))))
+
+(publish (defn rand-mix :doc "Number i of the numbers that seed x gives (splitmix64)." :in ((x u64) (i u64)) :out (r u64) :eff ()
+  :body
+  (let z (+% x (*% i 11400714819323198485)))
+  (let y (*% (bit-xor z (shr z 30)) 13787848793156543929))
+  (let w (*% (bit-xor y (shr y 27)) 10723151780598845931))
+  (bit-xor w (shr w 31))))
+
+(publish (defn rand-new :doc "A source of random numbers that begins from seed." :rgn (r) :in ((seed u64)) :out (q (&! r rand-src)) :eff ((alloc r) (err oom))
+  :body (new r (rand-src (rand-mix seed 1) (rand-mix seed 2) (rand-mix seed 3) (rand-mix seed 4)))))
+
+(publish (defn rand-u64 :doc "Any u64, each as likely." :rgn (r) :in ((q (&! r rand-src))) :out (x u64) :eff ()
+  :body
+  (let a (deref (. q a)))
+  (let b (deref (. q b)))
+  (let c (bit-xor (deref (. q c)) a))
+  (let d (bit-xor (deref (. q d)) b))
+  (let m (*% b 5))
+  (set! (. q a) (bit-xor a d))
+  (set! (. q b) (bit-xor b c))
+  (set! (. q c) (bit-xor c (shl b 17)))
+  (set! (. q d) (bit-or (shl d 45) (shr d 19)))
+  (*% (bit-or (shl m 7) (shr m 57)) 9)))
+
+(publish (defn rand-below :doc "A whole number below n (n above 0), each as likely." :rgn (r) :in ((q (&! r rand-src)) (n u64)) :out (x u64) :eff (div)
+  :body
+  ; those below 2^64 mod n are thrown away, so that every rest is as likely
+  (let least (mod (-% 0 n) n))
+  (loop () (let x (rand-u64 q)) (if (< x least) (recur) (mod x n)))))
+
+(publish (defn rand-f64 :doc "A number from 0 up to 1, 1 not reached." :rgn (r) :in ((q (&! r rand-src))) :out (x f64) :eff ()
+  :body (/ (cast f64 (shr (rand-u64 q) 11)) 9007199254740992.0)))
+
+(publish (defn rand-between :doc "A number from a up to b." :rgn (r) :in ((q (&! r rand-src)) (a f64) (b f64)) :out (x f64) :eff ()
+  :body (+ a (* (- b a) (rand-f64 q)))))
+
+(publish (defn rand-normal :doc "A number of the normal distribution with mean 0 and deviation 1: (+ mean (* dev (rand-normal q)))." :rgn (r) :in ((q (&! r rand-src))) :out (x f64) :eff (div)
+  :body
+  (loop ()
+    (let u (- (* 2.0 (rand-f64 q)) 1.0))
+    (let v (- (* 2.0 (rand-f64 q)) 1.0))
+    (let s (+ (* u u) (* v v)))
+    (if (or (>= s 1.0) (= s 0.0)) (recur) (* u (f64-sqrt (/ (* -2.0 (float-log s)) s)))))))
+
+(publish (defn rand-shuffle :doc "The values of a in a random order, each order as likely." :rgn (r s) :gen ((t val)) :in ((q (&! r rand-src)) (a (&! s (arr t)))) :out (u unit) :eff (div)
+  :body
+  (loop ((i (len a)))
+    (when (> i 1)
+      (let j (rand-below q i))
+      (let x (get a (- i 1)))
+      (set-at a (- i 1) (get a j))
+      (set-at a j x)
+      (recur (- i 1))))))

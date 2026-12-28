@@ -52,7 +52,7 @@ declare effects the code does not have. If you cannot meet a contract, say which
     0))
 ```
 
-`kic run count.ki FILE` prints each word and how often it occurs. The library has text, lists, files, exact decimals, dates, JSON, HTTP and more
+`kic run count.ki FILE` prints each word and how often it occurs. The library has text, lists, files, exact decimals, dates, matrices, statistics, random numbers, JSON, HTTP and more
 (`lib/README.md`); use it instead of writing these again.
 
 **Write flat.** A body (`:body`, `let`, `loop`, `region`, an arm of `cond` or `match`, `when`, `do`) is several forms done in order, and

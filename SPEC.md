@@ -46,7 +46,7 @@ rationale are in sections 1–9.
 
 A program is a file of definitions: `defn`, `deftype`, `extern` … at the top level (`(publish (defn …))`, as in the library, says the same). It starts at `main`, which takes no
 parameters and returns the exit code (an integer, `bool` or `unit`). `(import NAME …)` takes modules of the library
-(`lib/README.md` lists them, each says at its top how to use it): text, files, lists, exact decimals, dates, JSON are there, so write only
+(`lib/README.md` lists them, each says at its top how to use it): text, files, lists, exact decimals, dates, matrices, statistics, JSON are there, so write only
 what is not.
 
 ~~~lisp

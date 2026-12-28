@@ -212,3 +212,76 @@
   :doc "The number that s is, as text-u64, a - before it for one below 0."
   :rgn (a) :in ((s (& a str))) :out (v i64) :eff (div (err fmt-bad))
   :body (fmt-parse-i64 s 0 (len s))))
+
+(publish (defn text-add-sci
+  :doc "Add x as -1.234e-05: d digits after the point (at most 15) and a power of ten."
+  :rgn (r) :in ((t (&! r bvec)) (x f64) (d u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (cond ((!= x x) (text-add t "nan"))
+        ((< x 0.0) (text-add t "-") (text-add-sci t (- 0.0 x) d))
+        ((and (> x 0.0) (= x (* x 2.0))) (text-add t "inf"))
+        (else
+          (let k (if (> d 15) (the u64 15) d))
+          (let one (loop ((i (the u64 0)) (p (the u64 1))) (if (>= i k) p (recur (+ i 1) (* p 10)))))
+          (loop ((m x) (e (the i64 0)))
+            (cond ((>= m 10.0) (recur (/ m 10.0) (+ e 1)))
+                  ((and (> m 0.0) (< m 1.0)) (recur (* m 10.0) (- e 1)))
+                  (else
+                    (let v (cast u64 (+ (* m (cast f64 one)) 0.5)))
+                    (let over (>= v (* 10 one)))
+                    (let w (if over (/ v 10) v))
+                    (let f (if over (+ e 1) e))
+                    (text-add-u64 t (/ w one))
+                    (when (> k 0) (text-add t ".") (text-add-pad t (mod w one) k))
+                    (text-add t (if (< f 0) "e-" "e+"))
+                    (text-add-pad t (cast u64 (if (< f 0) (- 0 f) f)) 2))))))))
+
+(publish (defn text-add-f64
+  :doc "Add x with d digits after the point (at most 15), rounded to the nearest: (text-add-f64 t 3.14159 2) adds 3.14. From 10^18 on as text-add-sci does. For money: lib/dec.ki."
+  :rgn (r) :in ((t (&! r bvec)) (x f64) (d u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (cond ((< x 0.0) (text-add t "-") (text-add-f64 t (- 0.0 x) d))
+        ((not (< x 1000000000000000000.0)) (text-add-sci t x d))
+        (else
+          (let k (if (> d 15) (the u64 15) d))
+          (let one (loop ((i (the u64 0)) (p (the u64 1))) (if (>= i k) p (recur (+ i 1) (* p 10)))))
+          (let w (cast u64 x))
+          (let f (cast u64 (+ (* (- x (cast f64 w)) (cast f64 one)) 0.5)))
+          (text-add-u64 t (if (>= f one) (+ w 1) w))
+          (when (> k 0) (text-add t ".") (text-add-pad t (if (>= f one) 0 f) k))))))
+
+(publish (defn text-f64-part
+  :doc "The number s[a..e): 12, -3.07, .5, 1.5e-3; raises fmt-bad if it is none. Up to 15 digits and a power of ten up to 22 give the nearest f64, others one a few units of the last place away at most."
+  :rgn (s) :in ((s (& s str)) (a u64) (e u64)) :out (r f64) :eff (div (err fmt-bad))
+  :body
+  (let neg (and (< a e) (= (get s a) 45)))
+  (let b (if (and (< a e) (or neg (= (get s a) 43))) (+ a 1) a))
+  ; m: the digits as a whole number (19 at most, what follows only counts); p: the power of ten; n: how many digits
+  (loop ((i b) (m (the u64 0)) (p (the i64 0)) (frac false) (n (the u64 0)))
+    (let c (if (< i e) (cast u64 (get s i)) (the u64 0)))
+    (cond ((and (>= c 48) (<= c 57))
+            (if (> m 1844674407370955160)
+              (recur (+ i 1) m (if frac p (+ p 1)) frac (+ n 1))
+              (recur (+ i 1) (+ (* m 10) (- c 48)) (if frac (- p 1) p) frac (+ n 1))))
+          ((and (= c 46) (not frac)) (recur (+ i 1) m p true n))
+          ((= n 0) (raise (fmt-bad i)))
+          (else
+            (let x (cond ((>= i e) (the i64 0))
+                         ((or (= c 101) (= c 69))
+                           (let q (if (and (< (+ i 1) e) (= (get s (+ i 1)) 43)) (+ i 2) (+ i 1)))
+                           (fmt-parse-i64 s q e))
+                         (else (raise (fmt-bad i)))))
+            (let y (if (> x 5000) 5000 (if (< x -5000) -5000 x)))
+            (let z (+ p y))
+            (let up (>= z 0))
+            (let k (if up z (- 0 z)))
+            (let v (loop ((j (the i64 0)) (v (cast f64 m)) (t (the f64 1.0)))
+              (cond ((or (>= j k) (= v 0.0)) (if up (* v t) (/ v t)))
+                    ((and (> j 0) (= (mod j 22) 0)) (recur (+ j 1) (if up (* v t) (/ v t)) 10.0))
+                    (else (recur (+ j 1) v (* t 10.0))))))
+            (if neg (- 0.0 v) v))))))
+
+(publish (defn text-f64
+  :doc "The number that s is (see text-f64-part)."
+  :rgn (a) :in ((s (& a str))) :out (r f64) :eff (div (err fmt-bad))
+  :body (text-f64-part s 0 (len s))))
