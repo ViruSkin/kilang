@@ -92,6 +92,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   once, or thrown away with `(drop x)`; when an error passes it, `kic` frees it.
 - **Collections**: `(list-new g "")` (module `list`) and `(dict-text g (the u64 0))` (module `dict`) grow and hold anything that is
   copied, strings too; the strings must be in the region of the collection: `(text-part g s 0 (len s))`.
+  Trees and other values with an `own` go in an `(own-list T)` (module `own-list`). `(at a i)` borrows an element of an array of structs.
 - **No closures.** A function value is the name of a top-level function, with type `(-> (T...) R (effects...))`.
   There are no type classes: pass the comparison or the addition as a function.
 - **Names share one space.** Words of the language (`dot`, `split`, `par`, type names such as `u8`) cannot name a

@@ -72,6 +72,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   that `lin-escape` finds live (tlev from 4100 on), and let the error go on; `throw-now` does it for `raise`. With `why` a line `U` for each says what is
   freed, by which `ki-check code` reads the same from the source; two `nop` before the call are its mark in the code. A program of the store and a library get the functions
   for the types they name.
+- **Arrays of values with an `own`**: `(at a i)` is `gen-at`, `dropa%` (added with `arr%` in `add-runtime`) frees the elements and the array; in it `take%` and `free%` are `get` and `unbox`
+  without the checks that keep others from copying or losing such elements. An argument that waits for those after it is a variable named by the place 1 (`hold-arg`), so
+  that it is freed with the others; `ki-check` calls it `%` (`inTurn`).
 - **Errors in separate compilation**: the number of an error of a declared type is that of the type in a whole program (`err-tag`), and in units and libraries
   one made of its name (`err-num`), for there each has its own numbering. The heads of a library say the effects that were inferred (`kl-found`).
 - **Borrows as type arguments**: what the type parameters of a call hold is of the region 998 of its signature (`arg-rgn`, `rg-slot`), and a type parameter in a

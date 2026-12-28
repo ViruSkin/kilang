@@ -475,6 +475,10 @@ def check (k : Char) (p : Nat) : M Chk := do
   -- a check that the list does not name counts as left out
   return if (← read).claims.getD (k, p, (← get).copy) (← get).there then .left p else .kept
 
+/-- An array in a field that may grow: nothing is known of its length, so its checks must be there. -/
+def kept (p : Nat) (k : Char) : M Unit := do
+  if let .left _ := ← check k p then throw s!"the length of the array at {p}"
+
 def all (cs : List Cond) : Cond := cs.foldr .and .tt
 
 /-- Guesses of what holds of the number r, made of others: above and below each. -/
@@ -692,6 +696,7 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "dot", a :: _ => if (t.tyOf env a).elem == some (.int ⟨7, true⟩) && xs.length < 9 then .int ⟨31, true⟩ else .float
     | "the", [u, _] | "cast", [u, _] | "cast%", [u, _] => typ u
     | "len", _ => .int u64
+    | "at", [a, _] => match t.tyOf env a with | .ref (.own (.arr u)) => .ref u | v => (v.elem.map Ty.ref).getD .unk
     | "get", a :: _ => ((t.tyOf env a).elem).getD .unk
     | ".", [a, f] => match (t.fields (t.tyOf env a)).lookup f.word with
       | some u => if u.fixed then (match u with | .arr _ => .ref u | _ => u) else match u with | .ref _ => u | _ => .ref u
@@ -1072,11 +1077,24 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | "len", [a] =>
     let v ← value env a .unk
     if v.ty.fixed then return (.len v.a, .int u64) else return (← other (.int u64) [v.a], .int u64)
-  | "get", [a, i] =>
+  | "get", [a, i] | "take%", [a, i] =>
     let v ← value env a .unk
     let i ← number env i u64
+    if let .ref (.own (.arr u)) := v.ty then
+      kept s.pos 'g'
+      return (← other u [v.a, i], u)
     let some u := v.ty.elem | throw s!"get at {s.pos}"
     return (.get u.num 0 (← check 'g' s.pos) v.a i, u)
+  | "at", [a, i] =>
+    -- the place of the element: the check of the index, then a reference of which nothing is known
+    let v ← value env a .unk
+    let i ← number env i u64
+    if let .ref (.own (.arr u)) := v.ty then
+      kept s.pos 'g'
+      return (← other .unk [v.a, i], .ref u)
+    let some u := v.ty.elem | throw s!"at at {s.pos}"
+    let _ ← push (.get u.num 0 (← check 'g' s.pos) v.a i)
+    return (← other .unk [v.a, i], .ref u)
   | "set-at", [a, i, x] =>
     let v ← value env a .unk
     let i ← number env i u64
@@ -1126,6 +1144,19 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     | none, _ => match u with
       | .ref _ | .own _ | .float | .unit | .fn .. => return (← other .unit [v.a, x.a], .unit)
       | _ => return (← other .unit [v.a, x.a] .every, .unit)
+  | "swap!", [p, x] =>
+    let v ← value env p .unk
+    let u := match v.ty with | .ref u => u | _ => .unk
+    match u with
+    | .name n _ => modify fun s => { s with whole := n :: s.whole }
+    | .unk => throw s!"swap! at {s.pos}"
+    | _ => pure ()
+    let x ← value env x u
+    let touch := match u.num, u with
+      | some n, _ => t.through n
+      | none, .ref _ | none, .own _ | none, .float | none, .unit | none, .fn .. => .none
+      | _, _ => .every
+    return (← other u [v.a, x.a] touch, u)
   | "borrow", [p, .a b _, e] | "borrow!", [p, .a b _, e] =>
     let v ← value env p .unk
     let ty := match v.ty with | .ref _ => v.ty | .own u => .ref u | u => .ref u
@@ -1161,14 +1192,16 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | "box", [x] =>
     let v ← value env x (match want with | .own u => u | _ => .unk)
     return (← other .unk [v.a] (t.takes v.ty), .own v.ty)
-  | "unbox", [x] =>
+  | "unbox", [x] | "free%", [x] =>
     let v ← value env x .unk
     let ty := match v.ty with | .own u => u | _ => want
     return (← other ty [v.a], ty)
   | "grow!", [p, n, x] =>
     let v ← value env p .unk
     let n ← number env n u64
-    let x ← value env x (v.ty.elem.getD .unk)
+    let x ← value env x (match v.ty with | .own (.arr u) => u | t => t.elem.getD .unk)
+    -- the value (own (arr T)) gives the array back
+    if let .own (.arr _) := v.ty then return (← other v.ty [v.a, n, x.a] (.one 0), v.ty)
     return (← other .unit [v.a, n, x.a] (.one 0), .unit)
   | "slot!", [_, f] =>
     -- nothing is known of a call of a function with :slot but its type, which is that of f (E-SLOT: it has no :post)

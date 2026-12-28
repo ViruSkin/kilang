@@ -572,7 +572,13 @@ def dropFn (n : String) (as : List Ty) (p : Nat) : M (Option Def) := do
 partial def dropOf (v : Val) (p : Nat) : M Unit := do
   let some a := v.a | return ()
   match v.ty with
-  | .own (.arr u) => let _ ← push (← floatOp "arr-free" [a, lit (← el u p)] p)
+  | .own (.arr u) =>
+    if once (← read).types u then
+      let some d := (← read).gens.get? "dropa%" | throw s!"an array of values of the heap is freed at {p}"
+      let f ← inst "dropa%" ((genNames d).zip [u]) p
+      let some i := (← read).at'.get? (f.name, 0) | throw s!"a call of {f.name}, which is not read, at {p}"
+      let _ ← take (← answer (.call i [(← get).cur, a]) .unit 0 false p)
+    else let _ ← push (← floatOp "arr-free" [a, lit (← el u p)] p)
   | .own t =>
     let more ← match t with | .own _ => pure true | .name n as => return ← next a t (← dropFn n as p).isSome | _ => pure false
     next a t more
@@ -712,6 +718,17 @@ partial def told (env : Vars) (xs : List (S × Ty)) (out want : Ty) : M (List (S
       m := match t, u with | .arr _, .ref v => meet t v m | _, _ => meet t u m
   return m
 
+/-- Operands from the first on. One that must be used exactly once waits for those after it as a variable `%`: it is freed when one of them
+raises an error (`hold-arg` in kic.ki). -/
+partial def inTurn {α : Type} (env : Vars) (ps : List (S × Ty)) (f : Vars → S → Ty → M α) (v : α → Option Atom) : M (List α) := do
+  match ps with
+  | [] => return []
+  | [(x, u)] => return [← f env x u]
+  | (x, u) :: r =>
+    let a ← f env x u
+    let env := if once (← read).types u then ("%", { a := v a, ty := u }) :: env else env
+    return a :: (← inTurn env r f v)
+
 /-- A struct or a variant is made: w names it. -/
 partial def make (env : Vars) (w t : String) (xs : List S) (want : Ty) (p : Nat) : M R := do
   let types := (← read).types
@@ -724,7 +741,7 @@ partial def make (env : Vars) (w t : String) (xs : List S) (want : Ty) (p : Nat)
     pure as
   let some (k, fs) ← variant w as | throw s!"the layout of {t} at {p}"
   if fs.length != xs.length then throw s!"the fields of {w} at {p}"
-  let vs ← (xs.zip fs).mapM fun (x, _, u, o) => return (← field env x u, o)
+  let vs := (← inTurn env (xs.zip (fs.map fun (_, u, _) => u)) field (·.a)).zip (fs.map fun (_, _, o) => o)
   build (.name t as) k vs p
 
 partial def common (env : Vars) (x y : S) (want : Ty) : M Ty := do
@@ -994,7 +1011,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   if let some g := env.lookup w then
     let .fn ps (.name pre [out, e, hs]) := g.ty | throw s!"a call of what at {s.pos}"
     if ps.length != xs.length then throw s!"a call at {s.pos}"
-    let as ← (xs.zip ps).mapM fun (x, u) => number env x u
+    let as ← inTurn env (xs.zip ps) number some
     -- with `:pre` shown at the call it goes to the jump before the address
     let a ← atomOf g s.pos
     let shown := (← read).claims.getD ('v', s.pos, (← get).copy) false
@@ -1052,7 +1069,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "recur", _ =>
     let ts := (← get).loop
     if ts.length != xs.length then throw s!"recur at {s.pos}"
-    let vs ← (xs.zip ts).mapM fun (x, u) => number env x u
+    let vs ← inTurn env (xs.zip ts) number some
     let hs := (← get).hp.toList
     if !ts.any isName then return { x := .recur (vs ++ hs), ty := .never }
     -- the structs are copied past everything, then down to where the loop began
@@ -1130,7 +1147,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return { x := .ret [h], ty := .ref v.ty }
   | "box", [.l [.a "new-arr" _, n, e] _] =>
     let n ← number env n (.int u64)
-    let v ← value env e .unk
+    let v ← value env e (match want with | .own (.arr u) => u | _ => .unk)
     let z ← el v.ty s.pos
     let a ← push (← floatOp "arr-new" [n, lit z] s.pos)
     run (.store u64 a n)
@@ -1144,7 +1161,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let a ← push (← floatOp "box-take" [lit c, lit l] s.pos)
     if let some x := v.a then put a x v.ty s.pos
     return { x := .ret [a], ty := .own v.ty }
-  | "unbox", [e] =>
+  | "unbox", [e] | "free%", [e] =>
     let v ← value env e .unk
     let a ← atomOf v s.pos
     match v.ty with
@@ -1191,11 +1208,22 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "len", [a] =>
     let (a, _) ← elem env a
     return { x := .load u64 a, ty := .int u64 }
+  | "take%", [a, i] =>
+    let (a, u) ← elem env a
+    let i ← number env i (.int u64)
+    run (.within (← check 'g' s.pos) a i)
+    return { x := .ret [← held (← place a i (← size u s.pos)) u s.pos], ty := u }
   | "get", [a, i] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)
     run (.within (← check 'g' s.pos) a i)
     fetch (← place a i (← size u s.pos)) u s.pos
+  -- the element where it lies
+  | "at", [a, i] =>
+    let (a, u) ← elem env a
+    let i ← number env i (.int u64)
+    run (.within (← check 'g' s.pos) a i)
+    return { x := .ret [← place a i (← size u s.pos)], ty := .ref u }
   | "slice", [a, o, n, .a r _, b] | "slice-as", [_, a, o, n, .a r _, b] =>
     -- the 8 bytes before the part hold its length meanwhile; what was there is put back
     let as? := w = "slice-as"
@@ -1398,7 +1426,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let .own (.arr e) := v.ty | throw s!"grow! of what at {s.pos}"
     let q ← alloc 8
     run (.store u64 q (← atomOf v s.pos))
-    grown env q e n x s.pos
+    grown (("%", v) :: env) q e n x s.pos
     return { x := .load u64 q, ty := v.ty }
   | "map-file", [_, f, o, n] =>
     let f ← number env f (.int u64)
@@ -1594,7 +1622,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       else pure ((← read).fns.get? w)
     if let some f := f? then
       if f.params.length != xs.length then throw s!"a call at {s.pos}"
-      let as ← (xs.zip f.params).mapM fun (x, _, u) => number env x u
+      let as ← inTurn env (xs.zip (f.params.map (·.2))) number some
       let said := (← read).claims.get? ('p', s.pos, (← get).copy)
       let c := if f.pre && said != some true then 1 else 0
       let some i := (← read).at'.get? (f.name, c) | throw s!"a call of {w}, which is not read, at {s.pos}"
@@ -1623,7 +1651,7 @@ def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : N
   let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
   if (word out).isNone && out != .unit then throw "the type of the result"
-  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := !name.startsWith "drop%" && (eff.contains "heap" || eff.contains "alloc" || splits.contains name) }
+  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := !name.startsWith "drop%" && name != "dropa%" && (eff.contains "heap" || eff.contains "alloc" || splits.contains name) }
 
 def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })

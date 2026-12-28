@@ -29,7 +29,8 @@ def freed (text : ByteArray) (t : String) : Std.HashMap (Nat × Nat) (List (Stri
       if let (some p, some c, some g, some n, some k) := (p.toNat?, c.toNat?, g.toNat?, n.toNat?, k.toNat?) then
         let mut e := n
         while (text[e]?.map fun b => b > 32 && b != 40 && b != 41 && b != 59).getD false do e := e + 1
-        let v := ((String.fromUTF8? (text.extract n e)).getD "", k)
+        -- 1: a value that waits for the operands after it (`inTurn`)
+        let v := (if n = 1 then "%" else (String.fromUTF8? (text.extract n e)).getD "", k)
         m := m.insert (p, c + 2 * g) (v :: m.getD (p, c + 2 * g) [])
   return m
 

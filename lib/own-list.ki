@@ -1,0 +1,75 @@
+; own-list: a list on the heap of values that hold memory of the heap themselves (trees, lists of lists, (own T)), which a list of lib/list.ki
+; cannot hold, for they are not copied. The list too must be used exactly once: (drop l) frees it with all that is in it, and so does an error
+; that goes past it. It belongs to no region; a value put in is given away, one taken out is the caller's again.
+;
+;   (deftype node :body (enum (leaf) (pair (own node) (own node))))
+;
+;   (do
+;     (let l (the (own-list node) (own-list-new)))
+;     (borrow! l b (own-list-push b node.leaf))
+;     (borrow l b (match (own-list-at b 0) (node.leaf 0) ((node.pair x y) 1)))      ; looked at where it lies: x : (& _ node)
+;     (drop (borrow! l b (own-list-swap b 0 node.leaf)))                            ; the old value comes out
+;     (match (borrow! l b (own-list-pop b)) (maybe.none ()) ((maybe.some x) (drop x)))
+;     (drop l))
+;
+; A table of such values: a dict (lib/dict.ki) from the keys to the places in an own-list.
+
+; There is no value there: the program stops, as for get past the end.
+(defmacro own-list-none :in () :out (syn expr) :body (quasi (loop ((i (get "" 0))) (recur i))))
+
+(publish (deftype maybe :doc "nothing, or a value" :gen ((a lin)) :body (enum (none) (some a))))
+
+(publish (deftype own-list :doc "the values data[0..n), each in its maybe; the slots after them hold nothing" :gen ((a lin)) :body (struct (data (own (arr (maybe a)))) (n u64))))
+
+(publish (defn own-list-new
+  :doc "An empty list; what it holds is said by the type: (the (own-list T) (own-list-new))."
+  :gen ((a lin)) :in () :out (l (own-list a)) :eff (heap)
+  :body (own-list (box (new-arr 8 (the (maybe a) maybe.none))) 0)))
+
+(publish (defn own-list-len :doc "How many values l holds." :rgn (r) :gen ((a lin)) :in ((l (& r (own-list a)))) :out (n u64) :eff () :body (deref (. l n))))
+
+(publish (defn own-list-at
+  :doc "A borrow of the value at i, where it lies; i must be below the length (else the program stops)."
+  :rgn (r) :gen ((a lin)) :in ((l (& r (own-list a))) (i u64)) :out (x (& r a)) :eff (div)
+  :body (match (at (. l data) i) (maybe.none (own-list-none)) ((maybe.some x) x))))
+
+(publish (defn own-list-push
+  :doc "Give x to the end of l."
+  :rgn (r) :gen ((a lin)) :in ((l (&! r (own-list a))) (x a)) :out (u unit) :eff (heap)
+  :body
+  (do
+    (let n (deref (. l n)))
+    (when (>= n (len (. l data))) (grow! (. l data) (+% (*% 2 n) 8) maybe.none))
+    (drop (swap! (at (. l data) n) (maybe.some x)))
+    (set! (. l n) (+% n 1)))))
+
+(publish (defn own-list-swap
+  :doc "Put x at i and give what was there; i must be below the length."
+  :rgn (r) :gen ((a lin)) :in ((l (&! r (own-list a))) (i u64) (x a)) :out (y a) :eff (div)
+  :body (match (swap! (at (. l data) i) (maybe.some x)) (maybe.none (own-list-none)) ((maybe.some y) y))))
+
+(publish (defn own-list-pop
+  :doc "Take the last value: (maybe.some x), or maybe.none if l is empty."
+  :rgn (r) :gen ((a lin)) :in ((l (&! r (own-list a)))) :out (y (maybe a)) :eff ()
+  :body
+  (do
+    (let n (deref (. l n)))
+    (if (= n 0) maybe.none
+      (do
+        (set! (. l n) (- n 1))
+        (swap! (at (. l data) (- n 1)) maybe.none))))))
+
+(publish (defn own-list-take
+  :doc "Take the value at i out of l; those after it move up. i must be below the length."
+  :rgn (r) :gen ((a lin)) :in ((l (&! r (own-list a))) (i u64)) :out (y a) :eff (heap div)
+  :body
+  (do
+    (let n (deref (. l n)))
+    (let y (swap! (at (. l data) (if (< i n) i (len (. l data)))) maybe.none))
+    (loop ((j i))
+      (when (< (+% j 1) n)
+        (let x (swap! (at (. l data) (+% j 1)) maybe.none))
+        (drop (swap! (at (. l data) j) x))
+        (recur (+% j 1))))
+    (set! (. l n) (-% n 1))
+    (match y (maybe.none (own-list-none)) ((maybe.some y) y)))))

@@ -340,6 +340,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `(borrow a q (f q))`: `(sum a)`, and `(two a a)` with both parameters `&`. One variable lent twice in one call,
   unless both times to `&` parameters, or lent while it is borrowed, is `E-LIN-BORROWED`.
 - An index out of the array's bounds is an abort (unless `prove` has proved that it cannot happen).
+- `(at a i)` is a borrow of element `i` of an array of structs or enums where it lies, as `(. b f)` is of a field: `(. (at a i) x)`, `(set! (. (at a i) x) 5)`, `(f (at a i))`.
 - An array of structs: `(get a i)` gives a copy of the element (a struct of numbers is copied); it is taken apart with `match`;
   `(set-at a i (point 1 2))` writes.
 - Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :in ((s (& str))) …)`; `run` passes
@@ -347,7 +348,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - Memory taken in a region can run out: that is the error `oom`; `region` has the effect `heap`, `new-arr` in a region of the caller `(alloc g)`.
 - A list of the library, `(list T)`, and a table, `(dict K V)`, hold all that can be copied: numbers, strings and other shared borrows, structs and enums of them.
   `(list-new g "")` is an empty list of strings, `(dict-text g (the u64 0))` an empty table from strings to numbers. All the strings in one are of one region: that
-  of the list, or literals; `(text-part g s 0 (len s))` copies one there. What must be used exactly once (an `own`) goes into neither.
+  of the list, or literals; `(text-part g s 0 (len s))` copies one there. What must be used exactly once (an `own`) goes into neither: that is
+  what `(own-list T)` is for (module `own-list`), a list on the heap; a table of such values is a `dict` from the keys to the places in it.
 - **The heap**, for lists and trees: `(box e)` is an `(own T)`, `(unbox x)` gives the value back and frees it. A type that holds itself does so through `own`. A value
   with an `own` in it is used exactly once on every way (`E-LIN-UNUSED`, `E-LIN-REUSE`): given on, put in another, or taken apart by `match`; to look at it, `(borrow x b (f b))`,
   where a part `rest` of type `(own T)` is seen as `(& _ T)`; to throw it away, `(drop x)`, which frees all of it. When an error is raised past it, `kic` frees it by itself.
@@ -761,7 +763,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(at a i)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -817,6 +819,9 @@ A type parameter is declared with a universe: `:gen ((a lin))`. Polymorphism is 
 compiled by monomorphization. There are no type classes: dictionaries of operations are passed as explicit arguments.
 In `kic` a type parameter may stand for a shared borrow too, `(& r str)`, `(& r T)`, `(& r (arr T))`: all such borrows a value holds are of one region. There is no
 borrow of a borrow: where `(& r a)` or `(own a)` is asked for, `a` is no borrow; a field that is a borrow is read by `(deref (. b f))`.
+
+A function with `(a val)` is refused for a type that must be used exactly once (`E-LIN-UNIVERSE`); with `(a lin)` it takes any type, and each copy made of it is checked for the
+type given: a value used twice or not at all there is an error.
 
 **Finite size.** A type cannot contain itself by value: a struct field or the data of an `enum` variant
 of type `T` does not hold `T`, neither directly nor through other types and their arguments (`(option T)` holds `T`). A type
@@ -888,11 +893,15 @@ There is no garbage collector. Data lives in three places:
    freed in a branch of `par` is used again in that branch, one freed in a `guard` in that `guard`.
 
 **Arrays on the heap** (`kic` only). `(box (new-arr n x))`, with no region, → `(own (arr T))`: `n` copies of `x`, whose type
-can be copied and holds no references. It is linear, as every `(own T)`, and lives until `(unbox a)`, which gives `()` and
+holds no references. It is linear, as every `(own T)`, and lives until `(unbox a)`, which gives `()` and
 frees its memory for the arrays made after it. `(borrow a b body)` and `(borrow! a b body)` give `b : (& ρ (arr T))` and
 `(&! ρ (arr T))`: `get`, `set-at`, `len` and every function on arrays work on that. `(grow! a n x)` consumes `a` and gives
 the array with `n` elements if it had fewer, the new ones `x`. All of these have the effect `heap` alone: running out of
 memory is a stop, as with `box`. A program with no operating system has no such arrays.
+
+**Elements that hold an own.** The type `T` of `(own (arr T))` may be an enum or a struct that holds an `own`. Then `x` in `(box (new-arr n x))` and in `grow!` must be
+a variant that holds nothing, written out (`opt.none`); `(get a i)`, `(set-at a i e)` and `(unbox a)` are refused, for they would copy or lose a value; an element
+is looked at by `(at a i)`, taken and put by `(swap! (at a i) x)`, and `(drop a)` frees all of them and the array. An array in a region cannot hold such values.
 
 **What an own field holds.** With `c : (& r S)` or `(&! r S)` and `f` a field of type `(own T)`, `(. c f)` is a reference of
 the same kind to what the field holds, `(& r T)` or `(&! r T)`; for `(own (arr T))` it is the array: `(get (. c f) i)`,
@@ -971,7 +980,7 @@ have none, else `E-RGN-UNKNOWN`. With no `:rgn` the regions that `:in` and `:out
 value: it would leak. In `kic` a value that holds only memory of the heap (`own`, and structs and enums of them) is freed there by
 the compiler, the variable made last first; `(drop x)` does the same where the program says so. For any other linear value
 (a type with `:univ lin`, an extern's resource) it is the error `E-LIN-ESCAPE`; the fix is to consume the value before the call,
-or to catch, clean up and rethrow. What was given already as an argument of a call of which a later argument raises is not freed. Data in regions is not affected by this, so the path of least
+or to catch, clean up and rethrow. A value given already as an argument of a call, of which a later argument raises, is freed too. Data in regions is not affected by this, so the path of least
 resistance is to keep data in arenas and make only real resources linear.
 
 ---
@@ -1664,7 +1673,7 @@ scheduler of the OS, not by the language.
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
    `lib/live.ki` works on it where
    it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dec`, `date`, `json`, `net`, `http`): with it other models
    write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),

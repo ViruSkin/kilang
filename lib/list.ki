@@ -1,4 +1,5 @@
-; list: a list that grows, of values of any one type that is copied: numbers, truth values, structs and enums of them. (Of strings: strs.)
+; list: a list that grows, of values of any one type that is copied: numbers, truth values, structs and enums of them. Strings too: (list-new g "") is an empty
+; list of strings (lib/strs.ki has what is for them). Values that hold memory of the heap: own-list.
 ;
 ;   (do
 ;     (let l (list-new g (the i64 0)))        ; the value only says the type; the list is empty
