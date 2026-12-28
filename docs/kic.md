@@ -139,7 +139,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   UART). On a Linux target the four are refused (`E-COMPILE`).
 - **User mode with no operating system** (riscv64-virt only, for now): `(extern hw-user :rgn (r) :in ((ctx (&! r
   (arr u64)))) :out (cause u64) :eff (dev))` runs code in user mode with the registers in `ctx` — `x0`…`x31` at 0…31,
-  the pc at 32, `satp` at 34 (0: no translation; else a page table of Sv39 the program made), `f0`…`f31` at 35…66 and
+  the pc at 32, `satp` at 34 (0: no translation; else a page table the program made, of the mode that `satp` names: Sv39, Sv48), `f0`…`f31` at 35…66 and
   `fcsr` at 67 — until a trap: a system
   call (`ecall`, cause 8), a fault (its kind, the address at 33), an interrupt (bit 63). Then `ctx` holds the
   registers of the user (the pc at the instruction that trapped) and the result is `mcause`; the kernel runs it on
@@ -275,6 +275,20 @@ written as for any closure, but without facts, the call becomes `(T.c%N taken…
 arm go (`sto-tidy`), if there is another. The regions of such an `F%cNxI` are `%sN`: none is known to outlive another, as nothing is known where it is called. `kic hash` hashes the type as it is written
 (`sto-kept`).
 `kic check` and `kic hash` also compile a pattern as it is where that can be done (`clo-alone`); `kic hash` hashes the text with its closures (`rooms-back` puts the effects found into it).
+
+## The code of an expression
+
+The value of an expression comes into `x0` (`rax`, `a0`), the left operand of an operation into `x1` (`rbx`, `a1`). One pass writes the code as it reads the source; what it need not write it takes back
+or puts off, by what it noted of the last few instructions (`vbits` 40 to 66, described above `win-cut`):
+
+- A variable, a number, and a variable plus or minus a number (where no check is left) are not saved on the stack while something else is computed: a *tok* says how to have the value again, and it is
+  loaded where it is needed, into the register it is needed in (`tok-push`, `tok-r`, `pop-arg`): the left operand, the array and the index of `get` and `set-at`, up to 8 arguments of a call, the new
+  values of `recur`. There a variable of the loop that has its new value by then is saved after all, and one that stays as it is is not touched.
+- A right operand that is a number stands in the instruction, if it fits (`bin-side`, `imm-op`, `sh-imm`); so does the size of an element of 1, 2, 4 or 8 bytes in its address (`arr-at`).
+- The condition of an `if` that is a comparison is the jump itself (`cmp-op`, `if-cut`, `jump-if`). In `and` and `or` it is a value, as a jump there leads into the next one.
+
+Nothing is taken back from before a place a jump leads to (`win-cut`). On AArch64 and RISC-V the first six variables of a function are in registers (`rslot`); on x86-64 all are in the frame: there are two
+registers to spare, and with the variables of a loop in them it was no faster on a Zen 3, which keeps such places in registers itself. `ki-check code` compares all of this with the source like any code.
 
 ## Limits
 

@@ -207,12 +207,12 @@ partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List T
     | _, _ => here ()
   | .loop ts inits body => match inits.mapM (atomT env), runTo C.code (fun p => C.head p && (p != σ.pc || C.again p)) far σ with
     | some vs, some σ =>
-        let ws := match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []
+        let ps := placesOf σ (match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []) (C.changes σ.pc) vs
         let sp := ((σ.reg 4).bind Tm.off).getD 0
-        let slots := slotsOf σ ws (-1000000000) (vs.zip (heldsOf σ (C.changes σ.pc) 15 vs))
+        let slots := slotsOf σ ps.1 (-1000000000) (vs.zip (heldsOf σ ps.2 15 vs))
         let names := fresh ts σ.n
-        let h := { headOf σ ws (C.changes σ.pc) slots names vs with frame := (headOf σ ws (C.changes σ.pc) slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
-        if ({ σ := h, n := σ.n, ts } : Loop).suits σ vs then probe C H (some { σ := h, n := σ.n, ts }) body (env ++ names) h else s!"head {repr slots} {repr ws} {here ()}"
+        let h := { headOf σ ps.1 ps.2 slots names vs with frame := (headOf σ ps.1 ps.2 slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
+        if ({ σ := h, n := σ.n, ts } : Loop).suits σ vs then probe C H (some { σ := h, n := σ.n, ts }) body (env ++ names) h else s!"head {repr slots} {repr ps.1} {here ()}"
     | _, _ => here ()
   | .try body hand =>
     match (runTo C.code (fun p => (C.catch' p).isSome && p != σ.pc) far σ).bind fun σ => (C.catch' σ.pc).map (σ, ·) with

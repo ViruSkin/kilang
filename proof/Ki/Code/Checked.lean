@@ -1525,7 +1525,7 @@ theorem touches_ok {code : Nat → Option (Ins × Nat)} {k : Stack} {n a : Nat} 
     · rename_i n' c b h1
       simp only [decide_eq_true_eq] at e
       subst e
-      have h8 := e.1.1
+      have h8 : 8 ≤ n' := by have := e.1; simp only [decide_eq_true_eq] at this; omega
       refine ⟨s, .refl _, .inl ?_⟩
       simp only [step, h1]
       rw [if_pos (.inl ⟨by omega, hf⟩)]
@@ -2237,8 +2237,8 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) (hF : FunsOk C f) 
       simp only at hst
       split at hst
       · rename_i n c' nx hcode
-        split at hst
-        · rename_i hcn
+        by_cases hcn : c' = c ∧ n = (if C.link then C.dip else 0)
+        · rw [if_pos hcn] at hst
           obtain ⟨e1, hn⟩ := hcn
           subst e1
           simp only [Option.some.injEq] at hst; subst hst
@@ -2289,7 +2289,7 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) (hF : FunsOk C f) 
           have hstep : step C.code k s = .next s1 := by
             simp only [step, hcode']
             rw [if_neg (by rintro (h | h); exact hf0 h; rw [nf] at h; exact absurd h (by simp))]
-            show Next.next { s with pc := if ld mem' c' 8 = 0 then nx else (ld mem' c' 8).toNat, r := put s.r 1 (ld mem' c' 8), mem := mem', fl := none } = _
+            show Out.next { s with pc := if ld mem' c' 8 = 0 then nx else (ld mem' c' 8).toNat, r := put s.r 1 (ld mem' c' 8), mem := mem', fl := none } = _
             rw [cell]
           have regs : ∀ x : Reg, x ≠ 1 → s1.r x = s.r x := fun x hx => by show put s.r 1 _ x = _; simp only [put, hx, ite_false]
           have r4 := regs 4 (by decide)
@@ -2367,7 +2367,7 @@ theorem funs_step (hC : checkCode C = true) (he : EvalOk C f) (hF : FunsOk C f) 
                   exact Returned.from (Go.trans (.one hstep) go1) regs mem1 home1 (Returned.sig e (hF j g' hj (entry g' _ e)))
                 · exact absurd hh (by simp)
               · trivial
-        · exact absurd hst (by simp)
+        · rw [if_neg hcn] at hst; exact absurd hst (by simp)
       · exact absurd hst (by simp)
 
 /-- What `checkCode` takes is right. For every function d of the program, wherever the machine is at its entry with the words vs in their

@@ -852,7 +852,7 @@ theorem mkEq_is {c : Cc} (hc : c = .e ∨ c = .ne) {a b : Tm} {x y : W} (ha : Is
       rcases hc with g | g <;> subst g
       · rw [show Cc.e.holds (.sub 1 (bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))))) = _ from same_holds _ _, key]
         exact cc_is c' k hp hq
-      · rw [show Cc.ne.holds (.sub 1 (bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))))) = _ from congrArg _ (same_holds _ _), key, ← Cc.neg_holds]
+      · rw [show Cc.ne.holds (.sub 1 (bit (c'.holds (k.flags (p.eval ρ) (q.eval ρ))))) = _ from congrArg (fun x => !x) (same_holds _ _), key, ← Cc.neg_holds]
         exact cc_is c'.neg k hp hq
     · exact cc_is c .sub ha hb
   · exact cc_is c .sub ha hb

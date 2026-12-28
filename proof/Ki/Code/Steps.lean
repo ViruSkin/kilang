@@ -306,6 +306,7 @@ theorem step_ok {code : Nat → Option (Ins × Nat)} (h : Rep B ρ σ s m) {ev :
     have hc' : code s.pc = some (i, nx) := by rw [h.pc]; exact hc
     have hp := h.pcs nx
     cases i with
+    | slot _ _ => exact absurd e (by simp)
     | nop => simp only [Option.some.injEq] at e; subst e; exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp⟩
     | mov d a => simp only [Option.some.injEq] at e; subst e; exact .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (hr a)⟩
     | xchg d a =>

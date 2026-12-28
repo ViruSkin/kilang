@@ -720,6 +720,28 @@ def slotsOf (σ : Sym) (ws : List Int) : Int → List (Tm × Option Nat) → Lis
     let c := (σ.frame.filter fun (p, x) => decide (o < p) && x == v && ws.contains p).foldl (fun m (p, _) => match m with | none => some p | some q => some (min p q)) none
     c :: slotsOf σ ws (c.getD o) vs
 
+/-- The hints of a loop entered in σ, the slots it writes and the registers it changes, and with them the places of its variables that it never
+writes, as each `recur` passes them on: kic keeps the variables of a loop side by side, variable k at b + 8 k or in register 16 + k, and after them r14.
+Of the places where all of this is so, the one the loop writes most of. -/
+def placesOf (σ : Sym) (ws : List Int) (rs : List Nat) (vs : List Tm) : List Int × List Nat :=
+  -- where arrays are free is a variable of the loop too, the last one, in r15 alone
+  let vs := if (σ.reg 15).isSome && vs.getLast? == σ.reg 15 then vs.dropLast else vs
+  match (σ.reg 5).bind Tm.off with
+  | none => (ws, rs)
+  | some b =>
+    let at' := fun (k : Nat) => match σ.slot (b + 8 * k) with
+      | some v => some v
+      | none => if k < 6 then (σ.regs[16 + k]?).getD none else none
+    let good := fun (s : Nat) => (at' (s + vs.length)).isSome && at' (s + vs.length) == σ.reg 14 && vs.zipIdx.all fun (v, j) => at' (s + j) == some v
+    let from' := (List.range 6 ++ σ.frame.filterMap fun (o, _) => if b ≤ o then some ((o - b) / 8).toNat else none).filter good
+    let kept := fun (k : Nat) => (σ.slot (b + 8 * k)).isSome
+    let count := fun (s : Nat) => ((List.range vs.length).filter fun j => if kept (s + j) then ws.contains (b + 8 * ((s + j : Nat) : Int)) else rs.contains (16 + s + j)).length
+    match from'.foldl (fun (m : Option Nat) s => match m with | none => some s | some t => if count t < count s then some s else m) none with
+    | none => (ws, rs)
+    | some s =>
+      let ks := (List.range vs.length).map (s + ·)
+      (ws ++ (ks.filter kept).map (fun (k : Nat) => b + 8 * (k : Int)), rs ++ (ks.filter fun k => !kept k).map (16 + ·))
+
 /-- The last of the variables that begins with v. -/
 def lastOf (v : Tm) (vs inits : List Tm) : Option Tm := ((inits.zip vs).reverse.find? (·.1 == v)).map (·.2)
 
@@ -922,11 +944,11 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     match inits.mapM (atomT env), runTo C.code (fun p => C.head p && (p != σ.pc || C.again p)) far σ with
     | some vs, some σ =>
       if canonAll σ.facts ts vs then
-        let ws := match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []
+        let ps := placesOf σ (match (σ.reg 5).bind Tm.off with | some b => (C.writes σ.pc).map (· + b) | none => []) (C.changes σ.pc) vs
         let sp := ((σ.reg 4).bind Tm.off).getD 0
-        let slots := slotsOf σ ws (-1000000000) (vs.zip (heldsOf σ (C.changes σ.pc) 15 vs))
+        let slots := slotsOf σ ps.1 (-1000000000) (vs.zip (heldsOf σ ps.2 15 vs))
         let names := fresh ts σ.n
-        let h := { headOf σ ws (C.changes σ.pc) slots names vs with frame := (headOf σ ws (C.changes σ.pc) slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
+        let h := { headOf σ ps.1 ps.2 slots names vs with frame := (headOf σ ps.1 ps.2 slots names vs).frame.filter fun (o, _) => decide (sp ≤ o) }
         -- the first round begins as every other
         if ({ σ := h, n := σ.n, ts } : Loop).suits σ vs then walk C H (some { σ := h, n := σ.n, ts }) body (env ++ names) h else none
       else none

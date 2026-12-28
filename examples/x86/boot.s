@@ -1226,7 +1226,7 @@ split:  mov rax, [rdx]
 # kernel for both sees the call of a program alike: 2 rsp, 4 the base of fs, 8 rbx, 9 rbp, 10 to 15 rdi rsi rdx r10 r8 r9 (the
 # arguments of a call; 10 is its result too), 17 rax (the number of a call, as RISC-V has it), 18 to 21 r12 to r15, 28 rcx, 29 r11,
 # 30 the flags, 32 rip (at a call 4 bytes before the instruction after it), 33 the address of a fault, 34 the root of its tables
-# (its page in bits 0 to 43), 35 its slot (0 to 511) for the floating point registers, 36 0: those are fresh; 37 to 40 of a call:
+# (its page in bits 0 to 43; bit 44: a table of four levels, else of three, for the first 512 GiB), 35 its slot (0 to 511) for the floating point registers, 36 0: those are fresh; 37 to 40 of a call:
 # 1, rip, rax and rdi as they were (rip still there: the call is made again; 4 past it: it is done)
 enter:  mov [rbx+CTX], rcx
         lea rsp, [rbx]
@@ -1267,8 +1267,25 @@ enter:  mov [rbx+CTX], rcx
         mov rax, [rcx+34*8]
         shl rax, 20
         shr rax, 8
-        or rax, 7
-        mov [rbx-0x2000], rax
+        lea rdi, [rbx-0x2000]
+        bt qword ptr [rcx+34*8], 44
+        mov rdx, rcx
+        mov ecx, 32
+        cld
+        jc 1f
+        or rax, 7               # three levels: entry 0, and nothing left in 2 to 33 of what ran here before
+        stosq
+        add rdi, 8
+        xor eax, eax
+        rep stosq
+        jmp 2f
+1:      movabs rsi, PHYS        # four: entry 0 and 2 to 33 (1 TiB to 17 TiB) of its root; 1 is for this code
+        add rsi, rax
+        movsq
+        add rsi, 8
+        add rdi, 8
+        rep movsq
+2:      mov rcx, rdx
         lea rax, [rbx-0x2000]
         shl rax, 25
         shr rax, 25
