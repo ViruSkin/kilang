@@ -37,7 +37,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
   operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte, a TCP socket (make one, bind and listen, accept), a monotonic clock (`os-clock`), remove a file
+  put a byte, a TCP socket (make one, bind and listen, accept, connect), a monotonic clock (`os-clock`), remove a file
   (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
   from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
   arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it
@@ -176,8 +176,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   RISC-V gives it, a page fault 12, 13 or 15, an interrupt 2^63 + 7), and 4 levels of tables of which the program makes
   the lower 3. `(extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev))` is for the rest: ports, a random
   number, the end of a hart's slice, a restart, memory that is read only until
-  the machine is reset (`hw_call` in `boot.s`; the last is 8: also the code of the program is then read and run only, and
-  nothing else runs in ring 0; `examples/x86/lock.ki`). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
+  the machine is reset (`hw_call` in `boot.s`; that is 8: also the code of the program is then read and run only, and
+  nothing else runs in ring 0; `examples/x86/lock.ki`), and the registers of devices above 512 GiB: `(hw-call 9 a 0)` is where the program
+  finds the physical address `a`, with the rest of its GiB, not cached (up to 512 GiB in all; 0 if that cannot be; below 512 GiB `a` + 0x8000000000 as ever). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
   `sh examples/x86/test.sh`.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives. The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds

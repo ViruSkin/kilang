@@ -7,6 +7,7 @@
         .code64
         .set VLO, 0x400000
         .set VHI, 0x44000000
+        .set FAR, 0x7f8000000000 # entry 255 of the root: what lies above 512 GiB, as asked for (hw-call 9)
         .set PHYS, 0x8000000000
         .set INFO, 0x42001000   # what the program is told of the machine: see info below; the map of memory of UEFI at INFO + 0x1000
 # Every processor h (0 to 7) has 4 pages at pcs + 16384 h: its table for user mode (the first entry the program's, the second
@@ -946,7 +947,8 @@ hw_hart:                        # rdi: the hart: why it stopped (then it is idle
         jmp back
 hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of port rsi, 1 rdx to it, 2 the slice of hart rsi ends at rdx (0: now),
         push rcx                # 3 a random number (0: none), 4 start the machine again, 5 the APIC of hart rsi, 6 the time now in counts of the processor, 7 start the system in the rdx bytes at rsi,
-                        # 8 the rdx bytes of memory at rsi (whole pages) are read only until the machine is reset (see lock)
+                        # 8 the rdx bytes of memory at rsi (whole pages) are read only until the machine is reset (see lock),
+                        # 9 where the program finds the physical address rsi (see far)
         push rdx
         mov ecx, edi
         test ecx, ecx
@@ -967,7 +969,11 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
         jz 17f
         dec ecx
         jz 18f
+        dec ecx
+        jz 19f
         mov rax, -38
+        jmp 9f
+19:     call far
         jmp 9f
 18:     call lock
         jmp 9f
@@ -1019,6 +1025,66 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
 9:      pop rdx
         pop rcx
         jmp back
+
+# rax: where the program finds the physical address rsi. Below 512 GiB that is PHYS + rsi. Of what lies above (registers of devices) the
+# GiB that rsi is in is shown from now on, not cached, not run: up to 512 of them, the next free place of FAR for each new one, so
+# that those asked for one after another lie side by side. 0: no place is left, or the processor has no such address. Uses rcx, rdx.
+# Nothing below 512 GiB is shown a second time: that would be a way around lock. After lock too, so written through pmlx
+far:    mov rax, rsi
+        shr rax, 39
+        jnz 1f
+        movabs rax, PHYS
+        add rax, rsi
+        ret
+1:      push rbx
+        push rdi
+        push r8
+        mov eax, 0x80000008     # how many bits an address has
+        cpuid
+        mov ecx, eax
+        mov rax, rsi
+        shr rax, cl
+        jnz 8f
+        mov r8, rsi
+        shr r8, 30
+        shl r8, 30
+        or r8, 0x9b
+        bts r8, 63
+        lea rdi, pdfar[rip]
+        xor ecx, ecx
+2:      mov rax, [rdi+rcx*8]
+        and rax, ~0x60          # the processor notes there that it was used
+        cmp rax, r8
+        je 4f
+        test rax, rax
+        jz 3f
+        inc ecx
+        cmp ecx, 512
+        jb 2b
+8:      xor eax, eax
+        jmp 9f
+3:      mov rdx, cr3
+        lea rax, pmlx[rip]
+        shl rax, 25
+        shr rax, 25
+        mov cr3, rax
+        mov [rdi+rcx*8], r8
+        lea rax, pdfar[rip+3]
+        shl rax, 25
+        shr rax, 25
+        mov pml4[rip+255*8], rax
+        mov cr3, rdx
+4:      mov eax, ecx
+        shl rax, 30
+        mov edx, esi
+        and edx, 0x3fffffff
+        or rax, rdx
+        movabs rdx, FAR
+        add rax, rdx
+9:      pop r8
+        pop rdi
+        pop rbx
+        ret
 
 # The rdx bytes at the address rsi of memory (whole pages) are read only from now on, and do not run; no call takes that back. The first
 # time also this code and its tables, and the code of the program (0x400000 to 0x800000): read and run only; all other memory
@@ -1928,6 +1994,7 @@ pdpt1:  .fill 4096, 1, 0
 pd:     .fill 8192, 1, 0
 pmlx:   .fill 4096, 1, 0
 pdptx:  .fill 4096, 1, 0
+pdfar:  .fill 4096, 1, 0        # for far
 idt:    .fill 4096, 1, 0
 spare:  .fill 16 * 4096, 1, 0   # for lock
 spares: .long 0

@@ -1,0 +1,141 @@
+; dns: the address of a name, and a connection to it.
+;
+;   (let c (dns-dial "example.com" 80))       ; a connection, read with os-read and written with os-write; close it with net-close
+;   (dns-ips g "example.com")                 ; its IPv4 addresses, (& g (arr u64)), as net-at takes them
+;
+; They raise dns-none if there is no such name, dns-dial also net-fail if nobody answers there. A name is looked for in /etc/hosts, then asked of the
+; servers in /etc/resolv.conf, over TCP. A name that is an address already, a.b.c.d, is that address.
+
+(import net file bytes text)
+
+(publish (extern os-clock :in () :out (ns u64) :eff (io)))
+
+(publish (deftype dns-none :doc "why = 1: no server answered (or none is known); 2: there is no such name, or it has no IPv4 address; 3: it cannot be a name" :body (struct (why u64))))
+
+(publish (defn dns-text :doc "The text of the file, empty if it cannot be read." :rgn (r a) :in ((name (& a str))) :out (s (& r str)) :eff (fs div heap (alloc r) (err oom))
+  :body (try (file-read r name) (catch (e file-fail) ""))))
+
+(publish (defn dns-next
+  :doc "Where the next word of the line of s begins after the one that ends at e (blanks passed over); at the end of the line, or a # in it, (len s)."
+  :rgn (a) :in ((s (& a str)) (e u64)) :out (p u64) :eff (div)
+  :body
+  (loop ((i e))
+    (let c (bytes-at s i))
+    (cond ((or (= c 32) (= c 9)) (recur (+ i 1))) ((or (= c 10) (= c 13) (= c 35)) (len s)) (else (if (< i (len s)) i (len s)))))))
+
+(publish (defn dns-is :doc "Is s[p..e) the name, letters of either size?" :rgn (a n) :in ((s (& a str)) (p u64) (e u64) (name (& n str))) :out (y bool) :eff (div)
+  :body (if (!= (- e p) (len name)) false
+    (loop ((i (the u64 0))) (if (>= i (len name)) true (if (= (bytes-lower (bytes-at s (+ p i))) (bytes-lower (bytes-at name i))) (recur (+ i 1)) false))))))
+
+(publish (defn dns-hosts
+  :doc "The address of the name in the text s of /etc/hosts; 2^32 if it is not there."
+  :rgn (a n) :in ((s (& a str)) (name (& n str))) :out (ip u64) :eff (div heap (err oom))
+  :body
+  (loop ((line (the u64 0)))
+    (if (>= line (len s)) 4294967296
+      (do
+        (let a (dns-next s line))
+        (let ae (text-word-end s a))
+        (let hit (loop ((p (dns-next s ae)))
+          (if (>= p (len s)) false
+            (do (let e (text-word-end s p)) (if (dns-is s p e name) true (recur (dns-next s e)))))))
+        (let ip (if hit (region g (net-ip (text-part g s a ae))) 4294967296))
+        (if (< ip 4294967296) ip (recur (+ (text-line-end s line) 1))))))))
+
+(publish (defn dns-query
+  :doc "The question for the IPv4 addresses of the name, its length (2 bytes) before it as TCP wants it. Raises dns-none 3 if a part of the name is empty or longer than 63 bytes, or all of it longer than 253."
+  :rgn (r n) :in ((id u64) (name (& n str))) :out (q (& r str)) :eff (div (alloc r) (err oom) (err dns-none))
+  :body
+  ; a point at the end may be there or not
+  (let n (if (and (> (len name) 1) (= (get name (- (len name) 1)) 46)) (- (len name) 1) (len name)))
+  (when (or (= n 0) (> n 253)) (raise (dns-none 3)))
+  (let q (new-arr r (+ n 20) (the u8 0)))
+  (set-at q 1 (cast u8 (+ n 18)))
+  (when (> (+ n 18) 255) (raise (dns-none 3)))
+  (set-at q 2 (cast% u8 (shr id 8))) (set-at q 3 (cast% u8 id)) (set-at q 4 1) (set-at q 7 1)
+  ; the name from 14 on: each part after its length
+  (loop ((i (the u64 0)) (part (the u64 14)))
+    (let here (+ i 15))
+    (if (or (>= i n) (= (get name i) 46))
+      (do
+        (let size (- here (+ part 1)))
+        (when (or (= size 0) (> size 63)) (raise (dns-none 3)))
+        (set-at q part (cast u8 size))
+        (when (< i n) (recur (+ i 1) here)))
+      (do (set-at q here (get name i)) (recur (+ i 1) part))))
+  (set-at q (+ n 17) 1) (set-at q (+ n 19) 1)
+  q))
+
+(publish (defn dns-u16 :doc "The number in the two bytes at i, the high one first; 0 past the end." :rgn (a) :in ((b (& a str)) (i u64)) :out (v u64) :eff ()
+  :body (if (>= (+ i 1) (len b)) 0 (bit-or (shl (cast u64 (get b i)) 8) (cast u64 (get b (+ i 1)))))))
+
+(publish (defn dns-skip :doc "Where the name at i of the answer b ends." :rgn (a) :in ((b (& a str)) (i u64)) :out (e u64) :eff (div)
+  :body (loop ((i i)) (let c (bytes-at b i)) (cond ((>= i (len b)) (len b)) ((= c 0) (+ i 1)) ((>= c 192) (+ i 2)) (else (recur (+ i (+ c 1))))))))
+
+(publish (defn dns-answer
+  :doc "The IPv4 addresses in the answer b to the question id. Raises dns-none: 1 if it is no answer to it, or the server could not say, 2 if there is no address."
+  :rgn (r a) :in ((b (& a str)) (id u64)) :out (ips (& r (arr u64))) :eff (div (alloc r) (err oom) (err dns-none))
+  :body
+  (let flags (dns-u16 b 2))
+  (when (or (< (len b) 12) (!= (dns-u16 b 0) id) (< flags 32768)) (raise (dns-none 1)))
+  (when (= (bit-and flags 15) 3) (raise (dns-none 2)))
+  (when (!= (bit-and flags 15) 0) (raise (dns-none 1)))
+  (let from (loop ((q (the u64 0)) (p (the u64 12))) (if (or (>= q (dns-u16 b 4)) (>= p (len b))) p (recur (+ q 1) (+ (dns-skip b p) 4)))))
+  ; first how many there are, then they themselves
+  (let count (loop ((p from) (n (the u64 0)))
+    (if (>= p (len b)) n (do (let e (dns-skip b p)) (recur (+ e (+ 10 (dns-u16 b (+ e 8)))) (if (and (= (dns-u16 b e) 1) (= (dns-u16 b (+ e 8)) 4)) (+ n 1) n))))))
+  (when (= count 0) (raise (dns-none 2)))
+  (let ips (new-arr r count (the u64 0)))
+  (loop ((p from) (n (the u64 0)))
+    (when (< n count)
+      (let e (dns-skip b p))
+      (let is (and (= (dns-u16 b e) 1) (= (dns-u16 b (+ e 8)) 4)))
+      (when is (set-at ips n (bit-or (shl (dns-u16 b (+ e 10)) 16) (dns-u16 b (+ e 12)))))
+      (recur (+ e (+ 10 (dns-u16 b (+ e 8)))) (if is (+ n 1) n))))
+  ips))
+
+(publish (defn dns-ask
+  :doc "The IPv4 addresses of the name as the server at the address server (net-at, port 53) says. Raises dns-none."
+  :rgn (r n) :in ((server u64) (name (& n str))) :out (ips (& r (arr u64))) :eff (fs io div heap (alloc r) (err oom) (err dns-none))
+  :body
+  (region g
+    (let id (bit-and (shr (os-clock) 8) 65535))
+    (let q (dns-query g id name))
+    (let c (try (net-dial server) (catch (e net-fail) (raise (dns-none 1)))))
+    (let size (new-arr g 2 (the u8 0)))
+    (let had (try (do (file-put c q) (file-fill c size)) (catch (e file-fail) (the u64 0))))
+    (let b (new-arr g (dns-u16 size 0) (the u8 0)))
+    (let n (try (file-fill c b) (catch (e file-fail) (the u64 0))))
+    (net-close c)
+    (when (or (!= had 2) (!= n (len b))) (raise (dns-none 1)))
+    (dns-answer r b id))))
+
+(publish (defn dns-ips
+  :doc "The IPv4 addresses of the name. Raises dns-none."
+  :rgn (r n) :in ((name (& n str))) :out (ips (& r (arr u64))) :eff (fs io div heap (alloc r) (err oom) (err dns-none))
+  :body
+  (let known (region g (let ip (net-ip name)) (if (< ip 4294967296) ip (dns-hosts (dns-text g "/etc/hosts") name))))
+  (if (< known 4294967296) (the (& r (arr u64)) (new-arr r 1 known))
+    (region g
+      (let s (dns-text g "/etc/resolv.conf"))
+      ; the servers one after another, until one says yes or no
+      (loop ((line (the u64 0)))
+        (when (>= line (len s)) (raise (dns-none 1)))
+        (let a (dns-next s line))
+        (let ae (text-word-end s a))
+        (let b (dns-next s ae))
+        (let ip (if (dns-is s a ae "nameserver") (net-ip (text-part g s b (text-word-end s b))) 4294967296))
+        (let none (the (& r (arr u64)) (new-arr r 0 (the u64 0))))
+        (let ips (if (>= ip 4294967296) none
+          (try (dns-ask r (net-at ip 53) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why)))))) )))
+        (if (> (len ips) 0) ips (recur (+ (text-line-end s line) 1))))))))
+
+(publish (defn dns-dial
+  :doc "A connection to the port of the machine of that name: each of its addresses is tried. Raises dns-none, or net-fail if none answers."
+  :rgn (n) :in ((name (& n str)) (port u64)) :out (c u64) :eff (fs io div heap (err oom) (err dns-none) (err net-fail))
+  :body
+  (region g
+    (let ips (dns-ips g name))
+    (loop ((i (the u64 0)))
+      (let c (try (net-dial (net-at (get ips i) port)) (catch (e net-fail) (if (>= (+ i 1) (len ips)) (raise e) 18446744073709551615))))
+      (if (< c 4294967296) c (recur (+ i 1)))))))

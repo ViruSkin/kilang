@@ -1,0 +1,63 @@
+; x25519: a secret that two make together, though everybody hears what they say to each other (RFC 7748).
+;
+;   (let mine (ed25519-seed g))                  ; 32 bytes from the system; keep them secret
+;   (let public (x25519-public g mine))          ; 32 bytes to send to the other
+;   (x25519-shared g mine theirs)                ; the same 32 bytes at both; raises x25519-bad if theirs is no key
+;
+; What is shared is not a key yet: make keys from it with HKDF (lib/sha.ki). Who the other is, this does not say: that is for a signature
+; (lib/ed25519.ki) or a certificate (lib/tls.ki). How long it takes does not depend on the secret.
+
+(import ed25519)
+
+; The numbers modulo 2^255 - 19 are those of lib/ed25519.ki, 16 words each in one array: 32 u, 48 a, 64 b, 80 c, 96 d, 112 e, 128 f, 144 the
+; number 121665, 416 the bytes that are written.
+
+(publish (deftype x25519-bad :doc "the key of the other is not 32 bytes, or one of the few with which everybody could know the secret" :body (struct)))
+
+(publish (defn x25519-times
+  :doc "The point u times the secret, 32 bytes each."
+  :rgn (r k a) :in ((secret (& k str)) (u (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :body
+  (when (or (!= (len secret) 32) (!= (len u) 32)) (raise (x25519-bad)))
+  (let d (new-arr r 32 (the u8 0)))
+  (region g
+    (let w (new-arr g 640 (the i64 0)))
+    (loop ((i (the u64 0)))
+      (when (< i 16)
+        (let high (cast i64 (get u (+ (* 2 i) 1))))
+        (set-at w (+ 32 i) (+ (cast i64 (get u (* 2 i))) (* 256 (if (= i 15) (bit-and high 127) high))))
+        (recur (+ i 1))))
+    (ed25519-copy w 64 32 16)
+    (set-at w 48 1) (set-at w 96 1) (set-at w 144 56129) (set-at w 145 1)
+    (loop ((n (the u64 255)))
+      (when (> n 0)
+        (let i (- n 1))
+        ; the secret with its lowest 3 bits 0, bit 254 1 and bit 255 not looked at
+        (let b (cast u64 (get secret (shr i 3))))
+        (let bit (cast i64 (if (= i 254) 1 (if (< i 3) 0 (bit-and (shr b (bit-and i 7)) 1)))))
+        (ed25519-swap w 48 64 16 bit) (ed25519-swap w 80 96 16 bit)
+        (ed25519-add w 112 48 80) (ed25519-sub w 48 48 80) (ed25519-add w 80 64 96) (ed25519-sub w 64 64 96)
+        (ed25519-mul w 96 112 112) (ed25519-mul w 128 48 48) (ed25519-mul w 48 80 48) (ed25519-mul w 80 64 112)
+        (ed25519-add w 112 48 80) (ed25519-sub w 48 48 80) (ed25519-mul w 64 48 48) (ed25519-sub w 80 96 128)
+        (ed25519-mul w 48 80 144) (ed25519-add w 48 48 96) (ed25519-mul w 80 80 48) (ed25519-mul w 48 96 128)
+        (ed25519-mul w 96 64 32) (ed25519-mul w 64 112 112)
+        (ed25519-swap w 48 64 16 bit) (ed25519-swap w 80 96 16 bit)
+        (recur i)))
+    (ed25519-power w 112 80 false)
+    (ed25519-mul w 48 48 112)
+    (ed25519-out w 416 48)
+    (loop ((i (the u64 0))) (when (< i 32) (set-at d i (cast% u8 (get w (+ 416 i)))) (recur (+ i 1)))))
+  d))
+
+(publish (defn x25519-public
+  :doc "What to send to the other, 32 bytes, made from the secret."
+  :rgn (r k) :in ((secret (& k str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :body (region g (let nine (new-arr g 32 (the u8 0))) (set-at nine 0 9) (x25519-times r secret nine))))
+
+(publish (defn x25519-shared
+  :doc "The 32 bytes that only the two know, from the secret of one and what the other sent."
+  :rgn (r k a) :in ((secret (& k str)) (theirs (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :body
+  (let d (x25519-times r secret theirs))
+  (when (= (loop ((i (the u64 0)) (any (the u8 0))) (if (>= i (len d)) any (recur (+ i 1) (bit-or any (get d i))))) 0) (raise (x25519-bad)))
+  d))

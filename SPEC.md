@@ -128,6 +128,7 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern os-sock :in () :out (fd u64) :eff (fs))                         ; a TCP socket (IPv4), SO_REUSEADDR
 (extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))        ; bind to the sockaddr_in whose first 8 bytes
                                                                         ; are sa, listen; SIGPIPE is then ignored
+(extern os-dial :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))         ; kic: connect the socket to that address; SIGPIPE is then ignored
 (extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
@@ -159,7 +160,7 @@ between targets (`0/0` is `0xfff8…` on x86-64, `0x7ff8…` on arm64 and riscv6
 On x86-64 `f64-fma` is `vfmadd213sd`, which needs a processor with FMA3 (from 2013 on).
 
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
-connection from `os-take` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
+connection from `os-take` or `os-dial` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
 them, and `examples/serve.ki` is a small web server.
 
 ### Modules
@@ -1746,7 +1747,7 @@ scheduler of the OS, not by the language.
    a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
    `lib/live.ki` works on it where
    it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`; since 0.45 `csv`, `regex`, `flate`, `base`, `sha`, `ed25519`): with it other models
+5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`; since 0.45 `csv`, `regex`, `flate`, `base`, `sha`, `ed25519`; since 0.47 `https`, `tls`, `dns` and what they are made of): with it other models
    write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),

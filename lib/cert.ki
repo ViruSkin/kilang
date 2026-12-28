@@ -1,0 +1,200 @@
+; cert: is the certificate that a server shows its own, and good? X.509 as the web uses it: names, dates, keys, and the chain of signatures up to a
+; root that this machine trusts. lib/tls.ki asks it; by itself:
+;
+;   (let roots (cert-roots g))                             ; those of the system, in DER one after another; raises file-fail if there are none
+;   (let own (cert-pem g (file-read g "my-ca.pem")))       ; or your own
+;   (cert-chain b places n "example.com" (/ (os-time) 1000000000) roots)     ; 0: good; else why not
+;
+; Looked at: the name (subjectAltName, *. for one label), the dates, that who signs may (cA, how long a chain it may have, the names it may speak
+; for), what the key is for, RSA from 2048 bits and ECDSA, SHA-2. Not looked at: whether a certificate was taken back (OCSP, CRL).
+
+(import pk bytes net file text)
+
+; A certificate lies at c in the string b, as DER has it: what is said there is read in place (lib/pk.ki).
+
+(publish (defn cert-tbs :doc "Where the part of the certificate begins that is signed." :rgn (g) :in ((b (& g (arr u8))) (c u64)) :out (p u64) :eff (div) :body (pk-der-kid b c 0)))
+(publish (defn cert-f
+  :doc "Field i of the certificate's TBSCertificate, the version left out: 0 serial, 1 signature, 2 issuer, 3 validity, 4 subject, 5 subjectPublicKeyInfo."
+  :rgn (g) :in ((b (& g (arr u8))) (c u64) (i u64)) :out (p u64) :eff (div)
+  :body (let ((t (cert-tbs b c))) (pk-der-kid b t (if (= (pk-at b (pk-der-c b t)) 160) (+ i 1) i)))))
+(publish (defn cert-alg :doc "The kind of signature (see lib/pk.ki) the AlgorithmIdentifier at p names; 0 if none known." :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (a u64) :eff (div)
+  :body (let ((o (pk-der-kid b p 0)))
+    (if (pk-der-is b o "2a864886f70d01010b") 1 (if (pk-der-is b o "2a864886f70d01010c") 2 (if (pk-der-is b o "2a864886f70d01010d") 3
+      (if (pk-der-is b o "2a8648ce3d040302") 4 (if (pk-der-is b o "2a8648ce3d040303") 5 (if (pk-der-is b o "2a8648ce3d040304") 6 0)))))))))
+(publish (defn cert-ext
+  :doc "The value (the OCTET STRING) of the extension of the certificate named by the OID in hexadecimal oid; 0 if it has none."
+  :rgn (g a) :in ((b (& g (arr u8))) (c u64) (oid (& a str))) :out (p u64) :eff (div)
+  :body (let ((t (cert-tbs b c)))
+    (let ((te (pk-der-next b t)))
+      (loop ((q (pk-der-c b t)) (k (the u64 0)))
+        (if (or (>= q te) (> k 12)) 0
+          (if (= (pk-at b q) 163)
+            (let ((s (pk-der-c b q)))
+              (let ((se (pk-der-next b s)))
+                (loop ((x (pk-der-c b s)) (j (the u64 0)))
+                  (if (or (>= x se) (> j 64)) 0
+                    (let ((o (pk-der-c b x)))
+                      (if (pk-der-is b o oid)
+                        (let ((v (pk-der-next b o))) (if (= (pk-at b v) 1) (pk-der-next b v) v))
+                        (recur (pk-der-next b x) (+ j 1))))))))
+            (recur (pk-der-next b q) (+ k 1)))))))))
+(publish (defn cert-ca :doc "Does the certificate say it is of an authority (basicConstraints, cA true)?" :rgn (g) :in ((b (& g (arr u8))) (c u64)) :out (y bool) :eff (div)
+  :body (let ((v (cert-ext b c "551d13")))
+    (if (= v 0) false
+      (let ((s (pk-der-c b v)))
+        (let ((x (pk-der-c b s)))
+          (and (< x (pk-der-next b s)) (= (pk-at b x) 1) (= (pk-at b (pk-der-c b x)) 255))))))))
+
+(publish (defn cert-dns-is
+  :doc "Does the name b[p..p+n) of a certificate (a wildcard *. standing for one label) name the host?"
+  :rgn (g a) :in ((b (& g (arr u8))) (p u64) (n u64) (host (& a str))) :out (y bool) :eff (div)
+  :body (if (and (>= n 3) (= (pk-at b p) 42) (= (pk-at b (+ p 1)) 46))
+      (let ((dt (loop ((i (the u64 0))) (if (>= i (len host)) (len host) (if (= (get host i) 46) i (recur (+ i 1)))))))
+        (and (> dt 0) (< dt (len host)) (= (- (len host) dt) (- n 1))
+             (loop ((i (the u64 0))) (if (>= i (- n 1)) true (if (= (bytes-lower (pk-at b (+ (+ p 1) i))) (bytes-lower (cast u64 (get host (+ dt i))))) (recur (+ i 1)) false)))))
+      (and (= n (len host)) (loop ((i (the u64 0))) (if (>= i n) true (if (= (bytes-lower (pk-at b (+ p i))) (bytes-lower (cast u64 (get host i)))) (recur (+ i 1)) false)))))))
+(publish (defn cert-host-ok :doc "Does a dNSName of the certificate's subjectAltName name the host, or an iPAddress of it, if the host is written a.b.c.d?" :rgn (g a) :in ((b (& g (arr u8))) (c u64) (host (& a str))) :out (y bool) :eff (div)
+  :body (let ((v (cert-ext b c "551d11")))
+    (if (= v 0) false
+      (let ((s (pk-der-c b v)))
+        (let ((se (pk-der-next b s)))
+          (loop ((x (pk-der-c b s)) (k (the u64 0)))
+            (if (or (>= x se) (> k 500)) false
+              (if (or (and (= (pk-at b x) 130) (cert-dns-is b (pk-der-c b x) (pk-der-cl b x) host)) (and (= (pk-at b x) 135) (= (pk-der-cl b x) 4) (= (net-ip host) (bit-or (shl (pk-at b (pk-der-c b x)) 24) (bit-or (shl (pk-at b (+ (pk-der-c b x) 1)) 16) (bit-or (shl (pk-at b (+ (pk-der-c b x) 2)) 8) (pk-at b (+ (pk-der-c b x) 3)))))))) true (recur (pk-der-next b x) (+ k 1)))))))))))
+
+(publish (defn cert-names-ok
+  :doc "May the authority at c of b speak for the host? Yes if it has no nameConstraints; else only if the host is, or lies in, one of the dNSNames it permits (one that is limited in another way may not: addresses too)."
+  :rgn (g a) :in ((b (& g (arr u8))) (c u64) (host (& a str))) :out (y bool) :eff (div)
+  :body (let ((v (cert-ext b c "551d1e")))
+    (if (= v 0) true
+      (let ((sq (pk-der-c b v)))
+        (let ((pm (pk-der-c b sq)))
+          (if (or (!= (pk-at b sq) 48) (!= (pk-at b pm) 160)) false
+            (let ((e (pk-der-next b pm)))
+              (loop ((x (pk-der-c b pm)) (k (the u64 0)))
+                (if (or (>= x e) (> k 64)) false
+                  (let ((nm (pk-der-c b x)))
+                    (let ((l (pk-der-cl b nm)) (at (pk-der-c b nm)))
+                      (if (and (and (= (pk-at b nm) 130) (and (> l 0) (<= l (len host))))
+                               (and (or (= l (len host)) (= (pk-at host (- (- (len host) l) 1)) 46))
+                                    (loop ((i (the u64 0))) (if (>= i l) true (if (= (bytes-lower (pk-at b (+ at i))) (bytes-lower (pk-at host (+ (- (len host) l) i)))) (recur (+ i 1)) false))))) true
+                        (recur (pk-der-next b x) (+ k 1)))))))))))))))
+
+(publish (defn cert-for-servers :doc "May the key of the certificate be used by a server (extKeyUsage: serverAuth or any; no such extension: yes)?" :rgn (g) :in ((b (& g str)) (c u64)) :out (y bool) :eff (div)
+  :body
+  (let v (cert-ext b c "551d25"))
+  (if (= v 0) true
+    (do
+      (let s (pk-der-c b v))
+      (let e (pk-der-next b s))
+      (loop ((x (pk-der-c b s)) (k (the u64 0)))
+        (cond ((or (>= x e) (> k 64)) false)
+              ((or (pk-der-is b x "2b06010505070301") (pk-der-is b x "551d2500")) true)
+              (else (recur (pk-der-next b x) (+ k 1)))))))))
+
+(publish (defn cert-depth
+  :doc "Is the certificate that of an authority which may have n more authorities below it (basicConstraints: cA, pathLenConstraint)?"
+  :rgn (g) :in ((b (& g str)) (c u64) (n u64)) :out (y bool) :eff (div)
+  :body
+  (if (not (cert-ca b c)) false
+    (do
+      (let s (pk-der-c b (cert-ext b c "551d13")))
+      (let l (pk-der-next b (pk-der-c b s)))
+      (cond ((or (>= l (pk-der-next b s)) (!= (pk-at b l) 2)) true)
+            ((!= (pk-der-cl b l) 1) false)
+            (else (<= n (pk-at b (pk-der-c b l)))))))))
+
+(publish (defn cert-two :doc "The number that the two digits before the place e of b are." :rgn (g) :in ((b (& g str)) (e u64)) :out (v u64) :eff ()
+  :body (+ (*% 10 (-% (pk-at b (-% e 2)) 48)) (-% (pk-at b (-% e 1)) 48))))
+
+(publish (defn cert-time
+  :doc "The time at p (UTCTime or GeneralizedTime, to the second and in UTC, as certificates have to have it) in seconds since 1970; 2^64 - 1 if it is not so written."
+  :rgn (g) :in ((b (& g str)) (p u64)) :out (s u64) :eff (div)
+  :body
+  (let long (= (pk-at b p) 24))
+  (let c (pk-der-c b p))
+  (let n (the u64 (if long 14 12)))
+  (if (not (and (or long (= (pk-at b p) 23)) (= (pk-der-cl b p) (+ n 1)) (= (pk-at b (+ c n)) 90)
+                (loop ((i (the u64 0))) (if (>= i n) true (if (bytes-is-digit (pk-at b (+ c i))) (recur (+ i 1)) false)))))
+    18446744073709551615
+    (do
+      (let yy (cert-two b (+ c (- n 10))))
+      (let year (if long (+ (* 100 (cert-two b (+ c 2))) yy) (if (< yy 50) (+ 2000 yy) (+ 1900 yy))))
+      (let month (cert-two b (+ c (- n 8))))
+      (let day (cert-two b (+ c (- n 6))))
+      (if (or (< year 1970) (= month 0) (> month 12) (= day 0) (> day 31)) (the u64 (if (< year 1970) 0 18446744073709551615))
+        (do
+          ; the days since 1970-01-01, the year begun in March
+          (let y (if (<= month 2) (- year 1) year))
+          (let doy (+ (/ (+ (* 153 (if (> month 2) (- month 3) (+ month 9))) 2) 5) (- day 1)))
+          (let days (- (+ (+ (* 365 y) (/ y 4)) (+ (/ y 400) doy)) (+ (/ y 100) 719468)))
+          (+ (* 86400 days) (+ (* 3600 (cert-two b (+ c (- n 4)))) (+ (* 60 (cert-two b (+ c (- n 2)))) (cert-two b (+ c n)))))))))))
+
+(publish (defn cert-time-ok :doc "Is now (seconds since 1970) within the dates of the certificate?" :rgn (g) :in ((b (& g str)) (c u64) (now u64)) :out (y bool) :eff (div)
+  :body
+  (let v (pk-der-c b (cert-f b c 3)))
+  (let end (cert-time b (pk-der-next b v)))
+  (and (<= (cert-time b v) now) (<= now end) (!= end 18446744073709551615))))
+
+(publish (defn cert-signed-by
+  :doc "Is the certificate at c of b signed by the key (SubjectPublicKeyInfo) at ks of kb?"
+  :rgn (g h) :in ((b (& g str)) (c u64) (kb (& h str)) (ks u64)) :out (y bool) :eff (div heap (err oom))
+  :body
+  (let t (cert-tbs b c))
+  (let a (pk-der-kid b c 1))
+  (let alg (cert-alg b a))
+  (let v (pk-der-kid b c 2))
+  ; the kind of signature stands in the signed part too, and has to be the same; the bits of the signature are whole bytes
+  (if (or (= alg 0) (not (pk-der-same b a b (cert-f b c 1))) (!= (pk-at b v) 3) (< (pk-der-cl b v) 2) (!= (pk-at b (pk-der-c b v)) 0) (> (pk-der-next b v) (len b)) (> (pk-der-next b t) (len b))) false
+    (region r
+      (pk-verify-at alg kb ks (pk-sha r (pk-sha-size alg) (text-part r b t (pk-der-next b t))) b (+ (pk-der-c b v) 1) (- (pk-der-cl b v) 1))))))
+
+(publish (defn cert-chain
+  :doc "Check what a server shows: its certificates lie in b at cs[0..n), its own first, any others after it; roots are certificates one after another. 0 if its own names the host, all are valid at now (seconds since 1970), and each is signed by an authority up to a root. Else why not: 1 there is no certificate, 2 it is for another name, 3 one is not valid now, 4 there is no way from it to a root, 5 a signature is wrong, 6 its key is not for servers."
+  :rgn (g h k a) :in ((b (& g str)) (cs (& h (arr u64))) (n u64) (host (& a str)) (now u64) (roots (& k str))) :out (why u64) :eff (div heap (err oom))
+  :body
+  (cond
+    ((= n 0) 1)
+    ((not (cert-host-ok b (get cs 0) host)) 2)
+    ((not (cert-time-ok b (get cs 0) now)) 3)
+    ((not (cert-for-servers b (get cs 0))) 6)
+    (else
+      (loop ((cur (get cs 0)) (depth (the u64 0)))
+        (let issuer (cert-f b cur 2))
+        ; a root of that name whose key signed it
+        (let rooted (loop ((q (the u64 0)))
+          (cond ((or (>= q (len roots)) (!= (pk-at roots q) 48)) false)
+                ((and (pk-der-same roots (cert-f roots q 4) b issuer) (cert-names-ok roots q host) (cert-signed-by b cur roots (cert-f roots q 5))) true)
+                (else (recur (pk-der-next roots q))))))
+        (cond
+          (rooted 0)
+          ((>= depth 8) 4)
+          (else
+            ; else the next certificate of that name
+            (let j (loop ((j (the u64 1))) (if (or (>= j n) (and (!= (get cs j) cur) (pk-der-same b (cert-f b (get cs j) 4) b issuer))) j (recur (+ j 1)))))
+            (if (>= j n) 4
+              (do
+                (let up (get cs j))
+                (cond ((not (cert-signed-by b cur b (cert-f b up 5))) 5)
+                      ((or (not (cert-depth b up depth)) (not (cert-names-ok b up host))) 4)
+                      ((not (cert-time-ok b up now)) 3)
+                      (else (recur up (+ depth 1)))))))))))))
+
+(publish (defn cert-pem
+  :doc "The certificates in the text of a .pem file (-----BEGIN CERTIFICATE-----), in DER one after another, as cert-chain takes the roots."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err pk-bad))
+  :body
+  (region g
+    (let d (new-arr g (len s) (the u8 0)))
+    (let where (new-arr g 2 (the u64 0)))
+    (loop ((p (the u64 0)) (at (the u64 0)))
+      (pk-pem-next s "CERTIFICATE" p d at where)
+      (if (> (get where 0) (len d)) (text-part r d 0 at) (recur (get where 1) (get where 0)))))))
+
+(publish (defn cert-roots
+  :doc "The roots that this system trusts, in DER one after another. Raises file-fail if none of the files is there in which Linux keeps them."
+  :rgn (r) :in () :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
+  :body
+  (region g
+    (let name (cond ((file-exists "/etc/ssl/certs/ca-certificates.crt") "/etc/ssl/certs/ca-certificates.crt") ((file-exists "/etc/pki/tls/certs/ca-bundle.crt") "/etc/pki/tls/certs/ca-bundle.crt") (else "/etc/ssl/cert.pem")))
+    (cert-pem r (file-read g name)))))

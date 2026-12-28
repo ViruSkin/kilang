@@ -1,0 +1,390 @@
+; pk: was this signed by who has the secret half of this public key? RSA (2048 to 4160 bits; PKCS #1 v1.5 and PSS) and ECDSA (P-256 and P-384), with
+; SHA-256, SHA-384 or SHA-512: what certificates, tokens and signed files use. Only the checking; to sign yourself there is lib/ed25519.ki.
+;
+;   (let key (pk-pem g (file-read g "key.pub.pem")))          ; -----BEGIN PUBLIC KEY-----, as openssl pkey -pubout writes it; raises pk-bad
+;   (pk-check 1 key text signature)                           ; true: it was signed so
+;
+; The kind of signature: 1, 2, 3 RSA PKCS #1 v1.5 with SHA-256, 384, 512 (RS256 ... in tokens); 4, 5, 6 ECDSA with them, the signature as DER has it;
+; 7, 8, 9 RSA-PSS. Everything here is public, so how long it takes may depend on it.
+
+(import sha base text)
+
+(publish (deftype pk-bad :doc "there is no block of that name in the text, or what is in it is not base64" :body (struct)))
+
+(publish (defn pk-sha :doc "The digest of s that is n bytes long: SHA-256 (32), SHA-384 (48), else SHA-512." :rgn (r a) :in ((n u64) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body (cond ((= n 32) (sha-256 r s)) ((= n 48) (sha-384 r s)) (else (sha-512 r s)))))
+(publish (defn pk-sha-size :doc "How long the digest is that the kind of signature uses." :in ((alg u64)) :out (n u64) :eff () :body (cond ((= (mod alg 3) 1) 32) ((= (mod alg 3) 2) 48) (else 64))))
+
+(publish (defn pk-at :doc "The byte of b at i, 0 past its end." :rgn (g) :in ((b (& g (arr u8))) (i u64)) :out (v u64) :eff () :body (if (< i (len b)) (cast u64 (get b i)) 0)))
+(publish (defn pk-hex :doc "The value of a hexadecimal digit." :in ((c u64)) :out (v u64) :eff () :body (if (<= c 57) (-% c 48) (if (<= c 70) (-% c 55) (-% c 87)))))
+
+; ---- numbers of many words. ws holds slots of 136 words (pk-room in all); a number is L words of 32 bits in a
+; slot, the lowest first. Slot 0 is the modulus m, 1 R^2 mod m (R = 2^(32 L)), 2 the number 1; 35 and 36 are taken by
+; pk-num-exp, 37 by pk-num-mont; word 39 * 136 is -1/m mod 2^32 (pk-num-setup). L is at most 130 (RSA of 4160 bits).
+
+(publish (defn pk-room :in () :out (n u64) :eff () :body 5440))
+(publish (defn pk-word :in ((s u64) (i u64)) :out (k u64) :eff () :body (+ (* s 136) i)))
+(publish (defn pk-num-zero :rgn (g) :in ((ws (&! g (arr u64))) (s u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i 136) () (do (set-at ws (pk-word s i) 0) (recur (+ i 1)))))))
+(publish (defn pk-num-copy :doc "Slot d = slot s (their L words: the words above L of every slot stay 0)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (d u64) (s u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i l) () (do (set-at ws (pk-word d i) (get ws (pk-word s i))) (recur (+ i 1)))))))
+(publish (defn pk-num-small :rgn (g) :in ((ws (&! g (arr u64))) (s u64) (v u64)) :out (u unit) :eff (div) :body (do (pk-num-zero ws s) (set-at ws (pk-word s 0) v))))
+(publish (defn pk-num-load
+  :doc "Slot s = the number written in b[at..at+n), the high byte first (bytes above L words left out)."
+  :rgn (g h) :in ((ws (&! g (arr u64))) (l u64) (s u64) (b (& h (arr u8))) (at u64) (n u64)) :out (u unit) :eff (div)
+  :body (do (pk-num-zero ws s)
+    (loop ((j (the u64 0)))
+      (if (>= j n) ()
+        (do (if (< (/ j 4) l) (let ((k (pk-word s (/ j 4)))) (set-at ws k (bit-or (get ws k) (shl (pk-at b (- (+ at n) (+ j 1))) (* 8 (mod j 4)))))) ())
+            (recur (+ j 1))))))))
+(publish (defn pk-num-hex :doc "Slot s = the number written in hexadecimal in h." :rgn (g a) :in ((ws (&! g (arr u64))) (s u64) (h (& a str))) :out (u unit) :eff (div)
+  :body (let ((n (len h)))
+    (do (pk-num-zero ws s)
+      (loop ((j (the u64 0)))
+        (if (>= j n) ()
+          (let ((k (pk-word s (/ j 8))))
+            (do (set-at ws k (bit-or (get ws k) (shl (pk-hex (cast u64 (get h (- n (+ j 1))))) (* 4 (mod j 8))))) (recur (+ j 1))))))))))
+(publish (defn pk-num-store
+  :doc "Write slot s into out from oat as n bytes, the high first."
+  :rgn (g h) :in ((ws (& g (arr u64))) (s u64) (out (&! h (arr u8))) (oat u64) (n u64)) :out (u unit) :eff (div)
+  :body (loop ((j (the u64 0)))
+    (if (>= j n) ()
+      (do (set-at out (- (+ oat n) (+ j 1)) (if (< (/ j 4) 136) (cast% u8 (shr (get ws (pk-word s (/ j 4))) (* 8 (mod j 4)))) 0)) (recur (+ j 1)))))))
+(publish (defn pk-num-cmp :doc "0 if slots a and b are equal, 1 if a is greater, 2 if less." :rgn (g) :in ((ws (& g (arr u64))) (l u64) (a u64) (b u64)) :out (r u64) :eff (div)
+  :body (loop ((i l))
+    (if (= i 0) 0
+      (let ((x (get ws (pk-word a (- i 1)))) (y (get ws (pk-word b (- i 1)))))
+        (if (> x y) 1 (if (< x y) 2 (recur (- i 1)))))))))
+(publish (defn pk-num-is0 :rgn (g) :in ((ws (& g (arr u64))) (l u64) (s u64)) :out (y bool) :eff (div)
+  :body (= (loop ((i (the u64 0)) (d (the u64 0))) (if (>= i l) d (recur (+ i 1) (bit-or d (get ws (pk-word s i)))))) 0)))
+(publish (defn pk-num-add :doc "Slot o = a + b (o may be a or b): the carry out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div)
+  :body (loop ((i (the u64 0)) (c (the u64 0)))
+    (if (>= i l) c
+      (let ((x (+ (+ (get ws (pk-word a i)) (get ws (pk-word b i))) c)))
+        (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32))))))))
+(publish (defn pk-num-sub :doc "Slot o = a - b (o may be a or b): the borrow out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div)
+  :body (loop ((i (the u64 0)) (br (the u64 0)))
+    (if (>= i l) br
+      (let ((x (- (+ (get ws (pk-word a i)) 4294967296) (+ (get ws (pk-word b i)) br))))
+        (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (- 1 (shr x 32)))))))))
+(publish (defn pk-num-add-if :doc "Slot o = o + b if yes is 1, o if it is 0: the carry out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (b u64) (yes u64)) :out (c u64) :eff (div)
+  :body (let ((m (bit-and (-% 0 yes) 4294967295)))
+    (loop ((i (the u64 0)) (c (the u64 0)))
+      (if (>= i l) c
+        (let ((x (+ (+ (get ws (pk-word o i)) (bit-and (get ws (pk-word b i)) m)) c)))
+          (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32)))))))))
+(publish (defn pk-num-cut :doc "Slot o = s + hi 2^(32 L), less m if that is not below m (it is below 2 m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (s u64) (hi u64)) :out (u unit) :eff (div)
+  :body (let ((br (loop ((i (the u64 0)) (br (the u64 0)))
+                    (if (>= i l) br
+                      (recur (+ i 1) (- 1 (shr (- (+ (get ws (pk-word s i)) 4294967296) (+ (get ws (pk-word 0 i)) br)) 32)))))))
+    (let ((m (bit-and (-% 0 (bit-or hi (- 1 br))) 4294967295)))
+      (loop ((i (the u64 0)) (b (the u64 0)))
+        (if (>= i l) ()
+          (let ((x (- (+ (get ws (pk-word s i)) 4294967296) (+ (bit-and (get ws (pk-word 0 i)) m) b))))
+            (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (- 1 (shr x 32))))))))))) 
+(publish (defn pk-num-addm :doc "Slot o = a + b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (let ((c (pk-num-add ws l o a b))) (pk-num-cut ws l o o c))))
+(publish (defn pk-num-subm :doc "Slot o = a - b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (let ((c (pk-num-sub ws l o a b))) (let ((x (pk-num-add-if ws l o 0 c))) ()))))
+
+(publish (defn pk-num-mont
+  :doc "Slot o = a b / R mod m, Montgomery's product (CIOS; a, b below m; o may be a or b); slot 37 is its room."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (let ((mi (get ws (pk-word 39 0))) (t (the u64 37)))
+    (do (loop ((j (the u64 0))) (if (>= j (+ l 2)) () (do (set-at ws (pk-word t j) 0) (recur (+ j 1)))))
+        (loop ((i (the u64 0)))
+          (if (>= i l) ()
+            (let ((bi (get ws (pk-word b i))))
+              (do
+                (let ((c (loop ((j (the u64 0)) (c (the u64 0)))
+                           (if (>= j l) c
+                             (let ((x (+ (+ (get ws (pk-word t j)) (* (get ws (pk-word a j)) bi)) c)))
+                               (do (set-at ws (pk-word t j) (bit-and x 4294967295)) (recur (+ j 1) (shr x 32))))))))
+                  (let ((x (+ (get ws (pk-word t l)) c))) (do (set-at ws (pk-word t l) (bit-and x 4294967295)) (set-at ws (pk-word t (+ l 1)) (shr x 32)))))
+                (let ((m (bit-and (* (get ws (pk-word t 0)) mi) 4294967295)))
+                  (let ((c (loop ((j (the u64 1)) (c (shr (+ (get ws (pk-word t 0)) (* m (get ws (pk-word 0 0)))) 32)))
+                             (if (>= j l) c
+                               (let ((x (+ (+ (get ws (pk-word t j)) (* m (get ws (pk-word 0 j)))) c)))
+                                 (do (set-at ws (pk-word t (- j 1)) (bit-and x 4294967295)) (recur (+ j 1) (shr x 32))))))))
+                    (let ((x (+ (get ws (pk-word t l)) c)))
+                      (do (set-at ws (pk-word t (- l 1)) (bit-and x 4294967295))
+                          (set-at ws (pk-word t l) (+ (get ws (pk-word t (+ l 1))) (shr x 32)))))))
+                (recur (+ i 1))))))
+        (pk-num-cut ws l o t (get ws (pk-word t l)))))))
+
+(publish (defn pk-num-bits :doc "How many bits the number in slot s has." :rgn (g) :in ((ws (& g (arr u64))) (l u64) (s u64)) :out (n u64) :eff (div)
+  :body (loop ((i l))
+    (if (= i 0) 0
+      (let ((w (get ws (pk-word s (- i 1)))))
+        (if (= w 0) (recur (- i 1)) (+ (* 32 (- i 1)) (loop ((b (the u64 0))) (if (= (shr w b) 0) b (recur (+ b 1)))))))))))
+(publish (defn pk-num-bit :rgn (g) :in ((ws (& g (arr u64))) (s u64) (i u64)) :out (b u64) :eff () :body (bit-and (shr (get ws (pk-word s (/ i 32))) (mod i 32)) 1)))
+
+(publish (defn pk-num-bits1 :doc "How many bits the number v has." :in ((v u64)) :out (n u64) :eff (div) :body (loop ((b (the u64 0))) (if (= (shr v b) 0) b (recur (+ b 1))))))
+
+(publish (defn pk-num-setup
+  :doc "For the modulus in slot 0 (odd, below R = 2^(32 L)): -1/m mod 2^32 (word 39 * 136), R^2 mod m (slot 1) and 1 (slot 2). R mod m comes from 2^b - m (b the bits of m), doubled; R^2 is 2^(32 L) in Montgomery's form, from 2 in it (2R mod m) by squaring and multiplying. Slot 38 is its room."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64)) :out (u unit) :eff (div)
+  :body (let ((b (pk-num-bits ws l 0)))
+    (let ((inv (loop ((k (the u64 0)) (v (the u64 1))) (if (>= k 5) v (recur (+ k 1) (bit-and (*% v (-% 2 (*% (get ws (pk-word 0 0)) v))) 4294967295))))))
+      (do (set-at ws (pk-word 39 0) (bit-and (-% 4294967296 inv) 4294967295))
+          (pk-num-small ws 2 1)
+          (pk-num-zero ws 1) (set-at ws (pk-word 1 (/ b 32)) (shl 1 (mod b 32)))
+          (let ((x (pk-num-sub ws (+ l 1) 1 1 0))) ())
+          (set-at ws (pk-word 1 l) 0)
+          (loop ((k b)) (if (>= k (* 32 l)) () (do (pk-num-addm ws l 1 1 1) (recur (+ k 1)))))
+          (pk-num-copy ws l 38 1) (pk-num-addm ws l 38 38 38)
+          (let ((e (* 32 l)))
+            (loop ((i (pk-num-bits1 e)))
+              (if (= i 0) ()
+                (do (pk-num-mont ws l 1 1 1) (if (= (bit-and (shr e (- i 1)) 1) 1) (pk-num-mont ws l 1 1 38) ()) (recur (- i 1))))))
+          (pk-num-zero ws 38))))))
+(publish (defn pk-num-exp
+  :doc "Slot o = a^e mod m (plain numbers; slots 35 and 36 are its room)."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (e u64)) :out (u unit) :eff (div)
+  :body (do (pk-num-mont ws l 36 a 1) (pk-num-mont ws l 35 2 1)
+    (loop ((i (pk-num-bits ws l e)))
+      (if (= i 0) ()
+        (do (pk-num-mont ws l 35 35 35) (if (= (pk-num-bit ws e (- i 1)) 1) (pk-num-mont ws l 35 35 36) ()) (recur (- i 1)))))
+    (pk-num-mont ws l o 35 2))))
+(publish (defn pk-num-mulm :doc "Slot o = a b mod m (plain numbers)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (do (pk-num-mont ws l o a b) (pk-num-mont ws l o o 1))))
+
+; ---- DER: a value at p is its tag, its length, its content
+
+(publish (defn pk-der-hl :doc "How long the tag and length of the value at p are." :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (n u64) :eff ()
+  :body (let ((l1 (pk-at b (+ p 1)))) (if (< l1 128) 2 (+ 2 (- l1 128))))))
+(publish (defn pk-der-cl :doc "How long the content of the value at p is (2^40 if its length is not one DER allows here)." :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (n u64) :eff ()
+  :body (let ((l1 (pk-at b (+ p 1))))
+    (if (< l1 128) l1 (if (= l1 129) (pk-at b (+ p 2)) (if (= l1 130) (bit-or (shl (pk-at b (+ p 2)) 8) (pk-at b (+ p 3)))
+      (if (= l1 131) (bit-or (shl (pk-at b (+ p 2)) 16) (bit-or (shl (pk-at b (+ p 3)) 8) (pk-at b (+ p 4)))) 1099511627776)))))))
+(publish (defn pk-der-c :doc "Where the content of the value at p begins." :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (n u64) :eff () :body (+ p (pk-der-hl b p))))
+(publish (defn pk-der-next :doc "Where the value after the one at p begins." :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (n u64) :eff () :body (+ (pk-der-c b p) (pk-der-cl b p))))
+(publish (defn pk-der-kid :doc "Where child i of the value at p begins (as if its content went on: check it against pk-der-next)." :rgn (g) :in ((b (& g (arr u8))) (p u64) (i u64)) :out (q u64) :eff (div)
+  :body (loop ((k (the u64 0)) (q (pk-der-c b p))) (if (>= k i) q (recur (+ k 1) (pk-der-next b q))))))
+(publish (defn pk-der-is :doc "Is the content of the value at p the bytes written in hexadecimal in h (an OID)?" :rgn (g a) :in ((b (& g (arr u8))) (p u64) (h (& a str))) :out (y bool) :eff (div)
+  :body (let ((c (pk-der-c b p)) (n (pk-der-cl b p)))
+    (and (= (* 2 n) (len h))
+         (loop ((i (the u64 0))) (if (>= i n) true (if (= (pk-at b (+ c i)) (+ (* 16 (pk-hex (cast u64 (get h (* 2 i))))) (pk-hex (cast u64 (get h (+ (* 2 i) 1)))))) (recur (+ i 1)) false)))))))
+(publish (defn pk-der-same :doc "Are the values at p of a and at q of b the same bytes?" :rgn (g h) :in ((a (& g (arr u8))) (p u64) (b (& h (arr u8))) (q u64)) :out (y bool) :eff (div)
+  :body (let ((n (- (pk-der-next a p) p)))
+    (and (= n (- (pk-der-next b q) q)) (< (+ p n) (+ (len a) 1)) (loop ((i (the u64 0))) (if (>= i n) true (if (= (pk-at a (+ p i)) (pk-at b (+ q i))) (recur (+ i 1)) false)))))))
+(publish (defn pk-der-int
+  :doc "An INTEGER at p (non-negative, as for RSA and ECDSA): where its digits begin, the leading zeros left out (its end is pk-der-next)."
+  :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (q u64) :eff (div)
+  :body (let ((e (pk-der-next b p))) (loop ((q (pk-der-c b p))) (if (and (< (+ q 1) e) (= (pk-at b q) 0)) (recur (+ q 1)) q)))))
+
+; ---- RSA
+
+(publish (defn pk-rsa-raw
+  :doc "s^e mod n for the key RSAPublicKey (SEQUENCE of n and e) at kat of key and the signature sig[sat..sat+sn), into em (its k bytes, k the length of n): k; 0 if the key or the signature cannot be (n below 2041 or above 4160 bits, e below 3, s not below n). ws: the numbers."
+  :rgn (g a b c) :in ((ws (&! g (arr u64))) (key (& a (arr u8))) (kat u64) (sig (& b (arr u8))) (sat u64) (sn u64) (em (&! c (arr u8)))) :out (k u64) :eff (div)
+  :body (let ((np (pk-der-kid key kat 0)))
+    (let ((ep (pk-der-next key np)))
+      (let ((n0 (pk-der-int key np)) (e0 (pk-der-int key ep)))
+        (let ((k (- (pk-der-next key np) n0)) (ke (- (pk-der-next key ep) e0)))
+          (if (or (< k 256) (> k 520) (> sn k) (= ke 0) (> ke 8) (and (= ke 1) (< (pk-at key e0) 3)) (> k (len em)) (!= (pk-at key (+ kat 0)) 48) (!= (pk-at key np) 2) (!= (pk-at key ep) 2)) 0
+            (let ((l (/ (+ k 3) 4)))
+              (do (pk-num-load ws l 0 key n0 k)
+                  (if (= (bit-and (get ws (pk-word 0 0)) 1) 0) 0
+                    (do (pk-num-setup ws l)
+                        (pk-num-load ws l 3 sig sat sn)
+                        (pk-num-load ws l 4 key e0 ke)
+                        (if (!= (pk-num-cmp ws l 3 0) 2) 0
+                          (do (pk-num-exp ws l 5 3 4) (pk-num-store ws 5 em 0 k) k)))))))))))))
+
+(publish (defn pk-digest-info :doc "The DER that comes before a hash of hl bytes in a signature of PKCS #1 v1.5." :in ((hl u64)) :out (s (& static str)) :eff ()
+  :body (if (= hl 32) "3031300d060960864801650304020105000420" (if (= hl 48) "3041300d060960864801650304020205000430" "3051300d060960864801650304020305000440"))))
+
+(publish (defn pk-rsa-pss-ok
+  :doc "EMSA-PSS-VERIFY (RFC 8017) of em[0..k) for the hash h, MGF1 with the same hash, the salt as long as the hash; bits: those of n."
+  :rgn (a b) :in ((em (& a (arr u8))) (k u64) (bits u64) (h (& b (arr u8)))) :out (ok bool) :eff (div heap (err oom))
+  :body (let ((hl (len h)) (eb (- bits 1)))
+    (let ((el (/ (+ eb 7) 8)))
+      (if (or (< el (+ (* 2 hl) 2)) (> el k) (and (> k el) (!= (pk-at em 0) 0)) (!= (pk-at em (- (+ (- k el) el) 1)) 188)) false
+        (let ((o (- k el)) (dl (- el (+ hl 1))))
+          (region g
+            (let ((db (new-arr g dl (the u8 0))) (sd (new-arr g (+ hl 4) (the u8 0))) (mp (new-arr g (+ 8 (* 2 hl)) (the u8 0))))
+              (do
+                ; MGF1(H, dl) xor maskedDB
+                (loop ((i (the u64 0))) (if (>= i hl) () (do (set-at sd i (get em (+ o (+ dl i)))) (recur (+ i 1)))))
+                (loop ((c (the u64 0)) (at (the u64 0)))
+                  (if (>= at dl) ()
+                    (do (set-at sd hl (cast% u8 (shr c 24))) (set-at sd (+ hl 1) (cast% u8 (shr c 16))) (set-at sd (+ hl 2) (cast% u8 (shr c 8))) (set-at sd (+ hl 3) (cast% u8 c))
+                        (let mh (pk-sha g hl sd))
+                        (loop ((i (the u64 0))) (if (or (>= i hl) (>= (+ at i) dl)) () (do (set-at db (+ at i) (bit-xor (get em (+ o (+ at i))) (get mh i))) (recur (+ i 1)))))
+                        (recur (+ c 1) (+ at hl)))))
+                (set-at db 0 (bit-and (get db 0) (cast% u8 (- (shl 1 (- 8 (- (* 8 el) eb))) 1))))
+                (let ((zl (- dl (+ hl 1))))
+                  (if (or (not (loop ((i (the u64 0))) (if (>= i zl) true (if (= (get db i) 0) (recur (+ i 1)) false)))) (!= (get db zl) 1)) false
+                    (do (loop ((i (the u64 0))) (if (>= i hl) () (do (set-at mp (+ 8 i) (get h i)) (set-at mp (+ 8 (+ hl i)) (get db (+ (+ zl 1) i))) (recur (+ i 1)))))
+                        (let mh (pk-sha g hl mp))
+                        (loop ((i (the u64 0))) (if (>= i hl) true (if (= (get mh i) (get em (+ o (+ dl i)))) (recur (+ i 1)) false)))))))))))))))
+
+(publish (defn pk-rsa-ok
+  :doc "Is sig[sat..sat+sn) a signature of RSA by the key RSAPublicKey at kat of key over the hash h (32, 48 or 64 bytes of SHA-2): PSS if pss, else PKCS #1 v1.5?"
+  :rgn (a b c) :in ((pss bool) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :body (region r
+    (let ((ws (new-arr r (pk-room) (the u64 0))) (em (new-arr r 520 (the u8 0))))
+      (let ((k (pk-rsa-raw ws key kat sig sat sn em)))
+        (if (= k 0) false
+          (if pss (pk-rsa-pss-ok em k (pk-num-bits ws (/ (+ k 3) 4) 0) h)
+            (let ((di (pk-digest-info (len h))) (hl (len h)))
+              (let ((dl (/ (len di) 2)))
+                (and (>= k (+ (+ dl hl) 11)) (= (get em 0) 0) (= (get em 1) 1)
+                     (loop ((i (the u64 2))) (if (>= i (- k (+ (+ dl hl) 1))) true (if (= (get em i) 255) (recur (+ i 1)) false)))
+                     (= (get em (- k (+ (+ dl hl) 1))) 0)
+                     (loop ((i (the u64 0))) (if (>= i dl) true (if (= (cast u64 (get em (+ (- k (+ dl hl)) i))) (+ (* 16 (pk-hex (cast u64 (get di (* 2 i))))) (pk-hex (cast u64 (get di (+ (* 2 i) 1)))))) (recur (+ i 1)) false)))
+                     (loop ((i (the u64 0))) (if (>= i hl) true (if (= (get em (+ (- k hl) i)) (get h i)) (recur (+ i 1)) false)))))))))))))
+
+; ---- ECDSA on P-256 (curve 1) and P-384 (curve 2): points in Jacobian coordinates (X, Y, Z in three slots, in
+; Montgomery's form; Z = 0 the point at infinity), a = -3
+
+(publish (defn pk-ec-hex :doc "p, n, Gx, Gy, b (k 0 to 4) of the curve y^2 = x^3 - 3 x + b." :in ((c u64) (k u64)) :out (s (& static str)) :eff ()
+  :body (if (= c 1)
+    (if (= k 0) "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff" (if (= k 1) "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+      (if (= k 2) "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296" (if (= k 3) "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"))))
+    (if (= k 0) "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff" (if (= k 1) "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+      (if (= k 2) "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7" (if (= k 3) "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
+        "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef")))))))
+
+(publish (defn pk-ec-put :doc "Point o = the point a (three slots each)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body (if (= o a) () (do (pk-num-copy ws l o a) (pk-num-copy ws l (+ o 1) (+ a 1)) (pk-num-copy ws l (+ o 2) (+ a 2))))))
+
+(publish (defn pk-ec-dbl
+  :doc "Point o = 2 a (slots 23 to 29 its room; o may be a)."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body (if (pk-num-is0 ws l (+ a 2)) (pk-ec-put ws l o a)
+    (do (pk-num-mont ws l 23 (+ a 2) (+ a 2)) (pk-num-mont ws l 24 (+ a 1) (+ a 1)) (pk-num-mont ws l 25 a 24)
+        (pk-num-subm ws l 26 a 23) (pk-num-addm ws l 27 a 23) (pk-num-mont ws l 26 26 27) (pk-num-addm ws l 27 26 26) (pk-num-addm ws l 26 27 26)
+        (pk-num-mont ws l 27 26 26) (pk-num-addm ws l 28 25 25) (pk-num-addm ws l 28 28 28) (pk-num-addm ws l 29 28 28) (pk-num-subm ws l 27 27 29)
+        (pk-num-addm ws l 29 (+ a 1) (+ a 2)) (pk-num-mont ws l 29 29 29) (pk-num-subm ws l 29 29 24) (pk-num-subm ws l 29 29 23)
+        (pk-num-subm ws l 28 28 27) (pk-num-mont ws l 28 26 28) (pk-num-mont ws l 24 24 24) (pk-num-addm ws l 24 24 24) (pk-num-addm ws l 24 24 24) (pk-num-addm ws l 24 24 24) (pk-num-subm ws l 28 28 24)
+        (pk-num-copy ws l o 27) (pk-num-copy ws l (+ o 1) 28) (pk-num-copy ws l (+ o 2) 29)))))
+
+(publish (defn pk-ec-add
+  :doc "Point o = a + b (slots 23 to 36 its room; o may be a)."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (if (pk-num-is0 ws l (+ a 2)) (pk-ec-put ws l o b)
+    (if (pk-num-is0 ws l (+ b 2)) (pk-ec-put ws l o a)
+      (do (pk-num-mont ws l 23 (+ a 2) (+ a 2)) (pk-num-mont ws l 24 (+ b 2) (+ b 2)) (pk-num-mont ws l 25 a 24) (pk-num-mont ws l 26 b 23)
+          (pk-num-mont ws l 27 (+ a 1) (+ b 2)) (pk-num-mont ws l 27 27 24) (pk-num-mont ws l 28 (+ b 1) (+ a 2)) (pk-num-mont ws l 28 28 23)
+          (pk-num-subm ws l 29 26 25) (pk-num-subm ws l 30 28 27) (pk-num-addm ws l 30 30 30)
+          (if (pk-num-is0 ws l 29)
+            (if (pk-num-is0 ws l 30) (pk-ec-dbl ws l o a) (pk-num-zero ws (+ o 2)))
+            (do (pk-num-addm ws l 31 29 29) (pk-num-mont ws l 31 31 31) (pk-num-mont ws l 32 29 31) (pk-num-mont ws l 33 25 31)
+                (pk-num-mont ws l 34 30 30) (pk-num-subm ws l 34 34 32) (pk-num-subm ws l 34 34 33) (pk-num-subm ws l 34 34 33)
+                (pk-num-subm ws l 35 33 34) (pk-num-mont ws l 35 30 35) (pk-num-mont ws l 36 27 32) (pk-num-addm ws l 36 36 36) (pk-num-subm ws l 35 35 36)
+                (pk-num-addm ws l 36 (+ a 2) (+ b 2)) (pk-num-mont ws l 36 36 36) (pk-num-subm ws l 36 36 23) (pk-num-subm ws l 36 36 24) (pk-num-mont ws l 36 36 29)
+                (pk-num-copy ws l o 34) (pk-num-copy ws l (+ o 1) 35) (pk-num-copy ws l (+ o 2) 36))))))))
+
+(publish (defn pk-ec-on
+  :doc "Is the point (x, y) in the slots a and a + 1 (plain numbers) on the curve? y^2 + 3 x = x^3 + b mod p. Slots 23 to 26 are its room."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (curve u64) (a u64)) :out (ok bool) :eff (div)
+  :body
+  (pk-num-hex ws 23 (pk-ec-hex curve 4))
+  (pk-num-mulm ws l 24 a a) (pk-num-mulm ws l 24 24 a) (pk-num-addm ws l 24 24 23)
+  (pk-num-mulm ws l 25 (+ a 1) (+ a 1))
+  (pk-num-addm ws l 25 25 a) (pk-num-addm ws l 25 25 a) (pk-num-addm ws l 25 25 a)
+  (= (pk-num-cmp ws l 24 25) 0)))
+
+(publish (defn pk-ecdsa-ok
+  :doc "Is sig[sat..sat+sn) (DER: SEQUENCE of r and s) a signature of ECDSA on the curve (1 P-256, 2 P-384) by the public key at kat of key (04, X, Y) over the hash h?"
+  :rgn (a b c) :in ((curve u64) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :body (let ((nb (if (= curve 1) (the u64 32) 48)) (l (if (= curve 1) (the u64 8) 12)))
+    (let ((rp (pk-der-kid sig sat 0)))
+      (let ((sp (pk-der-next sig rp)))
+        (let ((r0 (pk-der-int sig rp)) (s0 (pk-der-int sig sp)))
+          (let ((rl (- (pk-der-next sig rp) r0)) (sl (- (pk-der-next sig sp) s0)))
+            (if (or (!= (pk-at sig sat) 48) (!= (pk-der-next sig sat) (+ sat sn)) (!= (pk-at sig rp) 2) (!= (pk-at sig sp) 2) (> rl nb) (> sl nb) (!= (pk-at key kat) 4)) false
+              (region r
+                (let ((ws (new-arr r (pk-room) (the u64 0))))
+                  (do
+                    ; mod n: w = 1/s, u1 = e w, u2 = r w
+                    (pk-num-hex ws 0 (pk-ec-hex curve 1)) (pk-num-setup ws l)
+                    (pk-num-load ws l 3 sig r0 rl) (pk-num-load ws l 4 sig s0 sl)
+                    (if (or (pk-num-is0 ws l 3) (pk-num-is0 ws l 4) (!= (pk-num-cmp ws l 3 0) 2) (!= (pk-num-cmp ws l 4 0) 2)) false
+                      (do (pk-num-copy ws l 5 0) (pk-num-small ws 6 2) (let ((x (pk-num-sub ws l 5 5 6))) ())
+                          (pk-num-exp ws l 7 4 5)
+                          (pk-num-load ws l 8 h 0 (if (< (len h) nb) (len h) nb))
+                          (if (!= (pk-num-cmp ws l 8 0) 2) (let ((x (pk-num-sub ws l 8 8 0))) ()) ())
+                          (pk-num-mulm ws l 9 8 7) (pk-num-mulm ws l 10 3 7)
+                          ; mod p: R = u1 G + u2 Q
+                          (pk-num-hex ws 0 (pk-ec-hex curve 0)) (pk-num-setup ws l)
+                          (pk-num-hex ws 11 (pk-ec-hex curve 2)) (pk-num-hex ws 12 (pk-ec-hex curve 3)) (pk-num-mont ws l 11 11 1) (pk-num-mont ws l 12 12 1) (pk-num-mont ws l 13 2 1)
+                          (pk-num-load ws l 14 key (+ kat 1) nb) (pk-num-load ws l 15 key (+ (+ kat 1) nb) nb)
+                          (if (or (!= (pk-num-cmp ws l 14 0) 2) (!= (pk-num-cmp ws l 15 0) 2) (not (pk-ec-on ws l curve 14))) false
+                            (do (pk-num-mont ws l 14 14 1) (pk-num-mont ws l 15 15 1) (pk-num-mont ws l 16 2 1)
+                                (pk-ec-add ws l 17 11 14)
+                                (pk-num-zero ws 20) (pk-num-zero ws 21) (pk-num-zero ws 22)
+                                (loop ((i (* 8 nb)))
+                                  (if (= i 0) ()
+                                    (let ((b1 (pk-num-bit ws 9 (- i 1))) (b2 (pk-num-bit ws 10 (- i 1))))
+                                      (do (pk-ec-dbl ws l 20 20)
+                                          (if (= b1 1) (if (= b2 1) (pk-ec-add ws l 20 20 17) (pk-ec-add ws l 20 20 11)) (if (= b2 1) (pk-ec-add ws l 20 20 14) ()))
+                                          (recur (- i 1))))))
+                                (if (pk-num-is0 ws l 22) false
+                                  (do (pk-num-mont ws l 23 20 2) (pk-num-mont ws l 24 22 2)
+                                      (pk-num-copy ws l 25 0) (pk-num-small ws 26 2) (let ((x (pk-num-sub ws l 25 25 26))) ())
+                                      (pk-num-exp ws l 27 24 25) (pk-num-mulm ws l 28 27 27) (pk-num-mulm ws l 29 23 28)
+                                      (pk-num-hex ws 30 (pk-ec-hex curve 1))
+                                      (if (!= (pk-num-cmp ws l 29 30) 2) (let ((x (pk-num-sub ws l 29 29 30))) ()) ())
+                                      (= (pk-num-cmp ws l 29 3) 0))))))))))))))))))
+
+; ---- a key as certificates and .pem files have it
+
+(publish (defn pk-verify-at
+  :doc "Is sig[sat..sat+sn) a signature of kind alg (see above) over the digest h by the key SubjectPublicKeyInfo at kat of kb (RSA, or EC on P-256 or P-384)?"
+  :rgn (a b c) :in ((alg u64) (kb (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :body (let ((ai (pk-der-kid kb kat 0)))
+    (let ((oid (pk-der-kid kb ai 0)) (bs (pk-der-next kb ai)))
+      (let ((key (+ (pk-der-c kb bs) 1)))
+        (if (or (!= (pk-at kb bs) 3) (!= (pk-at kb oid) 6)) false
+          (if (pk-der-is kb oid "2a864886f70d010101")
+            (if (or (= alg 0) (and (>= alg 4) (<= alg 6)) (> alg 9)) false (pk-rsa-ok (>= alg 7) kb key h sig sat sn))
+            (if (and (pk-der-is kb oid "2a8648ce3d0201") (>= alg 4) (<= alg 6))
+              (let ((cp (pk-der-next kb oid)))
+                (if (pk-der-is kb cp "2a8648ce3d030107") (pk-ecdsa-ok 1 kb key h sig sat sn)
+                  (if (pk-der-is kb cp "2b81040022") (pk-ecdsa-ok 2 kb key h sig sat sn) false)))
+              false))))))))
+
+(publish (defn pk-check
+  :doc "Is sig a signature of the kind alg of the text s by the key, which is in DER (pk-pem makes it from the text of a file)?"
+  :rgn (k a b) :in ((alg u64) (key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div heap (err oom))
+  :body (if (!= (pk-der-next key 0) (len key)) false (region g (pk-verify-at alg key 0 (pk-sha g (pk-sha-size alg) s) sig 0 (len sig))))))
+
+(publish (defn pk-pem-next
+  :doc "The next block -----BEGIN name----- of the text s from p on: its bytes go to d from at, as far as it has room. Two numbers into where: 0 where they end in d, 1 where the block ends in s; both 2^64 - 1 if there is no more. Raises pk-bad if the block is not base64."
+  :rgn (a n r w) :in ((s (& a str)) (name (& n str)) (p u64) (d (&! r (arr u8))) (at u64) (where (&! w (arr u64)))) :out (u unit) :eff (div (err pk-bad))
+  :body
+  (set-at where 0 18446744073709551615) (set-at where 1 18446744073709551615)
+  (loop ((p p))
+    (let b (text-find s "-----BEGIN " p))
+    (when (< b (len s))
+      (let from (+ (+ b 16) (len name)))
+      (if (not (and (text-is-at s (+ b 11) name) (text-is-at s (+ (+ b 11) (len name)) "-----"))) (recur (+ b 11))
+        (loop ((i from) (at at) (bits (the u64 0)) (have (the u64 0)))
+          (when (>= i (len s)) (raise (pk-bad)))
+          (let c (cast u64 (get s i)))
+          (let v (base-digit c))
+          (cond
+            ((= c 45) (set-at where 0 at) (set-at where 1 i))
+            ((or (<= c 32) (= c 61)) (recur (+ i 1) at bits have))
+            ((= v 64) (raise (pk-bad)))
+            ((< have 2) (recur (+ i 1) at (bit-or (shl bits 6) v) (+ have 6)))
+            (else
+              (let all (bit-or (shl bits 6) v))
+              (let left (- have 2))
+              (when (< at (len d)) (set-at d at (cast% u8 (shr all left))))
+              (recur (+ i 1) (+ at 1) (bit-and all (- (shl 1 left) 1)) left)))))))))
+
+(publish (defn pk-pem
+  :doc "The public key in the text of a .pem file (-----BEGIN PUBLIC KEY-----), in DER as pk-check takes it. Raises pk-bad if there is none."
+  :rgn (r a) :in ((s (& a str))) :out (key (& r str)) :eff (div heap (alloc r) (err oom) (err pk-bad))
+  :body
+  (region g
+    (let d (new-arr g (len s) (the u8 0)))
+    (let where (new-arr g 2 (the u64 0)))
+    (pk-pem-next s "PUBLIC KEY" 0 d 0 where)
+    (when (> (get where 0) (len d)) (raise (pk-bad)))
+    (text-part r d 0 (get where 0)))))

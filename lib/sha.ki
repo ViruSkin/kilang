@@ -1,9 +1,9 @@
-; sha: the digests SHA-256, SHA-512 and SHA-1, and HMAC, a digest with a key (who has the key made it, and nothing was changed).
+; sha: the digests SHA-256, SHA-384, SHA-512 and SHA-1; HMAC, a digest with a key (who has the key made it, and nothing was changed); HKDF, keys made from a secret.
 ;
 ;   (base-hex g (sha-256 g "abc"))              ; ba7816bf 8f01cfea …, the 64 digits that sha256sum prints (lib/base.ki)
 ;   (sha-hmac-256 g key message)                ; 32 bytes; compare with (sha-same a b), which takes as long wherever they differ
 ;
-; A digest is a string of 32, 64 or 20 bytes in the region given first. SHA-1 is broken as a protection: only for what asks for it (git, WebSocket).
+; A digest is a string of 32, 48, 64 or 20 bytes in the region given first. SHA-1 is broken as a protection: only for what asks for it (git, WebSocket).
 ; For names of contents there is BLAKE2b too (lib/hash.ki).
 
 (publish (defn sha-k :doc "The constants of the rounds of SHA-512; the upper halves of the first 64 are those of SHA-256." :in () :out (t (& static (arr u64))) :eff ()
@@ -24,6 +24,8 @@
 (publish (defn sha-iv :doc "What SHA-512 begins with; the upper halves are what SHA-256 begins with." :in () :out (t (& static (arr u64))) :eff ()
   :body (arr-of u64 7640891576956012808 13503953896175478587 4354685564936845355 11912009170470909681 5840696475078001361 11170449401992604703 2270897969802886507
     6620516959819538809)))
+(publish (defn sha-iv-384 :doc "What SHA-384 begins with." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64 14680500436340154072 7105036623409894663 10473403895298186519 1526699215303891257 7436329637833083697 10282925794625328401 15784041429090275239 5167115440072839076)))
 
 (publish (defn sha-r32 :doc "x, below 2^32, turned right by n bits in 32." :in ((x u64) (n u64)) :out (r u64) :eff () :body (bit-and (bit-or (shr x n) (shl x (-% 32 n))) 4294967295)))
 (publish (defn sha-r64 :doc "x turned right by n bits." :in ((x u64) (n u64)) :out (r u64) :eff () :body (bit-or (shr x n) (shl x (-% 64 n)))))
@@ -53,8 +55,8 @@
   d))
 
 (publish (defn sha-2
-  :doc "The rounds of SHA-512 (size 8) and SHA-256 (size 4) over all of s; h is the state, w an array of 80."
-  :rgn (a r q) :in ((s (& a str)) (size u64) (h (&! r (arr u64))) (w (&! q (arr u64)))) :out (u unit) :eff (div)
+  :doc "The rounds of SHA-512 (size 8) and SHA-256 (size 4) over all of s, from the state iv (sha-iv); h becomes the state, w is an array of 80."
+  :rgn (a r q i) :in ((s (& a str)) (iv (& i (arr u64))) (size u64) (h (&! r (arr u64))) (w (&! q (arr u64)))) :out (u unit) :eff (div)
   :body
   (let big (= size 8))
   (let rounds (the u64 (if big 80 64)))
@@ -63,7 +65,7 @@
   (let block (* 16 size))
   ; the byte 128 and the length, 9 bytes or 17, have to fit after the message
   (let blocks (+ 1 (/ (+ (len s) (* 2 size)) block)))
-  (loop ((i (the u64 0))) (when (< i 8) (set-at h i (if big (get (sha-iv) i) (shr (get (sha-iv) i) 32))) (recur (+ i 1))))
+  (loop ((i (the u64 0))) (when (< i 8) (set-at h i (if big (get iv i) (shr (get iv i) 32))) (recur (+ i 1))))
   (loop ((b (the u64 0)))
     (when (< b blocks)
       (sha-load s b (= (+ b 1) blocks) size w)
@@ -90,10 +92,13 @@
       (recur (+ b 1))))))
 
 (publish (defn sha-256 :doc "The SHA-256 digest of s, 32 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
-  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s 4 h w) (sha-out r h 8 4))))
+  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv) 4 h w) (sha-out r h 8 4))))
 
 (publish (defn sha-512 :doc "The SHA-512 digest of s, 64 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
-  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s 8 h w) (sha-out r h 8 8))))
+  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv) 8 h w) (sha-out r h 8 8))))
+
+(publish (defn sha-384 :doc "The SHA-384 digest of s, 48 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv-384) 8 h w) (sha-out r h 6 8))))
 
 (publish (defn sha-1
   :doc "The SHA-1 digest of s, 20 bytes. It protects nothing any more."
@@ -150,6 +155,25 @@
 
 (publish (defn sha-hmac-256 :doc "HMAC-SHA256 of the message s, 32 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s false)))
 (publish (defn sha-hmac-512 :doc "HMAC-SHA512 of the message s, 64 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s true)))
+
+(publish (defn sha-hkdf
+  :doc "HKDF-Expand (RFC 5869) over SHA-256: n bytes, at most 8160, from the key prk and what they are for, info. Its other half, HKDF-Extract, is (sha-hmac-256 g salt secret)."
+  :rgn (r k a) :in ((prk (& k str)) (info (& a str)) (n u64)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :body
+  (let d (new-arr r n (the u8 0)))
+  (region g
+    ; each block is the HMAC of the block before it (the first of none), info, and its number
+    (loop ((i (the u64 1)) (had (new-arr g 0 (the u8 0))) (at (the u64 0)))
+      (when (< at n)
+        (let m (new-arr g (+ (+ (len had) (len info)) 1) (the u8 0)))
+        (loop ((j (the u64 0))) (when (< j (len had)) (set-at m j (get had j)) (recur (+ j 1))))
+        (loop ((j (the u64 0))) (when (< j (len info)) (set-at m (+ (len had) j) (get info j)) (recur (+ j 1))))
+        (set-at m (- (len m) 1) (cast u8 i))
+        (let t (sha-hmac-256 g prk m))
+        (let b (new-arr g 32 (the u8 0)))
+        (loop ((j (the u64 0))) (when (< j 32) (set-at b j (get t j)) (when (< (+ at j) n) (set-at d (+ at j) (get t j))) (recur (+ j 1))))
+        (recur (+ i 1) b (+ at 32)))))
+  d))
 
 (publish (defn sha-same
   :doc "Are the bytes of a those of b? It looks at all of them, so that the time says nothing of where they differ: for digests, keys and tokens."

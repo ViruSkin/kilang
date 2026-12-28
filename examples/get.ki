@@ -1,0 +1,24 @@
+; get URL: print what is at an address of the web; https:// or http://. The certificate of the server is checked, redirects are followed.
+; Exit code 0 if the status is 2xx, else 1; why there was no answer is said on the standard error (the numbers are those of lib/https.ki).
+;
+;   kic x86_64 examples/get.ki get && ./get https://example.com/
+
+(import https text file buf fmt)
+
+(defn say :doc "A line on the standard error: text and a number." :rgn (a) :in ((s (& a str)) (n u64)) :out (u unit) :eff (fs div heap (err oom))
+  :body
+  (region g
+    (let out (new g (buf (new-arr g 200 (the u8 0)) 0 2)))
+    (buf-str out s) (fmt-u64 out n) (buf-put out 10) (buf-flush out)))
+
+(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail))
+  :body
+  (region g
+    (if (!= (file-args) 1) (do (say "get URL; arguments: " (file-args)) 2)
+      (try
+        (do
+          (let p (https-get g (file-arg g 1)))
+          (let status (deref (. p status)))
+          (text-out (deref (. p body)))
+          (if (and (>= status 200) (< status 300)) 0 (do (say "status " status) 1)))
+        (catch (e https-fail) (match e ((https-fail why more) (do (say "no answer: " why) (say "more: " more) 1))))))))
