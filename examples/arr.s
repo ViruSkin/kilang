@@ -5,12 +5,13 @@
 #   free   the array in x0 goes to its list
 #   grow   on the stack n and under it the place of the word that leads to the array. x0: where the first new element goes, 0 if there is none; if there is
 #          one, on the stack what fill needs (x0 after it is then of no use). In place while the cell is large enough, else copied and the old one freed.
+# On x86-64 all is given in registers and nothing is on the stack (each part says which), so that ki-check code can take them for pieces.
 # x_ x86-64 (GNU as), a_ AArch64, r_ RISC-V (llvm-mc); 0x11111111 (0x11111) stands for s: box-code puts it in.
 ## x_new
+# a cell for n elements into rax: rax n, rbx s
 .intel_syntax noprefix
 .text
-    mov r8, [rsp]
-    mov rcx, r8
+    mov rcx, rax
     test rcx, rcx
     jne 61f
     inc ecx
@@ -20,7 +21,7 @@
     mov edi, 3
     mov eax, 60
     syscall
-62: imul rcx, rcx, 0x11111111
+62: imul rcx, rbx
     add rcx, 8
     cmp rcx, 1024
     ja 71f
@@ -45,56 +46,53 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     je 81f
-    mov rbx, [rcx+rdi]
-    test rbx, rbx
+    mov rax, [rcx+rdi]
+    test rax, rax
     je 81f
-    mov rdx, [rbx]
+    mov rdx, [rax]
     mov [rcx+rdi], rdx
     jmp 84f
-81: mov rbx, [rcx+128]
-    test rbx, rbx
+81: mov rax, [rcx+128]
+    test rax, rax
     jne 83f
     mov rdx, rcx
     shr rdx, 32
     je 82f
-    movabs rbx, 0x3c00000000
+    movabs rax, 0x3c00000000
     movabs rdx, 0x3000000000
     jmp 85f
-82: mov ebx, 0x40000000
+82: mov eax, 0x40000000
     mov edx, 0x30000000
 85: mov [rcx+136], rdx
-83: mov rdx, rbx
+83: mov rdx, rax
     sub rdx, [rcx+136]
     cmp rdx, rsi
     jae 86f
     mov edi, 3
     mov eax, 60
     syscall
-86: sub rbx, rsi
-    mov [rcx+128], rbx
+86: sub rax, rsi
+    mov [rcx+128], rax
 84:
-    mov [rbx], r8
-    add rbx, 8
-    test r8, r8
-    jne 1f
-    inc r8d
-1:  dec r8
-    imul r8, r8, 0x11111111
-    mov [rsp], rbx
-    mov [rsp+8], r8
 ## x_fill
+# the elements after number rsi become copies of it: rax the array, rbx s
 .intel_syntax noprefix
 .text
-    mov rsi, [rsp]
-    mov rcx, [rsp+8]
-    lea rax, [rsi-8]
-    lea rdi, [rsi+0x11111111]
-    add rsp, 16
+    mov rcx, [rax]
+    sub rcx, rsi
+    jbe 9f
+    dec rcx
+    imul rcx, rbx
+    imul rsi, rbx
+    lea rsi, [rax+rsi+8]
+    lea rdi, [rsi+rbx]
     rep movsb
+9:
 ## x_free
+# the array rax goes to its list: rbx s
 .intel_syntax noprefix
 .text
-    mov rbx, rax
+    mov r8, rax
     mov rcx, [rax]
     test rcx, rcx
     jne 61f
@@ -105,7 +103,7 @@
     mov edi, 3
     mov eax, 60
     syscall
-62: imul rcx, rcx, 0x11111111
+62: imul rcx, rbx
     add rcx, 8
     cmp rcx, 1024
     ja 71f
@@ -136,14 +134,15 @@
     jne 91b
     mov qword ptr [rcx+144], 1
 92: mov rdx, [rcx+rdi]
-    mov [rbx], rdx
-    mov [rcx+rdi], rbx
+    mov [r8], rdx
+    mov [rcx+rdi], r8
 ## x_grow
+# rbx the place of the word that leads to the array, rax n, rsi s. rax: 0 if it has n elements, else 1 + how many it had
 .intel_syntax noprefix
 .text
-    mov r8, [rsp]
-    mov r9, [rsp+16]
-    add rsp, 32
+    mov r9, rbx
+    mov r8, rax
+    mov rbx, rsi
     mov r10, [r9]
     mov r11, [r10]
     xor eax, eax
@@ -159,7 +158,7 @@
     mov edi, 3
     mov eax, 60
     syscall
-62: imul rcx, rcx, 0x11111111
+62: imul rcx, rbx
     add rcx, 8
     cmp rcx, 1024
     ja 71f
@@ -192,7 +191,7 @@
     mov edi, 3
     mov eax, 60
     syscall
-62: imul rcx, rcx, 0x11111111
+62: imul rcx, rbx
     add rcx, 8
     cmp rcx, 1024
     ja 71f
@@ -219,40 +218,73 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     je 81f
-    mov rbx, [rcx+rdi]
-    test rbx, rbx
+    mov rax, [rcx+rdi]
+    test rax, rax
     je 81f
-    mov rdx, [rbx]
+    mov rdx, [rax]
     mov [rcx+rdi], rdx
     jmp 84f
-81: mov rbx, [rcx+128]
-    test rbx, rbx
+81: mov rax, [rcx+128]
+    test rax, rax
     jne 83f
     mov rdx, rcx
     shr rdx, 32
     je 82f
-    movabs rbx, 0x3c00000000
+    movabs rax, 0x3c00000000
     movabs rdx, 0x3000000000
     jmp 85f
-82: mov ebx, 0x40000000
+82: mov eax, 0x40000000
     mov edx, 0x30000000
 85: mov [rcx+136], rdx
-83: mov rdx, rbx
+83: mov rdx, rax
     sub rdx, [rcx+136]
     cmp rdx, rsi
     jae 86f
     mov edi, 3
     mov eax, 60
     syscall
-86: sub rbx, rsi
-    mov [rcx+128], rbx
+86: sub rax, rsi
+    mov [rcx+128], rax
 84:
     mov rsi, r10
-    mov rdi, rbx
-    imul rcx, r11, 0x11111111
+    mov rdi, rax
+    mov rcx, r11
+    imul rcx, rbx
     add rcx, 8
     rep movsb
-    mov [r9], rbx
+    mov [r9], rax
+    mov rcx, r11
+    test rcx, rcx
+    jne 61f
+    inc ecx
+61: mov rdx, rcx
+    shr rdx, 36
+    je 62f
+    mov edi, 3
+    mov eax, 60
+    syscall
+62: imul rcx, rbx
+    add rcx, 8
+    cmp rcx, 1024
+    ja 71f
+    add rcx, 15
+    and rcx, -16
+    mov rsi, rcx
+    shr rcx, 1
+    lea rdi, [rcx+144]
+    jmp 73f
+71: dec rcx
+    bsr rcx, rcx
+    inc ecx
+    cmp ecx, 35
+    jbe 72f
+    mov edi, 3
+    mov eax, 60
+    syscall
+72: mov esi, 1
+    shl rsi, cl
+    lea rdi, [rcx*8+576]
+73:
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     jne 92f
@@ -261,19 +293,12 @@
     sub rdx, 8
     jne 91b
     mov qword ptr [rcx+144], 1
-92: mov rdx, [rcx+rax]
+92: mov rdx, [rcx+rdi]
     mov [r10], rdx
-    mov [rcx+rax], r10
-    mov r10, rbx
+    mov [rcx+rdi], r10
+    mov r10, [r9]
 5:  mov [r10], r8
-    imul rax, r11, 0x11111111
-    lea rax, [rax+r10+8]
-    sub r8, r11
-    dec r8
-    imul r8, r8, 0x11111111
-    sub rsp, 16
-    mov [rsp], rax
-    mov [rsp+8], r8
+    lea rax, [r11+1]
 9:
 ## a_new
 .text

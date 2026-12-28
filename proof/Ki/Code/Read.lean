@@ -42,6 +42,8 @@ structure Tab where
   strs : Std.HashMap (String × Nat) (List Nat) := {}
   /-- the bytes of the frames of the copies of the functions (a guess: it is looked at) -/
   frames : Std.HashMap (String × Nat) Nat := {}
+  /-- where in the text a `grow!` is of an array on the heap -/
+  heaps : List Nat := []
 
 structure St where
   n : Nat
@@ -61,6 +63,7 @@ structure St where
   /-- does an error that is not caught here go on? -/
   raises : Bool := false
   binds : Array Exp := #[]
+  heaps : List Nat := []
 
 abbrev M := StateT St (ReaderT Tab (Except String))
 
@@ -83,7 +86,7 @@ def f16 : Ty := .name "float16" []
 def word : Ty → Option IntTy
   | .int t => some t
   | .bool => some bool
-  | .ref _ => some u64
+  | .ref _ | .own _ => some u64
   | .float => some u64
   | .name "float32" _ => some ⟨31, false⟩
   | .name "float16" _ => some ⟨15, false⟩
@@ -224,7 +227,7 @@ def closed {α} (m : M (Exp × α)) : M (Exp × α) := do
   set { s with binds := #[] }
   let (x, t) ← m
   let bs := (← get).binds
-  modify fun t => { s with last := t.last }
+  modify fun t => { s with last := t.last, heaps := t.heaps }
   return (bs.foldr .bind x, t)
 
 /-- One of the ways: it says where the memory for values is free. -/
@@ -470,6 +473,7 @@ partial def outside (t : Tab) (rs : List String) (bs : List (String × Option St
   match s with
   | .a _ _ => false
   | .l (.a "region" _ :: r :: xs) _ => xs.any (outside t (r.word :: rs) bs)
+  | .l [.a "box" _, .l [.a "new-arr" _, n, e] _] _ => all bs [n, e]
   | .l [.a "let" _, .l vs _, b] _ | .l (.a "loop" _ :: .l vs _ :: b :: _) _ =>
     let (bs', any) := vs.foldl (fun (bs, any) v => match v with | .l [.a n _, e] _ => ((n, rgnOf bs e) :: bs, any || outside t rs bs e) | _ => (bs, any)) (bs, false)
     any || all bs' (b :: (if s.head = "loop" then s.kids.drop 3 else []))
@@ -484,7 +488,7 @@ where
     let out (r : Option String) : Bool := match r with | some r => !rs.contains r | none => false
     let xs := s.kids.drop 1
     let f := match s.kids.headD default with | .l (.a "rgn" _ :: f :: _) _ => f.word | h => h.word
-    let here := if f = "new" || f = "new-arr" || f = "map-file" then out (xs.head?.map S.word) else if f = "grow!" then out (xs.head?.bind (rgnOf bs)) else
+    let here := if f = "new" || f = "new-arr" || f = "map-file" then out (xs.head?.map S.word) else if f = "grow!" then !t.heaps.contains s.pos && out (xs.head?.bind (rgnOf bs)) else
       match ((t.fns.get? f).map (·.d)).orElse fun _ => t.gens.get? f with
       | none => false
       | some d =>
@@ -538,6 +542,21 @@ def floatOp (w : String) (as : List Atom) (p : Nat) : M Exp := do
 
 /-- The end of the names of the operations in `floats` for the type. -/
 def floatName : Ty → Option String | .float => some "f64" | .name "float32" _ => some "f32" | _ => none
+
+/-- The bytes of the cell for a value of n bytes, and where the list of the free ones is (`box-size`, `box-list` in kic.ki). -/
+def cell (n : Nat) : Nat × Nat :=
+  let r := room n
+  if r ≤ 1024 then (r, 144 + r / 2) else
+    let k := (List.range 6).find? (fun k => r ≤ 2048 * 2 ^ k) |>.getD 5
+    (2048 * 2 ^ k, 664 + 8 * k)
+
+/-- A struct or an enum in bytes of its own, whatever it is. -/
+def copied (a : Atom) (t : Ty) (p : Nat) : M Atom := do
+  if !isName t then return a
+  let n ← size t p
+  let b ← alloc n
+  copy a b n p
+  return b
 
 /-- A new array of n elements v in the memory of regions: its address. `grown`: for `grow!`, which takes no new pages from the system for zeros. -/
 def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom := do
@@ -685,6 +704,42 @@ partial def place (a i : Atom) (w : Nat) : M Atom := do
   let o ← push (.arith .wmul u64 .kept i (lit w))
   push (.arith .wadd u64 .kept b o)
 
+/-- The bytes of an element of an array on the heap. -/
+partial def el (t : Ty) (p : Nat) : M Nat := do return max 1 (← size t p)
+
+/-- What lies at a, taken from there: a struct in bytes of its own. -/
+partial def held (a : Atom) (t : Ty) (p : Nat) : M Atom := do
+  if isName t then copied a t p else
+    let some w := word t | throw s!"the type of what is read at {p}"
+    push (.load w a)
+
+/-- A place whose value is replaced: a field that is an (own T), or what a reference leads to. -/
+partial def own (env : Vars) (s : S) : M (Atom × Ty) := do
+  if let .l [.a "." _, c, f] p := s then
+    let (a, u) ← fieldAt env c f p
+    match u with
+    | .ref _ | .arr _ | .fn .. => throw s!"the place at {p}"
+    | _ => return (a, u)
+  ref env s
+
+/-- The array on the heap to which the word at q leads gets n elements of type e if it has fewer, the new ones x. -/
+partial def grown (env : Vars) (q : Atom) (e : Ty) (n x : S) (p : Nat) : M Unit := do
+  modify fun s => { s with heaps := p :: s.heaps }
+  let n ← number env n (.int u64)
+  let v ← value env x e
+  if v.ty != e then throw s!"the elements at {p}"
+  let z ← el e p
+  let r ← push (← floatOp "arr-grow" [q, n, lit z] p)
+  let (y, _) ← closed do
+    let i ← op .wsub r (lit 1)
+    let o ← op .wmul i (lit z)
+    let a ← push (.load u64 q)
+    let b ← plus (← op .wadd a o) 8
+    if let some x := v.a then put b x e p
+    let _ ← push (← floatOp "arr-fill" [← push (.load u64 q), i, lit z] p)
+    return (.ret [], ())
+  run (.ite r y (.ret []))
+
 /-- The program stops unless a is not 0. -/
 partial def must (a : Atom) : M Unit := run (.ite a (.ret []) .halt)
 
@@ -818,6 +873,12 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
   let tag (k : Nat) (yes : M R) : M R := do
     let g ← push (.load ⟨31, true⟩ (← atomOf v s.pos))
     ways (← push (.cmp .eq ⟨31, true⟩ g (lit k))) yes no s.pos
+  -- behind a reference: numbers are read, the parts of a struct are references
+  let (back, t) := match v.ty with | .ref t => (true, t) | t => (false, t)
+  let v0 := v
+  let v ← match back, s with
+    | true, .a w _ => if w = "true" || w = "false" || w.toInt?.isSome then take (← fetch (← atomOf v s.pos) t s.pos) else pure { v with ty := t }
+    | _, _ => pure { v with ty := t }
   match s with
   | .a w _ =>
     if w = "_" then return ← yes env
@@ -831,7 +892,7 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
       let some (some k, _) ← variant w as | throw s!"the pattern at {s.pos}"
       return ← tag k (yes env)
     if w.contains '.' then throw s!"the pattern at {s.pos}"
-    yes ((w, v) :: env)
+    yes ((w, v0) :: env)
   | .l (h :: ps) _ =>
     let (some (t, _), .name n as) := (maker (← read).types h.word, v.ty) | throw s!"the pattern at {s.pos}"
     let some (k, fs) ← variant h.word as | throw s!"the pattern at {s.pos}"
@@ -842,9 +903,11 @@ partial def pat (env : Vars) (v : Val) (s : S) (yes : Vars → M R) (no : Ty →
       | (q, _, u, o) :: r, env => do
         let a ← plus (← atomOf v s.pos) o
         -- a struct inside stays where it is
-        let x ← if isName u then pure { a := some a, ty := u } else match u with
+        let x ← if isName u then pure { a := some a, ty := if back then .ref u else u } else match u with
+          | .own t => pure { a := some (← push (.load u64 a)), ty := if back then .ref t else u }
           | .arr _ => pure { a := some (← push (.load u64 a)), ty := .ref u }
-          | _ => take (← fetch a u s.pos)
+          | .ref _ | .fn .. => take (← fetch a u s.pos)
+          | _ => if back then pure { a := some a, ty := .ref u } else take (← fetch a u s.pos)
         pat env x q (go r) no
     match k with
     | some k => tag k (go (ps.zip fs) env)
@@ -994,7 +1057,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     if s0.hp.isNone then throw s!"a region at {s.pos}"
     let v ← value env b want
     -- what was taken from the region is free again, unless there is something of another region above
-    if v.ty != .never && !outside (← read) [r.word] [] b then modify fun s => { s with hp := s0.hp }
+    if v.ty != .never && !outside { ← read with heaps := (← get).heaps } [r.word] [] b then modify fun s => { s with hp := s0.hp }
     return { x := .ret v.a.toList, ty := v.ty }
   | "new", [_, e] =>
     let v ← value env e .unk
@@ -1004,6 +1067,40 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     modify fun s => { s with hp := some c }
     if let some x := v.a then put h x v.ty s.pos
     return { x := .ret [h], ty := .ref v.ty }
+  | "box", [.l [.a "new-arr" _, n, e] _] =>
+    let n ← number env n (.int u64)
+    let v ← value env e .unk
+    let z ← el v.ty s.pos
+    let a ← push (← floatOp "arr-new" [n, lit z] s.pos)
+    run (.store u64 a n)
+    let q ← plus a 8
+    if let some x := v.a then put q x v.ty s.pos
+    let _ ← push (← floatOp "arr-fill" [a, lit 0, lit z] s.pos)
+    return { x := .ret [a], ty := .own (.arr v.ty) }
+  | "box", [e] =>
+    let v ← value env e (match want with | .own t => t | _ => .unk)
+    let (c, l) := cell (← size v.ty s.pos)
+    let a ← push (← floatOp "box-take" [lit c, lit l] s.pos)
+    if let some x := v.a then put a x v.ty s.pos
+    return { x := .ret [a], ty := .own v.ty }
+  | "unbox", [e] =>
+    let v ← value env e .unk
+    let a ← atomOf v s.pos
+    match v.ty with
+    | .own (.arr u) =>
+      let _ ← push (← floatOp "arr-free" [a, lit (← el u s.pos)] s.pos)
+      return { x := .ret [], ty := .unit }
+    | .own t =>
+      let x ← if t == .unit then pure none else some <$> held a t s.pos
+      let _ ← push (← floatOp "box-give" [a, lit (cell (← size t s.pos)).2] s.pos)
+      return { x := .ret x.toList, ty := t }
+    | _ => throw s!"unbox of what at {s.pos}"
+  | "swap!", [p, e] =>
+    let (a, t) ← own env p
+    let x ← number env e t
+    let old ← held a t s.pos
+    put a x t s.pos
+    return { x := .ret [old], ty := t }
   | "arr-of", u :: xs =>
     let u ← tyM u
     let z ← size u s.pos
@@ -1178,6 +1275,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     match u with
     | .ref _ => return { x := .load u64 a, ty := u }
     | .arr _ => return { x := .load u64 a, ty := .ref u }
+    | .own t => return { x := .load u64 a, ty := .ref t }
     | _ => return { x := .ret [a], ty := .ref u }
   | "deref", [p] =>
     let (a, t) ← ref env p
@@ -1187,11 +1285,14 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let (a, u) ← fieldAt env c f s.pos
     match u with
     | .arr _ => put a (← number env x (.ref u)) (.ref u) s.pos
-    | .ref u => put (← push (.load u64 a)) (← number env x u) u s.pos
+    | .ref u | .own u => put (← push (.load u64 a)) (← number env x u) u s.pos
     | _ => put a (← number env x u) u s.pos
     return { x := .ret [], ty := .unit }
   | "grow!", [.l [.a "." _, c, f] _, n, x] =>
     let (q, u) ← fieldAt env c f s.pos
+    if let .own (.arr e) := u then
+      grown env q e n x s.pos
+      return { x := .ret [], ty := .unit }
     let .arr e := u | throw s!"grow! of what at {s.pos}"
     let n ← number env n (.int u64)
     let v ← value env x e
@@ -1225,6 +1326,13 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let h ← push (.ite c x (.ret [b]))
     modify fun s => { s with hp := some h }
     return { x := .ret [], ty := .unit }
+  | "grow!", [a, n, x] =>
+    let v ← value env a .unk
+    let .own (.arr e) := v.ty | throw s!"grow! of what at {s.pos}"
+    let q ← alloc 8
+    run (.store u64 q (← atomOf v s.pos))
+    grown env q e n x s.pos
+    return { x := .load u64 q, ty := v.ty }
   | "map-file", [_, f, o, n] =>
     let f ← number env f (.int u64)
     let o ← number env o (.int u64)
@@ -1266,6 +1374,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     match v.ty with
     | .name _ _ => ex ((b, { v with ty := .ref v.ty }) :: env) e want
     | .ref _ => ex ((b, v) :: env) e want
+    | .own t => ex ((b, { v with ty := .ref t }) :: env) e want
     | _ => throw s!"borrow at {s.pos}"
   | "cast", [u, x] | "cast%", [u, x] =>
     let v ← value env x .unk
@@ -1316,8 +1425,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let (x, _) ← elem env x
     return { x := ← floatOp w [h, x, ← number env i (.int u64)] s.pos, ty := .int u64 }
   | "os-sock", [] => return { x := ← floatOp "os-sock" [] s.pos, ty := .int u64 }
-  | "os-take", [x] | "os-size", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
-  | "os-serve", [x, y] =>
+  | "os-take", [x] | "os-size", [x] | "os-lock", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
+  | "os-serve", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
     let x ← number env x (.int u64)
     return { x := ← floatOp w [x, ← number env y (.int u64)] s.pos, ty := .int u64 }
   | "os-clock", [] => return { x := .piece 1 [], ty := .int u64 }

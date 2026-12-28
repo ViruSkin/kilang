@@ -8,55 +8,55 @@
 # The main thread has 48 GiB from 0x3000000000 on, up to 240 GiB (a program has 256 GiB of addresses on RISC-V with Sv39, and its stack is at their end; 256 MiB from 0x30000000 on if the memory at 64 GiB could not be had), a worker of par what
 # lies after its memory for arrays. (0x11111111 stands for the bytes of a cell, 0x22222222 for 144 + 8 k: box-code puts them in.)
 ## x_take
-# the cell into rbx; rcx, rdx
+# the cell into rax: rsi its bytes, rdi 144 + 8 k
 .intel_syntax noprefix
 .text
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
-    je 1f
-    mov rbx, [rcx+0x22222222]
-    test rbx, rbx
-    je 1f
-    mov rdx, [rbx]
-    mov [rcx+0x22222222], rdx
-    jmp 4f
-1:  mov rbx, [rcx+128]
-    test rbx, rbx
-    jne 3f
+    je 81f
+    mov rax, [rcx+rdi]
+    test rax, rax
+    je 81f
+    mov rdx, [rax]
+    mov [rcx+rdi], rdx
+    jmp 84f
+81: mov rax, [rcx+128]
+    test rax, rax
+    jne 83f
     mov rdx, rcx
     shr rdx, 32
-    je 2f
-    movabs rbx, 0x3c00000000
+    je 82f
+    movabs rax, 0x3c00000000
     movabs rdx, 0x3000000000
-    jmp 5f
-2:  mov ebx, 0x40000000
+    jmp 85f
+82: mov eax, 0x40000000
     mov edx, 0x30000000
-5:  mov [rcx+136], rdx
-3:  sub rbx, 0x11111111
-    cmp rbx, [rcx+136]
-    jae 6f
+85: mov [rcx+136], rdx
+83: mov rdx, rax
+    sub rdx, [rcx+136]
+    cmp rdx, rsi
+    jae 86f
     mov edi, 3
     mov eax, 60
     syscall
-6:  mov [rcx+128], rbx
-4:
+86: sub rax, rsi
+    mov [rcx+128], rax
+84:
 ## x_give
-# the cell on the stack goes to its list
+# the cell rbx goes to its list: rdi 144 + 8 k
 .intel_syntax noprefix
 .text
-    mov rbx, [rsp]
-    add rsp, 16
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
-    jne 2f
+    jne 92f
     mov edx, 712
-1:  mov qword ptr [rcx+rdx+144], 0
+91: mov qword ptr [rcx+rdx+144], 0
     sub rdx, 8
-    jne 1b
+    jne 91b
     mov qword ptr [rcx+144], 1
-2:  mov rdx, [rcx+0x22222222]
+92: mov rdx, [rcx+rdi]
     mov [rbx], rdx
-    mov [rcx+0x22222222], rbx
+    mov [rcx+rdi], rbx
 ## x_in
 # after x_enter of a guard: the record before it at [rsp]. Its cells come from the same memory, at most as many bytes as it may take for arrays;
 # its lists are its own. rcx, rdx, rsi

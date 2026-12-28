@@ -102,7 +102,7 @@ ki-check code prog prog.txt prog.why            # exit 0: every function; 1: one
 ~~~
 
 No test is run. The program is not changed: the file without `names` holds the same bytes, but for the header. `sh examples/build.sh`
-does this for `kic` and `kis` each time it builds them: all 933 functions of `kic` and all 226 of `kis` are confirmed, in about 15
+does this for `kic` and `kis` each time it builds them: all 969 functions of `kic` and all 226 of `kis` are confirmed, in about 15
 seconds. So an error in the part of `kic` that writes code is found when it is made, in the function it is made in.
 
 What the instructions do is written down in `proof/Ki/Code/X86.lean`, what the source means, with its words of 64 bits, its memory and
@@ -112,14 +112,14 @@ same calls of the system in the same order; or it stops for want of memory. It r
 out, and the hints it takes, need no trust.
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
-files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
-What it cannot read it names, and leaves out of the count: `box`, a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
+files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
+What it cannot read it names, and leaves out of the count: a function with the effect `dyn`, a struct over about 2000 bytes, `print-u64`. A program can be confirmed in part; a function that calls one that is left out is
 left out too.
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (708 lines) says what the processor does, `Low.lean` (199) what the source means;
-- `Read.lean` (1445 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (785 lines) says what the processor does, `Low.lean` (199) what the source means;
+- `Read.lean` (1575 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
@@ -127,7 +127,10 @@ What a confirmed function still takes on trust:
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - four short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, a number of 64 bits with a point to 32;
-- the calls for sockets and `os-size`, known by their bytes too: what they answer is not said;
+- the calls for sockets, `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
+- the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
+  others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
+  answer; that a cell is not in use elsewhere, and that a piece changes nothing but what it is for, is taken for granted;
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
 - of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`
   and others) nothing is said of what the memory holds, but for the stack. The registers of a device are told as if they were memory: that each `mmio-load` and `mmio-store`

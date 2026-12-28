@@ -228,6 +228,14 @@ granted: the types keep a and b from writing what the other reads.
 `os-sock`, `os-serve`, `os-take`: the calls of the system for a server (socket and setsockopt; rt_sigaction, bind and listen; accept), with what they
 read put on the stack; `os-size`: fstat with its 144 bytes there.
 
+`os-lock`, `os-seek`, `os-cut`, `os-nap`: flock, lseek, ftruncate, nanosleep (its two numbers put on the stack).
+
+`box-take` to `arr-grow` are the memory of `box` (examples/box.s, arr.s). `box-take`: a cell, given its bytes and where its list is; `box-give`:
+the cell goes back to its list. `arr-new`: a cell for n elements of s bytes; `arr-fill`: the elements after the one of that number become copies of it; `arr-free`;
+`arr-grow`: the array to which the word at a place leads gets n elements if it has fewer, and the answer is 0 if it has not, else 1 and how many it had. They change
+memory (`wilds`), and nothing is said of what is there afterwards. Without memory they stop the program (3, with the line of the text
+where `_` stands).
+
 `hw-wait` to `hw-call`: what a program with no operating system under it (`x86_64-efi`) asks of its loader (examples/x86/boot.s), by a number from 4096 on. But for
 `hw-time` and `hw-alarm` they change memory (`wilds`): `hw-user` runs a program of the user. -/
 def floats : List FloatOp := [
@@ -376,6 +384,30 @@ def floats : List FloatOp := [
      5741524889f24989fa4889de4889c789c80f05415a5f5e4883c4104883f8007c254c89c8bb80000000b932000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"os-take", [0], 63, false, "bb00000000be00000000b92b000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"os-size", [0], 63, false, "4881eca00000004889e3b905000000565741524889f24989fa4889de4889c789c80f05415a5f5e4883f8007c07488b442430eb0748c7c0ffffffff4881c4a0000000"⟩,
+  ⟨"box-take", [6, 7], 63, false, "64488b0c25080000004883b990000000007412488b04394885c07409488b1048891439eb61488b81800000004885c075304889ca48c1ea20741648b8000000003c00000048ba0000000030\
+     000000eb0ab800000040ba00000030488991880000004889c2482b91880000004839f2730cbf______00b83c000000cc904829f048898180000000"⟩,
+  ⟨"box-give", [3, 7], 63, false, "64488b0c25080000004883b990000000007522bac802000048c7841190000000000000004883ea0875ee48c7819000000001000000488b143948891348891c39"⟩,
+  ⟨"arr-new", [0, 3], 63, false, "4889c14885c97502ffc14889ca48c1ea24740cbf______00b83c000000cc90480fafcb4883c1084881f90004000077174883c10f4883e1f04889ce48d1e9488db990000000eb2a48ffc948\
+     0fbdc9ffc183f923760cbf______00b83c000000cc90be0100000048d3e6488d3ccd4002000064488b0c25080000004883b990000000007412488b04394885c07409488b1048891439eb61\
+     488b81800000004885c075304889ca48c1ea20741648b8000000003c00000048ba0000000030000000eb0ab800000040ba00000030488991880000004889c2482b91880000004839f2730c\
+     bf______00b83c000000cc904829f048898180000000"⟩,
+  ⟨"arr-fill", [0, 6, 3], 63, false, "488b084829f1761648ffc9480fafcb480faff3488d743008488d3c1ef3a4"⟩,
+  ⟨"arr-free", [0, 3], 63, false, "4989c0488b084885c97502ffc14889ca48c1ea24740cbf______00b83c000000cc90480fafcb4883c1084881f90004000077174883c10f4883e1f04889ce48d1e9488db990000000eb2a48\
+     ffc9480fbdc9ffc183f923760cbf______00b83c000000cc90be0100000048d3e6488d3ccd4002000064488b0c25080000004883b990000000007522bac802000048c78411900000000000\
+     00004883ea0875ee48c7819000000001000000488b14394989104c890439"⟩,
+  ⟨"arr-grow", [3, 0, 6], 63, false, "4989d94989c04889f34d8b114d8b1a31c04d39d80f86450200004c89d94885c97502ffc14889ca48c1ea24740cbf______00b83c000000cc90480fafcb4883c1084881f900040000771748\
+     83c10f4883e1f04889ce48d1e9488db990000000eb2a48ffc9480fbdc9ffc183f923760cbf______00b83c000000cc90be0100000048d3e6488d3ccd400200004889f84c89c14885c97502\
+     ffc14889ca48c1ea24740cbf______00b83c000000cc90480fafcb4883c1084881f90004000077174883c10f4883e1f04889ce48d1e9488db990000000eb2a48ffc9480fbdc9ffc183f923\
+     760cbf______00b83c000000cc90be0100000048d3e6488d3ccd400200004839f80f845001000064488b0c25080000004883b990000000007412488b04394885c07409488b1048891439eb\
+     61488b81800000004885c075304889ca48c1ea20741648b8000000003c00000048ba0000000030000000eb0ab800000040ba00000030488991880000004889c2482b91880000004839f273\
+     0cbf______00b83c000000cc904829f0488981800000004c89d64889c74c89d9480fafcb4883c108f3a44989014c89d94885c97502ffc14889ca48c1ea24740cbf______00b83c000000cc\
+     90480fafcb4883c1084881f90004000077174883c10f4883e1f04889ce48d1e9488db990000000eb2a48ffc9480fbdc9ffc183f923760cbf______00b83c000000cc90be0100000048d3e6\
+     488d3ccd4002000064488b0c25080000004883b990000000007522bac802000048c7841190000000000000004883ea0875ee48c7819000000001000000488b14394989124c8914394d8b11\
+     4d8902498d4301"⟩,
+  ⟨"os-lock", [0], 63, false, "bb06000000b949000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-seek", [0, 3], 63, false, "be00000000b908000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-cut", [0, 3], 63, false, "b94d000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-nap", [0, 3], 63, false, "4883ec104889042448895c24084889e0bb00000000b923000000565741524889f24989fa4889de4889c789c80f05415a5f5e4883c410"⟩,
   ⟨"hw-wait", [], 63, false, "b900100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"hw-time", [], 63, false, "b901100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"hw-alarm", [0], 63, false, "b903100000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
@@ -391,7 +423,7 @@ def nexts : List (String × String) := [
   ("par-wait", "4883c410")]
 
 /-- The pieces after which nothing is known of the memory but for the stack: it is as the world says. -/
-def wilds : List String := ["hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call"]
+def wilds : List String := ["box-take", "box-give", "arr-new", "arr-fill", "arr-free", "arr-grow", "hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call"]
 def wild (k : Nat) : Bool := match floats[k - 4]? with | some f => 4 ≤ k && wilds.contains f.name | none => false
 
 /-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/
@@ -556,8 +588,11 @@ def ccOf : Nat → Option Cc
 def aluOf : Nat → Option Alu
   | 0 => some .add | 1 => some .or | 4 => some .and | 5 => some .sub | 6 => some .xor | 7 => some .cmp | _ => none
 
+/-- Stands for a byte that differs from place to place. -/
+def any : Nat := 256
 def hex (s : String) : List Nat :=
   let rec go : List Char → List Nat
+    | '_' :: '_' :: r => any :: go r
     | a :: b :: r => (d a * 16 + d b) :: go r
     | _ => []
   go s.toList
@@ -620,7 +655,7 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
     if looks b (p - base) guardEnter.toList then return (.piece (floats.findIdx (·.name == "guard-enter") + 4), p + guardEnter.length / 2)
   if at' (p - base) == some 0xbf && looks b (p - base) guardLand.toList then return (.land, p + guardLand.length / 2)
   for (bs, more, k) in piecesOf.getD (← at' (p - base)) [] do
-    if (bs ++ more).zipIdx.all fun (x, i) => at' (p - base + i) == some x then return (.piece k, p + bs.length)
+    if (bs ++ more).zipIdx.all fun (x, i) => at' (p - base + i) == some x || x == any then return (.piece k, p + bs.length)
   let mut i := p - base
   let mut c ← at' i
   let mut opsize := false
