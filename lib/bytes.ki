@@ -42,6 +42,16 @@
   :rgn (s d) :in ((src (& s (arr u8))) (p u64) (e u64) (dst (&! d (arr u8))) (at u64)) :out (r u64) :eff (div)
   :body (loop ((i p) (o at)) (if (or (>= i e) (>= i (len src)) (>= o (len dst))) o (do (set-at dst o (get src i)) (recur (+ i 1) (+ o 1)))))))
 
+(publish (defn bytes-move
+  :doc "Copy n bytes of src from p into dst from at, 8 at a time; both must have them. Faster than bytes-copy where there are many."
+  :rgn (s d) :in ((src (&! s (arr u8))) (p u64) (dst (&! d (arr u8))) (at u64) (n u64)) :out (u unit) :eff (div)
+  :body
+  (let words (/ n 8))
+  (slice-as u64 src p words from
+    (slice-as u64 dst at words to
+      (loop ((i (the u64 0))) (when (< i words) (set-at to i (get from i)) (recur (+ i 1))))))
+  (loop ((i (* 8 words))) (when (< i n) (set-at dst (+ at i) (get src (+ p i))) (recur (+ i 1))))))
+
 (publish (defn bytes-line
   :doc "The line (from 1) of a that the offset pos is in; the column is (- pos (bytes-line-start a pos)) + 1."
   :rgn (s) :in ((a (& s (arr u8))) (pos u64)) :out (r u64) :eff (div)

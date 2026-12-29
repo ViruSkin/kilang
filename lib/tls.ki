@@ -182,8 +182,8 @@
     (let m (text-new g))
     (bvec-push m 1) (bvec-push m 0) (tls-u16 m (+ 77 (bvec-len x)))
     (tls-u16 m 771) (text-add m random) (bvec-push m 32) (text-add m session)
-    ; the ciphers; no compression
-    (tls-u16 m 4) (tls-u16 m 4865) (tls-u16 m 4867) (bvec-push m 1) (bvec-push m 0)
+    ; the ciphers, the one that is faster here first; no compression
+    (tls-u16 m 4) (tls-u16 m 4867) (tls-u16 m 4865) (bvec-push m 1) (bvec-push m 0)
     (tls-u16 m (bvec-len x)) (text-add m (text-done g x))
     (text-done r m))))
 
@@ -376,7 +376,7 @@
       ((= (deref (. t stage)) 4) (tls-wait t) (tls-got (os-read (deref (. t fd)) b at n) n))
       ((> have 0)
         (let k (if (< have n) have n))
-        (loop ((i (the u64 0))) (when (< i k) (set-at b (+ at i) (get (. t rec) (+ (+ 5 from) i))) (recur (+ i 1))))
+        (bytes-move (. t rec) (+ 5 from) b at k)
         (set! (. t at) (+ from k))
         k)
       (else

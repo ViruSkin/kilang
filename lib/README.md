@@ -23,7 +23,7 @@ definition in it is named with the module's name in front.
 | `stat` | statistics — `stat-mean`, `stat-var`, `stat-dev`, `stat-median`, `stat-quantile`, `stat-corr`, `stat-line` (the line through points), `stat-counts` |
 | `rand` | random numbers, not for keys — `rand-new` (from a seed), `rand-u64`, `rand-below`, `rand-f64`, `rand-between`, `rand-normal`, `rand-shuffle` |
 | `date` | days and times — `date-parse`, `date-make`, `date-parts`, `date-add`, `date-add-months`, `date-weekday`, `date-weekday-name`, `date-now`, `date-add-time` |
-| `bytes` | ranges of arrays of bytes — `bytes-eq`, `bytes-eq-str`, `bytes-find`, `bytes-skip-space`, `bytes-hash` (FNV-1a), `bytes-copy`, `bytes-line`, `bytes-line-start`, and the classes `bytes-is-digit`, `bytes-is-space`, `bytes-is-alpha`, `bytes-lower` |
+| `bytes` | ranges of arrays of bytes — `bytes-eq`, `bytes-eq-str`, `bytes-find`, `bytes-skip-space`, `bytes-hash` (FNV-1a), `bytes-copy`, `bytes-move` (8 at a time), `bytes-line`, `bytes-line-start`, and the classes `bytes-is-digit`, `bytes-is-space`, `bytes-is-alpha`, `bytes-lower` |
 | `vec` | arrays that grow: `vec` (numbers) and `bvec` (bytes) — `vec-push`, `vec-pop`, `vec-get`, `vec-set`, `vec-reserve`, `bvec-push`, `bvec-str`, `bvec-read` (a whole file), `-len`, `-clear` |
 | `net` | TCP over IPv4 — for a server `net-addr`, `net-listen`, `net-accept`, for a client `net-dial`, `net-dial-in` (so many seconds at most), `net-ip`, `net-at` (raise `net-fail`), `net-limit` (how long a read or write may wait), `net-close` |
 | `dns` | the address of a name — `dns-ips`, `dns-dial` (a connection to a name; raise `dns-none`): `/etc/hosts`, then the servers of `/etc/resolv.conf`, over TCP |
