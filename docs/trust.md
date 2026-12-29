@@ -118,7 +118,7 @@ out, and the hints it takes, need no trust.
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
-What it cannot read it names, and leaves out of the count: a struct over about 2000 bytes. A program can be confirmed in part; a function that calls one that is left out is
+Structs of any size `kic` takes are among them (a copy of more than 2032 bytes is a loop, told as one). What it cannot read it names, and leaves out of the count. A program can be confirmed in part; a function that calls one that is left out is
 left out too. It covers the same on all three machines; a program with no operating system under it is read for x86-64 only.
 
 A function with `:slot true` is confirmed too, and so is `slot!`: a call of it runs its own body, or the function of the program whose address lies in its slot. If what lies there is no function of
@@ -151,7 +151,13 @@ What a confirmed function still takes on trust:
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
-  shown that these lie within the arrays, as the source says;
+  shown that these lie within the arrays, as the source says. For `i8`, `f32` and `f64` the sum itself is proved too, on the three machines (`dot_i8_x86`,
+  `dot_f32_arm`, `dot_f64_rv` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in 32 bits,
+  whichever of its two ways the processor takes on x86-64; over `f32` and `f64` with the products added in the order that `SPEC.md` gives, whatever the additions and
+  multiplications themselves give (the two operands of some stand the other way round, which can only change which NaN comes of two). No memory is written but a few
+  bytes of the loop's own: 4 at 0x7ffffc (`i8`, x86-64), 16 under the stack pointer (`f32`). What is taken for granted there: the list of its instructions (what
+  each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes. These are theorems of their own, not a part of `code_right`.
+  The loops over weights in blocks (`q8`, `q4`, GGUF) are not proved;
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That a thread which runs `a` at the same time comes to the
   same is taken from the types, which keep `a` and `b` from writing what the other reads. The proof says nothing of two threads at once;

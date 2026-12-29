@@ -6312,7 +6312,7 @@ h))))))
                 (if (= ty 8) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 964689920)) (borrow! ks ksq (emit4 ksq 328963))) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 960495616)) (borrow! ks ksq (emit4 ksq 345347))))))))))))
 
 (publish (defn cp-loop
-    :doc "Copy n bytes from the address in x0 / a0 to the address in x1 / a1, which may lie lower and overlap it, in steps of 8 bytes, or 4, or 1, as n allows, through x3, x5 and x6 / a3, a5, a6 and a7. movz x5, #0; movz x6, #n; L: ldr x3, [x0, x5]; str x3, [x1, x5]; add x5, x5, #8; cmp x5, x6; b.lo L / addi a5, a0, 0; addi a6, a1, 0; a7 = a0 + n; L: ld a3, 0(a5); sd a3, 0(a6); addi a5, a5, 8; addi a6, a6, 8; bltu a5, a7, L. x86-64: xor r9d, r9d; L: mov rdi, [rax + r9]; mov [rbx + r9], rdi; add r9, 8; cmp r9, n; jb L."
+    :doc "Copy n bytes from the address in x0 / a0 to the address in x1 / a1, which may lie lower and overlap it, in steps of 8 bytes, or 4, or 1, as n allows, through x3, x5 and x6 / a3, a5, a6 and a7. movz x5, #0; movz x6, #n; L: ldr x3, [x0, x5]; str x3, [x1, x5]; add x5, x5, #8; cmp x5, x6; b.lo L / addi a5, zero, 0; a6 = n; L: add a7, a0, a5; ld a3, 0(a7); add a7, a1, a5; sd a3, 0(a7); addi a5, a5, 8; bltu a5, a6, L. x86-64: xor r9d, r9d; L: mov rdi, [rax + r9]; mov [rbx + r9], rdi; add r9, 8; cmp r9, n; jb L."
     :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -6338,17 +6338,16 @@ h))))))
                 (do (borrow! ks ksq (emit4 ksq 3093653507)) (borrow! ks ksq (emit4 ksq 3089459235)) (borrow! ks ksq (emit4 ksq 2432700581)) (borrow! ks ksq (emit4 ksq 3943039167)) (borrow! ks ksq (emit4 ksq 1426063235)))
                 (do (borrow! ks ksq (emit4 ksq 946169859)) (borrow! ks ksq (emit4 ksq 941975587)) (borrow! ks ksq (emit4 ksq 2432697509)) (borrow! ks ksq (emit4 ksq 3943039167)) (borrow! ks ksq (emit4 ksq 1426063235))))))
           (do
-            (borrow! ks ksq (emit4 ksq 329619))
-            (borrow! ks ksq (emit4 ksq 362515))
-            (borrow! ks ksq (add-big ksq 0 329875 n))
+            (borrow! ks ksq (emit4 ksq 1939))
+            (borrow! ks ksq (add-big ksq 0 2067 n))
             (if (= u 8)
-              (do (borrow! ks ksq (emit4 ksq 505475)) (borrow! ks ksq (emit4 ksq 14168099)) (borrow! ks ksq (emit4 ksq 8882067)) (borrow! ks ksq (emit4 ksq 8914963)) (borrow! ks ksq (emit4 ksq 4279757027)))
+              (do (borrow! ks ksq (emit4 ksq 16058547)) (borrow! ks ksq (emit4 ksq 571011)) (borrow! ks ksq (emit4 ksq 16091315)) (borrow! ks ksq (emit4 ksq 14200867)) (borrow! ks ksq (emit4 ksq 8882067)) (borrow! ks ksq (emit4 ksq 4278707939)))
               (if (= u 4)
-                (do (borrow! ks ksq (emit4 ksq 517763)) (borrow! ks ksq (emit4 ksq 14164003)) (borrow! ks ksq (emit4 ksq 4687763)) (borrow! ks ksq (emit4 ksq 4720659)) (borrow! ks ksq (emit4 ksq 4279757027)))
-                (do (borrow! ks ksq (emit4 ksq 509571)) (borrow! ks ksq (emit4 ksq 14155811)) (borrow! ks ksq (emit4 ksq 1542035)) (borrow! ks ksq (emit4 ksq 1574931)) (borrow! ks ksq (emit4 ksq 4279757027)))))))))))
+                (do (borrow! ks ksq (emit4 ksq 16058547)) (borrow! ks ksq (emit4 ksq 583299)) (borrow! ks ksq (emit4 ksq 16091315)) (borrow! ks ksq (emit4 ksq 14196771)) (borrow! ks ksq (emit4 ksq 4687763)) (borrow! ks ksq (emit4 ksq 4278707939)))
+                (do (borrow! ks ksq (emit4 ksq 16058547)) (borrow! ks ksq (emit4 ksq 575107)) (borrow! ks ksq (emit4 ksq 16091315)) (borrow! ks ksq (emit4 ksq 14188579)) (borrow! ks ksq (emit4 ksq 1542035)) (borrow! ks ksq (emit4 ksq 4278707939)))))))))))
 
 (publish (defn cp-bytes
-    :doc "Copy n bytes from the address in x0 / a0 to the address in x1 / a1, through x3 / a3: ldr x3, [x0, #off]; str x3, [x1, #off] / ld a3, off(a0); sd a3, off(a1), and the same for 4, 2 and 1 bytes at the end."
+    :doc "Copy n bytes from the address in x0 / a0 to the address in x1 / a1, through x3 / a3: ldr x3, [x0, #off]; str x3, [x1, #off] / ld a3, off(a0); sd a3, off(a1), and the same for 4, 2 and 1 bytes at the end (lwu, lhu, lbu)."
     :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -6371,13 +6370,13 @@ h))))))
                     (do
                       (if (!= (deref (. ks target)) 1)
                         (do (borrow! ks ksq (emit4 ksq (bit-or 3107979267 (shl (shr off 2) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 3103784995 (shl (shr off 2) 10)))))
-                        (do (borrow! ks ksq (emit4 ksq (bit-or 337539 (shl off 20)))) (borrow! ks ksq (emit4 ksq (bit-or 14000163 (bit-or hi lo))))))
+                        (do (borrow! ks ksq (emit4 ksq (bit-or 353923 (shl off 20)))) (borrow! ks ksq (emit4 ksq (bit-or 14000163 (bit-or hi lo))))))
                       (recur (+ off 4)))
                     (if (>= left 2)
                       (do
                         (if (!= (deref (. ks target)) 1)
                           (do (borrow! ks ksq (emit4 ksq (bit-or 2034237443 (shl (shr off 1) 10)))) (borrow! ks ksq (emit4 ksq (bit-or 2030043171 (shl (shr off 1) 10)))))
-                          (do (borrow! ks ksq (emit4 ksq (bit-or 333443 (shl off 20)))) (borrow! ks ksq (emit4 ksq (bit-or 13996067 (bit-or hi lo))))))
+                          (do (borrow! ks ksq (emit4 ksq (bit-or 349827 (shl off 20)))) (borrow! ks ksq (emit4 ksq (bit-or 13996067 (bit-or hi lo))))))
                         (recur (+ off 2)))
                       (do
                         (if (!= (deref (. ks target)) 1)

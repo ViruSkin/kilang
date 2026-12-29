@@ -363,9 +363,22 @@ def alloc (n : Nat) : M Atom := do
   modify fun s => { s with cur := c }
   return a
 
-/-- n bytes from a to b, by 8, then by 4, 2, 1. -/
+/-- n bytes from a to b, by 8, then by 4, 2, 1; more than 2032 in a loop, by 8 if n allows it, else by 4, else by 1. -/
 def copy (a b : Atom) (n : Nat) (p : Nat) : M Unit := do
-  if n > 2032 then throw s!"a large copy at {p}"
+  if n > 2032 then
+    if n > 65520 then throw s!"a copy of {n} bytes at {p}"
+    let k := if n % 8 = 0 then 8 else if n % 4 = 0 then 4 else 1
+    let t : IntTy := ⟨8 * k - 1, false⟩
+    let i := (← get).n
+    modify fun s => { s with n := i + 1 }
+    let (x, _) ← closed do
+      let v ← push (.load t (← push (.arith .wadd u64 .kept a (.var i))))
+      run (.store t (← push (.arith .wadd u64 .kept b (.var i))) v)
+      let j ← plus (.var i) k
+      return (.ite (← push (.cmp .lt u64 j (lit n))) (.recur [j]) (.ret []), ())
+    modify fun s => { s with n := i }
+    run (.loop [u64] [lit 0] x)
+    return
   let mut o := 0
   while o < n do
     let k := if n - o ≥ 8 then 8 else if n - o ≥ 4 then 4 else if n - o ≥ 2 then 2 else 1
