@@ -300,13 +300,18 @@ def main (args : List String) : IO UInt32 := do
   let mut result := false
   let mut hints : Std.HashMap Nat (List Int × List Nat × Bool) := {}
   let mut caught : Std.HashMap Nat (Nat × List Int) := {}
+  -- the registers for variables that are written in a try: where its errors go they hold what nobody knows
+  let mut lost : Std.HashMap Nat (List Nat) := {}
   let mut consts : Std.HashSet Nat := {}
   for (f, c) in todo do
     let a := syms.getD (symName f c) 0
     let z := (ends.find? (a < ·)).getD (base + elf.size)
     for (h, w) in loops code a z do hints := hints.insert h w
     let ins := (sweep code a z).1
-    for (q, w) in tries ins do caught := caught.insert q w
+    for (q, w) in tries ins do
+      caught := caught.insert q w
+      let rs := (ins.toList.flatMap fun (p, i) => if q ≤ p && p < w.1 then (regsOf i).filter (16 ≤ ·) else []).eraseDups
+      lost := lost.insert w.1 ((lost.getD w.1 [] ++ rs).eraseDups)
     for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
     let frame := ((ins.toList.takeWhile fun (_, i) => match i with | .mov 5 4 => false | _ => true).foldl (fun (n, was) (_, i) => match i with
       | .alui .sub 4 v => (n + v.toNat, 0) | .bini .sub 4 4 v => (if v = 16 || rv && v = 48 then n else n + v.toNat, 0)
@@ -339,7 +344,8 @@ def main (args : List String) : IO UInt32 := do
     let entries := (todo.map fun (f, c) => syms.getD (symName f c) 0).toArray
     let hints' := hints
     let caught' := caught
-    let C : Ctx := { link := arm, dip := if rv then 48 else 16, code, prog, entry := fun i => entries.getD i 0, head := hints'.contains, writes := fun h => (hints'.getD h ([], [], false)).1, changes := fun h => (hints'.getD h ([], [], false)).2.1, again := fun h => (hints'.getD h ([], [], false)).2.2, catch' := caught'.get? }
+    let lost' := lost
+    let C : Ctx := { link := arm, dip := if rv then 48 else 16, code, prog, entry := fun i => entries.getD i 0, head := hints'.contains, writes := fun h => (hints'.getD h ([], [], false)).1, changes := fun h => (hints'.getD h ([], [], false)).2.1 ++ lost'.getD h [], again := fun h => (hints'.getD h ([], [], false)).2.2, catch' := caught'.get? }
     -- all of them at once; only if that fails, each by itself
     result := (checkAll C).val
     if result then break

@@ -204,6 +204,7 @@
   (let ((c (try (net-accept s) (catch (x net-fail) (the u64 18446744073709551615)))))
     (if (= c 18446744073709551615) (do (buf-str eb "llm-serve: no connection") (buf-put eb 10) (buf-flush eb))
       (do
+        (net-limit c 30)   ; a client that says nothing does not hold the server
         (region h
           (let ((rb (new h (bvec (new-arr h 8192 (the u8 0)) 0))) (out (new h (buf (new-arr h 4096 (the u8 0)) 0 c)))
                 (bo (new h (buf (new-arr h 1048576 (the u8 0)) 0 c))))

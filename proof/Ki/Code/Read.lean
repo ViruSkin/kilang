@@ -1590,7 +1590,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return { x := ← floatOp w [h, x, ← number env i (.int u64)] s.pos, ty := .int u64 }
   | "os-sock", [] | "os-time", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
   | "os-take", [x] | "os-size", [x] | "os-lock", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
-  | "os-serve", [x, y] | "os-dial", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
+  | "os-serve", [x, y] | "os-dial", [x, y] | "os-limit", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
     let x ← number env x (.int u64)
     return { x := ← floatOp w [x, ← number env y (.int u64)] s.pos, ty := .int u64 }
   | "os-clock", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }

@@ -137,7 +137,7 @@ What a confirmed function still takes on trust:
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
 - `print-str`, `print-u64`, `print-i64`, known by their bytes: it is shown what they are given, not what they write;
-- the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
+- the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
   answer; that a cell is not in use elsewhere, and that a piece changes nothing but what it is for, is taken for granted;

@@ -5429,7 +5429,7 @@ h))))))
                   2
                   (if (= w 128047742022511)
                     2
-                    (if (= w 30227152832918383) 1 (if (or (= w 7311156825132200815) (= w 30506402764911471)) 3 (if (= w 28547038952911727) 2 (if (or (= w 7886473015593891688) (= w 32199693906573160) (= w 123615335774056) (= w 32776859983640424)) 2 (if (or (= w 8390876208521115496) (= w 30518463016302440)) 4 (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688)) 1 0))))))))))))))))))))))))
+                    (if (= w 30227152832918383) 1 (if (or (= w 7311156825132200815) (= w 30506402764911471) (= w 8388356080508171119)) 3 (if (= w 28547038952911727) 2 (if (or (= w 7886473015593891688) (= w 32199693906573160) (= w 123615335774056) (= w 32776859983640424)) 2 (if (or (= w 8390876208521115496) (= w 30518463016302440)) 4 (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688)) 1 0))))))))))))))))))))))))
 
 (publish (defn prim-type
     :doc "The types of the extern w: its result (i = 0) and its parameters (i = 1, 2, ...)."
@@ -5514,7 +5514,7 @@ h))))))
                       (if (= i 1)
                         1
                         0))
-                    (if (or (= w 30227152832918383) (= w 7311156825132200815) (= w 30506402764911471) (= w 28547038952911727)) (if (= i 0) 1 (if (and (>= i 1) (<= i (the u64 (if (or (= w 7311156825132200815) (= w 30506402764911471)) 2 (if (= w 28547038952911727) 1 0))))) 1 0))
+                    (if (or (= w 30227152832918383) (= w 7311156825132200815) (= w 30506402764911471) (= w 8388356080508171119) (= w 28547038952911727)) (if (= i 0) 1 (if (and (>= i 1) (<= i (the u64 (if (or (= w 7311156825132200815) (= w 30506402764911471) (= w 8388356080508171119)) 2 (if (= w 28547038952911727) 1 0))))) 1 0))
                     ; hw-wait and hw-alarm give unit, hw-time and hw-freq a u64; hw-alarm takes a u64; hw-user and hw-pmp take (&! r (arr u64)) and give a u64
                     (if (or (= w 32199693906573160) (= w 123615335774056)) (if (= i 0) 1 (if (= i 1) 13 0))
                     ; print-str (1), print-u64 (2), print-i64 (3): unit, of a str, a u64, an i64
@@ -5526,12 +5526,12 @@ h))))))
                     (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688)) (if (= i 0) (the u64 (if (or (= w 32766964630648680) (= w 7886473015593891688)) 4 1)) (if (and (= i 1) (= w 7886473015593891688)) 1 0)) 0)))))))))))))))))))))))))))))))))
 
 (publish (defn prim-eff
-    :doc "The effect of the extern w: fs (4), io (2, os-clock and os-time too) or none (the numbers, f64-sqrt and the like). The sockets (os-sock, os-serve, os-take, os-dial) are fs, like the files; hw-wait, hw-time, hw-freq, hw-alarm, hw-user, hw-pmp, hw-start, hw-hart and hw-call are dev (128)."
+    :doc "The effect of the extern w: fs (4), io (2, os-clock and os-time too) or none (the numbers, f64-sqrt and the like). The sockets (os-sock, os-serve, os-take, os-dial, os-limit) are fs, like the files; hw-wait, hw-time, hw-freq, hw-alarm, hw-user, hw-pmp, hw-start, hw-hart and hw-call are dev (128)."
     :in ((w u64)) :out (r u64) :eff ()
     :body
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
-    (if (or (= w 30227152715477871) (= w 123563745833839) (= w 28559133564040047) (= w 8097873926168605551) (or (= w 30229308906500975) (= w 128047523918703) (= w 123563762611055)) (= w 470067016559) (= w 27977590462313327) (= w 7959938001997230959) (= w 31073781014164335) (= w 28254586006238063) (= w 8319395793411601263) (= w 7310584035475813231) (= w 7310309131463521135) (= w 28563565970289519) (= w 30227152832918383) (= w 7311156825132200815) (= w 30506402764911471) (= w 28547038952911727)) 4 (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688) (= w 32199693906573160) (= w 123615335774056) (= w 32776859983640424) (= w 8390876208521115496) (= w 30518463016302440)) 128 2)))))
+    (if (or (= w 30227152715477871) (= w 123563745833839) (= w 28559133564040047) (= w 8097873926168605551) (or (= w 30229308906500975) (= w 128047523918703) (= w 123563762611055)) (= w 470067016559) (= w 27977590462313327) (= w 7959938001997230959) (= w 31073781014164335) (= w 28254586006238063) (= w 8319395793411601263) (= w 7310584035475813231) (= w 7310309131463521135) (= w 28563565970289519) (= w 30227152832918383) (= w 7311156825132200815) (= w 30506402764911471) (= w 8388356080508171119) (= w 28547038952911727)) 4 (if (or (= w 32766964630648680) (= w 28549272335906664) (= w 31918214383236968) (= w 7886473015593891688) (= w 32199693906573160) (= w 123615335774056) (= w 32776859983640424) (= w 8390876208521115496) (= w 30518463016302440)) 128 2)))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -5973,6 +5973,13 @@ h))))))
                         (if (!= (deref (. ks target)) 1)
                           (do (borrow! ks ksq (emit4 ksq 2852127718)) (borrow! ks ksq (emit4 ksq 2852193255)) (borrow! ks ksq (emit4 ksq 3531604003)) (borrow! ks ksq (emit4 ksq 4162785279)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 4162785251)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 3531604384)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531603970)) (borrow! ks ksq (emit4 ksq 3531604227)) (borrow! ks ksq (emit4 ksq 3531608264)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432730111)) (borrow! ks ksq (emit4 ksq 2852520928)) (borrow! ks ksq (emit4 ksq 2852586465)) (borrow! ks ksq (emit4 ksq 4162785248)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 2852193253)) (borrow! ks ksq (emit4 ksq 2852455392)) (borrow! ks ksq (emit4 ksq 2432697313)) (borrow! ks ksq (emit4 ksq 3531604482)) (borrow! ks ksq (emit4 ksq 3531610376)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432713727)) (borrow! ks ksq (emit4 ksq 4043309087)) (borrow! ks ksq (emit4 ksq 1409286315)) (borrow! ks ksq (emit4 ksq 2852455392)) (borrow! ks ksq (emit4 ksq 3531608065)) (borrow! ks ksq (emit4 ksq 3531610408)) (borrow! ks ksq (emit4 ksq 3556769793)))
                           (do (borrow! ks ksq (emit4 ksq 328467)) (borrow! ks ksq (emit4 ksq 361363)) (borrow! ks ksq (emit4 ksq 4261478675)) (borrow! ks ksq (emit4 ksq 1050259)) (borrow! ks ksq (emit4 ksq 13709347)) (borrow! ks ksq (emit4 ksq 78883)) (borrow! ks ksq (emit4 ksq 79907)) (borrow! ks ksq (emit4 ksq 80931)) (borrow! ks ksq (emit4 ksq 13632787)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 1555)) (borrow! ks ksq (emit4 ksq 8390291)) (borrow! ks ksq (emit4 ksq 140511379)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 33620243)) (borrow! ks ksq (emit4 ksq 197907)) (borrow! ks ksq (emit4 ksq 230803)) (borrow! ks ksq (emit4 ksq 4278255891)) (borrow! ks ksq (emit4 ksq 10563619)) (borrow! ks ksq (emit4 ksq 78883)) (borrow! ks ksq (emit4 ksq 362387)) (borrow! ks ksq (emit4 ksq 492819)) (borrow! ks ksq (emit4 ksq 66963)) (borrow! ks ksq (emit4 ksq 16778771)) (borrow! ks ksq (emit4 ksq 209717395)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 16843027)) (borrow! ks ksq (emit4 ksq 346723)) (borrow! ks ksq (emit4 ksq 492819)) (borrow! ks ksq (emit4 ksq 134219155)) (borrow! ks ksq (emit4 ksq 210765971)) (borrow! ks ksq (emit4 ksq 115)))))
+                    (if ; os-limit fd s: setsockopt(fd, 1, 20, [s, 0], 16), then 21 (SO_RCVTIMEO, SO_SNDTIMEO)
+                      (= w 8388356080508171119)
+                      (do
+                        (borrow! ks ksq (pop-arg ksq 0)) (borrow! ks ksq (pop-arg ksq 1))
+                        (if (!= (deref (. ks target)) 1)
+                          (do (borrow! ks ksq (emit4 ksq 2852193254)) (borrow! ks ksq (emit4 ksq 4162785248)) (borrow! ks ksq (emit4 ksq 4177528831)) (borrow! ks ksq (emit4 ksq 2852520928)) (borrow! ks ksq (emit4 ksq 3531604001)) (borrow! ks ksq (emit4 ksq 3531604610)) (borrow! ks ksq (emit4 ksq 2432697315)) (borrow! ks ksq (emit4 ksq 3531604484)) (borrow! ks ksq (emit4 ksq 3531610632)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2852520928)) (borrow! ks ksq (emit4 ksq 3531604001)) (borrow! ks ksq (emit4 ksq 3531604642)) (borrow! ks ksq (emit4 ksq 2432697315)) (borrow! ks ksq (emit4 ksq 3531604484)) (borrow! ks ksq (emit4 ksq 3531610632)) (borrow! ks ksq (emit4 ksq 3556769793)) (borrow! ks ksq (emit4 ksq 2432713727)))
+                          (do (borrow! ks ksq (emit4 ksq 361235)) (borrow! ks ksq (emit4 ksq 4278255891)) (borrow! ks ksq (emit4 ksq 10563619)) (borrow! ks ksq (emit4 ksq 78883)) (borrow! ks ksq (emit4 ksq 197907)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 20973075)) (borrow! ks ksq (emit4 ksq 67219)) (borrow! ks ksq (emit4 ksq 16779027)) (borrow! ks ksq (emit4 ksq 218106003)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 197907)) (borrow! ks ksq (emit4 ksq 1050003)) (borrow! ks ksq (emit4 ksq 22021651)) (borrow! ks ksq (emit4 ksq 67219)) (borrow! ks ksq (emit4 ksq 16779027)) (borrow! ks ksq (emit4 ksq 218106003)) (borrow! ks ksq (emit4 ksq 115)) (borrow! ks ksq (emit4 ksq 16843027)))))
                     (if ; os-dial fd sa: SIGPIPE ignored as os-serve does it, then connect(fd, [sa, 0], 16), sa the first 8 bytes of a sockaddr_in
                       (= w 30506402764911471)
                       (do
@@ -6018,7 +6025,7 @@ h))))))
                       (if (= w 28549272335906664) (if (!= (deref (. ks target)) 1) (do (borrow! ks ksq (emit4 ksq 3577471008))) (do (borrow! ks ksq (emit4 ksq 3222283635))))
                       (if (= w 31918214383236968) (if (!= (deref (. ks target)) 1) (do (borrow! ks ksq (emit4 ksq 3577470976))) (do (borrow! ks ksq (emit4 ksq 9999671)) (borrow! ks ksq (emit4 ksq 1745159443))))
                       (do (borrow! ks ksq (pop-arg ksq 0)) (if (!= (deref (. ks target)) 1) (do (borrow! ks ksq (emit4 ksq 3575374400))) (do (borrow! ks ksq (emit4 ksq 33571511)) (borrow! ks ksq (emit4 ksq 10661923)))))))))))
-                    (borrow ks ksq (diag ksq 0 0 91 0)))))))))))))))))))))))))))))))
+                    (borrow ks ksq (diag ksq 0 0 91 0))))))))))))))))))))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."

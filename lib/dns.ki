@@ -5,6 +5,7 @@
 ;
 ; They raise dns-none if there is no such name, dns-dial also net-fail if nobody answers there. A name is looked for in /etc/hosts, then asked of the
 ; servers in /etc/resolv.conf, over TCP. A name that is an address already, a.b.c.d, is that address.
+; A server of names is given 5 seconds, a machine 20 to take the connection; dns-dial-by takes the time by which it must be there.
 
 (import net file bytes text)
 
@@ -101,7 +102,7 @@
   (region g
     (let id (bit-and (shr (os-clock) 8) 65535))
     (let q (dns-query g id name))
-    (let c (try (net-dial server) (catch (e net-fail) (raise (dns-none 1)))))
+    (let c (try (net-dial-in server 5) (catch (e net-fail) (raise (dns-none 1)))))
     (let size (new-arr g 2 (the u8 0)))
     (let had (try (do (file-put c q) (file-fill c size)) (catch (e file-fail) (the u64 0))))
     (let b (new-arr g (dns-u16 size 0) (the u8 0)))
@@ -130,12 +131,22 @@
           (try (dns-ask r (net-at ip 53) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why)))))) )))
         (if (> (len ips) 0) ips (recur (+ (text-line-end s line) 1))))))))
 
-(publish (defn dns-dial
-  :doc "A connection to the port of the machine of that name: each of its addresses is tried. Raises dns-none, or net-fail if none answers."
-  :rgn (n) :in ((name (& n str)) (port u64)) :out (c u64) :eff (fs io div heap (err oom) (err dns-none) (err net-fail))
+(publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (io)
+  :body (let now (os-clock)) (if (>= now until) 0 (+ (/ (- until now) 1000000000) 1))))
+
+(publish (defn dns-dial-by
+  :doc "dns-dial that has until the time until of os-clock (0: 20 seconds for each address); the connection it gives has no limit."
+  :rgn (n) :in ((name (& n str)) (port u64) (until u64)) :out (c u64) :eff (fs io div heap (err oom) (err dns-none) (err net-fail))
   :body
   (region g
     (let ips (dns-ips g name))
     (loop ((i (the u64 0)))
-      (let c (try (net-dial (net-at (get ips i) port)) (catch (e net-fail) (if (>= (+ i 1) (len ips)) (raise e) 18446744073709551615))))
-      (if (< c 4294967296) c (recur (+ i 1)))))))
+      (let s (if (= until 0) 20 (dns-left until)))
+      (when (= s 0) (raise (net-fail 4)))
+      (let c (try (net-dial-in (net-at (get ips i) port) s) (catch (e net-fail) (if (>= (+ i 1) (len ips)) (raise e) 18446744073709551615))))
+      (if (< c 4294967296) (do (net-limit c 0) c) (recur (+ i 1)))))))
+
+(publish (defn dns-dial
+  :doc "A connection to the port of the machine of that name: each of its addresses is tried, 20 seconds each. Raises dns-none, or net-fail if none answers."
+  :rgn (n) :in ((name (& n str)) (port u64)) :out (c u64) :eff (fs io div heap (err oom) (err dns-none) (err net-fail))
+  :body (dns-dial-by name port 0)))

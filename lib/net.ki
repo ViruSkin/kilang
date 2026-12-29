@@ -6,6 +6,8 @@
 ;
 ; A client: (net-dial (net-at (net-ip "192.0.2.1") 80)) is a connection to that address; for a name, dns-dial (lib/dns.ki).
 ;
+; Nothing here waits for ever if told not to: (net-limit c 30) after net-accept or net-dial, and (net-dial-in sa 10).
+;
 ; A write to a connection that the other side has closed is an error of os-write, not the end of the program
 ; (os-serve and os-dial make SIGPIPE ignored).
 
@@ -13,6 +15,7 @@
 (publish (extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)))
 (publish (extern os-take :in ((fd u64)) :out (c u64) :eff (fs)))
 (publish (extern os-dial :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)))
+(publish (extern os-limit :in ((fd u64) (s u64)) :out (r u64) :eff (fs)))
 (publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
 
 (publish (deftype net-fail :doc "step: 1 no socket, 2 the address cannot be bound or listened at, 3 no connection was taken, 4 nobody answers at the address" :body (struct (step u64))))
@@ -51,13 +54,25 @@
   :in ((s u64)) :out (c u64) :eff (fs (err net-fail))
   :body (let ((c (os-take s))) (if (> c 4294967295) (raise (net-fail 3)) c))))
 
+(publish (defn net-limit
+  :doc "From now on no single read from the connection c, and no write to it, waits longer than s seconds; 0: as long as it takes. When the time is over os-read and os-write give 2^64 - 11."
+  :in ((c u64) (s u64)) :out (u unit) :eff (fs)
+  :body (let r (os-limit c s)) ()))
+
+(publish (defn net-dial-in
+  :doc "net-dial that waits s seconds at most; the limit then stands for the connection as net-limit sets it, (net-limit c 0) takes it away."
+  :in ((sa u64) (s u64)) :out (c u64) :eff (fs (err net-fail))
+  :body
+  (let c (os-sock))
+  (when (> c 4294967295) (raise (net-fail 1)))
+  (net-limit c s)
+  (when (> (os-dial c sa) 4294967295) (os-close c) (raise (net-fail 4)))
+  c))
+
 (publish (defn net-dial
   :doc "A connection to the address sa (net-at, net-addr), read with os-read and written with os-write. It waits as long as the system does, some two minutes if nothing at all answers."
   :in ((sa u64)) :out (c u64) :eff (fs (err net-fail))
   :body
-  (let s (os-sock))
-  (when (> s 4294967295) (raise (net-fail 1)))
-  (when (> (os-dial s sa) 4294967295) (os-close s) (raise (net-fail 4)))
-  s))
+  (net-dial-in sa 0)))
 
 (publish (defn net-close :doc "Close a connection or a socket." :in ((fd u64)) :out (u unit) :eff (fs) :body (os-close fd)))

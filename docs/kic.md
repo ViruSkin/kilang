@@ -37,7 +37,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
   operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte, a TCP socket (make one, bind and listen, accept, connect), a monotonic clock (`os-clock`), remove a file
+  put a byte, a TCP socket (make one, bind and listen, accept, connect, limit the wait), a monotonic clock (`os-clock`), remove a file
   (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
   from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
   arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it

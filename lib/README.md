@@ -25,9 +25,9 @@ definition in it is named with the module's name in front.
 | `date` | days and times — `date-parse`, `date-make`, `date-parts`, `date-add`, `date-add-months`, `date-weekday`, `date-weekday-name`, `date-now`, `date-add-time` |
 | `bytes` | ranges of arrays of bytes — `bytes-eq`, `bytes-eq-str`, `bytes-find`, `bytes-skip-space`, `bytes-hash` (FNV-1a), `bytes-copy`, `bytes-line`, `bytes-line-start`, and the classes `bytes-is-digit`, `bytes-is-space`, `bytes-is-alpha`, `bytes-lower` |
 | `vec` | arrays that grow: `vec` (numbers) and `bvec` (bytes) — `vec-push`, `vec-pop`, `vec-get`, `vec-set`, `vec-reserve`, `bvec-push`, `bvec-str`, `bvec-read` (a whole file), `-len`, `-clear` |
-| `net` | TCP over IPv4 — for a server `net-addr`, `net-listen`, `net-accept`, for a client `net-dial`, `net-ip`, `net-at` (raise `net-fail`), `net-close` |
+| `net` | TCP over IPv4 — for a server `net-addr`, `net-listen`, `net-accept`, for a client `net-dial`, `net-dial-in` (so many seconds at most), `net-ip`, `net-at` (raise `net-fail`), `net-limit` (how long a read or write may wait), `net-close` |
 | `dns` | the address of a name — `dns-ips`, `dns-dial` (a connection to a name; raise `dns-none`): `/etc/hosts`, then the servers of `/etc/resolv.conf`, over TCP |
-| `https` | pages and services of the web — `https-get` (follows redirects), `https-ask` (any method, headers and body), `https-header` (raise `https-fail`); `http://` too |
+| `https` | pages and services of the web — `https-get` (follows redirects), `https-ask` (any method, headers and body), `https-within` (the same in so many seconds at most), `https-header` (raise `https-fail`); `http://` too |
 | `tls` | a safe connection, a client of TLS 1.3 — `tls-dial`, `tls-start` (on a connection there is), `tls-read`, `tls-write`, `tls-close` (raise `tls-fail`) |
 | `cert` | certificates of servers — `cert-roots` (whom this system trusts), `cert-pem` (those of a file), `cert-chain` (is it good for this name, and if not, why) |
 | `http` | HTTP/1.1 for a server — `http-read` (the head of a request), `http-method-end`, `http-target-end`, `http-header`, `http-value-end`, `http-path` (decoded; `..` refused), the body: `http-length` (Content-Length), `http-read-body`; and the answer: `http-start`, `http-field`, `http-field-num`, `http-type`, `http-end-head` |

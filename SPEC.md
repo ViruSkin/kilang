@@ -129,6 +129,7 @@ was left out a second time, apart from `kic`, and is itself proved (docs/trust.m
 (extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))        ; bind to the sockaddr_in whose first 8 bytes
                                                                         ; are sa, listen; SIGPIPE is then ignored
 (extern os-dial :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))         ; kic: connect the socket to that address; SIGPIPE is then ignored
+(extern os-limit :in ((fd u64) (s u64)) :out (r u64) :eff (fs))         ; kic: no wait on this socket is longer than s seconds, to connect, read or write (then 2^64 - 11, to connect 2^64 - 115); 0: no limit
 (extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
