@@ -363,9 +363,10 @@ def aluFlags (F : List Fact) (o : Alu) (a b : Tm) : Fk × Tm × Tm :=
 
 def Tm.isLit : Tm → Bool | .lit _ => true | _ => false
 
-/-- The registers that hold a hold w, once it is known to be that; but not 16 to 21, where variables lie. -/
+/-- The register 0, where the machine looks at a value, holds w if it holds a, once that is known to be w. The others keep the name: a loop around may
+ask for it (a copy of a parameter that it never changes). -/
 def Sym.known (σ : Sym) (a : Tm) (w : W) : Sym :=
-  { σ with regs := σ.regs.zipIdx.map fun (r, i) => if r = some a ∧ a.isLit = false ∧ (i < 16 ∨ 21 < i) then some (.lit w) else r }
+  { σ with regs := σ.regs.zipIdx.map fun (r, i) => if r = some a ∧ a.isLit = false ∧ i = 0 then some (.lit w) else r }
 
 def two (f : Tm → Tm → Tm) (a b : Option Tm) : Option Tm := match a, b with | some a, some b => some (f a b) | _, _ => none
 
