@@ -500,7 +500,9 @@ def scope (m : M (Exp × Ty)) : M (Exp × Ty) := do
   set { s with binds := #[] }
   let (e, t) ← m
   let r ← get
-  set { r with n := s.n, binds := s.binds, mems := s.mems, lens := s.lens, seen := s.seen, tops := s.tops }
+  -- what the functions called in it say of memory is a guess for what holds after it
+  let more := (r.mems.filter fun c => c.fits s.n && !s.mems.contains c)
+  set { r with n := s.n, binds := s.binds, mems := s.mems ++ more, lens := s.lens, seen := s.seen, tops := s.tops }
   return (r.binds.foldr (fun (x, c) e => .bind x c e) e, t)
 
 /-- Something of which nothing is known but the type of its value and what kinds of memory it may write. -/
@@ -1021,6 +1023,10 @@ partial def callWith (s : S) (k : Char) (f : Fn) (vs : List Var) : M (Exp × Ty)
         (.and (← same (.mem n 0 a (.lit j)) (← get).n) (.or (.le l.num (.lit j)) (.eq (.val ((← get).n)) (.mem n 0 a (.lit j)))))
     | none => throw s!"old at {s.pos}"
   let args := vs.map (·.a) ++ more ++ olds ++ ats
+  if let some q := f.d.field ":post" then
+    let here := (f.params.zip vs).map fun ((n, _), v) => (n, Var.sp v)
+    let said := (overMemory ((t.parts here q).filterMap id)).eraseDups
+    modify fun s => { s with mems := s.mems ++ said.filter fun c => !s.mems.contains c }
   let c := (← get).copy
   let there := (← get).there
   let gone := Chk.left (if k = 'v' then s.pos + 2 ^ 40 else s.pos)

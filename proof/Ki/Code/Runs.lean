@@ -325,6 +325,39 @@ theorem joint_is {ps : List (Tm × Tm)} {N n : Nat} {Fa Fb F : List Fact} {pick 
       · exact hp.canon hF g1 g2
       · exact hp.canon hF g1 g3
 
+theorem alsoSigned_ok {ps : List (Tm × Tm)} {N n : Nat} {Fa Fb F : List Fact} {pick : Tm × Tm → Tm} (hs : Side pick Fa Fb F) (hF : FactsOk ρ n F)
+    (hp : ∀ p ∈ ps, (pick p).ok ρ n) : FactsOk (joined ρ N ps pick) (N + ps.length) (ps.zipIdx.filterMap (alsoSigned N Fa Fb)) := by
+  intro f hf
+  rw [List.mem_filterMap] at hf
+  obtain ⟨⟨p, i⟩, h1, h2⟩ := hf
+  have h1 := List.mk_mem_zipIdx_iff_getElem?.1 h1
+  have hi : i < ps.length := (List.getElem?_eq_some_iff.1 h1).1
+  have ho := hp p (List.mem_of_getElem? h1)
+  unfold alsoSigned at h2
+  simp only at h2
+  split at h2
+  · rename_i c
+    simp only [Bool.and_eq_true] at c
+    obtain ⟨⟨_, c1⟩, c2⟩ := c
+    simp only [Option.some.injEq] at h2; subst h2
+    have ⟨g1, g2⟩ := someTy_ok Fa Fb p
+    have ev : joined ρ N ps pick (N + i) = (pick p).eval ρ := by
+      simp only [joined, show ¬ N + i < N by omega, ite_false, show N + i - N = i by omega, h1]
+    generalize someTy Fa Fb p = u at *
+    have g3 : (IntTy.mk u.top true).good := g1
+    refine ⟨g3, ⟨by omega, g1, ?_⟩, ?_⟩
+    · rw [ev]
+      rcases g2 with g2 | ⟨g2, g4⟩
+      · rw [g2]; exact canon64 _ _
+      · rcases hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact canonT_sound hF g1 ho g2
+        · exact canonT_sound hF g1 ho g4
+    · show IntTy.canon _ (joined ρ N ps pick (N + i)) = joined ρ N ps pick (N + i)
+      rw [ev]; rcases hs with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact canonT_sound hF g3 ho c1
+      · exact canonT_sound hF g3 ho c2
+  · simp at h2
+
 /-- The terms stand for the words. -/
 inductive Are (ρ : Names) (n : Nat) : List Tm → List W → Prop
   | nil : Are ρ n [] []
@@ -334,6 +367,11 @@ theorem Agree.are {ρ' : Names} {n n' : Nat} (h : Agree n ρ ρ') (hn : n ≤ n'
   induction g with
   | nil => exact .nil
   | cons h1 _ ih => exact .cons (h.is hn h1) ih
+
+theorem are_ok {ρ : Names} {n : Nat} {ts : List Tm} {ws : List W} (h : Are ρ n ts ws) : ∀ t ∈ ts, t.ok ρ n := by
+  induction h with
+  | nil => intro t h; simp at h
+  | cons h1 _ ih => intro t h; rcases List.mem_cons.1 h with rfl | h; exact h1.1; exact ih t h
 
 theorem joints_are {ps : List (Tm × Tm)} {N n : Nat} {Fa Fb F : List Fact} {pick : Tm × Tm → Tm} (hs : Side pick Fa Fb F) (hn : n ≤ N)
     (hF : FactsOk ρ n F) : ∀ {qs : List (Tm × Tm)} {ts : List Tm} {ws : List W}, qs.mapM (joint ps N Fa Fb) = some ts → Are ρ n (qs.map pick) ws →
@@ -356,7 +394,7 @@ theorem merge_ok {a b τ : Sym} {va vb vs : List Tm} (e : merge a b va vb = some
   · rename_i hc
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
     simp only at e
-    generalize List.eraseDups (α := Tm × Tm) _ = ps at e
+    generalize hps : List.eraseDups (α := Tm × Tm) _ = ps at e
     generalize hN : max a.n b.n = N at e
     have hNa : a.n ≤ N := by omega
     have hNb : b.n ≤ N := by omega
@@ -382,7 +420,7 @@ theorem merge_ok {a b τ : Sym} {va vb vs : List Tm} (e : merge a b va vb = some
           n0 := by have := h.n0; show 0 < N + ps.length; omega
           regs := by
             intro r t e
-            simp only [Sym.reg, List.getElem?_map, List.getElem?_zipWith] at e
+            simp only [Sym.reg, List.getElem?_map, List.getElem?_zipWith, List.getElem?_take_of_lt r.isLt] at e
             cases ha : a.regs[r.val]? with
             | none => simp [ha] at e
             | some x =>
@@ -413,6 +451,47 @@ theorem merge_ok {a b τ : Sym} {va vb vs : List Tm} (e : merge a b va vb = some
           low := by have h1 := h.low; have h2 := h.low0; simp only; omega
           facts := by
             intro f hf
+            rw [List.mem_append] at hf
+            rcases hf with hf | hf
+            rotate_left
+            · refine alsoSigned_ok hs hF (fun p hp => ?_) f hf
+              rw [← hps, List.mem_eraseDups, List.mem_filter, List.mem_append, List.mem_append] at hp
+              rcases hp.1 with (hp | hp) | hp
+              · rw [List.mem_filterMap] at hp
+                obtain ⟨q, h1, h2⟩ := hp
+                obtain ⟨r, h3⟩ := List.mem_iff_getElem?.1 h1
+                simp only [id] at h2; subst h2
+                rw [List.getElem?_zipWith] at h3
+                have hr : r < 33 := by
+                  by_cases hr : r < 33
+                  · exact hr
+                  · rw [List.getElem?_eq_none (l := a.regs.take 33) (by simp only [List.length_take]; omega)] at h3; simp at h3
+                rw [List.getElem?_take_of_lt hr] at h3
+                cases ha : a.regs[r]? with
+                | none => simp [ha] at h3
+                | some x =>
+                  cases hb : b.regs[r]? with
+                  | none => simp [ha, hb] at h3
+                  | some y =>
+                    cases x with
+                    | none => simp [ha, hb] at h3
+                    | some x =>
+                      cases y with
+                      | none => simp [ha, hb] at h3
+                      | some y =>
+                        simp only [ha, hb, Option.some.injEq] at h3; subst h3
+                        exact (h.regs ⟨r, hr⟩ _ (hreg ⟨r, hr⟩ x y (by simp [Sym.reg, ha]) (by simp [Sym.reg, hb]))).1
+              · rw [List.mem_map] at hp
+                obtain ⟨⟨o, x, y⟩, h1, h2⟩ := hp
+                simp only at h2; subst h2
+                rw [List.mem_filterMap] at h1
+                obtain ⟨⟨o', x'⟩, h1, h2⟩ := h1
+                simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h2
+                obtain ⟨y', h2, rfl, rfl, rfl⟩ := h2
+                obtain ⟨u, rfl, h7⟩ := hfr _ _ _ h1 h2
+                exact (h7.elim (h.frame _ _) h.slot).2.1
+              · have : pick p ∈ vc := hvc ▸ List.mem_map_of_mem hp
+                exact are_ok hw _ this
             rw [List.mem_filter] at hf
             exact ag.facts (show c.n ≤ N + ps.length by omega) hF f (hfa f hf.1 hf.2)
           byte := by intro _ _ e; exact absurd e (by simp)

@@ -5843,19 +5843,19 @@ h))))))
                     (borrow! ks ksq (emit4 ksq 427283))
                     (borrow! ks ksq (emit4 ksq 67111059))
                     (borrow! ks ksq (emit4 ksq 115)))))
-              (if ; print-str, print-u64, print-i64 (call-word 1, 2, 3): the string, or the number in decimal (with - below 0), and a new line, to stdout (write; the number made in 32 bytes of the stack)
+              (if ; print-str, print-u64, print-i64 (call-word 1, 2, 3): the string, or the number in decimal (with - below 0), and a new line, to stdout (write, again for what was not taken, after a wait in poll if there was no room, until all is taken or it fails; the number made in 32 bytes of the stack)
                 (and (>= w 1) (<= w 3))
                 (do
                   (borrow! ks ksq (pop-arg ksq 0))
                   (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 1)) ())
                   (borrow! ks ksq (emit-hex ksq (if (= (deref (. ksq target)) 2)
-                    (if (= w 1) "488b10488d7008bf01000000b8010000000f054883ec10c604240a4889e6ba01000000bf01000000b8010000000f054883c410" (if (= w 2) "4883ec20488d74241fc6060ab90a00000031db31d248f7f180c23048ffce88164885c075ee85db740648ffcec6062d488d5424204829f2bf01000000b8010000000f054883c420"
-                      "4883ec20488d74241fc6060ab90a00000031db4885c0790848f7d8bb0100000031d248f7f180c23048ffce88164885c075ee85db740648ffcec6062d488d5424204829f2bf01000000b8010000000f054883c420"))
+                    (if (= w 1) "488b10488d7008bf01000000b8010000000f054885c07f374883f8f575394989f04989d148b80100000004000000504889e7be01000000baffffffffb8070000000f054883c4084c89c64c89caebb84801c64829c277b04883ec10c604240a4889e6ba01000000bf01000000b8010000000f054885c07f374883f8f575394989f04989d148b80100000004000000504889e7be01000000baffffffffb8070000000f054883c4084c89c64c89caebb84801c64829c277b04883c410" (if (= w 2) "4883ec20488d74241fc6060ab90a00000031db31d248f7f180c23048ffce88164885c075ee85db740648ffcec6062d488d5424204829f2bf01000000b8010000000f054885c07f374883f8f575394989f04989d148b80100000004000000504889e7be01000000baffffffffb8070000000f054883c4084c89c64c89caebb84801c64829c277b04883c420"
+                      "4883ec20488d74241fc6060ab90a00000031db4885c0790848f7d8bb0100000031d248f7f180c23048ffce88164885c075ee85db740648ffcec6062d488d5424204829f2bf01000000b8010000000f054885c07f374883f8f575394989f04989d148b80100000004000000504889e7be01000000baffffffffb8070000000f054883c4084c89c64c89caebb84801c64829c277b04883c420"))
                     (if (= (deref (. ksq target)) 0)
-                    (if (= w 1) "020040f901200091200080d2080880d2010000d4ff4300d1430180d2e3030039200080d2e1030091220080d2080880d2010000d4ff430091" (if (= w 2) "ff8300d1e27f0091430180d243000039070080d20408c39a8580039ba5c00091420400d145000039e00304aa40ffffb5870000b4a50580d2420400d145000039e4830091840002cbe10302aae20304aa200080d2080880d2010000d4ff830091"
-                      "ff8300d1e27f0091430180d243000039070080d21f0000f16a000054e00300cb270080d20408c39a8580039ba5c00091420400d145000039e00304aa40ffffb5870000b4a50580d2420400d145000039e4830091840002cbe10302aae20304aa200080d2080880d2010000d4ff830091"))
-                    (if (= w 1) "0336050093058500130510009308000473000000130101ff9306a0002300d100130510009305010013061000930800047300000013010101" (if (= w 2) "130101fe1306f1019306a0002300d60093080000b377d5023355d502938707031306f6ff2300f600e31605fe638808009307d0021306f6ff2300f600130701023307c740930506001306070013051000930800047300000013010102"
-                      "130101fe1306f1019306a0002300d60093080000635605003305a04093081000b377d5023355d502938707031306f6ff2300f600e31605fe638808009307d0021306f6ff2300f600130701023307c740930506001306070013051000930800047300000013010102")))))))
+                    (if (= w 1) "020040f901200091080880d2200080d2010000d41f0000f16c0200541f2c00b181020054e50301aae60302aa200080d28000c0f2e00f1ff8e0030091210080d2020080d2030080d2040080d2280980d2010000d4ff430091e10305aae20306aaeaffff172100008b420000ebe8fcff54ff4300d1430180d2e3030039e1030091220080d2080880d2200080d2010000d41f0000f16c0200541f2c00b181020054e50301aae60302aa200080d28000c0f2e00f1ff8e0030091210080d2020080d2030080d2040080d2280980d2010000d4ff430091e10305aae20306aaeaffff172100008b420000ebe8fcff54ff430091" (if (= w 2) "ff8300d1e27f0091430180d243000039070080d20408c39a8580039ba5c00091420400d145000039e00304aa40ffffb5870000b4a50580d2420400d145000039e4830091840002cbe10302aae20304aa080880d2200080d2010000d41f0000f16c0200541f2c00b181020054e50301aae60302aa200080d28000c0f2e00f1ff8e0030091210080d2020080d2030080d2040080d2280980d2010000d4ff430091e10305aae20306aaeaffff172100008b420000ebe8fcff54ff830091"
+                      "ff8300d1e27f0091430180d243000039070080d21f0000f16a000054e00300cb270080d20408c39a8580039ba5c00091420400d145000039e00304aa40ffffb5870000b4a50580d2420400d145000039e4830091840002cbe10302aae20304aa080880d2200080d2010000d41f0000f16c0200541f2c00b181020054e50301aae60302aa200080d28000c0f2e00f1ff8e0030091210080d2020080d2030080d2040080d2280980d2010000d4ff430091e10305aae20306aaeaffff172100008b420000ebe8fcff54ff830091"))
+                    (if (= w 1) "0336050093058500930800041305100073000000634aa0041305b500631e05049382050013030600130510001315250213051500130101ff2330a100130501009305100013060000930600001307000093089004730000001301010193850200130603006ff05ffab385a5006376c5003306a6406ff05ff9130101ff9306a0002300d1009305010013061000930800041305100073000000634aa0041305b500631e05049382050013030600130510001315250213051500130101ff2330a100130501009305100013060000930600001307000093089004730000001301010193850200130603006ff05ffab385a5006376c5003306a6406ff05ff913010101" (if (= w 2) "130101fe1306f1019306a0002300d60093080000b377d5023355d502938707031306f6ff2300f600e31605fe638808009307d0021306f6ff2300f600130701023307c7409305060013060700930800041305100073000000634aa0041305b500631e05049382050013030600130510001315250213051500130101ff2330a100130501009305100013060000930600001307000093089004730000001301010193850200130603006ff05ffab385a5006376c5003306a6406ff05ff913010102"
+                      "130101fe1306f1019306a0002300d60093080000635605003305a04093081000b377d5023355d502938707031306f6ff2300f600e31605fe638808009307d0021306f6ff2300f600130701023307c7409305060013060700930800041305100073000000634aa0041305b500631e05049382050013030600130510001315250213051500130101ff2330a100130501009305100013060000930600001307000093089004730000001301010193850200130603006ff05ffab385a5006376c5003306a6406ff05ff913010102")))))))
               (if ; os-lock fd: flock(fd, LOCK_EX | LOCK_NB), 0 if the lock on the file is now had
                 (= w 30227152715477871)
                 (if (bare ks) (borrow ks ksq (diag ksq 0 0 5 0)) (do (borrow! ks ksq (pop-arg ksq 0))
@@ -19810,7 +19810,13 @@ r))))))))))))))))
                                                           (borrow! ks ksq (fr-ld ksq (the u64 (if (!= (deref (. ksq target)) 1) 26 25)) (+ nl 3)))
                                                           (if (!= (scalar-word (word src tn tne)) 0)
                                                           ; a value of a type of the language: the second word of the error. ldr x0, [x0, #8] / ld a0, 8(a0)
-                                                          (do (borrow! ks ksq (load ksq (+ nl 2))) (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181722112)) (borrow! ks ksq (emit4 ksq 8729859))) (borrow! ks ksq (store ksq (+ nl 2))))
+                                                          (let ((sw (scalar-word (word src tn tne))))
+                                                              ; one narrower than 8 bytes is read as wide as it is (ld-ty), so that ki-check code need not ask what stands above it: add x0, x0, #8 / addi a0, a0, 8
+                                                              (do (borrow! ks ksq (load ksq (+ nl 2)))
+                                                                (if (or (= sw 1) (= sw 7) (= sw 18) (>= sw 1000000000))
+                                                                  (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 4181722112)) (borrow! ks ksq (emit4 ksq 8729859)))
+                                                                  (do (if (!= (deref (. ks target)) 1) (borrow! ks ksq (emit4 ksq 2432704512)) (borrow! ks ksq (emit4 ksq 8717587))) (borrow! ks ksq (ld-ty ksq sw))))
+                                                                (borrow! ks ksq (store ksq (+ nl 2)))))
                                                           (let ((es (borrow! ks ksq (lay ksq (+ 10000 tid) 0 0 0 0))))
                                                             (let ((er (rnd (the u64 (if (= es 0) 1 es)) 16)))
                                                               (do
@@ -23849,6 +23855,8 @@ q)
               (diag ks 50 p 18 0)
             (if (or (!= tk 0) (= n 0))
               ()
+            ; n1: how many forms follow the head
+            (let ((n1 (- n 1)))
             (if (and (= w 28262) (= n 3) (= (tok-kind src (nth-item src p 1)) 0))
               ; a closure: (fn (x (y T) ...) e)
               (do
@@ -23862,7 +23870,7 @@ q)
                   (let ((last (bit-and (shr sp (* 8 (- ln 1))) 255)))
                     (let ((rep (or (= last 43) (= last 42))))
                       (let ((kl (if rep (- ln 1) ln)))
-                        (let ((mn (if (= last 42) (- kl 1) kl)) (args (- n 1)))
+                        (let ((mn (if (= last 42) (- kl 1) kl)) (args n1))
                           (if (or (< args mn) (and (not rep) (!= args kl)))
                             (diag ks 50 p 10 (+ args (shl sp 16)))
                             (loop ((q (skip-ws src (skip-form src hp))) (i (the u64 0)))
@@ -23879,10 +23887,10 @@ q)
                 (if (or (= w 435745158513) (= w 452907332977) (= w 7433845) (= w 712076917))
                   (diag ks 50 p 28 0)
                 (if (= w 1701605224)
-                  (if (> n 2) (diag ks 50 p 11 (- n 1)) (if (= n 2) (shape-at src ks (nth-item src p 1) 1) ()))
+                  (if (> n 2) (diag ks 50 p 11 n1) (if (= n 2) (shape-at src ks (nth-item src p 1) 1) ()))
                 (if (= w 448345170285)
                   (if (< n 3)
-                    (diag ks 50 p 12 (- n 1))
+                    (diag ks 50 p 12 n1)
                     (do
                       (shape-at src ks (nth-item src p 1) 0)
                       (loop ((q (nth-item src p 2)))
@@ -23947,7 +23955,7 @@ q)
                         ()
                         (if (= ar 100)
                           (if (and (= n 1) (not (in-fnty-cond src p))) (diag ks 56 p 0 0) ())
-                          (if (and (!= (- n 1) ar) (not (in-fnty-cond src p))) (diag ks 56 p ar (- n 1)) ()))))))))))))))))))))))))))))))))))))
+                          (if (and (!= n1 ar) (not (in-fnty-cond src p))) (diag ks 56 p ar n1) ())))))))))))))))))))))))))))))))))))))
 
 (publish (defn field-walk
     :doc "The schema of the value at v of field fi of a definition (see field-shape; 12: the body of a deftype), part by part (see shape-at)."
@@ -29747,6 +29755,17 @@ nf)
   :in () :out (b bool) :eff (div io)
   :body (and (= (os-argc) 5) (= (cast u64 (os-arg 4 0)) 97) (= (cast u64 (os-arg 4 1)) 103))))
 
+(publish (defn passes
+    :doc "The passes that take each loop invariant on trust (program, strict = 0), again until no more of them is found wanting (ngiven), a thousand at most. Result: the number of functions."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (heads u64)) :out (r u64) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (loop ((k (the u64 0))) :inv (ok-ks ks)
+      (let ((f0 (deref (. ks ngiven))))
+        (let ((t (borrow! ks ksq (program src ksq 120 heads 0))))
+          (if (and (!= (deref (. ks ngiven)) f0) (< k 1000)) (recur (+ k 1)) t))))))
+
 (publish (defn kic-main
     :doc "kic arm64[-virt]|riscv64[-virt]|x86_64[-efi] SOURCE OUTPUT [prove|names], or kic TARGET SOURCE OUTPUT again (only what changed is compiled; the rest is taken from OUTPUT.kept), or kic run SOURCE [ARGS] (compiled for this machine and run at once), or kic check SOURCE [LINE COL | prove] (checked only; with a place, what is in scope at the node there and its type; with prove, the proofs of the last definition), or kic hash SOURCE NAMES; from a store, kic TARGET STORE HASH unit, kic TARGET STORE OUT link, kic TARGET STORE LIST order; kic TARGET LIB OUT lib (a library compiled once), kic TARGET SOURCE OUT with LIB, kic check SOURCE with LIB, kic TARGET SOURCE OUT code ADDR [with LIB] (a function for load-fn)"
     :in () :out (code u64) :eff (heap fs div io (err oom))
@@ -29890,7 +29909,7 @@ nf)
 (when (ag-asked) (borrow outpath op (borrow! text tq (ag-load tq op ks))))
 (let ((heads (borrow text src (borrow! ks ksq (program-heads src ksq)))))
 (when (ag-asked) (ag-assign ks heads))
-(let ((total (loop ((k (the u64 0))) :inv (ok-ks ks) (let ((f0 (deref (. ks ngiven)))) (let ((t (borrow text src (borrow! ks ksq (program src ksq 120 heads 0))))) (if (and (!= (deref (. ks ngiven)) f0) (< k 1000)) (recur (+ k 1)) t))))))
+(let ((total (borrow text src (borrow! ks ksq (passes src ksq heads)))))
 (if (= (get (. ks feff) 655360) 1)
   (do
     (set-at (. ks feff) 655361 0)

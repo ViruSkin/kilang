@@ -444,6 +444,9 @@ def tag (t : Ty) (p : Nat) : M Nat := do
     let some k := [(⟨63, false⟩, 48), (⟨7, false⟩, 49), (⟨63, true⟩, 50), (⟨7, true⟩, 51), (⟨15, true⟩, 52), (⟨31, true⟩, 53), (⟨15, false⟩, 54), (⟨31, false⟩, 55)].lookup i
       | throw s!"an error of a type of the language at {p}"
     return k
+  if t == .bool then return 56
+  if t == .float then return 57
+  if let .name "float32" _ := t then return 58
   let .name n _ := t | throw s!"an error that is no declared type at {p}"
   if n = "oom" then return 1000000001
   let some i := (← read).nums.get? n | throw s!"the number of a type at {p}"
@@ -1162,9 +1165,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
           if oom then
             modify fun s => { s with cur := s0.cur }
             return ← ex ((n', { a := some e, ty := .name "oom" [] }) :: env) h (if want == .unk && t != .never then t else want)
+          -- a number is the second word of the error itself, read as wide as its type, and nothing is given back
+          if !isName u && (word u).isSome then
+            let v ← push (.load ((word u).getD u64) (← plus e 8))
+            return ← ex ((n', { a := some v, ty := u }) :: env) h (if want == .unk && t != .never then t else want)
           let v ← push (.load u64 (← plus e 8))
-          -- a number is the second word of the error itself, and nothing is given back
-          if let .int _ := u then return ← ex ((n', { a := some v, ty := u }) :: env) h (if want == .unk && t != .never then t else want)
           let n ← size u s.pos
           copy v s0.cur n s.pos
           let c ← plus s0.cur (room n)

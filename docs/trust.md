@@ -131,8 +131,8 @@ the program (code taken in with `load-fn`), nothing is said of what that call co
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1237 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
-- `Read.lean` (1757 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (1232 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- `Read.lean` (1762 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
@@ -141,9 +141,11 @@ What a confirmed function still takes on trust:
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
-- `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines (`proof/Ki/Code/Print.lean`): the kernel is asked to
-  write, to the standard output, the bytes of the string and then the end of the line, or in one call the digits of the number, with a minus before them if it is below 0, and the end of the line; no memory is written but 32 bytes (16 for a string)
-  under the stack pointer, which is put back. The walk goes up to the call and on from it: nothing is said of what the kernel does, and if it takes fewer bytes than it was given, the rest is not written;
+- `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines
+  (`proof/Ki/Code/Writes.lean`, `Print*.lean`): **whatever part the kernel takes each time, and however often it has no room, the bytes that it takes are, one after another, the string and the end of the line, or the
+  digits of the number, with a minus before them if it is below 0, and the end of the line**: all of them and each once (`printStrX_writes` and so on). If there is no room and the output is not to be waited for, the piece waits in `poll`. No memory
+  is written but 48 bytes (32 for a string) under the stack pointer, which is put back. Taken for granted there: that a call of the kernel changes no registers but the usual ones, and no memory but the answer of `poll`. If the kernel answers with an error,
+  the rest is not written, and the program goes on. These are theorems of their own, not a part of `code_right`;
 - the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. The checker shows that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
@@ -181,8 +183,7 @@ What a confirmed function still takes on trust:
   looked at for that, the pieces known by their bytes are not;
 - a check that stays in the code is confirmed to be there; that a check left out was not needed is what `ki-check` without `code` shows.
 
-A refusal is no proof of an error. Known to be refused with nothing wrong in them: a choice between two known numbers of type
-`i8`, and an error of type `u8` or `i32` taken as it was stored.
+A refusal is no proof of an error.
 
 ## Known holes
 

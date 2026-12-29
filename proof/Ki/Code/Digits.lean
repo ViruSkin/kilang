@@ -90,6 +90,8 @@ theorem digits_loop {c : Code} {head out a p t : Nat} {L : List Nat} (tl : t ∉
 
 theorem under_one {q s : W} {n : Nat} (hq : 32 ≤ (q - (s - 32)).toNat) (ln : n ≤ 20) : ¬ q = s - 1 - BitVec.ofNat 64 n - 1 := by bv_omega
 theorem under_all {q s : W} {n : Nat} (hq : 32 ≤ (q - (s - 32)).toNat) (ln : n ≤ 20) : n ≤ (q - (s - 1 - BitVec.ofNat 64 n)).toNat := by bv_omega
+theorem back_one (s : W) (n : Nat) : s - 1 - BitVec.ofNat 64 n = s - BitVec.ofNat 64 (n + 1) := by bv_omega
+theorem back_two (s : W) (n : Nat) : s - 1 - BitVec.ofNat 64 n - 1 = s - BitVec.ofNat 64 (n + 1 + 1) := by bv_omega
 theorem under_end {q s : W} (hq : 32 ≤ (q - (s - 32)).toNat) : ¬ q = s - 1 := by bv_omega
 
 /-- The kernel is asked (call number no, in register nr) to write these bytes to the standard output. -/
@@ -108,7 +110,8 @@ theorem number_written {c : Code} {s : State} {head out call a p t g sp nr fd ad
     (post : ∀ u : State, u.pc = out → u.r g = (if neg then 1 else 0) → Reach c u call fun w => w.r nr = no ∧ w.r fd = 1 ∧ w.r adr = (if neg then u.r p - 1 else u.r p) ∧
       w.r len = u.r sp + 32 - (if neg then u.r p - 1 else u.r p) ∧ w.r sp = u.r sp ∧ w.mem = (if neg then st1 u.mem (u.r p - 1) 45 else u.mem) ∧ Keeps M u w) :
     Reach c s call fun w => Asks w nr fd adr len no ((if neg then [45] else []) ++ digits x.toNat ++ [10]) ∧ w.r sp = s.r sp - 32 ∧
-      (∀ q : W, 32 ≤ (q - (s.r sp - 32)).toNat → w.mem q = s.mem q) ∧ Keeps M s w := by
+      (∀ q : W, 32 ≤ (q - (s.r sp - 32)).toNat → w.mem q = s.mem q) ∧ Keeps M s w ∧
+      w.r adr = s.r sp - BitVec.ofNat 64 ((if neg then [45] else []) ++ digits x.toNat ++ [10]).length ∧ ((if neg then [45] else []) ++ digits x.toNat ++ [10]).length ≤ 22 := by
   obtain ⟨u, g1, pu, u1, u2, u3, u4, u5, u6, u7⟩ := pre
   have hx : x.toNat < 10 ^ (19 + 1) := Nat.lt_trans x.isLt (by decide)
   have T : Holds u.mem (u.r p) [10] := by
@@ -126,19 +129,23 @@ theorem number_written {c : Code} {s : State} {head out call a p t g sp nr fd ad
   have dl : 0 < 2 ^ 64 := by decide
   cases neg
   · simp only [Bool.false_eq_true, ite_false] at w3 w4 w6 ⊢
-    refine ⟨w, (g1.trans g2).trans g3, pw, ⟨w1, w2, ?_, by rw [w3, w6]; exact v2⟩, w5, fun q hq => ?_, K⟩
+    refine ⟨w, (g1.trans g2).trans g3, pw, ⟨w1, w2, ?_, by rw [w3, w6]; exact v2⟩, w5, fun q hq => ?_, K, ?_, ?_⟩
     · rw [w4, v1, u2]; simp only [List.nil_append, List.length_append, List.length_cons, List.length_nil]; bv_omega
     · rw [w6, v3 q (by rw [v1, u2]; bv_omega), u6, st1, ite_eq_right (by bv_omega)]
+    · rw [w3, v1, u2]; simp only [List.nil_append, List.length_append, List.length_cons, List.length_nil]; exact back_one _ _
+    · simp only [List.nil_append, List.length_append, List.length_cons, List.length_nil]; omega
   · simp only [ite_true] at w3 w4 w6 ⊢
     rw [show [(45 : BitVec 8)] ++ d ++ [10] = 45 :: (d ++ [10]) from rfl]
     have v5 := v2.cons (x := 45) (by simp only [List.length_append, List.length_cons, List.length_nil]; omega)
-    refine ⟨w, (g1.trans g2).trans g3, pw, ⟨w1, w2, ?_, by rw [w3, w6]; exact v5⟩, w5, fun q hq => ?_, K⟩
+    refine ⟨w, (g1.trans g2).trans g3, pw, ⟨w1, w2, ?_, by rw [w3, w6]; exact v5⟩, w5, fun q hq => ?_, K, ?_, ?_⟩
     · rw [w4, v1, u2]; simp only [List.length_append, List.length_cons, List.length_nil]; bv_omega
     · have pe : v.r p = s.r sp - 1 - BitVec.ofNat 64 d.length := by rw [v1, u2]
       have n1 : ¬ q = v.r p - 1 := by rw [pe]; exact under_one hq ln
       have n2 : d.length ≤ (q - v.r p).toNat := by rw [pe]; exact under_all hq ln
       have n3 : ¬ q = s.r sp - 1 := under_end hq
       rw [w6]; simp only [st1]; rw [ite_eq_right n1, v3 q n2, u6]; simp only [st1]; rw [ite_eq_right n3]
+    · rw [w3, v1, u2]; simp only [List.length_append, List.length_cons, List.length_nil]; exact back_two _ _
+    · simp only [List.length_append, List.length_cons, List.length_nil]; omega
 
 /-! ### Division, as the machines have it -/
 

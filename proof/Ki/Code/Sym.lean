@@ -536,6 +536,7 @@ def trace (code : Nat → Option (Ins × Nat)) : Nat → Sym → List Sym
 
 /-! ### Two ways meet -/
 
+/-- The narrowest type that both ways fit. -/
 def someTy (Fa Fb : List Fact) (p : Tm × Tm) : IntTy :=
   ([⟨0, false⟩, ⟨7, false⟩, ⟨7, true⟩, ⟨15, false⟩, ⟨15, true⟩, ⟨31, false⟩, ⟨31, true⟩].find? fun t => canonT Fa t p.1 && canonT Fb t p.2).getD tu64
 
@@ -543,9 +544,15 @@ def someTy (Fa Fb : List Fact) (p : Tm × Tm) : IntTy :=
 def joint (ps : List (Tm × Tm)) (n : Nat) (Fa Fb : List Fact) (p : Tm × Tm) : Option Tm :=
   if p.1 = p.2 then some p.1 else (ps.findIdx? (· == p)).map fun i => .sym (n + i) (someTy Fa Fb p)
 
+/-- What fits the type without a sign may fit the one with a sign as well: the program may mean either. -/
+def alsoSigned (n : Nat) (Fa Fb : List Fact) (x : (Tm × Tm) × Nat) : Option Fact :=
+  let u := someTy Fa Fb x.1
+  let t : IntTy := ⟨u.top, true⟩
+  if u.top < 63 && !u.signed && canonT Fa t x.1.1 && canonT Fb t x.1.2 then some (.canon (.sym (n + x.2) u) t) else none
+
 def merge (a b : Sym) (va vb : List Tm) : Option (List Tm × Sym) :=
   if a.pc = b.pc && va.length = vb.length then
-    let rs := List.zipWith (fun x y => match x, y with | some x, some y => some (x, y) | _, _ => none) a.regs b.regs
+    let rs := List.zipWith (fun x y => match x, y with | some x, some y => some (x, y) | _, _ => none) (a.regs.take 33) b.regs
     let fr := a.frame.filterMap fun (o, x) => (b.slot o).map fun y => (o, x, y)
     let ps := ((rs.filterMap id ++ fr.map (·.2) ++ va.zip vb).filter fun p => p.1 != p.2).eraseDups
     let n := max a.n b.n
@@ -554,7 +561,7 @@ def merge (a b : Sym) (va vb : List Tm) : Option (List Tm × Sym) :=
     | none => none
     | some vs => some (vs,
       { pc := a.pc, regs := rs.map (·.bind j), fl := none, frame := fr.filterMap fun (o, p) => (j p).map (o, ·)
-        low := min 0 (max a.low b.low), n := n + ps.length, facts := a.facts.filter b.facts.contains })
+        low := min 0 (max a.low b.low), n := n + ps.length, facts := a.facts.filter b.facts.contains ++ ps.zipIdx.filterMap (alsoSigned n a.facts b.facts) })
   else none
 
 /-- Move both on to the first place they have in common, and merge. -/

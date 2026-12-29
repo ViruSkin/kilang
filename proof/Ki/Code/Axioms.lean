@@ -2,7 +2,9 @@ import Ki.Code.Arrays
 import Ki.Code.GrowX86
 import Ki.Code.GrowArm
 import Ki.Code.GrowRv
-import Ki.Code.Print
+import Ki.Code.PrintX86
+import Ki.Code.PrintArm
+import Ki.Code.PrintRv
 import Ki.Code.Checked
 import Ki.Code.Threads
 import Ki.Ends
@@ -68,12 +70,12 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.arr_free_rv
 #print axioms Ki.Vec.arr_grow_rv
 #print axioms Ki.Vec.arr_fill_rv
-#print axioms Ki.Vec.printU64X_asks
-#print axioms Ki.Vec.printI64X_asks
-#print axioms Ki.Vec.printStrX_asks
-#print axioms Ki.Vec.printU64A_asks
-#print axioms Ki.Vec.printI64A_asks
-#print axioms Ki.Vec.printStrA_asks
-#print axioms Ki.Vec.printU64R_asks
-#print axioms Ki.Vec.printI64R_asks
-#print axioms Ki.Vec.printStrR_asks
+#print axioms Ki.Vec.printU64X_writes
+#print axioms Ki.Vec.printI64X_writes
+#print axioms Ki.Vec.printStrX_writes
+#print axioms Ki.Vec.printU64A_writes
+#print axioms Ki.Vec.printI64A_writes
+#print axioms Ki.Vec.printStrA_writes
+#print axioms Ki.Vec.printU64R_writes
+#print axioms Ki.Vec.printI64R_writes
+#print axioms Ki.Vec.printStrR_writes
