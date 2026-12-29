@@ -73,7 +73,7 @@ def f64r (E : Env) : Code := [
 theorem f64r_bytes (E : Env) : (f64r E).fits 0 256 = true ∧ ((Ki.Code.ops.find? (·.name = "rv dot-f64")).map (·.code)) = some (f64r E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "rv dot-f64")).map (·.code)) = some (f64r ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "rv dot-f64")).map (·.code)) = some (f64r Env.any).bytes)
 
 /-- Where lane k of the sum is kept. -/
 def f64r_acc (s : State) (k : Nat) : BitVec 64 := lane 64 (s.v k) 0

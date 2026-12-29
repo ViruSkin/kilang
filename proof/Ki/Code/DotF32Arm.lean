@@ -61,7 +61,7 @@ def f32a (E : Env) : Code := [
 theorem f32a_bytes (E : Env) : (f32a E).fits 0 208 = true ∧ ((Ki.Code.ops.find? (·.name = "arm dot-f32")).map (·.code)) = some (f32a E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "arm dot-f32")).map (·.code)) = some (f32a ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "arm dot-f32")).map (·.code)) = some (f32a Env.any).bytes)
 
 theorem f32a_first (E : Env) (s : State) (hp : s.pc = 0x0) : ∃ t, Go (f32a E) s t ∧ t.pc = 0x18 ∧ t.r 5 = 0 ∧ t.r 6 = BitVec.ofNat 64 (4 * ((s.r 4).toNat / 4)) ∧ t.r 31 = (s.r 31 + 0xfffffffffffffff0) ∧ (∀ q, q ∉ [0, 1, 5, 6, 7, 31] → t.r q = s.r q) ∧ Out (s.r 31 + 0xfffffffffffffff0) s.mem t.mem ∧ ∀ k < 4, lane 32 (t.v 3) k = 0 := by
   obtain ⟨pc, r, v, fl, m⟩ := s

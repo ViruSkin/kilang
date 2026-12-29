@@ -16,6 +16,11 @@ structure Env where
   mul32 : BitVec 32 → BitVec 32 → BitVec 32
   add64 : BitVec 64 → BitVec 64 → BitVec 64
   mul64 : BitVec 64 → BitVec 64 → BitVec 64
+  /-- A whole number of 32 bits with a sign to f32; f16 to f32. -/
+  itof : BitVec 32 → BitVec 32
+  htof : BitVec 16 → BitVec 32
+/-- One of them: it is good for looking at the bytes of a list of instructions, which do not depend on it. -/
+def Env.any : Env := ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a, fun a => a, fun _ => 0⟩
 
 /-- `fl`: the two numbers compared last, if nothing else touched the flags since. -/
 structure State where
@@ -87,6 +92,19 @@ def madd (n : Nat) (x y : BitVec 256) : BitVec 256 := mk 32 n fun i =>
   (lane 16 x (2 * i)).signExtend 32 * (lane 16 y (2 * i)).signExtend 32 + (lane 16 x (2 * i + 1)).signExtend 32 * (lane 16 y (2 * i + 1)).signExtend 32
 def addd (n : Nat) (x y : BitVec 256) : BitVec 256 := mk 32 n fun i => lane 32 x i + lane 32 y i
 
+/-- `vpmaddubsw`: x without a sign times y with one, two by two, cut to what 16 bits hold. -/
+def maddub (x y : BitVec 256) : BitVec 256 := mk 16 16 fun i =>
+  let z : Int := (lane 8 x (2 * i)).toNat * (lane 8 y (2 * i)).toInt + (lane 8 x (2 * i + 1)).toNat * (lane 8 y (2 * i + 1)).toInt
+  BitVec.ofInt 16 (max (-32768) (min 32767 z))
+/-- psadbw: of every 8 bytes the sum of how far x and y are from each other, in a lane of 64 bits. -/
+def nsum (f : Nat → Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => nsum f n + f n
+def psad (x y : BitVec 256) : BitVec 256 := mk 64 4 fun i =>
+  BitVec.ofNat 64 (nsum (fun j => ((lane 8 x (8 * i + j)).toNat - (lane 8 y (8 * i + j)).toNat) + ((lane 8 y (8 * i + j)).toNat - (lane 8 x (8 * i + j)).toNat)) 8)
+/-- `dec`: of the flags only that for zero is told, as of a comparison with 0; no instruction in the lists reads another after it. -/
+def State.dec (s : State) (n d : Nat) : State := (s.keep n d (s.r d - 1)).cmp 0 (s.r d - 1) 0
+
 /-- The lists of instructions: where each begins, its bytes, what it does. -/
 abbrev Code := List (Nat × String × Step)
 def Code.at (c : Code) (p : Nat) : Option Step := (c.find? fun x => Nat.beq x.1 p).map (·.2.2)
@@ -133,5 +151,48 @@ product in the lanes, `mulr` that of what is left over. IEEE 754 has the same nu
 def dot32 (add mul mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b : W) (n : Nat) : BitVec 32 :=
   let s k := lanes add 0 (fun j => mul (elem32 m a j) (elem32 m b j)) 4 k (n / 4)
   rest add (add (add (s 1) (s 0)) (add (s 3) (s 2))) (fun j => mulr (elem32 m a j) (elem32 m b j)) (4 * (n / 4)) (n - 4 * (n / 4))
+
+/-- The sum of whole numbers in 32 bits. -/
+def isum (f : Nat → BitVec 32) : Nat → BitVec 32
+  | 0 => 0
+  | n + 1 => isum f n + f n
+/-- g 0 + g 1 + …, n of them, one by one, from 0 on. -/
+def blocks {α} (add : α → α → α) (z : α) (g : Nat → α) : Nat → α
+  | 0 => z
+  | n + 1 => add (blocks add z g n) (g n)
+/-- Element t of a block of 32 numbers of 8 bits from p on. -/
+def w8 (m : W → BitVec 8) (p : W) (t : Nat) : BitVec 32 := (m (p + BitVec.ofNat 64 t)).signExtend 32
+/-- Element t of a block of 32 numbers of 4 bits, 16 bytes from p on: the lower halves first, then the upper ones; less z. -/
+def w4 (z : BitVec 32) (m : W → BitVec 8) (p : W) (t : Nat) : BitVec 32 :=
+  (if t < 16 then m (p + BitVec.ofNat 64 t) &&& 15#8 else m (p + BitVec.ofNat 64 (t - 16)) >>> 4).setWidth 32 - z
+/-- The sum of the products of a block. -/
+def bsum (w : (W → BitVec 8) → W → Nat → BitVec 32) (m : W → BitVec 8) (p q : W) : BitVec 32 := isum (fun t => w m p t * w8 m q t) 32
+/-- `dot` over blocks with scales, as SPEC.md has it: `w` reads a block of a, `size` is how many bytes it has. `mulr` is `mul`, or `mul` with its operands the other way round. -/
+def dotq (E : Env) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (w : (W → BitVec 8) → W → Nat → BitVec 32) (size : W) (m : W → BitVec 8) (a b sa sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => mulr (E.mul32 (ld m (sa + BitVec.ofNat 64 k * 4) 4) (ld m (sb + BitVec.ofNat 64 k * 4) 4))
+    (E.itof (bsum w m (a + BitVec.ofNat 64 k * size) (b + BitVec.ofNat 64 k * 32)))) n
+
+/-! The blocks of a GGUF file. `cvt` makes a number of 32 bits of one of 16: the processor's instruction (`htof`), or `soft`, `soft'`, that do it with a multiplication. -/
+
+/-- The number of 16 bits without its sign, made 32 bits: u · 2¹¹² where that is not above the largest, else an infinity or no number. -/
+def mag (E : Env) (h : BitVec 16) : BitVec 32 :=
+  if ((h &&& 0x7fff#16).setWidth 32 <<< 13 : BitVec 32).ult 0xf800000#32 then E.mul32 ((h &&& 0x7fff#16).setWidth 32 <<< 13) 0x77800000#32 else (h &&& 0x7fff#16).setWidth 32 <<< 13 ||| 0x7f800000#32
+def sgn (h : BitVec 16) : BitVec 32 := h.signExtend 32 &&& 0x80000000#32
+def soft (E : Env) (h : BitVec 16) : BitVec 32 := mag E h ||| sgn h
+def soft' (E : Env) (h : BitVec 16) : BitVec 32 := mag E h &&& 0x7fffffff#32 ||| sgn h
+
+/-- How many bytes a block has: 2 is Q4_0, 3 Q4_1, 8 Q8_0. -/
+def gsize : Nat → W
+  | 2 => 18
+  | 3 => 20
+  | _ => 34
+/-- What a block adds, as SPEC.md has it: (d · scale) · s, for Q4_1 scale · (d · s + m · u). -/
+def gval (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (t : Nat) (m : W → BitVec 8) (a b sb : W) : BitVec 32 :=
+  match t with
+  | 2 => mulr (E.mul32 (cvt (ld m a 2)) (ld m sb 4)) (E.itof (bsum (w4 8) m (a + 2) b))
+  | 3 => mulr (ld m sb 4) (E.add32 (mulr (cvt (ld m a 2)) (E.itof (bsum (w4 0) m (a + 4) b))) (E.mul32 (cvt (ld m (a + 2) 2)) (E.itof (isum (w8 m b) 32))))
+  | _ => mulr (E.mul32 (cvt (ld m a 2)) (ld m sb 4)) (E.itof (bsum w8 m (a + 2) b))
+def dotg (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (t : Nat) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => gval E cvt mulr t m (a + BitVec.ofNat 64 k * gsize t) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4)) n
 
 end Ki.Vec

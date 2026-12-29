@@ -50,7 +50,7 @@ def f64x (E : Env) : Code := [
 theorem f64x_bytes (E : Env) : (f64x E).fits 0 163 = true ∧ ((Ki.Code.ops.find? (·.name = "dot-f64")).map (·.code)) = some (f64x E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-f64")).map (·.code)) = some (f64x ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-f64")).map (·.code)) = some (f64x Env.any).bytes)
 
 /-- Where lane k of the sum is kept. -/
 def f64x_acc (s : State) (k : Nat) : BitVec 64 := lane 64 (s.v (k / 2)) (k % 2)

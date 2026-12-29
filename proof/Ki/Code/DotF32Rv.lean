@@ -57,7 +57,7 @@ def f32r (E : Env) : Code := [
 theorem f32r_bytes (E : Env) : (f32r E).fits 0 192 = true ∧ ((Ki.Code.ops.find? (·.name = "rv dot-f32")).map (·.code)) = some (f32r E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "rv dot-f32")).map (·.code)) = some (f32r ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "rv dot-f32")).map (·.code)) = some (f32r Env.any).bytes)
 
 theorem f32r_first (E : Env) (s : State) (hp : s.pc = 0x0) : ∃ t, Go (f32r E) s t ∧ t.pc = 0x14 ∧ t.r 15 = 0 ∧ t.r 16 = BitVec.ofNat 64 (4 * ((s.r 14).toNat / 4)) ∧ t.r 2 = (s.r 2 + 0xfffffffffffffff0) ∧ (∀ q, q ∉ [10, 11, 15, 16, 2] → t.r q = s.r q) ∧ Out (s.r 2 + 0xfffffffffffffff0) s.mem t.mem ∧ ∀ k < 4, ld t.mem ((s.r 2 + 0xfffffffffffffff0) + BitVec.ofNat 64 (4 * k)) 4 = 0 := by
   obtain ⟨pc, r, v, fl, m⟩ := s

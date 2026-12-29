@@ -44,7 +44,7 @@ def f64a (E : Env) : Code := [
 theorem f64a_bytes (E : Env) : (f64a E).fits 0 140 = true ∧ ((Ki.Code.ops.find? (·.name = "arm dot-f64")).map (·.code)) = some (f64a E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "arm dot-f64")).map (·.code)) = some (f64a ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "arm dot-f64")).map (·.code)) = some (f64a Env.any).bytes)
 
 /-- Where lane k of the sum is kept. -/
 def f64a_acc (s : State) (k : Nat) : BitVec 64 := lane 64 (s.v (k / 2)) (k % 2)

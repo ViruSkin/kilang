@@ -82,7 +82,7 @@ def f32x (E : Env) : Code := [
 theorem f32x_bytes (E : Env) : (f32x E).fits 0 274 = true ∧ ((Ki.Code.ops.find? (·.name = "dot-f32")).map (·.code)) = some (f32x E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-f32")).map (·.code)) = some (f32x ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-f32")).map (·.code)) = some (f32x Env.any).bytes)
 
 theorem f32x_first (E : Env) (s : State) (hp : s.pc = 0x0) : ∃ t, Go (f32x E) s t ∧ t.pc = 0x2c ∧ t.r 9 = 0 ∧ t.r 10 = BitVec.ofNat 64 (4 * ((s.r 8).toNat / 4)) ∧ t.r 4 = (s.r 4 + 0xfffffffffffffff0) ∧ (∀ q, q ∉ [0, 1, 2, 3, 9, 10, 4] → t.r q = s.r q) ∧ Out (s.r 4 + 0xfffffffffffffff0) s.mem t.mem ∧ ∀ k < 4, lane 32 (t.v 3) k = 0 := by
   obtain ⟨pc, r, v, fl, m⟩ := s

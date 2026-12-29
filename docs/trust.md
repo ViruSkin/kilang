@@ -151,13 +151,15 @@ What a confirmed function still takes on trust:
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
-  shown that these lie within the arrays, as the source says. For `i8`, `f32` and `f64` the sum itself is proved too, on the three machines (`dot_i8_x86`,
-  `dot_f32_arm`, `dot_f64_rv` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in 32 bits,
-  whichever of its two ways the processor takes on x86-64; over `f32` and `f64` with the products added in the order that `SPEC.md` gives, whatever the additions and
-  multiplications themselves give (the two operands of some stand the other way round, which can only change which NaN comes of two). No memory is written but a few
-  bytes of the loop's own: 4 at 0x7ffffc (`i8`, x86-64), 16 under the stack pointer (`f32`). What is taken for granted there: the list of its instructions (what
-  each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes. These are theorems of their own, not a part of `code_right`.
-  The loops over weights in blocks (`q8`, `q4`, GGUF) are not proved;
+  shown that these lie within the arrays, as the source says. What the loops come to is proved too, for each of the six and on the three machines (`dot_i8_x86`,
+  `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in
+  32 bits; over `f32` and `f64` with the products added in the order that `SPEC.md` gives; over weights in blocks (`q8`, `q4`, and the types 2, 3 and 8 of GGUF) with the
+  exact sum of each block, its scales and the order of `SPEC.md`. On x86-64 that is so whichever of its two ways the processor takes. It holds whatever the additions,
+  multiplications and conversions themselves give (the two operands of some stand the other way round, which can only change which NaN comes of two). The scales of 16 bits of
+  a GGUF file are made 32 bits by an instruction or, on RISC-V and without AVX2, by a multiplication (`soft` in `Vec.lean`); that the two give the same number is not proved.
+  No memory is written but a few bytes of the loop's own: 4 at 0x7ffffc (`i8` and the blocks, x86-64), 16 under the stack pointer (`f32`). What is taken for granted there: the
+  list of its instructions (what each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes. These are theorems of their own, not a
+  part of `code_right`;
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That a thread which runs `a` at the same time comes to the
   same is taken from the types, which keep `a` and `b` from writing what the other reads. The proof says nothing of two threads at once;

@@ -96,7 +96,7 @@ def i8x (E : Env) : Code := [
 theorem i8x_bytes (E : Env) : (i8x E).fits 0 331 = true ∧ ((Ki.Code.ops.find? (·.name = "dot-i8")).map (·.code)) = some (i8x E).bytes := by
   constructor
   · rfl
-  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-i8")).map (·.code)) = some (i8x ⟨fun _ _ _ => 0, fun a _ => a, fun a _ => a, fun a _ => a, fun a _ => a⟩).bytes)
+  · exact (by decide +kernel : ((Ki.Code.ops.find? (·.name = "dot-i8")).map (·.code)) = some (i8x Env.any).bytes)
 
 /-- What a loop leaves as it was. -/
 structure Kept (s t : State) : Prop where
