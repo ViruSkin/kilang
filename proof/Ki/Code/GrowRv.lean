@@ -152,7 +152,7 @@ theorem arrGrowR_end (u : State) (hp : u.pc = 0x1d4) : Reach (arrGrowR) u 476 fu
 
 /-- `arr-grow` on RISC-V does what `growArr` says, or stops the program. -/
 theorem arr_grow_rv (s : State) (hp : s.pc = 0) (hs : (s.r 12).toNat < 2 ^ 26)
-    (room : ∀ y z, fit (s.r 10) (s.r 12) = some y → take (s.r 4) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 11)) (wd (s.mem) (wd s.mem (s.r 11)) * s.r 12 + 8).toNat) (s.r 11) z.1) (s.r 4 + 8)).toNat + 864 < 2 ^ 64) :
+    (room : (wd s.mem (wd s.mem (s.r 11))).ult (s.r 10) = true → ∀ y z, fit (s.r 10) (s.r 12) = some y → take (s.r 4) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 11)) (wd (s.mem) (wd s.mem (s.r 11)) * s.r 12 + 8).toNat) (s.r 11) z.1) (s.r 4 + 8)).toNat + 864 < 2 ^ 64) :
     Does (arrGrowR) s 476 (growArr false (s.r 4) s.mem (s.r 11) (s.r 10) (s.r 12)) fun x u => u.r 10 = x.1 ∧ u.mem = x.2 ∧ Keeps [5, 6, 7, 10, 13, 14, 15, 16, 28, 29, 30, 31] s u := by
   unfold growArr
   simp only
@@ -176,7 +176,7 @@ theorem arr_grow_rv (s : State) (hp : s.pc = 0) (hs : (s.r 12).toNat < 2 ^ 26)
     · iterate 6 refine Go.next rfl (by walks [ha, ho, h1]; rfl) ?_
       exact .refl _
     exact ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, by rest⟩, rfl, rfl⟩
-  generalize s.r 10 = n at room S1 ⊢
+  generalize s.r 10 = n at h1 room S1 ⊢
   generalize s.r 11 = p at room S1 ⊢
   generalize s.r 12 = z at hs room S1 ⊢
   refine S1.does fun a1 pa1 ⟨H1, q1, m1⟩ => ?_
@@ -238,7 +238,7 @@ theorem arr_grow_rv (s : State) (hp : s.pc = 0) (hs : (s.r 12).toNat < 2 ^ 26)
   have H7 := H6.keep k7 (by decide)
   rw [m6, r6, H6.2.2.2.1, H6.2.2.2.2.1, H6.2.2.1, H6.2.1] at m7
   have l7 : a7.r 16 = x.2 := (k7 16 (by decide)).trans ((k6 16 (by decide)).trans ((k5 16 (by simp)).trans lb))
-  have rm := room y w f2 f3
+  have rm := room h1 y w f2 f3
   rw [← m7] at rm
   have r7 : a7.r 10 = w.1 := (k7 10 (by decide)).trans r6
   have E8 := (readyR_does { a7 with pc := 0 } rfl (by simp only; rw [(H7.2.2.2.2.2 4 (by decide))]; exact rm)).within (w := (arrGrowR)) (a := arrGrowR_a ++ ((fitR 12 "330ece02").move 24 ++ (arrGrowR_b ++ ((fitR 12 "330ece02").move 140 ++ (arrGrowR_c ++ ((takeR 29 30 "b383e201" "6378d301" "3305d541").move 252 ++ (arrGrowR_d))))))) (b := (putR 14 16 "b3830201" "23306700" "23b0e300").move 448 ++ (arrGrowR_e)) (p := 408) (p' := 448) rfl rfl rfl pa7 (by decide) rfl

@@ -22,7 +22,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   with `:related` where Rust gives it, and the warnings `W-TRY-UNUSED` and `W-EFF-UNUSED` and the holes (`(hole)`:
   `I-HOLE` with `:expected` and `:ctx`) that a build does not report; exit 0 if there is no error and no hole.
   `kic check prog.ki LINE COL` prints `(ctx ...)` and `(type T)` of the node at that place (as `ctx` and `type-of`
-  of the store say them); `kic check prog.ki prove` prints the steps not shown and `(proof ...)` of the last
+  of the store say them); `kic check prog.ki prove` prints the steps not shown and the checks that stay, with `:goal`, `:known` and `:fix` (`nd-fields`), and `(proof ...)` of the last
   definition. `kic hash prog.ki OUT expand` writes, after each line `name canonical-text`, a line `+` and the
   definition as written with its macros expanded. `kis` runs all of these.
 - The code of a program for Linux and its memory are two segments: the code can be read and run, not written, and the memory (from 0x7ff000 up)
@@ -32,8 +32,11 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   is given `prog.ki` as its name and `ARGS…`, and its exit code is that of `kic run`.
 - Checks the same language as the Rust implementation: types, effects, linearity, regions, generics,
   structs and enums, `match`, errors (`raise`, `try`/`catch`), function values, macros, and the conditions
-  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints one report in the same form
-  as the Rust implementation and stops at the first error, but names all the effects that are not declared (`E-EFF-UNDECLARED`).
+  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints reports in the same form
+  as the Rust implementation, the first error of each function ("After an error", below) and all the effects that are not declared (`E-EFF-UNDECLARED`).
+- **After an error.** A report stops `kic` wherever in the compiler the error is found. If it is in the body of a function, `kic` first writes to a file with no name (`O_TMPFILE` in `/tmp`, file 3) what it reported and where that body is, and
+  becomes itself again (`os-exec` of `/proc/self/exe`, file 4, without the first argument: so it knows that it goes on). The bodies in the list are then read as `?`, of any type and without effects, and what was reported is not reported again (`go-on`,
+  `go-start`). After 15 seconds, or where there is no `/proc` or `O_TMPFILE`, it stops at that error, as before.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
   operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
@@ -132,12 +135,35 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **Timer and interrupts with no operating system:** four externs reach the processor — `hw-time` (its counter),
   `hw-freq` (how fast it counts), `hw-alarm t` (the timer interrupt becomes pending when the counter reaches `t`)
   and `hw-wait` (sleep until an interrupt is pending, `wfi`), all with the effect `dev`. The start-up code enables the
-  timer and external interrupts, but they are never taken: an interrupt only wakes `hw-wait`, and the program asks
+  timer and external interrupts, but unless the program asks (`hw-irq`, below) they are not taken: an interrupt only wakes `hw-wait`, and the program asks
   the interrupt controller what came, as an event loop (no handler runs in the middle of the program). The
   controllers (PLIC, GIC) are driven in Ki with `device`: `examples/virt/clock.ki` (ticks of the timer, one program
   for both machines), `examples/virt/echo-riscv64.ki` and `echo-arm64.ki` (an echo woken by the interrupts of the
   UART). On a Linux target the four are refused (`E-COMPILE`).
-- **User mode with no operating system** (riscv64-virt only, for now): `(extern hw-user :rgn (r) :in ((ctx (&! r
+- **An interrupt handler** (all arm64 and riscv64 targets with no operating system): the function `(publish (defn interrupt :in
+  ((cause u64)) :out (r unit) :eff (dev) :body …))` of the program, found by its name. It has no effect but `dev` (its loops
+  have `:dec`: it ends) and no regions; anything else is refused. `(extern hw-irq :in ((on u64)) :out (before u64) :eff (dev))`:
+  from `(hw-irq 1)` on an interrupt calls it, wherever the program is; from `(hw-irq 0)` on one only wakes `hw-wait`, as before, and
+  so it is at the start. The result is what it was. A program that uses `hw-irq` without such a function is refused. The
+  cause is that of RISC-V on both: 2^63 + 7 the timer, 2^63 + 11 another (ask the PLIC or the GIC which), 2^63 + 3 a hart that
+  is done. It must see to it that the cause is gone (the next `hw-alarm`, the byte read), or it is called again at once. All
+  registers are kept, those of the floating point too; it runs on a stack of its own (380 KiB on arm64, 8 MiB on riscv64) and is not interrupted itself:
+  `(hw-irq 1)` in it does nothing.
+  With the program it shares 512 words, 0 at the start: `(hw-get i)`, `(hw-swap i v)`, `(hw-add i v)` give the word as it was, in one
+  step (`:in ((i u64) (v u64)) :out (before u64) :eff (dev)`; `i` counts round). To sleep until the handler has
+  done something: `(hw-irq 0)`, look at the word, `(hw-wait)`, `(hw-irq 1)`, again; what comes after the look still wakes
+  `hw-wait`. `hw-user` turns `hw-irq` off: an interrupt then ends the user's turn. `examples/virt/ticks.ki`.
+- **Boards:** `kic arm64-rpi4 prog.ki kernel8.img` makes the file that the firmware of a Raspberry Pi 4 loads (put it on the
+  card next to the firmware, `arm_64bit=1` in `config.txt`; or `qemu-system-aarch64 -M raspi4b -nographic -kernel kernel8.img`).
+  Write goes to the UART of the pins 14 and 15 (PL011, 115200 baud), devices are at their own addresses (0xFE000000 and up, the
+  GIC-400 at 0xFF841000), memory is seen from 0x40000000 on: address `a` there is the physical `a` - 0x40000000 (a device that
+  reads memory itself wants that one). 944 MiB are there for arrays; a program that takes more stops with 99.
+  `kic riscv64-sifive prog.ki out` is for the HiFive Unleashed (`qemu-system-riscv64 -M sifive_u -smp 5 -bios none -m 2G -nographic
+  -kernel out`): the program runs on hart 1, as hart 0 has no floating point; `hw-start` has the harts 2 to 4, and its done hart
+  wakes hart 1 (`msip` at 0x2000004); the UART is at 0x10010000 and takes words of 4 bytes; `hw-user` uses entry 7 of the PMP, so
+  `hw-pmp` has 0 to 6. On both boards exit writes a line `exit N` to the UART and the processor sleeps. Both were tried in
+  qemu only, not on the boards. Start-up code: `examples/virt/rpi4.s`, `start-arm64.s`, `start-riscv64.s`.
+- **User mode with no operating system** (riscv64 only, for now): `(extern hw-user :rgn (r) :in ((ctx (&! r
   (arr u64)))) :out (cause u64) :eff (dev))` runs code in user mode with the registers in `ctx` — `x0`…`x31` at 0…31,
   the pc at 32, `satp` at 34 (0: no translation; else a page table the program made, of the mode that `satp` names: Sv39, Sv48), `f0`…`f31` at 35…66 and
   `fcsr` at 67 — until a trap: a system
@@ -156,7 +182,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   only, and the data it must never write read only. The lowest entry that matches decides, so these come before the
   entry 8 of `hw-user`. The code of a program for `riscv64-virt` lies from 0x80000000; its arrays begin at
   0x80200000. `examples/virt/pmp-riscv64.ki` locks its code and a page, and a store into that page faults.
-- **Several harts** (riscv64-virt only; qemu `-smp N`, up to 8): the program runs on hart 0; the start-up keeps the
+- **Several harts** (riscv64-virt; on riscv64-sifive with other numbers, below; qemu `-smp N`, up to 8): the program runs on hart 0; the start-up keeps the
   others waiting, each at its mailbox (the page at 0xF0000000 + 4096·h, its stack at the top of it), asleep (`wfi`)
   until its software interrupt. `(extern hw-start :rgn (r) :in ((h u64) (ctx (&! r (arr u64))) (i u64)) :out (ok u64)
   :eff (dev))` gives hart `h` (1 to 7) the registers at `i` of `ctx` (68 words from there, laid out as for `hw-user`)

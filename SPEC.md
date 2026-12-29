@@ -1363,11 +1363,14 @@ The output of a check is a list of `diag`. The format is the same for all errors
 ~~~
 
 - `:fixes` are ready edit operations; the agent can apply any of them as is. The fixes are ordered from those that keep the contract to those that change it.
-- **Intended, not implemented yet:** for an unproved proof obligation, the implementation answers with the warning `W-PROOF-UNPROVED` with the fields `:kind`, `:goal`, `:known` (section 6), without `:fixes`, `:missing` and `:counterexample`.
+- **What `kic` says of what is not proved** (`kic check FILE prove`: `W-PROOF-UNPROVED`, for a step of a proof and for each check that stays in the program; `E-TOTAL` in a `:total` function): `:in` the function, `:goal` what must hold there, in
+  the names of that place, the first part that does not follow; `:part`, when the goal is a `defspec` applied, the part of its body that does not; `:known` what is known there of the variables and lengths in the goal; `:fix` what to write,
+  mostly a condition to be copied into `:pre`. There is no `:fixes`, `:missing` or `:counterexample`.
 - `:hint` is a string: with an error of parentheses, or a list with too few or too many parts, the place where a `)` is likely missing or one too many, by the indentation of the lines (`kic` only).
 - `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
 - The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-IMPORT-*` (modules of a file), `E-STORE-*` (store conflicts).
-- Errors do not cascade: a node with an error gets a hole type, and the rest is checked further.
+- Errors do not cascade. `kic` names one error in the body of a function, then takes that body for one of the right type and goes on with the other functions, so one answer, of `kic check` or of a build, has the first error of each. An error outside
+  the bodies (a type, a head, a macro, a parenthesis) ends the list, and so do 15 seconds.
 
 ---
 
@@ -1694,11 +1697,15 @@ loops and for waiting on devices (10.3). The alternative is `div` by default and
 for logic. The strict option was chosen: `div` in a type is a useful signal, and adding it is
 cheap.
 
-**13. Interrupts as events, not handlers.** A handler that runs in the middle of the program would share
+**13. Interrupts as events; a handler shares only words.** A handler that runs in the middle of the program would share
 mutable state with it, which linear values and unique borrows do not allow without locks. With no operating
 system Ki waits for an interrupt (`hw-wait`) and then asks the controller what came: an event loop, checked like
-any loop. The cost is latency while the program is busy; preemption, when it comes, will be done by the
-scheduler of the OS, not by the language.
+any loop. The cost is latency while the program is busy. Where that is too much, the program has a function
+`(publish (defn interrupt :in ((cause u64)) :out (r unit) :eff (dev) :body …))` and turns it on with `(hw-irq 1)`.
+It is an ordinary function, found by its name as `main` is, and nothing can refer to the program's data from it: it
+has no arguments but the cause, no regions, no memory of its own to give away. What the two have in common are 512
+words, each read or changed in one step (`hw-get`, `hw-swap`, `hw-add`), and the devices. With no effect but `dev` it
+ends. Preemption of programs is done by the scheduler of the OS, not by the language.
 
 ---
 
@@ -1720,12 +1727,14 @@ scheduler of the OS, not by the language.
 
 ### What the language still lacks
 
-1. **Bare metal beyond qemu `virt`.** `kic` makes programs with no operating system for the machine `virt` of qemu
-   (`arm64-virt`, `riscv64-virt`): its start-up code, and a handler of the system calls of the program (exit, and
-   write to the UART); drivers are written in Ki with `device`. Still missing: boards (their
-   addresses and start-up), the rest of the I/O through drivers instead of system calls. Interrupts are there as
+1. **More boards with no operating system.** `kic` makes programs with no operating system for the machine `virt` of qemu
+   (`arm64-virt`, `riscv64-virt`), the Raspberry Pi 4 (`arm64-rpi4`) and the HiFive Unleashed (`riscv64-sifive`), the last
+   two tried in qemu only: the start-up code, and a handler of the system calls of the program (exit, and
+   write to the UART); drivers are written in Ki with `device`. Still missing: other boards, the rest of the I/O
+   through drivers instead of system calls. Interrupts are there as
    events: `hw-wait` sleeps until one is pending, the program then asks the controller (the timer through
-   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); handlers that interrupt the program are not. A program can run code in user mode and get back each trap of it
+   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); and with a handler, the function `interrupt` (`hw-irq`;
+   `examples/virt/ticks.ki`; not on `x86_64-efi`). A program can run code in user mode and get back each trap of it
    (`hw-user`, riscv64 for now): the start of a kernel that runs programs as processes; and lock memory until
    reset, for itself too (`hw-pmp`: its code, what it must never write); and give user code to the other harts
    (`hw-start`, `hw-hart`), which wait for it in the start-up.

@@ -1,0 +1,50 @@
+; An interrupt handler, with no operating system: while main counts prime numbers, the timer interrupts it every
+; 10 ms. The function interrupt, found by its name, counts the ticks and sets the next alarm; the two share the
+; words of hw-get, hw-swap and hw-add, each read or changed in one step. The same program for four machines:
+;   kic riscv64-virt examples/virt/ticks.ki ticks && qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel ticks
+;   kic arm64-virt examples/virt/ticks.ki ticks && qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel ticks
+;   kic arm64-rpi4 examples/virt/ticks.ki kernel8.img && qemu-system-aarch64 -M raspi4b -nographic -kernel kernel8.img
+;   kic riscv64-sifive examples/virt/ticks.ki ticks && qemu-system-riscv64 -M sifive_u -smp 5 -bios none -m 2G -nographic -kernel ticks
+(import buf fmt)
+
+(publish (extern hw-wait :in () :out (u unit) :eff (dev)))
+(publish (extern hw-time :in () :out (t u64) :eff (dev)))
+(publish (extern hw-freq :in () :out (f u64) :eff (dev)))
+(publish (extern hw-alarm :in ((t u64)) :out (u unit) :eff (dev)))
+(publish (extern hw-irq :in ((on u64)) :out (before u64) :eff (dev)))
+(publish (extern hw-get :in ((i u64)) :out (v u64) :eff (dev)))
+(publish (extern hw-swap :in ((i u64) (v u64)) :out (before u64) :eff (dev)))
+(publish (extern hw-add :in ((i u64) (v u64)) :out (before u64) :eff (dev)))
+
+; the shared words: 0 the ticks, 1 how much the counter goes on from one tick to the next
+(publish (defn interrupt
+  :doc "The timer (2^63 + 7): one more tick, the next alarm."
+  :in ((cause u64)) :out (r unit) :eff (dev)
+  :body
+  (if (= cause 9223372036854775815)
+    (do (let was (hw-add 0 1)) (hw-alarm (+% (hw-time) (hw-get 1))))
+    ())))
+
+(publish (defn is-prime
+  :in ((n u64)) :out (r bool) :eff (div)
+  :body (loop ((d (the u64 2))) (if (>= d n) true (if (= (mod n d) 0) false (recur (+ d 1)))))))
+
+(publish (defn main :in () :out (code u64) :eff (dev div fs heap (err oom))
+  :body
+  (region g
+    (do
+      (let was (hw-swap 1 (/ (hw-freq) 100)))
+      (hw-alarm (hw-time))
+      (let was (hw-irq 1))
+      (let n (loop ((i (the u64 2)) (n (the u64 0))) (if (>= i 30000) n (recur (+ i 1) (if (is-prime i) (+ n 1) n)))))
+      (let ticks (hw-get 0))
+      ; sleep until 5 more have come: interrupts are off while the program looks, so none is lost before hw-wait
+      (loop ()
+        (do (let was (hw-irq 0))
+          (if (>= (hw-get 0) (+% ticks 5)) (do (let was (hw-irq 1)) ())
+            (do (hw-wait) (let was (hw-irq 1)) (recur)))))
+      (let was (hw-irq 0))
+      (let out (new g (buf (new-arr g 256 (the u8 0)) 0 1)))
+      (fmt-u64 out n) (buf-str out " primes; interrupted meanwhile: ") (buf-str out (if (> ticks 0) "yes" "no"))
+      (buf-put out 10) (buf-flush out)
+      (if (= ticks 0) 1 0)))))

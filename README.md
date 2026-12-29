@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.57.0 — an early draft: the language and both implementations work, but much is
+Version 0.58.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.57.0/ki-0.57.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.57.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.57.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.58.0/ki-0.58.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.58.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.58.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 export KI_LIB=~/.local/lib/ki       # where (import NAME) finds the modules; put it in your shell's profile
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
@@ -110,7 +110,8 @@ server, `examples/get.ki`, which fetches a page over HTTPS, and `examples/llm-se
 the model, are written with them.
 
 `kic` also makes programs that run with no operating system on the machine `virt` of qemu (`riscv64-virt`,
-`arm64-virt`); their drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`
+`arm64-virt`), on the Raspberry Pi 4 (`arm64-rpi4`) and on the HiFive Unleashed (`riscv64-sifive`; both tried in qemu,
+not yet on the boards themselves). A function named `interrupt` is called for an interrupt (`hw-irq`); drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`
 such a program can run code in user mode with its own page table and get back each trap (`hw-user`), and lock
 memory until reset (`hw-pmp`), and give user code to its other harts (`hw-start`, `hw-hart`): enough for a kernel
 that runs programs as processes on several cores. `x86_64-efi` does the same for a real x86-64 machine or qemu: a

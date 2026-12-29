@@ -124,6 +124,26 @@ theorem give_far {a l x : W} (found : wd m (t + 8) = R) (room : R.toNat + 864 < 
     simp only [zeros, show ¬ (x - (R + 152)).toNat < 712 by bv_omega, ite_false]
   · rfl
 
+/-- Taking a cell writes only into the record. -/
+theorem take_far {k : Nat} (H : Heap t R m lo hi free used) (k2 : k ≤ 89) {c a : W} {m' : Bytes} (e : take t m c (BitVec.ofNat 64 (144 + 8 * k)) = some (a, m')) {x : W}
+    (h : ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864)) : m' x = m x := by
+  have ro := H.room
+  have f : ∀ (n : Bytes) (l v : W), 128 ≤ l.toNat → l.toNat ≤ 856 → st8 n (R + l) v x = n x := fun n l v h1 h2 => st8_out (by bv_omega)
+  have hk : (BitVec.ofNat 64 (144 + 8 * k)).toNat = 144 + 8 * k := by simp only [BitVec.toNat_ofNat]; omega
+  unfold take at e
+  simp only [H.found] at e
+  split at e
+  · simp only [Option.some.injEq, Prod.mk.injEq] at e
+    rw [← e.2]; exact f _ _ _ (by omega) (by omega)
+  · by_cases q : ((if wd m (R + 128) = 0 then highest R else wd m (R + 128)) - wd (if wd m (R + 128) = 0 then st8 m (R + 136) (lowest R) else m) (R + 136)).ult c = true
+    · rw [ite_eq_left q] at e; cases e
+    · rw [ite_eq_right q] at e
+      simp only [Option.some.injEq, Prod.mk.injEq] at e
+      rw [← e.2, f _ _ _ (by decide) (by decide)]
+      split
+      · exact f _ _ _ (by decide) (by decide)
+      · rfl
+
 /-- A new array: its cell has room for it, lies apart from every cell in use, and those keep what they hold. -/
 theorem new_array (H : Heap t R m lo hi free used) {n s a : W} {m' : Bytes} (hs : s.toNat < 2 ^ 26) (e : newArr t m n s = some (a, m')) :
     ∃ k, max n.toNat 1 * s.toNat + 8 ≤ size k ∧ (∃ x, fit n s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k)) ∧
@@ -161,7 +181,9 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
     ∃ k' free', Heap t R m' lo hi free' ((wd m' p, k') :: used) ∧
       ((wd m (wd m p)).ult n = false ∧ r = 0 ∧ m' = m ∨ (wd m (wd m p)).ult n = true ∧ r = wd m (wd m p) + 1 ∧ wd m' (wd m' p) = n ∧ n.toNat * s.toNat + 8 ≤ size k' ∧
         ∀ i < (wd m (wd m p)).toNat * s.toNat, m' (wd m' p + 8 + BitVec.ofNat 64 i) = m (wd m p + 8 + BitVec.ofNat 64 i)) ∧
-      ∀ c ∈ used, ∀ x, c.has x → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x := by
+      (∀ c ∈ used, ∀ x, c.has x → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x) ∧
+      (if (wd m (wd m p)).ult n then ∃ x, fit n s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k') else k' = k) ∧ k' ≤ 89 ∧
+      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864) → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x := by
   obtain ⟨xo, fo, lo'⟩ := hk
   generalize ha : wd m p = a at *
   generalize ho : wd m a = o at *
@@ -180,7 +202,7 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
     simp only [Bool.false_eq_true, ite_false, Option.some.injEq, Prod.mk.injEq] at e
     obtain ⟨e1, e2⟩ := e
     subst e2
-    exact ⟨ko, free, by rw [ha]; exact H, .inl ⟨rfl, e1.symm, rfl⟩, fun _ _ _ _ _ => rfl⟩
+    exact ⟨ko, free, by rw [ha]; exact H, .inl ⟨rfl, e1.symm, rfl⟩, fun _ _ _ _ _ => rfl, by simp, ko2, fun _ _ _ _ => rfl⟩
   rw [h1, ite_eq_left rfl, fo, Option.bind_some] at e
   cases fn : fit n s with
   | none => rw [fn] at e; cases e
@@ -203,7 +225,7 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
     have s8 := size_ge kn1
     have out : ∀ x : W, ¬ (a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 8) → m' x = m x := fun x hx => by rw [← e2]; exact st8_far (by omega) hx
     have p' : wd m' p = a := (wd_eq hp.1 fun x x1 x2 => out x fun hx => far a kn hi'.1 hi'.2 ap x x1 x2 (by omega)).trans ha
-    refine ⟨kn, free, ?_, .inr ⟨rfl, e1.symm, ?_, rn', ?_⟩, fun c hc x hx _ => out x fun hx' => ?_⟩
+    refine ⟨kn, free, ?_, .inr ⟨rfl, e1.symm, ?_, rn', ?_⟩, fun c hc x hx _ => out x fun hx' => ?_, by rw [ite_eq_left rfl]; exact ⟨y, rfl, ln⟩, kn2, fun x x1 _ _ => out x fun hx' => x1 (by omega)⟩
     · rw [p']
       exact H.write fun x hx _ => out x fun hx' => hx (a, kn) (.head _) (by unfold Cell.has; simp only; omega)
     · rw [p', ← e2]; exact wd_same _ _ _
@@ -251,7 +273,7 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
       · exact same5 c (.tail _ hc) x h
       · have rr := H.room
         exact give_far H4.found rr.1 (by simp only [BitVec.toNat_ofNat]; omega) (by omega) (fun h' => po x x1 x2 (by omega)) fun h' => h (.inr (.inl h'))
-    generalize give t m4 a (BitVec.ofNat 64 (144 + 8 * ko)) = m5 at e2 H5 same5 far5
+    generalize same6 : give t m4 a (BitVec.ofNat 64 (144 + 8 * ko)) = m5 at e2 H5 same5 far5
     -- the word at p after the old cell went back
     have p5 : wd m5 p = a2 := by
       have : wd m4 p = a2 := by rw [← hm4]; exact wd_same _ _ _
@@ -260,7 +282,7 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
     rw [last] at e2
     have out : ∀ x : W, ¬ (a2.toNat ≤ x.toNat ∧ x.toNat < a2.toNat + 8) → m' x = m5 x := fun x hx => by rw [← e2]; exact st8_far (by omega) hx
     have p' : wd m' p = a2 := (wd_eq hp.1 fun x x1 x2 => out x fun hx => pf x x1 x2 (by omega)).trans p5
-    refine ⟨kn, f5, ?_, .inr ⟨rfl, e1.symm, ?_, rn', ?_⟩, fun c hc x hx hxp => ?_⟩
+    refine ⟨kn, f5, ?_, .inr ⟨rfl, e1.symm, ?_, rn', ?_⟩, fun c hc x hx hxp => ?_, by rw [ite_eq_left rfl]; exact ⟨y, rfl, ln⟩, kn2, fun x x1 x2 x3 => ?_⟩
     · rw [p']
       exact H5.write fun x hx _ => out x fun hx' => hx (a2, kn) (.head _) (by unfold Cell.has; simp only; omega)
     · rw [p', ← e2]; exact wd_same _ _ _
@@ -272,6 +294,9 @@ theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap
       have hx' := hx; unfold Cell.has at hx'
       rw [out x (by omega), same5 c (.tail _ hc) x hx, C2 x hxp, C1 x (by omega)]
       exact same2 c (.tail _ hc) x hx
+    · have rr := H.room
+      rw [out x (by omega), ← same6, give_far H4.found rr.1 (by simp only [BitVec.toNat_ofNat]; omega) (by omega) (by omega) x2, C2 x x3, C1 x (by omega)]
+      exact take_far H kn2 ft x2
 end
 
 end Ki.Vec

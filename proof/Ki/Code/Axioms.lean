@@ -52,6 +52,7 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.new_array
 #print axioms Ki.Vec.free_array
 #print axioms Ki.Vec.grow_array
+#print axioms Ki.Vec.hold
 #print axioms Ki.Vec.fill_copies
 #print axioms Ki.Vec.box_take_x86
 #print axioms Ki.Vec.box_give_x86

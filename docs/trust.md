@@ -60,7 +60,7 @@ uses its own signature for each, whatever the program declares.
   documents its system calls. No other process writes to the program's memory (a debugger, `/proc/PID/mem`),
   and the program does not open its own memory as a file. A file mapped with `map-file` that another process
   shortens makes the program end with a signal.
-- **With no operating system**, the machine `virt` of qemu: the start-up code of `kic` and its handler of traps.
+- **With no operating system** (qemu `virt`, the boards): the start-up code of `kic`, its handler of traps and interrupts, and that all registers are kept while the function `interrupt` runs.
 
 ## A checker that is proved
 
@@ -156,8 +156,9 @@ What a confirmed function still takes on trust:
   answer. What they do is proved apart from it, for each of the six and on the three machines (`Heap*.lean`, `Grow*.lean`), and what comes of it in `Heap.lean` and `Arrays.lean`: **a cell that is handed out lies apart from every
   cell in use, and those keep what they hold** (`take_new`, `new_array`); a cell given back changes nothing in the others (`give_back`, `free_array`); an array that grows keeps its elements, and its address goes where it was asked for
   (`grow_array`); the elements after the first come out as copies of it (`fill_copies`). If there is no room, the program stops. Taken for granted there: the list of the instructions (what each does stands beside its bytes, in the words of
-  `Vec.lean` and `Walk.lean`); that the program begins with the record of the cells empty, and writes neither into it nor into a cell it gave back (the types see to that); that an element has fewer than 64 MiB. In `real_right`
-  these pieces are run too, and shown to keep the registers that the program counts on; that they write nothing in the part of the stack in use is asked for there, not shown, and what the memory of a box holds is not said by the source's meaning;
+  `Vec.lean` and `Walk.lean`); that the program begins with the record of the cells empty, and writes neither into it nor into a cell it gave back, and that it gives a piece a cell that it holds (the types see to that); that an element has fewer than 64 MiB. In `real_right`
+  these pieces are run too, all along the program, and shown to keep the registers that the program counts on and to write nothing but the cells, their record and the word that leads to an array that grows (`hold`), so **nothing in the stack** (`heap_follows`).
+  What the memory of a box holds is not said by the source's meaning;
 - in the pieces for AArch64 and RISC-V some words are not compared, as they hold a distance or a line number that differs from place to place (the capital letters in the tables: `letters`);
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
 - of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`

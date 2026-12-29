@@ -155,7 +155,7 @@ theorem arrGrowA_end (t : W) (u : State) (hp : u.pc = 0x1e0) : Reach (arrGrowA t
 
 /-- `arr-grow` on AArch64 does what `growArr` says, or stops the program. -/
 theorem arr_grow_arm (t : W) (s : State) (hp : s.pc = 0) (hs : (s.r 2).toNat < 2 ^ 26)
-    (room : ∀ y z, fit (s.r 0) (s.r 2) = some y → take (t) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 1)) (wd (s.mem) (wd s.mem (s.r 1)) * s.r 2 + 8).toNat) (s.r 1) z.1) (t + 8)).toNat + 864 < 2 ^ 64) :
+    (room : (wd s.mem (wd s.mem (s.r 1))).ult (s.r 0) = true → ∀ y z, fit (s.r 0) (s.r 2) = some y → take (t) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 1)) (wd (s.mem) (wd s.mem (s.r 1)) * s.r 2 + 8).toNat) (s.r 1) z.1) (t + 8)).toNat + 864 < 2 ^ 64) :
     Does (arrGrowA t) s 488 (growArr false (t) s.mem (s.r 1) (s.r 0) (s.r 2)) fun x u => u.r 0 = x.1 ∧ u.mem = x.2 ∧ Keeps [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] s u := by
   unfold growArr
   simp only
@@ -179,7 +179,7 @@ theorem arr_grow_arm (t : W) (s : State) (hp : s.pc = 0) (hs : (s.r 2).toNat < 2
     · iterate 7 refine Go.next rfl (by walks [ha, ho, h1]; rfl) ?_
       exact .refl _
     exact ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, by rest⟩, rfl, rfl⟩
-  generalize s.r 0 = n at room S1 ⊢
+  generalize s.r 0 = n at h1 room S1 ⊢
   generalize s.r 1 = p at room S1 ⊢
   generalize s.r 2 = z at hs room S1 ⊢
   refine S1.does fun a1 pa1 ⟨H1, q1, m1⟩ => ?_
@@ -241,7 +241,7 @@ theorem arr_grow_arm (t : W) (s : State) (hp : s.pc = 0) (hs : (s.r 2).toNat < 2
   have H7 := H6.keep k7 (by decide)
   rw [m6, r6, H6.2.2.2.1, H6.2.2.2.2.1, H6.2.2.1, H6.2.1] at m7
   have l7 : a7.r 4 = x.2 := (k7 4 (by decide)).trans ((k6 4 (by decide)).trans ((k5 4 (by simp)).trans lb))
-  have rm := room y w f2 f3
+  have rm := room h1 y w f2 f3
   rw [← m7] at rm
   have r7 : a7.r 0 = w.1 := (k7 0 (by decide)).trans r6
   have E8 := (readyA_does t { a7 with pc := 0 } rfl (by simp only; exact rm)).within (w := (arrGrowA t)) (a := arrGrowA_a ++ ((fitA 2 "8c7d029b").move 28 ++ (arrGrowA_b ++ ((fitA 2 "8c7d029b").move 152 ++ (arrGrowA_c ++ ((takeA t 13 14 "20696ef8" "2a692ef8" "5f010deb" "00000dcb").move 276 ++ (arrGrowA_d))))))) (b := (putA 5 4 "2a6964f8" "aa0000f9" "256924f8").move 464 ++ (arrGrowA_e)) (p := 420) (p' := 464) rfl rfl rfl pa7 (by decide) rfl

@@ -16,7 +16,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
 1. Write the file. Each definition is `(defn ...)`, defined before it is used.
 2. `kic check prog.ki` prints nothing and exits with 0 when every definition checks with no warning. Otherwise it
    prints `(rejected :diags ((diag :code E-... :line L :column C :msg ...)))` or `(report ...)` for warnings.
-   Fix the first error and check again, since later errors may follow from it.
+   It names the first error of each function, in one answer; none follows from another, so fix them all and check again.
    For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
    A long program is built faster with `kic TARGET prog.ki OUT again`: from the second time on only what changed is compiled (it keeps `OUT.kept`).
@@ -143,7 +143,8 @@ leave) are in `SPEC.md` section 6.
   `(old t)` is what `t` was when the function was called; it stands in `:post`, `:inv` and `assert`. Callers know only
   what `:post` says, so name the fields that stay as well: `(= (deref (. c k)) (old (deref (. c k))))`.
 
-- `kic check prog.ki prove` prints the proof of the last definition: `(proof :obligations N :proved M :checks C
+- `kic check prog.ki prove` reports what is not shown: each step of a proof, and each check that stays in the program. `:goal` is what must hold there, `:known` what is known of the names in it,
+  `:fix` what to write (mostly a condition to copy into `:pre`). `E-TOTAL` has the same fields. Then it prints the proof of the last definition: `(proof :obligations N :proved M :checks C
   :left-out L)`, where `left-out` counts the checks removed because they were proved.
 - `kic x86_64 prog.ki out doubt` keeps the proved checks in the program: `ki: the prover was wrong (exit 4) at line N`
   means that an `admit` is false or that kic has a bug (report it). Good for running tests.
