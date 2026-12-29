@@ -1,4 +1,11 @@
+import Ki.Code.Arrays
+import Ki.Code.GrowX86
+import Ki.Code.GrowArm
+import Ki.Code.GrowRv
+import Ki.Code.Print
 import Ki.Code.Checked
+import Ki.Code.Threads
+import Ki.Ends
 import Ki.Code.DotI8
 import Ki.Code.DotQ8
 import Ki.Code.DotQ8Arm
@@ -19,6 +26,8 @@ import Ki.Code.DotF64Arm
 import Ki.Code.DotF64Rv
 /-! What the theorems about the machine code rest on: nothing but the axioms of Lean itself. -/
 #print axioms Ki.Code.code_right
+#print axioms Ki.Code.Threads.par_any
+#print axioms Ki.checked_ends
 #print axioms Ki.Vec.dot_i8_x86
 #print axioms Ki.Vec.dot_i8_arm
 #print axioms Ki.Vec.dot_i8_rv
@@ -37,3 +46,34 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.dot_gguf_x86
 #print axioms Ki.Vec.dot_gguf_arm
 #print axioms Ki.Vec.dot_gguf_rv
+#print axioms Ki.Vec.new_array
+#print axioms Ki.Vec.free_array
+#print axioms Ki.Vec.grow_array
+#print axioms Ki.Vec.fill_copies
+#print axioms Ki.Vec.box_take_x86
+#print axioms Ki.Vec.box_give_x86
+#print axioms Ki.Vec.arr_new_x86
+#print axioms Ki.Vec.arr_free_x86
+#print axioms Ki.Vec.arr_grow_x86
+#print axioms Ki.Vec.arr_fill_x86
+#print axioms Ki.Vec.box_take_arm
+#print axioms Ki.Vec.box_give_arm
+#print axioms Ki.Vec.arr_new_arm
+#print axioms Ki.Vec.arr_free_arm
+#print axioms Ki.Vec.arr_grow_arm
+#print axioms Ki.Vec.arr_fill_arm
+#print axioms Ki.Vec.box_take_rv
+#print axioms Ki.Vec.box_give_rv
+#print axioms Ki.Vec.arr_new_rv
+#print axioms Ki.Vec.arr_free_rv
+#print axioms Ki.Vec.arr_grow_rv
+#print axioms Ki.Vec.arr_fill_rv
+#print axioms Ki.Vec.printU64X_asks
+#print axioms Ki.Vec.printI64X_asks
+#print axioms Ki.Vec.printStrX_asks
+#print axioms Ki.Vec.printU64A_asks
+#print axioms Ki.Vec.printI64A_asks
+#print axioms Ki.Vec.printStrA_asks
+#print axioms Ki.Vec.printU64R_asks
+#print axioms Ki.Vec.printI64R_asks
+#print axioms Ki.Vec.printStrR_asks

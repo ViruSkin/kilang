@@ -83,10 +83,11 @@ def main (args : List String) : IO UInt32 := do
       if g.arity > 100000 then IO.println "?"
       let b ← IO.monoMsNow
       if b - a > 200 then IO.println s!"{b - a} ms {order[i / 2]!} {i % 2}"; (← IO.getStdout).flush
-  let P : Prog := tasks.toList.map (·.get)
+  let P : Prog := (Tune.measures (tasks.map (·.get))).toList
   if rest.contains "show" then
     for (n, i) in order.zipIdx do IO.println s!"{n} {repr P[2*i]!}"
   if !checkProg P then IO.println "the checker says no: nothing is confirmed"; return 2
+  if !endsProg P then IO.println "the checker says no: no end is confirmed"; return 2
   -- a function that is called and that the list does not name as compiled
   let mut absent : List String := []
   for (g, i) in P.zipIdx do
@@ -125,7 +126,17 @@ def main (args : List String) : IO UInt32 := do
         if r.isNone then lost := lost + 1
         bad := bad + 1
         if !quiet then IO.println s!"{if r.isNone then "not reached" else "unconfirmed"} {k} copy {c} line {line p}  {said p}"
+  -- the functions whose `:eff` has no `div`
+  let mut ended := 0; let mut endless : List String := []
+  for (g, i) in P.zipIdx do
+    let some n := order[i / 2]? | continue
+    let some d := t.fns.get? n | continue
+    if d.d.head = "defn" && !d.d.expands && t.there d (i % 2) then
+      if ((d.d.field ":eff").map fun e => !e.words.contains "div").getD false then
+        if g.dec.isSome then ended := ended + 1 else endless := s!"{n} copy {i % 2} line {line d.d.pos}" :: endless
+  if !quiet then for n in endless.reverse do IO.println s!"not shown to end: {n}"
   for (n, e) in unread.reverse do IO.println s!"not read: {n}: {e}"
   for n in absent do IO.println s!"called, but not in the list: {n}"
   IO.println s!"confirmed {good} of {good + bad}, not reached {lost}, functions not read {unread.length} of {order.length}"
+  IO.println s!"shown to end {ended} of {ended + endless.length} functions without div"
   return if bad = 0 && unread.isEmpty && absent.isEmpty then 0 else 1

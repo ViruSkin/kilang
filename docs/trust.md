@@ -77,6 +77,10 @@ What a core of Ki means is written down in `proof/Ki/Core.lean`. The theorem `ch
 program of the core, no check that was left out would have failed, for any arguments, any memory and any number of steps.
 So its search and its rules need no trust, and neither does the prover of `kic`: a program that `ki-check` confirms does not rest on it.
 
+It also shows that the functions without the effect `div` end: that each loop with `:dec`, and each call of a function that may come back to the caller, makes its measure smaller
+(`proof/Ki/Ends.lean`; the theorem `checked_ends`: there is a number of steps after which the function is done, for any arguments and any memory that satisfy its `:pre`). The last line says how many
+it showed, `shown to end 210 of 210 functions without div` for `kic` itself, and a line `not shown to end: NAME` names each of the others; the exit code does not depend on it.
+
 It takes no fact from `kic`. A check that the list does not name counts as left out; a function that it cannot read, or that is called
 and not in the list, is a refusal. What it cannot show it reports; that is no proof of a mistake, but it is worth a look.
 It confirms every check left out in `kic` itself (12741) and in `kis`. Not shown: what needs that arrays of different types are different arrays, and (it takes too long) programs at
@@ -84,14 +88,15 @@ the limits of size, with 1000 variables or 250 loops in each other.
 
 What a program confirmed by `ki-check` still takes on trust:
 
-- Lean; `Core.lean` (328 lines), that it says what Ki means; `Read.lean` (about 1400), that it turns the text into the core rightly;
+- Lean; `Core.lean` (331 lines), that it says what Ki means; `Read.lean` (about 1500), that it turns the text into the core rightly;
 - that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique, and what is freed when an
   error leaves a function is taken from `kic` (which variables hold memory of the heap there; that the machine code frees just those is confirmed);
 - that `kic` writes the code for what the text says, and keeps the checks it says it keeps, unless `ki-check code` (below) confirms it too. The bounds of `slice`,
   `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
   `:pre`, are always checked, and are not in the list;
 - each `admit`;
-- that a function without `div` ends (`:dec`): `ki-check` does not look at it.
+- that a function shown to end ends: that what the core does not look into (calls of the system, and what stands in it as `other`) comes back or stops the program. A function without `div`
+  that calls one `ki-check` could not read is named as not shown.
 
 ## The machine code, compared with the source
 
@@ -126,8 +131,8 @@ the program (code taken in with `load-fn`), nothing is said of what that call co
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1245 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
-- `Read.lean` (1744 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
+- Lean, and that `X86.lean` (1237 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- `Read.lean` (1757 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
@@ -136,11 +141,17 @@ What a confirmed function still takes on trust:
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
 - five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
-- `print-str`, `print-u64`, `print-i64`, known by their bytes: it is shown what they are given, not what they write;
+- `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines (`proof/Ki/Code/Print.lean`): the kernel is asked to
+  write, to the standard output, the bytes of the string and then the end of the line, or in one call the digits of the number, with a minus before them if it is below 0, and the end of the line; no memory is written but 32 bytes (16 for a string)
+  under the stack pointer, which is put back. The walk goes up to the call and on from it: nothing is said of what the kernel does, and if it takes fewer bytes than it was given, the rest is not written;
 - the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
-  others and make an array longer. It is shown that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
-  answer; that a cell is not in use elsewhere, and that a piece changes nothing but what it is for, is taken for granted;
+  others and make an array longer. The checker shows that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
+  answer. What they do is proved apart from it, for each of the six and on the three machines (`Heap*.lean`, `Grow*.lean`), and what comes of it in `Heap.lean` and `Arrays.lean`: **a cell that is handed out lies apart from every
+  cell in use, and those keep what they hold** (`take_new`, `new_array`); a cell given back changes nothing in the others (`give_back`, `free_array`); an array that grows keeps its elements, and its address goes where it was asked for
+  (`grow_array`); the elements after the first come out as copies of it (`fill_copies`). If there is no room, the program stops. Taken for granted there: the list of the instructions (what each does stands beside its bytes, in the words of
+  `Vec.lean` and `Walk.lean`); that the program begins with the record of the cells empty, and writes neither into it nor into a cell it gave back (the types see to that); that an element has fewer than 64 MiB. These are
+  theorems of their own, not a part of `code_right`;
 - in the pieces for AArch64 and RISC-V some words are not compared, as they hold a distance or a line number that differs from place to place (the capital letters in the tables: `letters`);
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
 - of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`
@@ -161,8 +172,10 @@ What a confirmed function still takes on trust:
   list of its instructions (what each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes. These are theorems of their own, not a
   part of `code_right`;
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
-  What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That a thread which runs `a` at the same time comes to the
-  same is taken from the types, which keep `a` and `b` from writing what the other reads. The proof says nothing of two threads at once;
+  What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That two threads at once come to the same is a theorem of its own (`par_any` in
+  `proof/Ki/Code/Threads.lean`): if neither writes a byte that the other reads or writes, then in whatever order their steps come, both end as they do when `a` runs before `b`, and so does
+  the memory. Taken for granted there: that the types keep `a` and `b` apart in that way; the three pieces; that each step is done at once for both (a processor may show writes later, but only one that the other
+  thread reads could tell);
 - the start of the program (it sets up the stack, the regions and the handler of traps), and the report of a stop;
 - on AArch64 and RISC-V: that nothing but the start of the program writes to the register that says where its arguments lie (x27, s10): every instruction that is read is
   looked at for that, the pieces known by their bytes are not;

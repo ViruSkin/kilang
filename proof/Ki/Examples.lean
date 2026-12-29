@@ -19,13 +19,13 @@ def sum (k : Chk) : Fun where
   pre := .tt
   post := .tt
   touch := .none
-  body := .loop [n 0, n 0] (.and (within u64 (.val 1)) (.le (.val 1) (.len 0)))
+  body := .loop [n 0, n 0] (.and (within u64 (.val 1)) (.le (.val 1) (.len 0))) none
     (.ite (.le (.len 0) (.val 1)) (.atom (v 2))
       (.bind' (.get (some u64) 0 k (v 0) (v 1)) (.bind' (.arith .wadd u64 no (v 2) (v 3)) (.bind' (.arith .add u64 k (v 1) (n 1)) (.recur [v 5, v 4])))))
 
 /-- the same, but it reads the element at (len a) too -/
 def sumOff : Fun := { sum no with
-  body := .loop [n 0, n 0] (.and (within u64 (.val 1)) (.le (.val 1) (.len 0)))
+  body := .loop [n 0, n 0] (.and (within u64 (.val 1)) (.le (.val 1) (.len 0))) none
     (.ite (lt (.len 0) (.val 1)) (.atom (v 2))
       (.bind' (.get (some u64) 0 no (v 0) (v 1)) (.bind' (.arith .wadd u64 no (v 2) (v 3)) (.bind' (.arith .add u64 no (v 1) (n 1)) (.recur [v 5, v 4]))))) }
 

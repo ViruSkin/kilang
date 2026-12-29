@@ -1,4 +1,5 @@
 import Ki.Read
+import Ki.Ends
 /-!
 Drops the guesses that do not hold and keeps the checks that cannot be shown needless, until the checker says yes. Nothing rests
 on this: what comes out is given to `checkProg`.
@@ -86,14 +87,14 @@ partial def tune (P : Prog) (n : Nat) (F : List Cond) (post : Option Goal) (loop
     let x ← tune P n F (some (if hard then g else { g with work := 3 })) none x
     let says := (← g.left).cond
     return .bind x says (← tune P (n + 1) (says :: fact P n x :: (besides n F x ++ keep n (writes P x) F)) post loop body)
-  | .loop inits inv body =>
+  | .loop inits inv dec body =>
     let g ← goal n inits.length inv
     want F g inits
     let rec go (g : Goal) : M Exp := do
       let g ← g.left
       let body' ← tune P (n + inits.length) (g.cond :: keep n (writes P body) F) post (some g) body
       let h ← g.left
-      if h.conds.length = g.conds.length then return .loop inits g.cond body' else go h
+      if h.conds.length = g.conds.length then return .loop inits g.cond dec body' else go h
     go g
   | .recur args =>
     if let some g := loop then want F g args
@@ -112,7 +113,7 @@ def claims : Exp → List (Char × Nat)
   | .call (.left p) _ _ => [if p < 2 ^ 40 then ('p', p) else ('v', p - 2 ^ 40)]
   | .ite _ a b => claims a ++ claims b
   | .bind x _ b => claims x ++ claims b
-  | .loop _ _ b => claims b
+  | .loop _ _ _ b => claims b
   | _ => []
 
 /-- P: the program, of which f is number i. Its `:post` goes on being tried on itself while parts of it are dropped. -/
@@ -133,7 +134,7 @@ def callees : Exp → List Nat
   | .call _ f _ => [f]
   | .ite _ a b => callees a ++ callees b
   | .bind x _ b => callees x ++ callees b
-  | .loop _ _ b => callees b
+  | .loop _ _ _ b => callees b
   | _ => []
 
 /-- What each function may write, with all it calls. -/
@@ -145,5 +146,69 @@ partial def touches (fs : Array Fun) : Array Fun := Id.run do
     let v := w.zipIdx.map fun (x, i) => (calls[i]!).foldl (fun x c => x.join (w.getD c .every)) x
     if v == w then w else go v
   return (fs.zip (go direct)).map fun (f, w) => { f with touch := w }
+
+/-- Is there a loop with no measure in it? -/
+def open' : Exp → Bool
+  | .ite _ a b | .bind a _ b => open' a || open' b
+  | .loop _ _ d b => d.isNone || open' b
+  | _ => false
+
+/-- For each function a number above those of the functions it calls, but for those that call each other: they have the same (Tarjan). -/
+partial def ranks (calls : Array (List Nat)) : Array Nat := Id.run do
+  let n := calls.size
+  let mut rank := Array.replicate n 0
+  let mut seen := Array.replicate n 0
+  let mut low := Array.replicate n 0
+  let mut on := Array.replicate n false
+  let mut stack : List Nat := []
+  let mut next := 1
+  let mut group := 1
+  for r in List.range n do
+    if seen[r]! != 0 then continue
+    let mut work : List (Nat × List Nat) := [(r, calls[r]!)]
+    seen := seen.set! r next; low := low.set! r next; next := next + 1; stack := r :: stack; on := on.set! r true
+    while !work.isEmpty do
+      match work with
+      | [] => pure ()
+      | (v, c :: cs) :: up =>
+        work := (v, cs) :: up
+        if c ≥ n then pure ()
+        else if seen[c]! = 0 then
+          seen := seen.set! c next; low := low.set! c next; next := next + 1; stack := c :: stack; on := on.set! c true
+          work := (c, calls[c]!) :: work
+        else if on[c]! then low := low.set! v (min low[v]! seen[c]!)
+      | (v, []) :: up =>
+        work := up
+        if let (u, _) :: _ := up then low := low.set! u (min low[u]! low[v]!)
+        if low[v]! = seen[v]! then
+          let mut going := true
+          while going do
+            match stack with
+            | [] => going := false
+            | x :: r => stack := r; on := on.set! x false; rank := rank.set! x group; going := x != v
+          group := group + 1
+  return rank
+
+/-- The measures: the number of the group first. Taken away where `endsFun` says no, until it says yes to the rest. -/
+partial def measures (fs : Array Fun) : Array Fun := Id.run do
+  let calls := fs.map fun f => (callees f.body).eraseDups
+  let rank := ranks calls
+  let mut fs := fs.zipIdx.map fun (f, i) => { f with dec := if open' f.body then none else f.dec.map fun ms => .lit rank[i]! :: ms }
+  let mut todo := fs.map fun f => f.dec.isSome
+  while todo.contains true do
+    -- first what needs no look at the bodies
+    let mut more := true
+    while more do
+      let now := fs
+      more := false
+      for (f, i) in now.zipIdx do
+        if f.dec.isSome && (calls[i]!).any fun c => ((now[c]?).bind (·.dec)).isNone then fs := fs.set! i { f with dec := none }; more := true
+    let P := fs.toList
+    let was := todo
+    let no := (fs.zipIdx.map fun (f, i) => if was[i]! && f.dec.isSome then some (Task.spawn fun _ => endsFun P f) else none).map fun t => t.map (·.get) == some false
+    todo := calls.map fun cs => cs.any fun c => no[c]?.getD false
+    fs := fs.zipIdx.map fun (f, i) => if no[i]! then { f with dec := none } else f
+    todo := todo.zipIdx.map fun (b, i) => b && fs[i]!.dec.isSome
+  return fs
 
 end Ki.Tune

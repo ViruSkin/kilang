@@ -620,7 +620,7 @@ theorem frames (W : World) (P : Prog) (hP : checkProg P = true) (f : Nat) :
           simp only
           revert h2; cases eval W P f (env ++ [v]) g b <;> intro h2 <;> first | trivial | exact (Same.left h1).trans (Same.right h2)
         | _ => trivial
-      | loop inits inv b => simp only [eval, writes]; exact il b env h _
+      | loop inits inv _ b => simp only [eval, writes]; exact il b env h _
       | call chk g args =>
         simp only [eval, writes]
         cases hg : P[g]? with
@@ -1034,7 +1034,7 @@ theorem runs_step (W : World) (P : Prog) (hP : checkProg P = true) (f : Nat) (ih
     | stop => simp only [eval, hr]; trivial
     | stuck => simp only [eval, hr]; trivial
     | fuel => simp only [eval, hr]; trivial
-  | loop inits inv body =>
+  | loop inits inv dec body =>
     simp only [check, Bool.and_eq_true] at hc
     refine ⟨?_, fun _ _ _ => rfl⟩
     have h0 := entails_sound (env, h) _ _ hc.1 hF

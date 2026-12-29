@@ -389,7 +389,7 @@ def copy (a b : Atom) (n : Nat) (p : Nat) : M Unit := do
 
 /-- What is read from where it is kept: a struct or an enum gets a copy of its own. -/
 def fresh (a : Atom) (t : Ty) (p : Nat) : M Atom := do
-  if !isName t || once (← read).types t then return a
+  if !isName t || t == .name "oom" [] || once (← read).types t then return a
   let n ← size t p
   let b ← alloc n
   copy a b n p
@@ -1161,7 +1161,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
         let one : M R := do
           if oom then
             modify fun s => { s with cur := s0.cur }
-            return ← ex env h (if want == .unk && t != .never then t else want)
+            return ← ex ((n', { a := some e, ty := .name "oom" [] }) :: env) h (if want == .unk && t != .never then t else want)
           let v ← push (.load u64 (← plus e 8))
           -- a number is the second word of the error itself, and nothing is given back
           if let .int _ := u then return ← ex ((n', { a := some v, ty := u }) :: env) h (if want == .unk && t != .never then t else want)

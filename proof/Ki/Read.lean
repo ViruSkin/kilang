@@ -487,6 +487,8 @@ structure St where
   lens : List (Atom × Atom) := []
   /-- structs written as a whole -/
   whole : List String := []
+  /-- does it call something the core does not show, a function that is not read? Then nothing is said of its end -/
+  hides : Bool := false
 
 abbrev M := ReaderT Tab (StateT St (Except String))
 
@@ -970,6 +972,7 @@ partial def through (s : S) (vs : List Var) (ty : Ty) : M (Exp × Ty) := do
   let like := fun (f : Fn) => f.params.length = vs.length && f.out.like t ty &&
     (vs.zip f.params).all fun (v, _, u) => v.ty.like t u
   let fs := t.values.map fun ns => (ns.filterMap t.fns.get?).filter like
+  if fs.isNone || (fs.getD []).any (!·.ok) then modify fun s => { s with hides := true }
   match fs with
   | none | some [] => return (← other ty (vs.map (·.a)) .every, ty)
   | some fs =>
@@ -989,6 +992,7 @@ partial def callWith (s : S) (k : Char) (f : Fn) (vs : List Var) : M (Exp × Ty)
   let t ← read
   let ty := f.gives (vs.map (·.ty))
   if !f.ok then
+    if f.d.head != "extern" then modify fun s => { s with hides := true }
     let x ← other ty (vs.map (·.a)) f.may
     if ty == .never then let _ ← push x; return (.halt, .never)
     return (x, ty)
@@ -1091,6 +1095,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     let said := [":inv", ":tinv"].flatMap fun f => match S.field s f with
       | some c => (t.parts (Vars.sp e) c).filterMap id
       | none => []
+    let dec := (S.field s ":dec").bind fun ms => ms.kids.mapM fun m => (t.sval (Vars.sp e) m).num
     let near := mentioned t env b
     let mine := new.filterMap fun (_, v) => match v.ty with | .int _ => some v.a.num | _ => none
     let gs := (vs.zip new).flatMap fun ((_, v), _, x) => match v.ty with
@@ -1101,7 +1106,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     modify fun s => { s with n := base + vs.length, mems := (overMemory said ++ mems).eraseDups }
     let (x, ty) ← scope (ex e b want)
     modify fun s => { s with n := base, mems := (overMemory said ++ mems).eraseDups }
-    return (.loop (vs.map (·.2.a)) (all (said ++ gs)) x, ty)
+    return (.loop (vs.map (·.2.a)) (all (said ++ gs)) dec x, ty)
   | "recur", _ =>
     return (.recur (← xs.mapM fun x => return (← value env x .unk).a), .never)
   | "and", _ | "or", _ | "not", _ =>
@@ -1411,8 +1416,11 @@ def Tab.fn (t : Tab) (f : Fn) (c : Nat) : Except String (Fun × List String) := 
     | some q => (t.parts ((r.word, Atom.sp (.var arity) f.out) :: start) q).filterMap id
     | none => []
   let ((x, ty), s) ← ((scope (ex env ((f.d.field ":body").getD default) f.out)).run t).run { n := arity, copy := c, there := t.there f c, mems := (overMemory (pre ++ post.filter (·.fits arity))).eraseDups }
+  let dec := if s.hides then none else match f.d.field ":dec" with
+    | some ms => ms.kids.mapM fun m => (t.sval start m).num
+    | none => some []
   if f.out.num.isSome && ty != .never && ty != .unk && ty.num != f.out.num then throw "the type of the result"
-  return ({ arity, pre := all (types ++ before ++ pre), post := all ((f.out.num.map fun t => within t (.val arity)).toList ++ post), touch := .none, body := x }, s.whole)
+  return ({ arity, pre := all (types ++ before ++ pre), post := all ((f.out.num.map fun t => within t (.val arity)).toList ++ post), touch := .none, body := x, dec }, s.whole)
 
 /-- May a claim that the `:pre` of f holds be looked at: does the core have words for all of it? -/
 def Tab.fullPre (t : Tab) (f : Fn) : Bool :=

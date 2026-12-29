@@ -2,6 +2,7 @@ import Ki.Core
 import Ki.Solve
 import Ki.Check
 import Ki.Sound
+import Ki.Ends
 import Ki.Examples
 import Ki.Tune
 import Ki.Code.Checked

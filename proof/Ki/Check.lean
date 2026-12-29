@@ -71,7 +71,7 @@ def writes (P : Prog) : Exp → Touch
   | .other _ w _ _ => w
   | .ite _ a b => (writes P a).join (writes P b)
   | .bind x _ b => (writes P x).join (writes P b)
-  | .loop _ _ b => writes P b
+  | .loop _ _ _ b => writes P b
   | .call _ f _ => match P[f]? with | some d => d.touch | none => .every
   | _ => .none
 
@@ -262,7 +262,7 @@ def check (P : Prog) (n : Nat) (F : List Cond) (post : Post) (loop : Loop) : Exp
   | .ite c a b => check P n (c :: F) post loop a && check P n (.not c :: F) post loop b
   | .bind x says body =>
     check P n F (some (n, says)) none x && check P (n + 1) (says :: fact P n x :: (besides n F x ++ keep n (writes P x) F)) post loop body
-  | .loop inits inv body =>
+  | .loop inits inv _ body =>
     entails F (inv.inst n inits) && check P (n + inits.length) (inv :: keep n (writes P body) F) post (some (n, inits.length, inv)) body
   | .recur args => match loop with
     | none => false

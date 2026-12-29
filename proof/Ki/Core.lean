@@ -108,7 +108,8 @@ def Chk.isKept : Chk → Bool
   | .left _ => false
 
 /-- `test c` is 1 if c holds, else 0. `bind x says body`: `says` speaks of the value of x (the place it gets) and does nothing
-when the program runs: the checker shows it of x and then relies on it. So with the `inv` of a loop.
+when the program runs: the checker shows it of x and then relies on it. So with the `inv` of a loop, and with `dec`, its measure (none: it may go
+on for ever): numbers that get less with each round, in the order of a dictionary (`Ki.Ends`).
 `halt` does not return (an error raised, the end of the program). `other k ty args` is what the core has no word for: ty is the type of its value, if that is a
 number, w the kinds of memory it may write. `load` and `store` are of a field of a struct. -/
 inductive Exp where
@@ -127,20 +128,22 @@ inductive Exp where
   | new (k : Nat) (n v : Atom)
   | ite (c : Cond) (a b : Exp)
   | bind (x : Exp) (says : Cond) (body : Exp)
-  | loop (inits : List Atom) (inv : Cond) (body : Exp)
+  | loop (inits : List Atom) (inv : Cond) (dec : Option (List Term)) (body : Exp)
   | recur (args : List Atom)
   | call (chk : Chk) (f : Nat) (args : List Atom)
   | other (k : Nat) (w : Touch) (t : Option IntTy) (args : List Atom)
   deriving Repr, Inhabited
 
 /-- `pre` speaks of the parameters (places 0 to arity - 1), `post` of the result too (place arity) and of the
-memory after the call. `touch` says what kinds of memory the function may write: the checker shows it. -/
+memory after the call. `touch` says what kinds of memory the function may write: the checker shows it. `dec` is its measure, of the parameters: numbers
+that are less in each call it makes; none if it may go on for ever. -/
 structure Fun where
   arity : Nat
   pre : Cond
   post : Cond
   touch : Touch
   body : Exp
+  dec : Option (List Term) := none
   deriving Repr, Inhabited
 
 abbrev Prog := List Fun
@@ -298,7 +301,7 @@ def eval (W : World) (P : Prog) : Nat → Env → Heap → Exp → Res
       | .val v h => eval W P f (env ++ [v]) h body
       | .recur _ _ => .stuck
       | r => r
-    | .loop inits _ body => evalLoop W P f env h (inits.map (Atom.eval (env, h))) body
+    | .loop inits _ _ body => evalLoop W P f env h (inits.map (Atom.eval (env, h))) body
     | .recur args => .recur (args.map (Atom.eval (env, h))) h
     | .call chk g args =>
       match P[g]? with

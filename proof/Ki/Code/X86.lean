@@ -282,8 +282,8 @@ The first of them that runs (but `dot-f32` and `dot-f64`) asks the processor wha
 
 `par-start`, `par-cells` (where the memory for the cells of `box` of a is), `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
 nothing but to take down how much memory a may take, and then this thread runs a itself, then b. `par-start` is given the bytes of the frame,
-which it copies for a thread. That a thread that runs a at the same time as b comes to the same is taken for
-granted: the types keep a and b from writing what the other reads.
+which it copies for a thread. That a thread that runs a at the same time as b comes to the same is shown in
+`Threads.lean` (`par_any`) for an a and a b neither of which writes what the other reads or writes; that the types keep them so is taken for granted.
 
 `os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`: the calls of the system for sockets (socket and setsockopt; rt_sigaction, bind and listen; accept; rt_sigaction and connect; setsockopt twice), with what they
 read put on the stack; `os-size`: fstat with its 144 bytes there.
