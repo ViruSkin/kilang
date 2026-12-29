@@ -221,7 +221,7 @@ A refusal is no proof of an error.
   `kiv` did not confirm such a program.
 - **Numbers**, in 0.13.4 and before. A number with a minus as a pattern, `(match x (-3 a) (_ b))`, was taken for a name and fitted
   every value: the program did the wrong thing without a word. `0x10`, `1_000` and `1e3` were read as some other number,
-  and a number of 2^64 or more as its rest modulo 2^64, in conditions too. All are refused now, or do what they say.
+  and a number of 2^64 or more as its rest modulo 2^64, in conditions too. All are refused now, or do what they say (`0x10` is 16 since 0.57.0).
 
 These were found with random programs of all types and forms, each computed a second time by an interpreter written from the
 text of SPEC.md, and run on the three targets.

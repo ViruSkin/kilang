@@ -198,6 +198,22 @@
       (if (< c 65536) (do (put-byte st (+ 224 (shr c 12))) (put-byte st (+ 128 (bit-and (shr c 6) 63))) (put-byte st (+ 128 (bit-and c 63))))
         (do (put-byte st (+ 240 (shr c 18))) (put-byte st (+ 128 (bit-and (shr c 12) 63))) (put-byte st (+ 128 (bit-and (shr c 6) 63))) (put-byte st (+ 128 (bit-and c 63)))))))))
 
+(publish (defn hex-digits
+  :doc "Where the digits of the number src[p..e) to the base 16 begin (0xff, -0xff), 0 if it is none."
+  :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (q u64) :eff (div)
+  :body (let ((d (if (and (< p e) (< p (len src)) (= (get src p) 45)) (+ p 1) p)))
+    (if (or (<= e (+ d 2)) (> e (len src)) (!= (get src d) 48) (!= (get src (+ d 1)) 120)) 0
+      (loop ((i (+ d 2))) (if (>= i e) (+ d 2) (if (= (hex-val (cast u64 (get src i))) 99) 0 (recur (+ i 1)))))))))
+
+(publish (defn put-hex
+  :doc "Such a number, its digits from d on, is kept as it is written to the base 10, so that it has one form (and one hash); one of 2^64 or more as 2^64, which fits no type."
+  :rgn (r s) :in ((st (&! r kis)) (src (& s (arr u8))) (d u64) (e u64)) :out (u unit) :eff (div)
+  :body (let ((f (loop ((i d)) (if (and (< i e) (= (cast u64 (get src i)) 48)) (recur (+ i 1)) i))))
+    (if (and (> e f) (> (- e f) 16)) (loop ((j (the u64 0))) (if (>= j 20) () (do (put-byte st (cast u64 (get "18446744073709551616" j))) (recur (+ j 1)))))
+      (let ((v (loop ((i f) (v (the u64 0))) (if (>= i e) v (recur (+ i 1) (+% (*% v 16) (hex-val (cast u64 (get src i)))))))))
+        (loop ((b (loop ((b (the u64 1))) (if (< (/ v b) 10) b (recur (* b 10))))))
+          (do (put-byte st (+ 48 (mod (/ v b) 10))) (if (= b 1) () (recur (/ b 10))))))))))
+
 (publish (defn read-str
   :doc "The string whose opening quote is at p: its bytes decoded into the text, then its node; where it ends. raise: not ended, a bad escape."
   :rgn (r s) :in ((st (&! r kis)) (src (& s (arr u8))) (p u64) (e u64)) :out (q u64) :eff (div (err rerr))
@@ -249,12 +265,13 @@
                     (do (let ((z (b-close st (get opens (+ (- depth 1) (/ (len opens) 2)))))) ()) (recur (+ p 1) (- depth 1))))
                   (if (= c 34) (recur (read-str st src p e) depth)
                     (let ((q (loop ((q p)) (if (and (< q e) (not (is-delim (cast u64 (get src q))))) (recur (+ q 1)) q))))
-                      (let ((k (atom-kind src p q)))
+                      (let ((hx (hex-digits src p q))) (let ((k (if (= hx 0) (atom-kind src p q) 4)))
                         (if (and (= k 6) (not (hash-ok src (+ p 1) q))) (raise (rerr p 4))
                           (let ((t0 (deref (. st ntx))) (from (if (= k 6) (+ p 1) p)))
-                            (do (loop ((j from)) (if (>= j q) () (do (put-byte st (cast u64 (get src j))) (recur (+ j 1)))))
-                                (let ((z (put-node st (mk k t0 (- q from))))) ())
-                                (recur q depth)))))))))))))))))
+                            (do (if (= hx 0) (loop ((j from)) (if (>= j q) () (do (put-byte st (cast u64 (get src j))) (recur (+ j 1)))))
+                                  (do (if (= (get src p) 45) (put-byte st 45) ()) (put-hex st src hx q)))
+                                (let ((z (put-node st (mk k t0 (- (deref (. st ntx)) t0))))) ())
+                                (recur q depth))))))))))))))))))
 
 ; ---- printing
 

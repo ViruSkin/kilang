@@ -257,7 +257,8 @@ A number without an annotation takes its type from the place where it stands: `(
 when `:out` is known, a function argument, the other branch of an `if` when that one is of an integer type:
 `(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`. Where nothing tells the type — in `let`, in the initial
 value of `loop` — an annotation is needed: `(let n (the u64 5))`, `(loop ((i (the u64 0)) (sum (the f64 0.0))) …)`. Otherwise `E-TYPE-LITERAL`.
-An integer is digits only, with `-` before them or without: `0x10`, `1_000`, `1e3` are unknown names (`E-NAME-UNBOUND`), and
+An integer is digits, with `-` before them or without, or `0x` and digits to the base 16 in either case: `0xf9030000`, `-0x10`. That is the same
+number as the decimal one, everywhere a number may stand; `kis` keeps and shows it as decimal. `1_000`, `1e3`, `0x` are unknown names (`E-NAME-UNBOUND`), and
 a number that does not fit its type, or is 2^64 or more, is `E-TYPE-LITERAL-RANGE` (in conditions too).
 Negative numbers are written as `-4`. There is no unary minus: `(- 0 a)`, not `(- a)`.
 
@@ -494,7 +495,8 @@ new one. One program at a time is in a value. The errors are of the type `kept-b
 
 What a function does besides its result: `div` (may not terminate), `heap` (takes memory),
 `(err T)` (raises error `T`), `(alloc r)` (takes memory in the caller's region), `io`, `fs` and others
-(section 4). Without `:eff` the compiler finds them, and `kis` shows them. With `:eff` they are a promise: one that is not in it is `E-EFF-UNDECLARED`, one
+(section 4). Without `:eff` the compiler finds them, and `kis` shows them. With `:eff` they are a promise: one that is not in it is `E-EFF-UNDECLARED` (all
+that are missing are named at once, in every function, those that only call such a function included; `:in` is the function), one
 that never happens only the warning `W-EFF-UNUSED`. A loop or a recursion without `:dec` has `div`: nothing need be done about it, unless `:eff` is written.
 The type of a function value names its effects exactly, `(-> (a a) bool (div))`; a function without `:eff` given there takes them.
 

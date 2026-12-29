@@ -77,7 +77,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.
 - **No unary minus**: `(- 0 a)`. Negative literals are written `-4`.
 - **`if` always has an else** and takes one form in each branch; `when` and `cond` take several and need no else. In `(do e1 ... en)` every value but the last is `unit`.
-- **Effects, if written, are exact.** `E-EFF-UNDECLARED` names the one to add. `W-EFF-UNUSED` means one is declared that
+- **Effects, if written, are exact.** `E-EFF-UNDECLARED` names the one to add and, in `:in`, the function; one answer has them all, up to `main`. `W-EFF-UNUSED` means one is declared that
   never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
   not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
   need `heap` and `(err oom)`. Each extern's declaration names its effect: files and sockets (`os-open`,

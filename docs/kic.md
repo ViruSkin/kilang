@@ -33,7 +33,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - Checks the same language as the Rust implementation: types, effects, linearity, regions, generics,
   structs and enums, `match`, errors (`raise`, `try`/`catch`), function values, macros, and the conditions
   `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints one report in the same form
-  as the Rust implementation and stops at the first error.
+  as the Rust implementation and stops at the first error, but names all the effects that are not declared (`E-EFF-UNDECLARED`).
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
   operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,

@@ -1805,6 +1805,7 @@
         (let ((d (get (. ks feff) (* 3 (- a 1)))) (d2 (get (. ks feff) (+ 1 (* 3 (- a 1))))) (d3 (get (. ks feff) (+ 2 (* 3 (- a 1))))) (d4 (the u64 (if (< (- a 1) (len (. ks fmmio))) (get (. ks fmmio) (- a 1)) 0)))
               (u (deref (. ks eff))) (u2 (deref (. ks errs))) (u3 (deref (. ks allocs))) (u4 (deref (. ks mmio))))
           (do
+            (os-put 10) (say "            :in ") (say-word (. ks text) (fn-name (. ks funs) (- a 1)))
             (os-put 10) (say "            :expected ") (say-effs ks d d2 d3 d4 0)
             (os-put 10) (say "            :found ")
             (if (= b 0)
@@ -2207,7 +2208,7 @@
       ; a call with the wrong number of arguments, or a type argument that does not fit it: the whole call, as Rust reports it
       (diag-say ks kind (if (or (= kind 18) (= kind 45)) (call-start ks pos) pos) a b (get (. ks xmap) 1)))))
 (publish (defn diag-soft
-    :doc "Report an error (kind, pos, a, b: see diag-fields) that kic check can go on after, as the Rust implementation goes on: the report is written and noted (targs 600 how many, from 601 kind, pos, a and b of each, 24 at most), the same one again (a later pass) is not, and kic-main ends the list. Otherwise, or when the expansion of a macro failed before (diag), as diag: report and stop."
+    :doc "Report an error (kind, pos, a, b: see diag-fields) that kic check can go on after, as the Rust implementation goes on: the report is written and noted (targs 600 how many, from 3320000 on kind, pos, a and b of each, 4096 at most), the same one again (a later pass) is not, and kic-main ends the list. A build goes on so after an effect that is not declared (14), to name them all. Otherwise, or when the expansion of a macro failed before (diag), as diag: report and stop."
     :rgn (kz) :in ((ks (&! kz kstate)) (kind u64) (pos u64) (a u64) (b u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -2215,15 +2216,15 @@
     (if (and (< 499999 (len (. ks targs))) (= (get (. ks targs) 400000) 1)) (if (and (>= kind 64) (<= kind 66)) () (borrow ks ksq (diag ksq kind pos a b)))
     (let ((n (get (. ks targs) 600)))
       (if (= (get (. ks feff) 655361) 1) ()
-      (if (or (!= (get (. ks vbits) 15) 2) (!= (get (. ks xdef) 0) 0) (>= n 24) (< (len (. ks targs)) 830))
+      (if (or (and (!= (get (. ks vbits) 15) 2) (!= kind 14)) (!= (get (. ks xdef) 0) 0) (>= n 4096) (< (len (. ks targs)) 3336384))
         ; a warning (64, 65) is said by kic check only
         (if (= kind 66) (borrow ks ksq (diag ksq 0 pos 0 0)) (if (or (= kind 64) (= kind 65)) () (borrow ks ksq (diag ksq kind pos a b))))
-        (if (loop ((i (the u64 0))) (if (>= i n) false (let ((e (+ 601 (* 4 i)))) (if (and (= (get (. ks targs) e) kind) (= (get (. ks targs) (+ e 1)) pos) (= (get (. ks targs) (+ e 2)) a) (= (get (. ks targs) (+ e 3)) b)) true (recur (+ i 1))))))
+        (if (loop ((i (the u64 0))) (if (>= i n) false (let ((e (+ 3320000 (* 4 i)))) (if (and (= (get (. ks targs) e) kind) (= (get (. ks targs) (+ e 1)) pos) (= (get (. ks targs) (+ e 2)) a) (= (get (. ks targs) (+ e 3)) b)) true (recur (+ i 1))))))
           ()
           (do
-            (borrow ks ksq (diag-head ksq true))
+            (borrow ks ksq (diag-head ksq (= (get (. ksq vbits) 15) 2)))
             (borrow ks ksq (diag-fields ksq kind pos a b (get (. ksq xmap) 1)))
-            (let ((e (+ 601 (* 4 n)))) (do (set-at (. ks targs) e kind) (set-at (. ks targs) (+ e 1) pos) (set-at (. ks targs) (+ e 2) a) (set-at (. ks targs) (+ e 3) b)))
+            (let ((e (+ 3320000 (* 4 n)))) (do (set-at (. ks targs) e kind) (set-at (. ks targs) (+ e 1) pos) (set-at (. ks targs) (+ e 2) a) (set-at (. ks targs) (+ e 3) b)))
             (set-at (. ks targs) 600 (+ n 1))))))))))
 (publish (defn diag-eff
     :doc "diag-soft, for an effect that is not declared: while closures are looked for (clo-on) not all that is done is known, and nothing is said."
@@ -2235,7 +2236,7 @@
 (publish (defn soft-errors
     :doc "Is one of the reports kic check went on after (diag-soft) an error or a hole, not a warning?"
     :rgn (kz) :in ((ks (& kz kstate))) :out (r bool) :eff (div)
-    :body (and (>= (len (. ks targs)) 830) (loop ((i (the u64 0))) (if (or (>= i (get (. ks targs) 600)) (>= i 24)) false (if (let ((k (get (. ks targs) (+ 601 (* 4 i))))) (not (or (= k 64) (= k 65)))) true (recur (+ i 1))))))))
+    :body (and (>= (len (. ks targs)) 3336384) (loop ((i (the u64 0))) (if (or (>= i (get (. ks targs) 600)) (>= i 4096)) false (if (let ((k (get (. ks targs) (+ 3320000 (* 4 i))))) (not (or (= k 64) (= k 65)))) true (recur (+ i 1))))))))
 
 (publish (defn diag-late
     :doc "The program is compiled: an expansion that failed (see diag) is reported now."
@@ -3065,6 +3066,34 @@ pos)
     (set-at (. ks feff) (+ 1 (* 3 nf)) (get (. ks feff) (+ b 1)))
     (set-at (. ks feff) (+ 2 (* 3 nf)) (get (. ks feff) (+ b 2)))
     (set-at (. ks fmmio) nf (get (. ks feff) (+ b 3)))))
+
+(publish (defn eff-xtra
+    :doc "What function nf does and does not declare, as found so far (eff-extra): 0 the words, 1 the errors, 2 the regions it allocates in, 3 those of devices."
+    :rgn (kz) :in ((ks (& kz kstate)) (nf u64) (j u64)) :out (r u64) :eff ()
+    :pre (and (ok-st ks) (< j 4))
+    :body
+    (let i (+ 393216 (* 4 (bit-and (eff-ix ks nf) 65535))))
+    (if (= (bit-and (shr (get (. ks feff) i) 62) 1) 1) 0 (get (. ks feff) (+ i j)))))
+
+(publish (defn eff-extra
+    :doc "Function nf has the effects e, x, al and mm and does not declare them. That is an error of its own (effs-missing), and what calls it has them too: they are noted where those of a function that declares none are, for the calls (eff-xtra), and if that is new there is one more pass, so that all that must be declared is said at once."
+    :rgn (kz) :in ((ks (&! kz kstate)) (nf u64) (e u64) (x u64) (al u64) (mm u64)) :out (r unit) :eff (div io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (and (= (deref (. ks strict)) 0) (not (and (= e 0) (= x 0) (= al 0) (= mm 0))) (not (and (< 499999 (len (. ks targs))) (= (get (. ks targs) 400000) 1))) (not (borrow ks kq (eff-inferred kq nf))))
+      (let b (+ 393216 (* 4 (bit-and (borrow ks kq (eff-ix kq nf)) 65535))))
+      (let x0 (get (. ks feff) (+ b 1)))
+      (let x1 (borrow! ks ksq (er-or ksq x0 x)))
+      (let e1 (bit-or (get (. ks feff) b) e))
+      (let a1 (bit-or (get (. ks feff) (+ b 2)) al))
+      (let m1 (bit-or (get (. ks feff) (+ b 3)) mm))
+      (when (not (and (= e1 (get (. ks feff) b)) (= x1 x0) (= a1 (get (. ks feff) (+ b 2))) (= m1 (get (. ks feff) (+ b 3)))))
+        (set-at (. ks feff) b e1)
+        (set-at (. ks feff) (+ b 1) x1)
+        (set-at (. ks feff) (+ b 2) a1)
+        (set-at (. ks feff) (+ b 3) m1)
+        (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1))))))
 
 (publish (defn eff-more
     :doc "Function nf, if what it does is still being inferred (its text says so, name at np), has the effects e, x, al and mm too; if that is new, there is one more pass."
@@ -8006,7 +8035,7 @@ ft)))))))))))))))))))
           (recur (skip-ws src (skip-form src q))))))))
 
 (publish (defn effs-missing
-    :doc "The end of function nf, whose body starts at np: each effect it has but does not declare is an error (14, b 1 + the effect as say-effs numbers them), where it first happens (eff-at; else at np), in the order of those places, words before regions, regions before errors, as Rust says them; a build stops at the first."
+    :doc "The end of function nf, whose body starts at np: each effect it has but does not declare is an error (14, b 1 + the effect as say-effs numbers them), where it first happens (eff-at; else at np), in the order of those places, words before regions, regions before errors, as Rust says them. What calls the function has them too (eff-extra)."
     :rgn (kz) :in ((ks (&! kz kstate)) (np u64) (nf u64)) :out (r unit) :eff (div io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -8017,6 +8046,7 @@ ft)))))))))))))))))))
           (al (let ((a (deref (. ks allocs)))) (bit-xor a (bit-and a (get (. ks feff) (+ 2 (* 3 nf)))))))
           (mm (let ((a (deref (. ks mmio)))) (bit-xor a (bit-and a (get (. ks fmmio) nf))))))
       (do
+      (borrow! ks ksq (eff-extra ksq nf e x al mm))
       ; the declared types that have no bit: at the name of the function
       (if (er-big xb)
         (let ((b (er-list xb)))
@@ -8833,12 +8863,12 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((am (get (. ks feff) (+ 2 (* 3 ci)))))
-      (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 48) () (do (if (!= (bit-and (shr am j) 1) 0)
+    (let ((am (get (. ks feff) (+ 2 (* 3 ci)))) (ax (borrow ks ksq (eff-xtra ksq ci 2))))
+      (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 48) () (do (if (!= (bit-and (shr (bit-or am ax) j) 1) 0)
               (let ((a (get (. ks frs) (+ fr j))))
                 (if (or (= a 1000000000) (= a 999) (= (get (. ks rgns) (+ 3 (* 2 a))) 0))
                   ; in a closure that of a parameter may be such a region: what it is is seen when the closure is a function (clo-lift)
-                  (when (not (and (and (< a 64) (borrow ks ksq (clo-on ksq))) (and (!= (borrow ks ksq (clo-w ksq 2)) 0) (>= a (borrow ks ksq (clo-w ksq 4))))))
+                  (when (and (!= (bit-and (shr am j) 1) 0) (not (and (and (< a 64) (borrow ks ksq (clo-on ksq))) (and (!= (borrow ks ksq (clo-w ksq 2)) 0) (>= a (borrow ks ksq (clo-w ksq 4)))))))
                     (borrow ks ksq (diag ksq (the u64 (if (= a 1000000000) 49 14)) pos 0 0)))
                   (set! (. ks allocs) (al-or (deref (. ks allocs)) (al-bit a)))))
               ()) (recur (+ j 1))))))))
@@ -8865,16 +8895,16 @@ pt
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((mm (get (. ks fmmio) ci)))
+    (let ((mm (get (. ks fmmio) ci)) (mx (borrow ks ksq (eff-xtra ksq ci 3))))
       (let ((np (get (. ks fnrgn) (deref (. ks curfn)))))
         (loop ((j (the u64 0))) :inv (ok-ks ks)
           (if (>= j 48)
             ()
             (do
-              (if (!= (bit-and (shr mm j) 1) 0)
+              (if (!= (bit-and (shr (bit-or mm mx) j) 1) 0)
                 (let ((a (get (. ks frs) (+ fr j))))
                   (if (and (>= a np) (not (borrow ks ksq (dev-rgn ksq a))))
-                    (borrow ks ksq (diag ksq 14 pos 0 0))
+                    (when (!= (bit-and (shr mm j) 1) 0) (borrow ks ksq (diag ksq 14 pos 0 0)))
                     (set! (. ks mmio) (al-or (deref (. ks mmio)) (al-bit a)))))
                 ())
               (recur (+ j 1)))))))))
@@ -22377,8 +22407,8 @@ r))))))))))))))))
                                       (if (= ck 4)
                                         (do
                                           ; the caller has the effects of the function called; calling itself without :dec may never end
-                                                                                    (let ((ce (get (. ks feff) (* 3 ci))))
-                                            (let ((cr (get (. ks feff) (+ 1 (* 3 ci)))))
+                                                                                    (let ((ce (bit-or (get (. ks feff) (* 3 ci)) (borrow ks ksq (eff-xtra ksq ci 0)))))
+                                            (let ((cr (let ((d9 (get (. ks feff) (+ 1 (* 3 ci)))) (x9 (borrow ks ksq (eff-xtra ksq ci 1)))) (if (= x9 0) d9 (borrow! ks ksq (er-or ksq d9 x9))))))
                                               (do
                                                 (borrow! ks ksq (add-eff ksq ce))
                                                 (let ((o7 (deref (. ks errs))) (n7 cr)) (let ((w7 (borrow! ks ksq (er-or ksq o7 n7)))) (set! (. ks errs) w7))))))
@@ -24855,6 +24885,24 @@ nf)
     :body
     (if (>= v 4611686018427387904) v (+ 4611686018427387904 r))))
 
+(publish (defn hex-dig
+    :doc "The value of a digit of a number written to the base 16, 16 if c is none."
+    :in ((c u64)) :out (r u64) :eff () :post (<= r 16)
+    :body (cond ((and (>= c 48) (<= c 57)) (- c 48)) ((and (>= c 97) (<= c 102)) (- c 87)) ((and (>= c 65) (<= c 70)) (- c 55)) (else 16))))
+
+(publish (defn hex-at
+    :doc "Is the word of src from p to e a number to the base 16, 0xff or -0xff? Where its digits begin, or 0."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+    :body
+    (let d (if (= (peek src p) 45) (+% p 1) p))
+    (if (or (!= (peek src d) 48) (!= (peek src (+% d 1)) 120) (<= e (+% d 2))) 0
+      (loop ((i (+% d 2))) (if (>= i e) (+% d 2) (if (= (hex-dig (peek src i)) 16) 0 (recur (+ i 1))))))))
+
+(publish (defn hex-num
+    :doc "The value of such a number without its sign, 2^64 - 1 if it is that or more."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
+    :body (loop ((i (hex-at src p e)) (v (the u64 0))) (if (>= i e) v (if (>= v 1152921504606846976) 18446744073709551615 (recur (+ i 1) (+% (*% v 16) (hex-dig (peek src i)))))))))
+
 (publish (defn mac-atom
     :doc "The value (see mac-eval) of the word at x of a macro body or of a function computed at expansion, in orig: a number, true, false, a name that let, loop or a call binds (in ag from 1162; the names bound from fb to ne are seen) or a parameter of the macro whose entry starts at b in mt (key is b + 2097152 ne + 2199023255552 fb; b is 0 in a function, which has no other names). A word that is no number and no name bound is an error + 6, a number of 2 to the 40 or more + 7."
     :rgn (s a m) :in ((orig (& s (arr u8))) (x u64) (ag (& a (arr u64))) (mt (& m (arr u64))) (key u64)) :out (r u64) :eff (div)
@@ -24864,6 +24912,7 @@ nf)
         (let ((xe (sym-end orig x)))
           (let ((c0 (peek orig x)))
             (if (and (>= c0 48) (<= c0 57))
+              (if (!= (hex-at orig x xe) 0) (let ((n (hex-num orig x xe))) (if (>= n 1099511627776) (+ 4611686018427387904 7) (* n 4)))
               (loop ((i x) (n (the u64 0)))
                 (if (>= i xe)
                   (* n 4)
@@ -24871,7 +24920,7 @@ nf)
                     (if (or (< d 48) (> d 57))
                       (+ 4611686018427387904 6)
                       (let ((n2 (+ (* n 10) (- d 48))))
-                        (if (>= n2 1099511627776) (+ 4611686018427387904 7) (recur (+ i 1) n2)))))))
+                        (if (>= n2 1099511627776) (+ 4611686018427387904 7) (recur (+ i 1) n2))))))))
               (let ((w (word orig x xe)))
                 (if (= w 1702195828)
                   5
@@ -24943,6 +24992,7 @@ nf)
                       ; num
                       (if (or (< (peek src s0) 48) (> (peek src s0) 57))
                         (+ 4611686018427387904 1)
+                        (if (!= (hex-at src s0 e0) 0) (let ((n (hex-num src s0 e0))) (if (>= n 1099511627776) (+ 4611686018427387904 1) (* n 4)))
                         (loop ((i s0) (n (the u64 0)))
                           (if (>= i e0)
                             (* n 4)
@@ -24950,7 +25000,7 @@ nf)
                               (if (or (< d 48) (> d 57))
                                 (+ 4611686018427387904 1)
                                 (let ((n2 (+ (* n 10) (- d 48))))
-                                  (if (>= n2 1099511627776) (+ 4611686018427387904 1) (recur (+ i 1) n2)))))))))))))))))))
+                                  (if (>= n2 1099511627776) (+ 4611686018427387904 1) (recur (+ i 1) n2))))))))))))))))))))
 
 (publish (defn put-kids
     :doc "Write the children of the list at fm in src from the k-th on (l is fm + 67108864 k) at q, a blank between each two. Result: where they end."
@@ -27650,6 +27700,49 @@ nf)
       (if (or (>= q end) (!= (peek s q) 40)) false
         (if (!= (sto-body s (if (is-def-word (word s (skip-ws s (+ q 1)) (sym-end s (skip-ws s (+ q 1))))) q (kid-at s q 1))) 0) true (recur (skip-ws s (skip-form s q))))))))
 
+(publish (defn hex-pass
+    :doc "The numbers of the text (up to end) that are written to the base 16 are written to the base 10: a pass like flat-pass, so that nothing after it knows of them. One of 2^64 or more becomes 2^64, which is too large for any type. Result: where the text ends."
+    :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (div io heap (err oom))
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    ; is there one? (not in a string or a comment, but that is seen below)
+    (if (not (borrow text s (loop ((i (the u64 0))) (if (>= i end) false (if (and (= (peek s i) 120) (> i 0) (= (peek s (-% i 1)) 48)) true (recur (+ i 1))))))) end
+      (region h
+        (do
+          (let xb (new-arr h 67108864 (the u8 0)))
+          (let f (new-arr h 200 (the u64 0)))
+          (let k (+ (get (. ks xmap) 1) 1))
+          (let nx (get (. ks xmap) 0))
+          (when (= k 1) (borrow text s (loop ((i (the u64 0))) :inv (ok-ks ks) (when (and (< i end) (< i (len (. ks orig)))) (set-at (. ks orig) i (get s i)) (recur (+ i 1))))))
+          (borrow text s (borrow! xb xq (borrow! f fq (loop ((q (the u64 0))) :inv (ok-ks ks)
+            (when (< q end)
+              (let c (peek s q))
+              (cond
+                ((= c 34) (recur (skip-form s q)))
+                ((= c 59) (recur (+ (skip-line s q) 1)))
+                ((not (is-sym c)) (recur (+ q 1)))
+                (else
+                  (let e (sym-end s q))
+                  (let d (hex-at s q e))
+                  (when (!= d 0)
+                    (flat-put s xq fq ks q e (if (= (peek s q) 45) "-" "") 0)
+                    ; 2^64 - 1 itself has 16 digits behind its zeros; more of them are too many
+                    (let v (hex-num s q e))
+                    (if (and (= v 18446744073709551615) (> (- e (loop ((i d)) (if (= (peek s i) 48) (recur (+ i 1)) i))) 16))
+                      (flat-more s xq fq ks 0 0 "18446744073709551616")
+                      (do (let e2 (put-dec xq (get fq 1) v)) (set-at fq 1 e2) (let m (get (. ks xmap) 0)) (when (> m 0) (set-at (. ks xmap) (+ 1 (* 5 m)) e2)))))
+                  (recur e))))))))
+          (if (= (get (. ks xmap) 0) nx) end
+            (do
+              (let c (get f 0))
+              (let o (get f 1))
+              (let n (borrow text s (borrow! xb xq (copy-into xq o s c end))))
+              (when (>= n 67108863) (borrow ks kq (diag kq 22 0 22 0)))
+              (set-at (. ks xmap) 1 k)
+              (borrow xb s (loop ((i (the u64 0))) :inv (ok-ks ks) (when (and (< i (len text)) (or (< i n) (!= (get text i) (the u8 0)))) (set-at text i (if (< i n) (get s i) (the u8 0))) (recur (+ i 1)))))
+              n)))))))
+
 (publish (defn sto-pass
     :doc "The types of closures of the text (up to end) are written as enums, each with its two functions after it: a pass like flat-pass. Result: where the text ends."
     :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (div io heap (err oom))
@@ -29817,7 +29910,7 @@ nf)
 (let ((frs (new-arr g 64192 (the u64 0))))
 (let ((dist (new-arr g 8300 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 800 (the u64 0))))
-(let ((targs (new-arr g 3320000 (the u64 0))))
+(let ((targs (new-arr g 3336384 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 20374712 (the u64 0))))
 (let ((text2 (new-arr g 67108864 (the u8 0))) (kept (new-arr g (if (cn-mode) 67108864 1) (the u8 0))))
@@ -29875,7 +29968,7 @@ nf)
 (if (= (get (. ks vbits) 28) 3) (do (if (borrow text tq (borrow outpath op (wr-file op tq end 420))) () (fail 0)) (os-exit 0)) ())
 (if (= (get (. ks vbits) 28) 2) (do (borrow text tq (borrow inpath ip (borrow outpath op (borrow! ks ksq (ln-link ksq tq end ip op))))) (os-exit 0)) ())
 ; the functions of the runtime that the program asks for
-(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((endm (borrow! text tq (borrow! ks ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1)))))))
+(let ((end1 (borrow inpath ip (imports text end ip)))) (let ((endm (borrow! text tq (borrow! ks ksq (hex-pass tq ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1))))))))
 ; kic hash: the types of closures are hashed as they are written
 (let ((sto (if (cn-mode) (borrow text s (sto-any s endm)) false)))
 (let ((end2 (if sto (borrow! kept kq (borrow! ks ksq (sto-kept text kq ksq endm outpath))) (borrow! text tq (borrow! ks ksq (inv-pass tq ksq (flat-pass tq ksq (sto-pass tq ksq endm)))))))) (do
@@ -29910,6 +30003,17 @@ nf)
 (let ((heads (borrow text src (borrow! ks ksq (program-heads src ksq)))))
 (when (ag-asked) (ag-assign ks heads))
 (let ((total (borrow text src (borrow! ks ksq (passes src ksq heads)))))
+; effects that are not declared: each is said, and nothing is built. Again: also those of the functions taken over, which have them from what they call
+(when (and (!= (get (. ks vbits) 15) 2) (!= (get (. ks targs) 600) 0))
+  (when (ag-asked)
+    (let m (borrow ks ksq (ag-w ksq 8)))
+    (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i m) (borrow! ks ksq (ag-set ksq (+% 9000008 (*% 12 i)) 0)) (recur (+ i 1))))
+    (borrow! text tq (ag-fill tq ks))
+    (clo-reset ks)
+    (let h2 (borrow text src (borrow! ks ksq (program-heads src ksq))))
+    (ag-assign ks h2)
+    (let t2 (borrow text src (borrow! ks ksq (passes src ksq h2)))))
+  (say ")))") (os-put 10) (os-exit 1))
 (if (= (get (. ks feff) 655360) 1)
   (do
     (set-at (. ks feff) 655361 0)
