@@ -183,10 +183,10 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   only, and the data it must never write read only. The lowest entry that matches decides, so these come before the
   entry 8 of `hw-user`. The code of a program for `riscv64-virt` lies from 0x80000000; its arrays begin at
   0x80200000. `examples/virt/pmp-riscv64.ki` locks its code and a page, and a store into that page faults.
-- **Several harts** (riscv64-virt; on riscv64-sifive with other numbers, below; qemu `-smp N`, up to 8): the program runs on hart 0; the start-up keeps the
+- **Several harts** (riscv64-virt; on riscv64-sifive with other numbers, below; qemu `-smp N`): the program runs on hart 0; the start-up keeps the
   others waiting, each at its mailbox (the page at 0xF0000000 + 4096·h, its stack at the top of it), asleep (`wfi`)
   until its software interrupt. `(extern hw-start :rgn (r) :in ((h u64) (ctx (&! r (arr u64))) (i u64)) :out (ok u64)
-  :eff (dev))` gives hart `h` (1 to 7) the registers at `i` of `ctx` (68 words from there, laid out as for `hw-user`)
+  :eff (dev))` gives hart `h` (from 1 on) the registers at `i` of `ctx` (68 words from there, laid out as for `hw-user`)
   and wakes it: it runs them in user mode, as `hw-user` does, until a trap; then they hold its registers, and the
   hart wakes hart 0 (its software interrupt, bit 3 of `mie`: `hw-wait` returns; the program clears `msip` of hart 0,
   at 0x2000000, before it looks). The result is 0, or 2^64 - 1 with no such hart number or no 68 words from `i`.
@@ -345,7 +345,11 @@ program does not pay for them; the memory of the machine ends before most of the
 | memory of a compiled program for arrays and `new` (then `oom`) | 16 TiB of addresses, pages given when touched (examples/room.s); 128 GiB where the machine has only 39 bits of addresses (RISC-V with Sv39); with no operating system about 1 GiB |
 | memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
 | memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses; a quarter of the memory of the machine |
-| worker threads kept for `par` (beyond them a thread is made for one `par`, so there is no limit on branches) | 64, each with 512 GiB for the arrays and `new` of its branch and the parts `r` of `split`, and 256 GiB for its cells of `box`; on RISC-V 128 GiB and 32 GiB |
+| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64 |
+| branches of `par` running at the same time | some 3000 threads with the 47 bits of addresses of x86-64; a branch for which no thread can be had runs before the other one, in the same thread |
+| memory of a branch of `par` in a thread of its own | 128 GiB for arrays, `new` and the parts `r` of `split`, 64 GiB for cells of `box`, 32 GiB for struct and enum values, 32 GiB of stack: addresses, pages given when touched. Each thread takes 1/256 of the addresses still free or less, so that after the first hundred and more these numbers halve, again and again; not below 1 GiB for arrays while there are 2 GiB of addresses left (examples/par-pool.s) |
+| processors with no operating system | those that ACPI names, at most 4093 (x86-64); 4095, as many as the CLINT has (RISC-V) |
+| programs with floating point registers kept by `examples/x86/boot.s` (element 35 of `hw-user`) | 512 |
 | elements of `(dot a b)` over `i8` (then exit 3), so that the sum fits an `i32` | 65536 |
 | functions with `:slot true` | 131072 |
 | stack of a `guard` | as many bytes as its `mem`, 4 MiB at least (then its error 4) |

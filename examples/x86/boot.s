@@ -10,7 +10,7 @@
         .set FAR, 0x7f8000000000 # entry 255 of the root: what lies above 512 GiB, as asked for (hw-call 9)
         .set PHYS, 0x8000000000
         .set INFO, 0x42001000   # what the program is told of the machine: see info below; the map of memory of UEFI at INFO + 0x1000
-# Every processor h (0 to 7) has 4 pages at pcs + 16384 h: its table for user mode (the first entry the program's, the second
+# Every processor h (as many as the tables of ACPI name, at most 4093, which is what a GDT has room for) has 4 pages, see pcof: its table for user mode (the first entry the program's, the second
 # all the physical memory for this code), a stack, its numbers (PC, below) and task state, a stack for NMI and double faults.
         .set CTX, 0             # the registers it runs (an array of hw-user: see utrap)
         .set KRSP, 8            # the stack of the kernel while hart 0 runs a program
@@ -28,6 +28,17 @@
         .set NO, 104
         .set WOKEN, 112         # an interrupt came while hart 0 waited
         .set TSS, 256
+# r: a processor, becomes the address of its numbers. Those of processor 0 are in this image, those of the others in memory of the firmware
+# (npcs of them; if there was none, or a system that did not know of it started this one, there are 8 in the image)
+        .macro pcof r
+        test \r, \r
+        jz 71f
+        shl \r, 14
+        add \r, pcsp[rip]
+        jmp 72f
+71:     lea \r, pcs[rip+0x2000]
+72:
+        .endm
         .globl base
 base:                           # (from this file by first: objcopy leaves a reference to a global name as it is)
 first:  .ascii "MZ"
@@ -110,7 +121,61 @@ efi_main:                       # rcx: the handle of the image, rdx: the system 
 2:      add rdx, 24
         dec rcx
         jmp 1b
-3:      # how fast the counter of the processor counts: over 50 ms of the firmware's clock
+3:      # the processors that the MADT of ACPI names, and 4 pages for each
+        xor r14d, r14d
+        mov rsi, i_rsdp[rip]
+        test rsi, rsi
+        jz 9f
+        mov rsi, [rsi+24]       # XSDT
+        test rsi, rsi
+        jz 9f
+        mov edi, [rsi+4]
+        add rdi, rsi
+        add rsi, 36
+4:      cmp rsi, rdi
+        jae 9f
+        mov rdx, [rsi]
+        add rsi, 8
+        cmp dword ptr [rdx], 0x43495041 # APIC
+        jne 4b
+        mov ecx, [rdx+4]
+        add rcx, rdx
+        add rdx, 44
+5:      cmp rdx, rcx
+        jae 8f
+        mov r8d, [rdx+4]        # of the kind 0 the flags are here, of the kind 9 (x2APIC) behind
+        movzx eax, byte ptr [rdx]
+        test eax, eax
+        jz 6f
+        mov r8d, [rdx+8]
+        cmp eax, 9
+        jne 7f
+6:      test r8d, 3             # there, or can be
+        jz 7f
+        inc r14d
+7:      movzx eax, byte ptr [rdx+1]
+        test eax, eax
+        jz 8f
+        add rdx, rax
+        jmp 5b
+8:      cmp r14d, 8
+        jbe 9f
+        mov eax, 4093
+        cmp r14d, eax
+        cmova r14d, eax
+        mov ecx, 1              # AllocateMaxAddress: below 512 GiB
+        mov edx, 2
+        lea r8d, [r14*4]
+        lea r9, i_low[rip+8]
+        movabs rax, 0x7fffffffff
+        mov [r9], rax
+        call [r12+40]
+        test rax, rax
+        jz 1f
+        xor r14d, r14d
+        mov i_low[rip+8], r14
+1:      or i_low[rip+8], r14
+9:      # how fast the counter of the processor counts: over 50 ms of the firmware's clock
         rdtsc
         shl rdx, 32
         lea r13, [rax+rdx]
@@ -383,7 +448,18 @@ high:   lea rsp, stk_end[rip]
         div qword ptr i_hz[rip]
         mov tmul[rip], rax
         mov dword ptr fpinit[rip+24], 0x1f80
-        xor ebx, ebx
+        lea rax, pcs[rip+0x2000]
+        mov pcsp[rip], rax
+        mov rax, i_low[rip+8]
+        mov ecx, eax
+        and ecx, 4095
+        jz 1f
+        mov npcs[rip], rcx
+        and rax, -4096
+        movabs rdx, PHYS + 0x2000
+        add rax, rdx
+        mov pcsp[rip], rax
+1:      xor ebx, ebx
         call cpuinit
         call others
         # the memory of the program: zero, then its bytes
@@ -841,8 +917,9 @@ hw_wait:                        # sleep until an interrupt; not if another hart 
         xor eax, eax
         jmp back
 stopped:                        # has another hart stopped (the flag z)?
-        lea rdx, pcs[rip+0x2000]
-        mov ecx, 7
+        mov rdx, pcsp[rip]
+        mov ecx, npcs[rip]
+        dec ecx
 1:      add rdx, 0x4000
         cmp qword ptr [rdx+STATE], 2
         je 2f
@@ -884,7 +961,7 @@ hw_start:                       # rdi: the hart, rsi: the array, rdx: from which
         mov rax, -1
         test rdi, rdi
         jz back
-        cmp rdi, 8
+        cmp rdi, npcs[rip]
         jae back
         push rcx
         push rdx
@@ -904,9 +981,7 @@ hw_start:                       # rdi: the hart, rsi: the array, rdx: from which
         div rsi
         mov [rcx+35*8], rax
         mov rdx, rdi
-        shl rdx, 14
-        lea rsi, pcs[rip+0x2000]
-        add rdx, rsi
+        pcof rdx
         pop rsi
         mov rax, -1
         cmp qword ptr [rdx+HERE], 1
@@ -924,14 +999,12 @@ hw_start:                       # rdi: the hart, rsi: the array, rdx: from which
         jmp back
 hw_hart:                        # rdi: the hart: why it stopped (then it is idle), 2^64 - 1 it runs, - 2 idle, - 3 there is none
         mov rax, -3
-        cmp rdi, 8
+        cmp rdi, npcs[rip]
         jae back
         push rdx
         push rcx
         mov rdx, rdi
-        shl rdx, 14
-        lea rcx, pcs[rip+0x2000]
-        add rdx, rcx
+        pcof rdx
         cmp qword ptr [rdx+HERE], 1
         jne 1f
         mov rcx, [rdx+STATE]
@@ -994,12 +1067,10 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
         mov edx, esi
         out dx, al
         jmp 9f
-12:     cmp rsi, 8
+12:     cmp rsi, npcs[rip]
         jae 9f
         mov rcx, rsi
-        shl rcx, 14
-        lea rax, pcs[rip+0x2000]
-        add rcx, rax
+        pcof rcx
         test rdx, rdx
         jnz 3f
         mov qword ptr [rcx+STOP], 1
@@ -1014,10 +1085,12 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
         loop 4b
         xor eax, eax
         jmp 9f
-15:     and esi, 7
-        shl esi, 14
-        lea rax, pcs[rip+0x2000]
-        mov rax, [rax+rsi+APIC]
+15:     xor eax, eax
+        cmp rsi, npcs[rip]
+        jae 9f
+        mov rdx, rsi
+        pcof rdx
+        mov rax, [rdx+APIC]
         jmp 9f
 16:     rdtsc
         shl rdx, 32
@@ -1465,35 +1538,26 @@ enter:  mov [rbx+CTX], rcx
         mov rcx, [rcx+28*8]
         iretq
 
-# A call: each processor comes in at a place of its own, on the stack of the program
-        .altmacro
-        .macro callin h
-        .balign 128
-        .if \h == 0
-        cmp qword ptr pcs[rip+0x2000+INUSER], 0
-        je sys                  # the kernel itself
-        .endif
-        mov pcs[rip+\h*0x4000+0x2000+SCRATCH], rsp
-        lea rsp, pcs[rip+\h*0x4000+0x2000]
+# A call: the numbers of the processor are at its other base of gs (swapgs), the end of its stack among them (in its task state)
+        .balign 16
+callin: swapgs
+        cmp qword ptr gs:[NO], 0
+        jne 1f
+        cmp qword ptr gs:[INUSER], 0
+        jne 1f
+        swapgs
+        jmp sys                 # the kernel itself
+1:      mov gs:[SCRATCH], rsp
+        mov rsp, gs:[TSS+4]
         push 0x1b
-        push qword ptr pcs[rip+\h*0x4000+0x2000+SCRATCH]
+        push qword ptr gs:[SCRATCH]
+        swapgs
         push r11
         push 0x23
         push rcx
         push 0
         push 256
         jmp utrap
-        .endm
-        .balign 128
-callins:
-        callin 0
-        callin 1
-        callin 2
-        callin 3
-        callin 4
-        callin 5
-        callin 6
-        callin 7
 
 # A program was stopped: on the stack of the processor the number of the vector (256: a call), the error code, rip, cs, flags, rsp, ss
 utrap:  push r15
@@ -1731,9 +1795,7 @@ cpuinit:
         mov fs, eax
         mov gs, eax
         mov r8, rbx
-        shl r8, 14
-        lea rax, pcs[rip+0x2000]
-        add r8, rax             # its numbers
+        pcof r8                 # its numbers
         mov [r8+NO], rbx
         lea rcx, [r8+TSS]
         mov [rcx+4], r8
@@ -1808,11 +1870,13 @@ cpuinit:
         mov edx, 0x00100008
         wrmsr
         mov ecx, 0xc0000082
-        lea rax, callins[rip]
-        mov edx, ebx
-        shl edx, 7
-        add rax, rdx
+        lea rax, callin[rip]
         mov rdx, rax
+        shr rdx, 32
+        wrmsr
+        mov ecx, 0xc0000102     # the other base of gs
+        mov rax, r8
+        mov rdx, r8
         shr rdx, 32
         wrmsr
         mov ecx, 0xc0000084
@@ -1895,7 +1959,15 @@ others: mov rdi, low[rip]
         wrmsr
         mov edi, 10000
         call us
-        mov r10d, 2
+        cmp qword ptr npcs[rip], 8      # they are still now (those of a system before this one too): their pages are made empty
+        je 2f
+        mov rdi, pcsp[rip]
+        sub rdi, 0x2000
+        mov rcx, npcs[rip]
+        shl rcx, 11
+        xor eax, eax
+        rep stosq
+2:      mov r10d, 2
 1:      mov ecx, 0x830
         xor edx, edx
         mov eax, r9d
@@ -1919,12 +1991,11 @@ us:     call now                # wait edi microseconds
 apstart:
         mov eax, 1
         lock xadd ncpu[rip], eax
-        cmp eax, 8
+        cmp eax, npcs[rip]
         jae 2f
         mov ebx, eax
-        shl eax, 14
-        lea rsp, pcs[rip+0x2000]
-        add rsp, rax
+        pcof rax
+        mov rsp, rax
         lea rcx, pml4[rip]
         shl rcx, 25
         shr rcx, 25
@@ -2000,12 +2071,14 @@ msg_nl:    .asciz "\n"
 name:      .asciz "ki"
         .balign 16
 gdt:    .quad 0, 0x00af9b000000ffff, 0x00cf93000000ffff, 0x00cff3000000ffff, 0x00affb000000ffff
-        .fill 16, 8, 0          # the task state of each processor
-gdtr:   .word 167
+        .fill 2 * 4093, 8, 0    # the task state of each processor
+gdtr:   .word 65527
         .quad 0
 idtr:   .word 4095
         .quad 0
         .balign 8
+pcsp:   .quad 0                 # see pcof
+npcs:   .quad 8
 info:   .ascii "kimachin"       # 0
 i_rsdp: .quad 0                 # 8: ACPI
 i_block: .quad 0                # 16: where the memory of the program (from 0x400000 - 4 MiB) lies
@@ -2023,6 +2096,7 @@ i_timet: .quad 0                # 104: the counter of the processor when it was
 i_time: .quad 0, 0              # 112: this time (EFI_TIME: year, month, day, hour, minute, second)
 i_img:  .quad 0                 # 128: where this image lies, if a running system started it (the firmware's map does not know), and its bytes
 i_imgn: .quad 0                 # 136
+# after i_low: where the pages of the processors are (see pcof), and how many processors in the 12 bits below; 0: in the image
 i_low:  .quad 0                 # 144: 3 pages below 1 MiB for the start of the other processors
         .quad 0
 gopid:  .long 0x9042a9de

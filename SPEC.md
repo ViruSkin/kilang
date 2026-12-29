@@ -386,7 +386,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
 - A file as an array, read as it is needed: `(map-file r fd off n)` is a new `(&! r (arr u8))` holding the `n` bytes of the open file
   `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
-  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 16 TiB in all, 512 GiB in a thread of `par` (128 GiB on RISC-V and where the machine has fewer addresses); the file may be longer than the memory of the machine. The effects are `(alloc r)` and `fs`; with
+  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 16 TiB in all, 128 GiB in a thread of `par` (less when there are more than some hundred at the same time, or the machine has fewer addresses); the file may be longer than the memory of the machine. The effects are `(alloc r)` and `fs`; with
   `slice-as` the bytes are numbers in place (a file of weights). Not with no operating system.
 - A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` (or `(arr f64)`, `(arr i8)`: below) as long as each other (else an abort, as an index out
   of the array is; `prove` asks `(= (len a) (len b))`) — is the `f32` sum of `a[i] b[i]`, added in a fixed order so that every
