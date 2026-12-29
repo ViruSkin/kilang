@@ -19,15 +19,15 @@
 (publish (defn pk-hex :doc "The value of a hexadecimal digit." :in ((c u64)) :out (v u64) :eff () :body (if (<= c 57) (-% c 48) (if (<= c 70) (-% c 55) (-% c 87)))))
 
 ; ---- numbers of many words. ws holds slots of 136 words (pk-room in all); a number is L words of 32 bits in a
-; slot, the lowest first. Slot 0 is the modulus m, 1 R^2 mod m (R = 2^(32 L)), 2 the number 1; 35 and 36 are taken by
-; pk-num-exp, 37 by pk-num-mont; word 39 * 136 is -1/m mod 2^32 (pk-num-setup). L is at most 130 (RSA of 4160 bits).
+; slot, the lowest first, L a multiple of 4. Slot 0 is the modulus m, 1 R^2 mod m (R = 2^(32 L)), 2 the number 1; 35 and 36 are taken by
+; pk-num-exp, 37 by pk-num-mont; word 39 * 136 is -1/m mod 2^32 (pk-num-setup). L is at most 132 (RSA of 4160 bits).
 
-(publish (defn pk-room :in () :out (n u64) :eff () :body 5440))
+(publish (defn pk-room :in () :out (n u64) :eff () :body 11968))
 (publish (defn pk-word :in ((s u64) (i u64)) :out (k u64) :eff () :body (+ (* s 136) i)))
 (publish (defn pk-num-zero :rgn (g) :in ((ws (&! g (arr u64))) (s u64)) :out (u unit) :eff (div)
   :body (loop ((i (the u64 0))) (if (>= i 136) () (do (set-at ws (pk-word s i) 0) (recur (+ i 1)))))))
-(publish (defn pk-num-copy :doc "Slot d = slot s (their L words: the words above L of every slot stay 0)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (d u64) (s u64)) :out (u unit) :eff (div)
-  :body (loop ((i (the u64 0))) (if (>= i l) () (do (set-at ws (pk-word d i) (get ws (pk-word s i))) (recur (+ i 1)))))))
+(publish (defn pk-num-copy :doc "Slot d = slot s (their L words: the words above L of every slot stay 0)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (d u64) (s u64)) :out (u unit) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< d 88) (< s 88))
+  :body (let dw (* d 136)) (let sw (* s 136)) (loop ((i (the u64 0))) (when (< i l) (set-at ws (+ dw i) (get ws (+ sw i))) (recur (+ i 1))))))
 (publish (defn pk-num-small :rgn (g) :in ((ws (&! g (arr u64))) (s u64) (v u64)) :out (u unit) :eff (div) :body (do (pk-num-zero ws s) (set-at ws (pk-word s 0) v))))
 (publish (defn pk-num-load
   :doc "Slot s = the number written in b[at..at+n), the high byte first (bytes above L words left out)."
@@ -55,62 +55,67 @@
     (if (= i 0) 0
       (let ((x (get ws (pk-word a (- i 1)))) (y (get ws (pk-word b (- i 1)))))
         (if (> x y) 1 (if (< x y) 2 (recur (- i 1)))))))))
-(publish (defn pk-num-is0 :rgn (g) :in ((ws (& g (arr u64))) (l u64) (s u64)) :out (y bool) :eff (div)
-  :body (= (loop ((i (the u64 0)) (d (the u64 0))) (if (>= i l) d (recur (+ i 1) (bit-or d (get ws (pk-word s i)))))) 0)))
-(publish (defn pk-num-add :doc "Slot o = a + b (o may be a or b): the carry out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div)
-  :body (loop ((i (the u64 0)) (c (the u64 0)))
+(publish (defn pk-num-is0 :rgn (g) :in ((ws (& g (arr u64))) (l u64) (s u64)) :out (y bool) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< s 88))
+  :body (let sw (* s 136)) (loop ((i (the u64 0))) (cond ((>= i l) true) ((= (get ws (+ sw i)) 0) (recur (+ i 1))) (else false)))))
+(publish (defn pk-num-add :doc "Slot o = a + b (o may be a or b): the carry out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< a 88) (< b 88))
+  :body
+  (let ow (* o 136)) (let aw (* a 136)) (let bw (* b 136))
+  (loop ((i (the u64 0)) (c (the u64 0)))
     (if (>= i l) c
-      (let ((x (+ (+ (get ws (pk-word a i)) (get ws (pk-word b i))) c)))
-        (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32))))))))
-(publish (defn pk-num-sub :doc "Slot o = a - b (o may be a or b): the borrow out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div)
-  :body (loop ((i (the u64 0)) (br (the u64 0)))
-    (if (>= i l) br
-      (let ((x (- (+ (get ws (pk-word a i)) 4294967296) (+ (get ws (pk-word b i)) br))))
-        (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (- 1 (shr x 32)))))))))
-(publish (defn pk-num-add-if :doc "Slot o = o + b if yes is 1, o if it is 0: the carry out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (b u64) (yes u64)) :out (c u64) :eff (div)
-  :body (let ((m (bit-and (-% 0 yes) 4294967295)))
+      (do (let x (+% (+% (get ws (+ aw i)) (get ws (+ bw i))) c)) (set-at ws (+ ow i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32)))))))
+(publish (defn pk-num-sub :doc "Slot o = a - b (o may be a or b): the borrow out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< a 88) (< b 88))
+  :body
+  (let ow (* o 136)) (let aw (* a 136)) (let bw (* b 136))
+  (loop ((i (the u64 0)) (c (the u64 0)))
+    (if (>= i l) c
+      (do (let x (-% (-% (get ws (+ aw i)) (get ws (+ bw i))) c)) (set-at ws (+ ow i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 63)))))))
+(publish (defn pk-num-cut :doc "Slot o = s + hi 2^(32 L), less m if that is not below m (it is below 2 m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (s u64) (hi u64)) :out (u unit) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< s 88))
+  :body
+  (let ow (* o 136)) (let sw (* s 136))
+  ; the first word from the top in which it and m differ says which is greater
+  (let less (and (= hi 0) (loop ((i l)) (if (= i 0) false (do (let i (- i 1)) (let x (get ws (+ sw i))) (let m (get ws i)) (cond ((= x m) (recur i)) (else (< x m))))))))
+  (if less (when (!= o s) (pk-num-copy ws l o s))
     (loop ((i (the u64 0)) (c (the u64 0)))
-      (if (>= i l) c
-        (let ((x (+ (+ (get ws (pk-word o i)) (bit-and (get ws (pk-word b i)) m)) c)))
-          (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32)))))))))
-(publish (defn pk-num-cut :doc "Slot o = s + hi 2^(32 L), less m if that is not below m (it is below 2 m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (s u64) (hi u64)) :out (u unit) :eff (div)
-  :body (let ((br (loop ((i (the u64 0)) (br (the u64 0)))
-                    (if (>= i l) br
-                      (recur (+ i 1) (- 1 (shr (- (+ (get ws (pk-word s i)) 4294967296) (+ (get ws (pk-word 0 i)) br)) 32)))))))
-    (let ((m (bit-and (-% 0 (bit-or hi (- 1 br))) 4294967295)))
-      (loop ((i (the u64 0)) (b (the u64 0)))
-        (if (>= i l) ()
-          (let ((x (- (+ (get ws (pk-word s i)) 4294967296) (+ (bit-and (get ws (pk-word 0 i)) m) b))))
-            (do (set-at ws (pk-word o i) (bit-and x 4294967295)) (recur (+ i 1) (- 1 (shr x 32))))))))))) 
-(publish (defn pk-num-addm :doc "Slot o = a + b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
-  :body (let ((c (pk-num-add ws l o a b))) (pk-num-cut ws l o o c))))
-(publish (defn pk-num-subm :doc "Slot o = a - b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
-  :body (let ((c (pk-num-sub ws l o a b))) (let ((x (pk-num-add-if ws l o 0 c))) ()))))
+      (when (< i l)
+        (let x (-% (-% (get ws (+ sw i)) (get ws i)) c))
+        (set-at ws (+ ow i) (bit-and x 4294967295))
+        (recur (+ i 1) (shr x 63)))))))
+(publish (defn pk-num-addm :doc "Slot o = a + b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< a 88) (< b 88))
+  :body (let c (pk-num-add ws l o a b)) (pk-num-cut ws l o o c)))
+(publish (defn pk-num-subm :doc "Slot o = a - b mod m (a, b below m)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< a 88) (< b 88))
+  :body (when (= (pk-num-sub ws l o a b) 1) (let c (pk-num-add ws l o o 0)) ())))
 
 (publish (defn pk-num-mont
-  :doc "Slot o = a b / R mod m, Montgomery's product (CIOS; a, b below m; o may be a or b); slot 37 is its room."
+  :doc "Slot o = a b / R mod m, Montgomery's product (a, b below m; o may be a or b), four words of 32 bits at a time: L is a multiple of 4. Slot 37 is its room, with the word before it. For each word of b: x adds its product with a, y as much of m as makes the lowest word 0, which then falls away. No sum of a product of two words and two words more is over 64 bits."
   :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
-  :body (let ((mi (get ws (pk-word 39 0))) (t (the u64 37)))
-    (do (loop ((j (the u64 0))) (if (>= j (+ l 2)) () (do (set-at ws (pk-word t j) 0) (recur (+ j 1)))))
-        (loop ((i (the u64 0)))
-          (if (>= i l) ()
-            (let ((bi (get ws (pk-word b i))))
-              (do
-                (let ((c (loop ((j (the u64 0)) (c (the u64 0)))
-                           (if (>= j l) c
-                             (let ((x (+ (+ (get ws (pk-word t j)) (* (get ws (pk-word a j)) bi)) c)))
-                               (do (set-at ws (pk-word t j) (bit-and x 4294967295)) (recur (+ j 1) (shr x 32))))))))
-                  (let ((x (+ (get ws (pk-word t l)) c))) (do (set-at ws (pk-word t l) (bit-and x 4294967295)) (set-at ws (pk-word t (+ l 1)) (shr x 32)))))
-                (let ((m (bit-and (* (get ws (pk-word t 0)) mi) 4294967295)))
-                  (let ((c (loop ((j (the u64 1)) (c (shr (+ (get ws (pk-word t 0)) (* m (get ws (pk-word 0 0)))) 32)))
-                             (if (>= j l) c
-                               (let ((x (+ (+ (get ws (pk-word t j)) (* m (get ws (pk-word 0 j)))) c)))
-                                 (do (set-at ws (pk-word t (- j 1)) (bit-and x 4294967295)) (recur (+ j 1) (shr x 32))))))))
-                    (let ((x (+ (get ws (pk-word t l)) c)))
-                      (do (set-at ws (pk-word t (- l 1)) (bit-and x 4294967295))
-                          (set-at ws (pk-word t l) (+ (get ws (pk-word t (+ l 1))) (shr x 32)))))))
-                (recur (+ i 1))))))
-        (pk-num-cut ws l o t (get ws (pk-word t l)))))))
+  :pre (and (= (len ws) 11968) (<= l 132) (< o 88) (< a 88) (< b 88))
+  :body
+  (let mi (get ws 5304)) (let aw (* a 136)) (let bw (* b 136))
+  (loop ((j (the u64 0))) (when (<= j l) (set-at ws (+ 5032 j) 0) (recur (+ j 1))))
+  (let top (loop ((i (the u64 0)) (top (the u64 0)))
+    (if (>= i l) top
+      (do
+        (let bi (get ws (+ bw i)))
+        (let m (bit-and (*% (+% (get ws 5032) (*% (get ws aw) bi)) mi) 4294967295))
+        (let z (loop ((j (the u64 0)) (c (the u64 0)) (d (the u64 0)))
+          (if (>= j l) (+% (+% top c) d)
+            (do
+              (let x0 (+% (+% (get ws (+ 5032 j)) (*% (get ws (+ aw j)) bi)) c))
+              (let y0 (+% (+% (bit-and x0 4294967295) (*% m (get ws j))) d))
+              (set-at ws (+ 5031 j) (bit-and y0 4294967295))
+              (let x1 (+% (+% (get ws (+ 5032 (+ j 1))) (*% (get ws (+ aw (+ j 1))) bi)) (shr x0 32)))
+              (let y1 (+% (+% (bit-and x1 4294967295) (*% m (get ws (+ j 1)))) (shr y0 32)))
+              (set-at ws (+ 5031 (+ j 1)) (bit-and y1 4294967295))
+              (let x2 (+% (+% (get ws (+ 5032 (+ j 2))) (*% (get ws (+ aw (+ j 2))) bi)) (shr x1 32)))
+              (let y2 (+% (+% (bit-and x2 4294967295) (*% m (get ws (+ j 2)))) (shr y1 32)))
+              (set-at ws (+ 5031 (+ j 2)) (bit-and y2 4294967295))
+              (let x3 (+% (+% (get ws (+ 5032 (+ j 3))) (*% (get ws (+ aw (+ j 3))) bi)) (shr x2 32)))
+              (let y3 (+% (+% (bit-and x3 4294967295) (*% m (get ws (+ j 3)))) (shr y2 32)))
+              (set-at ws (+ 5031 (+ j 3)) (bit-and y3 4294967295))
+              (recur (+ j 4) (shr x3 32) (shr y3 32))))))
+        (set-at ws (+ 5031 l) (bit-and z 4294967295))
+        (recur (+ i 1) (shr z 32))))))
+  (pk-num-cut ws l o 37 top)))
 
 (publish (defn pk-num-bits :doc "How many bits the number in slot s has." :rgn (g) :in ((ws (& g (arr u64))) (l u64) (s u64)) :out (n u64) :eff (div)
   :body (loop ((i l))
@@ -183,7 +188,7 @@
       (let ((n0 (pk-der-int key np)) (e0 (pk-der-int key ep)))
         (let ((k (- (pk-der-next key np) n0)) (ke (- (pk-der-next key ep) e0)))
           (if (or (< k 256) (> k 520) (> sn k) (= ke 0) (> ke 8) (and (= ke 1) (< (pk-at key e0) 3)) (> k (len em)) (!= (pk-at key (+ kat 0)) 48) (!= (pk-at key np) 2) (!= (pk-at key ep) 2)) 0
-            (let ((l (/ (+ k 3) 4)))
+            (let ((l (* 4 (/ (+ k 15) 16))))
               (do (pk-num-load ws l 0 key n0 k)
                   (if (= (bit-and (get ws (pk-word 0 0)) 1) 0) 0
                     (do (pk-num-setup ws l)
@@ -278,6 +283,37 @@
                 (pk-num-addm ws l 36 (+ a 2) (+ b 2)) (pk-num-mont ws l 36 36 36) (pk-num-subm ws l 36 36 23) (pk-num-subm ws l 36 36 24) (pk-num-mont ws l 36 36 29)
                 (pk-num-copy ws l o 34) (pk-num-copy ws l (+ o 1) 35) (pk-num-copy ws l (+ o 2) 36))))))))
 
+(publish (defn pk-ec-table
+  :doc "The points a, 3 a, 5 a ... 15 a into the 24 slots from t on. Slots 17 to 19 are its room, and those of pk-ec-add."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (t u64) (a u64)) :out (u unit) :eff (div)
+  :body
+  (pk-ec-put ws l t a) (pk-ec-dbl ws l 17 a)
+  (loop ((k (the u64 3))) (when (< k 24) (pk-ec-add ws l (+ t k) (+ t (- k 3)) 17) (recur (+ k 3))))))
+
+(publish (defn pk-ec-digits
+  :doc "The number in slot s as odd digits from -15 to 15 with at least four zeros after each: into d from at, one for each bit up to n; 0 none, 1 to 8 the digits 1, 3 ... 15, 9 to 16 the digits -1, -3 ... -15."
+  :rgn (g h) :in ((ws (& g (arr u64))) (s u64) (n u64) (d (&! h (arr u64))) (at u64)) :out (u unit) :eff (div)
+  :body
+  (loop ((i (the u64 0)) (over (the u64 0)))
+    (when (<= i n)
+      (if (= (pk-num-bit ws s i) over) (recur (+ i 1) over)
+        (do
+          (let v (loop ((k (the u64 0)) (v over)) (if (>= k 5) v (recur (+ k 1) (+ v (shl (pk-num-bit ws s (+ i k)) k))))))
+          (set-at d (+ at i) (if (< v 16) (/ (+ v 1) 2) (+ 8 (/ (- 33 v) 2))))
+          (recur (+ i 5) (the u64 (if (< v 16) 0 1)))))))))
+
+(publish (defn pk-ec-step
+  :doc "Point 20 = point 20 + the multiple that the digit k (as pk-ec-digits has it) says of the point whose table is at t."
+  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (t u64) (k u64)) :out (u unit) :eff (div)
+  :body
+  (cond
+    ((= k 0) ())
+    ((<= k 8) (pk-ec-add ws l 20 20 (+ t (* 3 (- k 1)))))
+    (else
+      (let b (+ t (* 3 (- k 9))))
+      (pk-num-copy ws l 17 b) (let c (pk-num-sub ws l 18 0 (+ b 1))) (pk-num-copy ws l 19 (+ b 2))
+      (pk-ec-add ws l 20 20 17)))))
+
 (publish (defn pk-ec-on
   :doc "Is the point (x, y) in the slots a and a + 1 (plain numbers) on the curve? y^2 + 3 x = x^3 + b mod p. Slots 23 to 26 are its room."
   :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (curve u64) (a u64)) :out (ok bool) :eff (div)
@@ -315,21 +351,20 @@
                           (pk-num-load ws l 14 key (+ kat 1) nb) (pk-num-load ws l 15 key (+ (+ kat 1) nb) nb)
                           (if (or (!= (pk-num-cmp ws l 14 0) 2) (!= (pk-num-cmp ws l 15 0) 2) (not (pk-ec-on ws l curve 14))) false
                             (do (pk-num-mont ws l 14 14 1) (pk-num-mont ws l 15 15 1) (pk-num-mont ws l 16 2 1)
-                                (pk-ec-add ws l 17 11 14)
-                                (pk-num-zero ws 20) (pk-num-zero ws 21) (pk-num-zero ws 22)
-                                (loop ((i (* 8 nb)))
-                                  (if (= i 0) ()
-                                    (let ((b1 (pk-num-bit ws 9 (- i 1))) (b2 (pk-num-bit ws 10 (- i 1))))
-                                      (do (pk-ec-dbl ws l 20 20)
-                                          (if (= b1 1) (if (= b2 1) (pk-ec-add ws l 20 20 17) (pk-ec-add ws l 20 20 11)) (if (= b2 1) (pk-ec-add ws l 20 20 14) ()))
-                                          (recur (- i 1))))))
+                                (pk-ec-table ws l 40 11) (pk-ec-table ws l 64 14)
+                                (let ((n (* 8 nb)) (d (new-arr r 800 (the u64 0))))
+                                  (do (pk-ec-digits ws 9 n d 0) (pk-ec-digits ws 10 n d 400)
+                                      (pk-num-zero ws 20) (pk-num-zero ws 21) (pk-num-zero ws 22)
+                                      (loop ((i (+ n 1)))
+                                        (if (= i 0) ()
+                                          (do (pk-ec-dbl ws l 20 20) (pk-ec-step ws l 40 (get d (- i 1))) (pk-ec-step ws l 64 (get d (+ 399 i))) (recur (- i 1)))))))
+                                ; x = X / Z^2 is r or r + n (which is below 2 p): r Z^2 = X says so without a division
                                 (if (pk-num-is0 ws l 22) false
-                                  (do (pk-num-mont ws l 23 20 2) (pk-num-mont ws l 24 22 2)
-                                      (pk-num-copy ws l 25 0) (pk-num-small ws 26 2) (let ((x (pk-num-sub ws l 25 25 26))) ())
-                                      (pk-num-exp ws l 27 24 25) (pk-num-mulm ws l 28 27 27) (pk-num-mulm ws l 29 23 28)
-                                      (pk-num-hex ws 30 (pk-ec-hex curve 1))
-                                      (if (!= (pk-num-cmp ws l 29 30) 2) (let ((x (pk-num-sub ws l 29 29 30))) ()) ())
-                                      (= (pk-num-cmp ws l 29 3) 0))))))))))))))))))
+                                  (do (pk-num-mont ws l 23 20 2) (pk-num-mont ws l 24 22 22) (pk-num-mont ws l 25 3 24)
+                                      (or (= (pk-num-cmp ws l 23 25) 0)
+                                          (do (pk-num-hex ws 26 (pk-ec-hex curve 1))
+                                              (and (= (pk-num-add ws l 26 26 3) 0) (= (pk-num-cmp ws l 26 0) 2)
+                                                   (do (pk-num-mont ws l 25 26 24) (= (pk-num-cmp ws l 23 25) 0))))))))))))))))))))))
 
 ; ---- a key as certificates and .pem files have it
 

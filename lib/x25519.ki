@@ -9,7 +9,7 @@
 
 (import ed25519)
 
-; The numbers modulo 2^255 - 19 are those of lib/ed25519.ki, 16 words each in one array: 32 u, 48 a, 64 b, 80 c, 96 d, 112 e, 128 f, 144 the
+; The numbers modulo 2^255 - 19 are those of lib/ed25519.ki, 10 words of 26 bits each in places of 16, in one array: 32 u, 48 a, 64 b, 80 c, 96 d, 112 e, 128 f, 144 the
 ; number 121665, 416 the bytes that are written.
 
 (publish (deftype x25519-bad :doc "the key of the other is not 32 bytes, or one of the few with which everybody could know the secret" :body (struct)))
@@ -27,8 +27,9 @@
         (let high (cast i64 (get u (+ (* 2 i) 1))))
         (set-at w (+ 32 i) (+ (cast i64 (get u (* 2 i))) (* 256 (if (= i 15) (bit-and high 127) high))))
         (recur (+ i 1))))
+    (ed25519-limbs w 32)
     (ed25519-copy w 64 32 16)
-    (set-at w 48 1) (set-at w 96 1) (set-at w 144 56129) (set-at w 145 1)
+    (set-at w 48 1) (set-at w 96 1) (set-at w 144 121665)
     (loop ((n (the u64 255)))
       (when (> n 0)
         (let i (- n 1))
@@ -37,10 +38,10 @@
         (let bit (cast i64 (if (= i 254) 1 (if (< i 3) 0 (bit-and (shr b (bit-and i 7)) 1)))))
         (ed25519-swap w 48 64 16 bit) (ed25519-swap w 80 96 16 bit)
         (ed25519-add w 112 48 80) (ed25519-sub w 48 48 80) (ed25519-add w 80 64 96) (ed25519-sub w 64 64 96)
-        (ed25519-mul w 96 112 112) (ed25519-mul w 128 48 48) (ed25519-mul w 48 80 48) (ed25519-mul w 80 64 112)
-        (ed25519-add w 112 48 80) (ed25519-sub w 48 48 80) (ed25519-mul w 64 48 48) (ed25519-sub w 80 96 128)
+        (ed25519-square w 96 112) (ed25519-square w 128 48) (ed25519-mul w 48 80 48) (ed25519-mul w 80 64 112)
+        (ed25519-add w 112 48 80) (ed25519-sub w 48 48 80) (ed25519-square w 64 48) (ed25519-sub w 80 96 128)
         (ed25519-mul w 48 80 144) (ed25519-add w 48 48 96) (ed25519-mul w 80 80 48) (ed25519-mul w 48 96 128)
-        (ed25519-mul w 96 64 32) (ed25519-mul w 64 112 112)
+        (ed25519-mul w 96 64 32) (ed25519-square w 64 112)
         (ed25519-swap w 48 64 16 bit) (ed25519-swap w 80 96 16 bit)
         (recur i)))
     (ed25519-power w 112 80 false)

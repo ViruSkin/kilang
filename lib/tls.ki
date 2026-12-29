@@ -22,8 +22,8 @@
   :body (struct (why u64) (more u64))))
 
 (publish (deftype tls
-  :doc "A connection. fd; kind: the cipher (lib/aead.ki); got, sent: how many records; stage: 0 no keys yet, 1 greeting, 2 open, 3 the end came, 4 not protected at all (tls-plain); rec: a record, its content from 5, n long; at: how much of that has been read; rkey, wkey: key (32) and nonce (12) to read and to write; rsec, wsec: the secrets they are from; log[0..logn): the messages of the greeting, the one looked at is log[from..to); until: the time of os-clock at which reading and writing ends with tls-fail 1 1, 0 for none, may be set at any time"
-  :body (struct (fd u64) (kind u64) (got u64) (sent u64) (stage u64) (rec (arr u8)) (n u64) (at u64) (rkey (arr u8)) (wkey (arr u8)) (rsec (arr u8)) (wsec (arr u8)) (log (arr u8)) (logn u64) (from u64) (to u64) (until u64))))
+  :doc "A connection. fd; kind: the cipher (lib/aead.ki); got, sent: how many records; stage: 0 no keys yet, 1 greeting, 2 open, 3 the end came, 4 not protected at all (tls-plain); rec: a record, its content from 5, n long; at: how much of that has been read; rkey, wkey: key (32) and nonce (12) to read and to write; rsec, wsec: the secrets they are from; log[0..logn): the messages of the greeting, the one looked at is log[from..to); until: the time of os-clock at which reading and writing ends with tls-fail 1 1, 0 for none, may be set at any time; held[0..heldn): the end of the greeting, which waits to go out with the first thing written, or before the first read: small pieces sent one by one wait for each other in the system, 40 ms"
+  :body (struct (fd u64) (kind u64) (got u64) (sent u64) (stage u64) (rec (arr u8)) (n u64) (at u64) (rkey (arr u8)) (wkey (arr u8)) (rsec (arr u8)) (wsec (arr u8)) (log (arr u8)) (logn u64) (from u64) (to u64) (until u64) (held (arr u8)) (heldn u64))))
 
 ; ---- keys
 
@@ -74,13 +74,22 @@
 (publish (defn tls-got :doc "What os-read gave when asked for n bytes, if it is not an error. Raises tls-fail 1, more = 1 if the time was over." :in ((m u64) (n u64)) :out (k u64) :eff ((err tls-fail))
   :body (if (> m n) (raise (tls-fail 1 (if (= m 18446744073709551605) 1 0))) m)))
 
-(publish (defn tls-put :doc "Write all of s to the connection. Raises tls-fail 1." :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs io div (err tls-fail))
+(publish (defn tls-put 
+  :doc "Write all of s to the connection, after what is held; in the greeting, once there are keys, it is held itself. Raises tls-fail 1."
+  :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs io div heap (err oom) (err tls-fail))
   :body
-  (tls-wait t)
-  (try (file-put (deref (. t fd)) s) (catch (e file-fail) (do (tls-wait t) (raise (tls-fail 1 0)))))))
+  (let have (deref (. t heldn)))
+  (if (and (= (deref (. t stage)) 1) (<= (+ have (len s)) (len (. t held))))
+    (do (let e (bytes-copy s 0 (len s) (. t held) have)) (set! (. t heldn) (+ have (len s))))
+    (region g
+      (let all (if (= have 0) s (do (let b (text-new g)) (text-add-part b (. t held) 0 have) (text-add b s) (text-done g b))))
+      (set! (. t heldn) 0)
+      (tls-wait t)
+      (try (file-put (deref (. t fd)) all) (catch (e file-fail) (do (tls-wait t) (raise (tls-fail 1 0)))))))))
 
-(publish (defn tls-fill :doc "Read n bytes into the record from at. Raises tls-fail 1 if they do not come." :rgn (r) :in ((t (&! r tls)) (at u64) (n u64)) :out (u unit) :eff (fs io div (err tls-fail))
+(publish (defn tls-fill :doc "Read n bytes into the record from at. Raises tls-fail 1 if they do not come." :rgn (r) :in ((t (&! r tls)) (at u64) (n u64)) :out (u unit) :eff (fs io div heap (err oom) (err tls-fail))
   :body
+  (when (and (> (deref (. t heldn)) 0) (!= (deref (. t stage)) 1)) (tls-put t ""))
   (let fd (deref (. t fd)))
   (loop ((k (the u64 0)))
     (when (< k n)
@@ -319,7 +328,7 @@
   (let rec (new-arr r 16645 (the u8 0)))
   (let rkey (new-arr r 44 (the u8 0))) (let wkey (new-arr r 44 (the u8 0))) (let rsec (new-arr r 32 (the u8 0))) (let wsec (new-arr r 32 (the u8 0)))
   (let log (new-arr r 65536 (the u8 0)))
-  (let t (new r (tls fd 0 0 0 0 rec 0 0 rkey wkey rsec wsec log 0 0 0 until)))
+  (let t (new r (tls fd 0 0 0 0 rec 0 0 rkey wkey rsec wsec log 0 0 0 until (new-arr r 256 (the u8 0)) 0)))
   (tls-greet t host roots)
   t))
 
@@ -338,7 +347,7 @@
 (publish (defn tls-plain
   :doc "The open connection fd as it is, not protected, to be used with tls-read, tls-write and tls-close: for a program that speaks with and without TLS."
   :rgn (r) :in ((fd u64)) :out (t (&! r tls)) :eff ((alloc r) (err oom))
-  :body (new r (tls fd 0 0 0 4 (new-arr r 0 (the u8 0)) 0 0 (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) 0 0 0 0))))
+  :body (new r (tls fd 0 0 0 4 (new-arr r 0 (the u8 0)) 0 0 (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) 0 0 0 0 (new-arr r 0 (the u8 0)) 0))))
 
 (publish (defn tls-after
   :doc "Messages that come once the connection is open, in the record just read: tickets for later sessions are let be, a change of keys is made."
