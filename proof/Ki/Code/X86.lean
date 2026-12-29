@@ -1,3 +1,4 @@
+import Ki.Code.Sums
 /-!
 The part of x86-64 that the code of kic uses: what the bytes say (`decode`) and what an instruction does (`step`). This file is to be
 read: `Ki.Code.Checked` speaks of what is written here.
@@ -28,6 +29,8 @@ inductive Event where
   | move (a n d : W)
   /-- a piece of code of `pieces`, with the words it was given -/
   | piece (k : Nat) (args : List W)
+  /-- These bytes go to the standard output, all of them, by as many calls of the system as it takes; if one of them ends in an error, the rest is left out. -/
+  | print (bs : List (BitVec 8))
   deriving Repr
 
 /-- What was asked so far, the last first, and what the system answers after it: a number, and the bytes of a `read`. Nothing is said of the
@@ -39,6 +42,8 @@ structure Io where
   did : List Event
   os : List Event → W × (Nat → BitVec 8)
   left : List Event → W → W
+  /-- what the processor makes of numbers with a point: the same numbers always give the same number -/
+  fp : Vec.Env
 
 /-- The memory, and with it what went on between the program and the system. -/
 structure Mem where
@@ -634,7 +639,7 @@ def rvs : List FloatOp := [
   ⟨"rv gt-f64", [3, 0], 0, false, "530005f2d38005f2531510a2"⟩,
   ⟨"rv ge-f64", [3, 0], 0, false, "530005f2d38005f2530510a2"⟩,
   ⟨"rv eq-f64", [3, 0], 0, false, "530005f2d38005f253a500a2"⟩,
-  ⟨"rv ne-f64", [3, 0], 0, false, "530005f2d38005f253a500a213451500"⟩,
+  ⟨"rv ne-f64", [3, 0], 0, false, "530005f2d38005f253a500a213351500"⟩,
   ⟨"rv sqrt-f64", [0], 63, false, "530005f25300005a530500e2"⟩,
   ⟨"rv fma-f64", [0, 3, 6], 63, false, "530005f2d38005f2530106f243001012530500e2"⟩,
   ⟨"rv u64-to-f64", [0], 63, false, "530035d2530500e2"⟩,
@@ -656,7 +661,7 @@ def rvs : List FloatOp := [
   ⟨"rv gt-f32", [3, 0], 0, false, "530005f0d38005f0531510a0"⟩,
   ⟨"rv ge-f32", [3, 0], 0, false, "530005f0d38005f0530510a0"⟩,
   ⟨"rv eq-f32", [3, 0], 0, false, "530005f0d38005f053a500a0"⟩,
-  ⟨"rv ne-f32", [3, 0], 0, false, "530005f0d38005f053a500a013451500"⟩,
+  ⟨"rv ne-f32", [3, 0], 0, false, "530005f0d38005f053a500a013351500"⟩,
   ⟨"rv sqrt-f32", [0], 31, false, "530005f053000058530500e0"⟩,
   ⟨"rv fma-f32", [0, 3, 6], 31, false, "530005f0d38005f0530106f043001010530500e0"⟩,
   ⟨"rv u64-to-f32", [0], 31, false, "530035d0530500e0"⟩,
@@ -679,7 +684,7 @@ def rvs : List FloatOp := [
   ⟨"rv gt-f64-lit", [0, 3], 0, false, "d30005f2538005f2531510a2"⟩,
   ⟨"rv ge-f64-lit", [0, 3], 0, false, "d30005f2538005f2530510a2"⟩,
   ⟨"rv eq-f64-lit", [0, 3], 0, false, "d30005f2538005f253a500a2"⟩,
-  ⟨"rv ne-f64-lit", [0, 3], 0, false, "d30005f2538005f253a500a213451500"⟩,
+  ⟨"rv ne-f64-lit", [0, 3], 0, false, "d30005f2538005f253a500a213351500"⟩,
   ⟨"rv add-f32-lit", [0, 3], 31, false, "d30005f0538005f053800000530500e0"⟩,
   ⟨"rv sub-f32-lit", [0, 3], 31, false, "d30005f0538005f053800008530500e0"⟩,
   ⟨"rv mul-f32-lit", [0, 3], 31, false, "d30005f0538005f053800010530500e0"⟩,
@@ -689,7 +694,7 @@ def rvs : List FloatOp := [
   ⟨"rv gt-f32-lit", [0, 3], 0, false, "d30005f0538005f0531510a0"⟩,
   ⟨"rv ge-f32-lit", [0, 3], 0, false, "d30005f0538005f0530510a0"⟩,
   ⟨"rv eq-f32-lit", [0, 3], 0, false, "d30005f0538005f053a500a0"⟩,
-  ⟨"rv ne-f32-lit", [0, 3], 0, false, "d30005f0538005f053a500a013451500"⟩,
+  ⟨"rv ne-f32-lit", [0, 3], 0, false, "d30005f0538005f053a500a013351500"⟩,
   ⟨"rv f64-to-f32", [0], 31, false, "530005f253001040530500e0"⟩,
   ⟨"rv os-spawn", [0, 3], 63, false, "83b2050013838500b3025300130e0000637e53008343030013031300b3eec301638a0e00138e03006ff09ffe1305f0ff6f0080109302050013830500130510019305000013060000930600\
      00130700009308c00d730000006310050a93d302026396030213850200930510001306000093088001730000001385020093052000130600009308800173000000371e00003301c141130e\
@@ -806,9 +811,77 @@ def pieceRegs (k : Nat) : List Reg :=
 def pieceOut (k : Nat) (w : W) : W :=
   if (pieceTop k).2 then (w <<< (63 - (pieceTop k).1)).sshiftRight (63 - (pieceTop k).1) else w &&& BitVec.ofNat 64 (2 ^ ((pieceTop k).1 + 1) - 1)
 
+/-! What the pieces for `dot` and for printing come to. That their instructions do so is proved in `Real.lean`. -/
+
+/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file), or a line for the standard output. -/
+inductive Mach where
+  | x86 | arm | rv
+  deriving DecidableEq, Repr
+inductive Job where
+  | i8 | f32 | f64 | q8 | q4 | gguf | str | u64 | i64
+  deriving DecidableEq, Repr
+def jobs : List (String × Mach × Job) :=
+  [("dot-i8", .x86, .i8), ("dot-f32", .x86, .f32), ("dot-f64", .x86, .f64), ("dot-q8", .x86, .q8), ("dot-q4", .x86, .q4), ("dot-gguf", .x86, .gguf),
+   ("print-str", .x86, .str), ("print-u64", .x86, .u64), ("print-i64", .x86, .i64),
+   ("arm dot-i8", .arm, .i8), ("arm dot-f32", .arm, .f32), ("arm dot-f64", .arm, .f64), ("arm dot-q8", .arm, .q8), ("arm dot-q4", .arm, .q4), ("arm dot-gguf", .arm, .gguf),
+   ("arm print-str", .arm, .str), ("arm print-u64", .arm, .u64), ("arm print-i64", .arm, .i64),
+   ("rv dot-i8", .rv, .i8), ("rv dot-f32", .rv, .f32), ("rv dot-f64", .rv, .f64), ("rv dot-q8", .rv, .q8), ("rv dot-q4", .rv, .q4), ("rv dot-gguf", .rv, .gguf),
+   ("rv print-str", .rv, .str), ("rv print-u64", .rv, .u64), ("rv print-i64", .rv, .i64)]
+def jobOf (k : Nat) : Option (Mach × Job) := if k < 4 then none else (ops[k - 4]?).bind fun f => jobs.lookup f.name
+
+/-- What it looks at, given these words: where, and how many bytes. The words are the addresses of the first elements of a and b and how many there are; for blocks the addresses of
+their scales too, and the number of blocks; for a GGUF file at last the bytes of a block and its type. A string is its length, then its bytes. -/
+def Job.reads (m : W → BitVec 8) : Job → List W → List (W × Nat)
+  | .i8, [a, b, n] => [(a, n.toNat), (b, n.toNat)]
+  | .f32, [a, b, n] => [(a, 4 * n.toNat), (b, 4 * n.toNat)]
+  | .f64, [a, b, n] => [(a, 8 * n.toNat), (b, 8 * n.toNat)]
+  | .q8, [a, b, sa, sb, n] => [(a, 32 * n.toNat), (b, 32 * n.toNat), (sa, 4 * n.toNat), (sb, 4 * n.toNat)]
+  | .q4, [a, b, sa, sb, n] => [(a, 16 * n.toNat), (b, 32 * n.toNat), (sa, 4 * n.toNat), (sb, 4 * n.toNat)]
+  | .gguf, [a, b, sb, n, _, ty] => [(a, (Vec.gsize ty.toNat).toNat * n.toNat), (b, 32 * n.toNat), (sb, 4 * n.toNat)]
+  | .str, [s] => [(s, 8), (s + 8, (Vec.ld m s 8).toNat)]
+  | _, _ => []
+/-- What else must hold of the words: the type of a GGUF file is 2, 3 or 8, and the block has its size; a string is shorter than 2^62. -/
+def Job.takes (m : W → BitVec 8) : Job → List W → Bool
+  | .gguf, [_, _, _, _, size, ty] => (ty = 2 || ty = 3 || ty = 8) && size = Vec.gsize ty.toNat
+  | .str, [s] => (Vec.ld m s 8).toNat < 2 ^ 62
+  | _, _ => true
+/-- The sum. The two operands of some multiplications stand the other way round on some machines (`swap`), which can only change which NaN comes of two. `soft`: this processor
+makes 32 bits of the scales of a GGUF file by a multiplication, not by its instruction; on x86-64 that is its own choice, on RISC-V it is always so. -/
+def Job.sum (E : Vec.Env) (soft : Bool) (m : W → BitVec 8) : Mach → Job → List W → Option W
+  | _, .i8, [a, b, n] => some ((Vec.dot8 m a b n.toNat).signExtend 64)
+  | .rv, .f32, [a, b, n] => some (Vec.wide (Vec.dot32 E.add32 (fun x y => E.mul32 y x) (fun x y => E.mul32 y x) m a b n.toNat))
+  | _, .f32, [a, b, n] => some (Vec.wide (Vec.dot32 E.add32 E.mul32 (fun x y => E.mul32 y x) m a b n.toNat))
+  | _, .f64, [a, b, n] => some (Vec.dot64 E m a b n.toNat)
+  | .x86, .q8, [a, b, sa, sb, n] => some (Vec.wide (Vec.dotq E (fun x y => E.mul32 y x) Vec.w8 32 m a b sa sb n.toNat))
+  | _, .q8, [a, b, sa, sb, n] => some (Vec.wide (Vec.dotq E E.mul32 Vec.w8 32 m a b sa sb n.toNat))
+  | .x86, .q4, [a, b, sa, sb, n] => some (Vec.wide (Vec.dotq E (fun x y => E.mul32 y x) (Vec.w4 8) 16 m a b sa sb n.toNat))
+  | _, .q4, [a, b, sa, sb, n] => some (Vec.wide (Vec.dotq E E.mul32 (Vec.w4 8) 16 m a b sa sb n.toNat))
+  | .x86, .gguf, [a, b, sb, n, _, ty] => some (Vec.wide (Vec.dotg E (if soft then Vec.soft E else E.htof) (fun x y => E.mul32 y x) ty.toNat m a b sb n.toNat))
+  | .arm, .gguf, [a, b, sb, n, _, ty] => some (Vec.wide (Vec.dotg E E.htof E.mul32 ty.toNat m a b sb n.toNat))
+  | .rv, .gguf, [a, b, sb, n, _, ty] => some (Vec.wide (Vec.dotg E (Vec.soft' E) E.mul32 ty.toNat m a b sb n.toNat))
+  | _, _, _ => none
+/-- The bytes that go to the standard output. -/
+def Job.text (m : W → BitVec 8) : Job → List W → Option (List (BitVec 8))
+  | .str, [s] => some ((List.range (Vec.ld m s 8).toNat).map (fun i => m (s + 8 + BitVec.ofNat 64 i)) ++ [10])
+  | .u64, [x] => some (Vec.line x.toNat)
+  | .i64, [x] => some (Vec.line x.toInt)
+  | _, _ => none
+
+/-- The 4 bytes at 0x7ffffc, where the loops for x86-64 keep what the processor can do. They are kept apart from the memory of a program, which
+is `Mem`: that a loop writes there is not said in `step` (`Real.lean` says it). -/
+def cell (x : W) : Bool := (x - 0x7ffffc).toNat < 4
+def cells (k : Nat) : Bool := match jobOf k with | some (.x86, .i8) | some (.x86, .q8) | some (.x86, .q4) | some (.x86, .gguf) => true | _ => false
+
 /-- The memory after piece k, whose stack lies from lo up to hi. -/
 def Mem.after (m : Mem) (k lo hi : Nat) : Mem :=
   if wild k then { m with byte := fun x => if lo ≤ x.toNat ∧ x.toNat < hi then m x else m.answer.2 x.toNat } else m
+
+/-- Piece k is run with these words; for one that prints, it is the bytes that are told. -/
+def Mem.asked (m : Mem) (k : Nat) (as : List W) : Mem :=
+  m.told (match (jobOf k).bind fun j => j.2.text m as with | some t => .print t | none => .piece k as)
+/-- What it gives: the sum, or else an answer of which nothing is said. -/
+def Mem.gives (m : Mem) (k : Nat) (as : List W) : W :=
+  match (jobOf k).bind fun j => j.2.sum m.io.fp (m.answer.2 0 != 0) m j.1 as with | some w => w | none => m.answer.1
 
 structure State where
   pc : Nat
@@ -822,6 +895,16 @@ structure Stack where
   top : Nat
 
 def guard : Nat := 1048576
+
+/-- Does one of the n bytes from a on lie in the stack or its guard? -/
+def Stack.owns (k : Stack) (a : W) (n : Nat) : Prop := ∃ i < n, k.lim ≤ (a + BitVec.ofNat 64 i).toNat + guard ∧ (a + BitVec.ofNat 64 i).toNat < k.top
+
+open Classical in
+/-- Piece i may be run with these words: what it looks at does not lie in the stack, nor at `cell`, and the stack does not lie there. -/
+noncomputable def Stack.calm (k : Stack) (i : Nat) (m : W → BitVec 8) (as : List W) : Bool :=
+  match jobOf i with
+  | none => true
+  | some (_, j) => j.takes m as && decide (cells i = true → 0x800000 ≤ k.lim) && decide (∀ p ∈ j.reads m as, ¬ k.owns p.1 p.2 ∧ (cells i = true → ∀ n < p.2, cell (p.1 + BitVec.ofNat 64 n) = false))
 
 def Stack.faults (k : Stack) (a : W) : Bool := decide (a.toNat < k.lim) && decide (k.lim ≤ a.toNat + guard)
 /-- Does one of n bytes from a on? -/
@@ -888,7 +971,7 @@ def Bin.run (o : Bin) (a b : W) : W :=
 /-- The registers that a piece of `pieces` leaves as they were. -/
 def held (x : Reg) : Bool := x.val = 4 || x.val = 5 || 13 ≤ x.val && x.val ≤ 21
 
-def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
+noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
   match code s.pc with
   | none => .bad
   | some (i, nx) =>
@@ -986,9 +1069,10 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
     -- the answer is in rax; rsp, rbp and r13 to r15 are as they were; it takes up to 256 bytes of the stack
     | .piece i =>
       if (s.r 4).toNat < k.lim + 256 then .fault else
-      let m := s.mem.told (.piece i ((pieceRegs i).map s.r))
+      if k.top < (s.r 4).toNat ∨ k.calm i s.mem ((pieceRegs i).map s.r) = false then .bad else
+      let m := s.mem.asked i ((pieceRegs i).map s.r)
       .next { pc := nx, fl := none
-              r := fun x => if x = 0 then pieceOut i m.answer.1 else if held x then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
+              r := fun x => if x = 0 then pieceOut i (m.gives i ((pieceRegs i).map s.r)) else if held x then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
               mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m.after i k.lim k.top x } }
     | .movs =>
       if k.faultsIn (s.r 7) (s.r 1).toNat || k.faultsIn (s.r 6) (s.r 1).toNat then .fault else
@@ -999,7 +1083,7 @@ def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
       | some (nr, a, b, c, d) =>
         match s.mem.sys nr a b c d with
         | none => .bad
-        | some (w, m) => .next { s with pc := nx, r := put (put (put s.r 1 (BitVec.ofNat 64 nx)) 11 (m.io.os []).1) 0 w, mem := m }
+        | some (w, m) => .next { s with pc := nx, r := put (put (put s.r 1 (BitVec.ofNat 64 nx)) 11 (m.io.left m.io.did 11)) 0 w, mem := m }
 
 /-! ### The bytes -/
 

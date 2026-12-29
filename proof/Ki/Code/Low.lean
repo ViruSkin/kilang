@@ -74,7 +74,8 @@ inductive Exp where
   | sys (nr : W) (a b c d : Atom)
   /-- The n bytes from s on go to d on (`Mem.move`). -/
   | move (d s n : Atom)
-  /-- Piece k of `pieces`: nothing is said of what it does but that it was run with these words and gave an answer, and of the memory after it only what `Mem.after` says. -/
+  /-- Piece k of `pieces`. `dot` gives its sum (`Mem.gives`), a piece that prints tells its bytes (`Mem.asked`); of another nothing is said but that it was run with these words and gave an
+  answer. Of the memory after it only what `Mem.after` says. -/
   | piece (k : Nat) (as : List Atom)
   /-- The memory for values of structs and enums has grown: if it is used up, the machine stops here. -/
   | room
@@ -113,9 +114,6 @@ def Atom.eval (env : List W) : Atom → W
 def canons (ts : List IntTy) (ws : List W) : List W := List.zipWith IntTy.canon ts ws
 
 def failed (chk : Chk) : Res := if chk.isKept then .stop else .wrong
-
-/-- Does one of the n bytes from a on lie in the stack or its guard? -/
-def Stack.owns (k : Stack) (a : W) (n : Nat) : Prop := ∃ i < n, k.lim ≤ (a + BitVec.ofNat 64 i).toNat + guard ∧ (a + BitVec.ofNat 64 i).toNat < k.top
 
 /-- What a function comes to whose body comes to r. -/
 def Fun.ends (d : Fun) : Res → Res
@@ -174,7 +172,9 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .loop ts inits body =>
       if inits.length = ts.length then evalLoop k P f env m ts (canons ts (inits.map (Atom.eval env))) body else .stuck
     | .recur args => .recur (args.map (Atom.eval env)) m
-    | .piece n as => let m := m.told (.piece n (as.map (Atom.eval env))); .val [pieceOut n m.answer.1] (m.after n k.lim k.top)
+    | .piece n as =>
+      let ws := as.map (Atom.eval env)
+      if k.calm n m ws = false then .wrong else let m := m.asked n ws; .val [pieceOut n (m.gives n ws)] (m.after n k.lim k.top)
     | .sys nr a b c d =>
       -- the bytes that `write` gives, those that `read` and `getdents64` take, those of `fstat`, the pages that `mmap` makes, those that `mremap` moves, the name of a file
       if (nr = 0 ∨ nr = 1 ∨ nr = 217) ∧ k.owns (b.eval env) (c.eval env).toNat ∨ (nr = 9 ∨ nr = 521) ∧ k.owns (a.eval env) (pages (b.eval env)) ∨ nr = 5 ∧ k.owns (b.eval env) 144 ∨

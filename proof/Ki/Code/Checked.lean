@@ -1,4 +1,5 @@
 import Ki.Code.Sound
+import Ki.Code.Same
 /-! The theorem: what `checkCode` takes does what the program does. -/
 namespace Ki.Code
 open Ki
@@ -474,7 +475,7 @@ theorem Rep.asked (h : Rep B ρ σ s m) (hb : σ.byte = none) {l : Bool} {nx : N
   cases l with
   | false =>
     rw [view_false] at hw
-    have g := (((h.mems h1 h2 h3).pcs nx).set rfl 1 none (BitVec.ofNat 64 nx) (by simp)).set rfl 11 none (M.io.os []).1 (by simp)
+    have g := (((h.mems h1 h2 h3).pcs nx).set rfl 1 none (BitVec.ofNat 64 nx) (by simp)).set rfl 11 none (M.io.left M.io.did 11) (by simp)
     exact ⟨_, by simp only [step, hcode, Bool.false_eq_true, ite_false, hw, hs], g.name rfl 0 (by simp [IntTy.good, tu64]) (canon64 _ _)⟩
   | true =>
     have g := (h.mems h1 h2 h3).pcs nx
@@ -1385,9 +1386,6 @@ theorem pieceTy_out (k : Nat) (w : W) : (pieceTy k).canon w = pieceOut k w := by
   · rename_i h; exact canon_signed (pieceTy_good k) h w
   · rename_i h; exact canon_unsigned (pieceTy_good k) (by simpa [pieceTy] using h) w
 
-theorem after_io (m : Mem) (k lo hi : Nat) : (m.after k lo hi).io = m.io := by
-  unfold Mem.after; split <;> rfl
-
 theorem after_in {m : Mem} {k lo hi : Nat} {x : W} (h1 : lo ≤ x.toNat) (h2 : x.toNat < hi) : m.after k lo hi x = m x := by
   unfold Mem.after; split
   · simp only [h1, h2, and_self, ite_true]
@@ -1415,6 +1413,11 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
       have hn := runEv_n far hev
       simp only [Ev.names] at hn
       simp only [eval]
+      generalize hws : as.map (Atom.eval ews) = ws at iv ⊢
+      split
+      · trivial
+      rename_i hc
+      rw [Bool.not_eq_false] at hc
       refine Done.bind (runEv_ok far h hev) ?_
       rintro t ⟨h1, h2, hcode⟩
       rw [Option.bind_eq_some_iff] at ho
@@ -1422,11 +1425,11 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
       have hat := off_at h1.sp ho (h1.regs 4 q h4)
       by_cases hf : (t.r 4).toNat < B.k.lim + 256
       · exact .fault ⟨t, .refl _, .inl (by simp only [step, hcode, hf, ite_true])⟩
-      · have eargs : (pieceRegs k).map t.r = as.map (Atom.eval ews) := by
+      · have eargs : (pieceRegs k).map t.r = ws := by
           rw [← hn] at iv
-          generalize as.map (Atom.eval ews) = ws at iv ⊢
+          clear hws
           generalize pieceRegs k = rs at hg ⊢
-          clear hw hi
+          clear hw hi hc
           induction iv generalizing rs with
           | nil => cases rs with | nil => rfl | cons _ _ => simp at hg
           | cons x _ ih =>
@@ -1435,25 +1438,36 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
             | cons r rs =>
               simp only [List.map_cons, List.cons.injEq] at hg ⊢
               exact ⟨(h1.regs _ _ hg.1).2.symm.trans x.2, ih rs hg.2⟩
-        have hio : (t.mem.told (.piece k (as.map (Atom.eval ews)))).io = (m.told (.piece k (as.map (Atom.eval ews)))).io := by simp only [Mem.told, h1.io]
-        have hans : (t.mem.told (.piece k (as.map (Atom.eval ews)))).answer = (m.told (.piece k (as.map (Atom.eval ews)))).answer := by simp only [Mem.answer, hio]
-        have hst := show step C.code B.k t = _ by simp only [step, hcode, if_neg hf, eargs]; rfl
+        have hsee : Seen k m t.mem ws := calm_sees hc fun x hx => h1.out x hx
+        have hio : (t.mem.asked k ws).io = (m.asked k ws).io := asked_same hsee h1.io
+        have hans : (t.mem.asked k ws).answer = (m.asked k ws).answer := by simp only [Mem.answer, hio]
+        have hgiv : (t.mem.asked k ws).gives k ws = (m.asked k ws).gives k ws := gives_same hsee hio
+        have hcalm : B.k.calm k t.mem ws = true := (calm_same hsee).trans hc
+        have htp : ¬ (B.k.top < (t.r 4).toNat ∨ B.k.calm k t.mem ws = false) := by
+          have hr := B.room; have htop := B.top; have hlow := B.low; have hl := h1.low
+          have ol : τ.low - guard ≤ o := by simpa [Sym.near] using ol
+          have ho0 : ((t.r 4).toNat : Int) = B.sp.toNat + o := by rw [hat]; exact at_nat B (by omega) (by omega)
+          rw [hcalm]; intro g
+          rcases g with g | g
+          · omega
+          · exact absurd g (by simp)
+        have hst := show step C.code B.k t = _ by simp only [step, hcode, if_neg hf, eargs, if_neg htp]; rfl
         refine Done.go (.one hst) ?_
         let v : Tm := .sym τ.n (pieceTy k)
-        have ag := named_agree ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1]
-        have i1 : Is (named ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1]) (τ.n + 1) v (pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1) := by
-          have e : named ρ τ.n [pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1] τ.n = pieceOut k (m.told (.piece k (as.map (Atom.eval ews)))).answer.1 := by simp [named]
+        have ag := named_agree ρ τ.n [pieceOut k ((m.asked k ws).gives k ws)]
+        have i1 : Is (named ρ τ.n [pieceOut k ((m.asked k ws).gives k ws)]) (τ.n + 1) v (pieceOut k ((m.asked k ws).gives k ws)) := by
+          have e : named ρ τ.n [pieceOut k ((m.asked k ws).gives k ws)] τ.n = pieceOut k ((m.asked k ws).gives k ws) := by simp [named]
           exact ⟨⟨by omega, pieceTy_good k, by rw [e, ← pieceTy_out]; exact canon_canon _ (good_top (pieceTy_good k)) _⟩, e⟩
         have hr := B.room; have htop := B.top; have hlow := B.low
         have hl := h1.low
         have ol : τ.low - guard ≤ o := by simpa [Sym.near] using ol
         have ho0 : ((t.r 4).toNat : Int) = B.sp.toNat + o := by rw [hat]; exact at_nat B (by omega) (by omega)
-        refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := (m.told (.piece k (as.map (Atom.eval ews)))).after k B.k.lim B.k.top)
+        refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := (m.asked k ws).after k B.k.lim B.k.top)
           (o := o) (lo := (t.r 4).toNat) h1 h1 rfl hbp (by omega) (by omega) ag rfl (by simp [show held 4 = true by decide]) ⟨by simp [show held 5 = true by decide], fun r r1 r2 => by
             have : r ≠ 0 := by intro e; subst e; exact absurd r1 (by decide)
             have hh : held r = true := by simp only [held]; simp; omega
             simp only [this, ite_false, hh, ite_true]⟩
-          (by intro u e; cases e; simp only [ite_true, hans]; exact i1) (by intro _ e; exact absurd e (by simp))
+          (by intro u e; cases e; simp only [ite_true, hgiv]; exact i1) (by intro _ e; exact absurd e (by simp))
           (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 14 u e)) (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 15 u e))
           (by omega) (by intro x g1 g2; simp only [show ¬ x.toNat < (t.r 4).toNat by omega, and_false, ite_false]; exact after_in (by omega) g2)
           (by

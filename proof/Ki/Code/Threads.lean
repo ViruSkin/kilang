@@ -1,4 +1,5 @@
 import Ki.Code.X86
+import Ki.Code.Same
 /-!
 Two threads at the same time, as `(par a b)` has them. Each has its own registers, its own stack and its own talk with the system (`Io`: also where its
 words lie); the memory they share. An instruction of one, then one or more of the other, in any order that comes: `both` runs them after a list
@@ -16,12 +17,12 @@ namespace Ki.Code.Threads
 /-- Something that runs beside others: T is what it has for itself. -/
 structure Runner (T : Type) where
   step : T → (W → BitVec 8) → T × (W → BitVec 8)
-  reads : T → W → Prop
+  reads : T → (W → BitVec 8) → W → Prop
   writes : T → W → Prop
   /-- What it does not say it writes stays. -/
   frame : ∀ t m x, ¬ writes t x → (step t m).2 x = m x
   /-- What it does depends on nothing but what it says it reads; of what it may write it may leave a part as it was. -/
-  only : ∀ t m n, (∀ x, reads t x → m x = n x) → (step t m).1 = (step t n).1 ∧
+  only : ∀ t m n, (∀ x, reads t m x → m x = n x) → (step t m).1 = (step t n).1 ∧
     ∀ x, writes t x → (step t m).2 x = (step t n).2 x ∨ (step t m).2 x = m x ∧ (step t n).2 x = n x
 
 variable {T U : Type}
@@ -33,7 +34,7 @@ def Runner.alone (A : Runner T) : Nat → T → (W → BitVec 8) → T × (W →
 
 /-- Does it write (read) the byte x in the first n steps, if it is alone? -/
 def Runner.wrote (A : Runner T) (n : Nat) (t : T) (m : W → BitVec 8) (x : W) : Prop := ∃ i < n, A.writes (A.alone i t m).1 x
-def Runner.read (A : Runner T) (n : Nat) (t : T) (m : W → BitVec 8) (x : W) : Prop := ∃ i < n, A.reads (A.alone i t m).1 x
+def Runner.read (A : Runner T) (n : Nat) (t : T) (m : W → BitVec 8) (x : W) : Prop := ∃ i < n, A.reads (A.alone i t m).1 (A.alone i t m).2 x
 
 /-- Both, in the order of the list: true is a step of the first. -/
 def both (A : Runner T) (B : Runner U) : List Bool → T → U → (W → BitVec 8) → T × U × (W → BitVec 8)
@@ -63,7 +64,7 @@ noncomputable def merge (A : Runner T) (B : Runner U) (t : T) (u : U) (m : W →
 
 theorem merge_a {A : Runner T} {B : Runner U} {t : T} {u : U} {m : W → BitVec 8} {p q i j : Nat} (h : Apart A B p q t u m) (hi : i < p) (hj : j ≤ q) :
     A.step (A.alone i t m).1 (merge A B t u m i j) = ((A.alone (i + 1) t m).1, merge A B t u m (i + 1) j) := by
-  have agree : ∀ x, A.reads (A.alone i t m).1 x → (A.alone i t m).2 x = merge A B t u m i j x := by
+  have agree : ∀ x, A.reads (A.alone i t m).1 (A.alone i t m).2 x → (A.alone i t m).2 x = merge A B t u m i j x := by
     intro x hx
     unfold merge
     split
@@ -98,7 +99,7 @@ theorem merge_a {A : Runner T} {B : Runner U} {t : T} {u : U} {m : W → BitVec 
 
 theorem merge_b {A : Runner T} {B : Runner U} {t : T} {u : U} {m : W → BitVec 8} {p q i j : Nat} (h : Apart A B p q t u m) (hi : i ≤ p) (hj : j < q) :
     B.step (B.alone j u m).1 (merge A B t u m i j) = ((B.alone (j + 1) u m).1, merge A B t u m i (j + 1)) := by
-  have agree : ∀ x, B.reads (B.alone j u m).1 x → (B.alone j u m).2 x = merge A B t u m i j x := by
+  have agree : ∀ x, B.reads (B.alone j u m).1 (B.alone j u m).2 x → (B.alone j u m).2 x = merge A B t u m i j x := by
     intro x hx
     have : ¬ A.wrote i t m x := fun ⟨k, hk, hw⟩ => (h.1 x ⟨k, by omega, hw⟩).1 ⟨j, hj, hx⟩
     simp only [merge, this, ite_false]
@@ -193,12 +194,13 @@ structure Thread where
 def Thread.with (t : Thread) (m : W → BitVec 8) : State := ⟨t.pc, t.r, t.fl, ⟨m, t.io⟩⟩
 
 /-- The bytes that an instruction looks at. -/
-def Ins.reads (t : Thread) : Ins → W → Prop
+def Ins.reads (t : Thread) (m : W → BitVec 8) : Ins → W → Prop
   | .load w _ _ a => span (a.at t.r) w
   | .pop _ | .ret => span (t.r 4) 8
   | .fsload _ o => span (t.io.thread + o) 8
   | .slot _ c => span c 8
   | .absload _ a => span a 8
+  | .piece i => fun x => ∃ j, jobOf i = some j ∧ ∃ p ∈ j.2.reads m ((pieceRegs i).map t.r), ∃ n < p.2, x = p.1 + BitVec.ofNat 64 n
   | .movs => span (t.r 6) (t.r 1).toNat
   | .sys => match words t.r with | some (nr, a, b, c, d) => sysReads nr a b c d | none => fun _ => False
   | .svc => match words (view true t.r) with | some (nr, a, b, c, d) => sysReads nr a b c d | none => fun _ => False
@@ -230,7 +232,7 @@ theorem alike_ite {t : Thread} {m n : W → BitVec 8} {f : W → Prop} {c : Prop
   · exact h1
   · exact h2
 /-- A step of a thread. One that has ended (its code leads nowhere, it has stopped) stays as it is. -/
-def Thread.step (code : Nat → Option (Ins × Nat)) (k : Stack) (t : Thread) (m : W → BitVec 8) : Thread × (W → BitVec 8) :=
+noncomputable def Thread.step (code : Nat → Option (Ins × Nat)) (k : Stack) (t : Thread) (m : W → BitVec 8) : Thread × (W → BitVec 8) :=
   after t m (Code.step code k (t.with m))
 
 def Thread.at (code : Nat → Option (Ins × Nat)) (t : Thread) (f : Ins → W → Prop) (x : W) : Prop :=
@@ -418,9 +420,9 @@ theorem sys_only (m n : Mem) (nr a b c d : W) (hio : m.io = n.io) (h : ∀ x, sy
 /-! ### The two theorems -/
 
 /-- A thread of the machine keeps to the bytes that `Ins.reads` and `Ins.writes` say. -/
-def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Runner Thread where
+noncomputable def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Runner Thread where
   step := Thread.step code k
-  reads := fun t => t.at code (Ins.reads t)
+  reads := fun t m => t.at code (Ins.reads t m)
   writes := fun t => t.at code (Ins.writes k t)
   frame := by
     intro t m x h
@@ -450,6 +452,8 @@ def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Runner Thread whe
       | movs => rw [after_ite]; split; · rfl
                 exact move_out _ _ _ _ _ (by omega) h
       | piece i =>
+        rw [after_ite]; split
+        · rfl
         rw [after_ite]; split
         · rfl
         · show (if _ then _ else _) = m x
@@ -497,7 +501,7 @@ def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Runner Thread whe
       obtain ⟨i, nx⟩ := i
       rw [hc] at h
       change Alike m n (Ins.writes k t i) _ _
-      replace h : ∀ x, Ins.reads t i x → m x = n x := h
+      replace h : ∀ x, Ins.reads t m i x → m x = n x := h
       have load : ∀ a w, w ≤ 2 ^ 64 → (∀ x, span a w x → m x = n x) → ld ⟨m, t.io⟩ a w = ld ⟨n, t.io⟩ a w := fun a w hw hs => ld_span _ _ _ _ hs hw
       have none : ∀ {a b : Thread × (W → BitVec 8)}, a.1 = b.1 → Alike m n (fun _ => False) a b := fun h => ⟨h, fun _ hf => hf.elim⟩
       have same : ∀ {f : W → Prop}, Alike m n f (after t m .bad) (after t n .bad) :=
@@ -546,19 +550,28 @@ def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Runner Thread whe
         · refine ⟨?_, fun x hx => .inl (move_in (t.r 1).toNat ⟨m, t.io⟩ ⟨n, t.io⟩ (t.r 7) (t.r 6) (by omega) h x (.inr hx))⟩
           simp only [after, move_io, Thread.with]
       | piece i =>
-        dsimp only; refine alike_ite ?_ ?_
+        have hs : Seen i m n ((pieceRegs i).map t.r) := fun j e p hp a ha => (h _ ⟨j, e, p, hp, a, ha, rfl⟩).symm
+        have hs' : Seen i (t.with m).mem.byte (t.with n).mem.byte ((pieceRegs i).map t.r) := hs
+        have hio := asked_same hs' (rfl : (t.with n).mem.io = (t.with m).mem.io)
+        have hgiv := gives_same (m := (t.with m).mem.asked i ((pieceRegs i).map t.r)) (m' := (t.with n).mem.asked i ((pieceRegs i).map t.r)) hs' hio
+        have hans : ((t.with n).mem.asked i ((pieceRegs i).map t.r)).answer = ((t.with m).mem.asked i ((pieceRegs i).map t.r)).answer := by simp only [Mem.answer, hio]
+        dsimp only
+        rw [show ∀ m, (t.with m).r = t.r from fun _ => rfl, show ∀ m, (t.with m).r = t.r from fun _ => rfl, calm_same hs']
+        refine alike_ite ?_ (alike_ite ?_ ?_)
         · exact same
-        · refine ⟨rfl, fun x hx => ?_⟩
-          by_cases h1 : k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat
-          · left
-            show (if _ then _ else _) = (if _ then _ else _)
-            rw [show ∀ m, (t.with m).r = t.r from fun _ => rfl, show ∀ m, (t.with m).r = t.r from fun _ => rfl, ite_eq_left h1, ite_eq_left h1]; rfl
-          · have h2 := hx.resolve_left h1
-            left
-            show (if _ then _ else _) = (if _ then _ else _)
-            rw [show ∀ m, (t.with m).r = t.r from fun _ => rfl, show ∀ m, (t.with m).r = t.r from fun _ => rfl, ite_eq_right h1, ite_eq_right h1]
-            simp only [Mem.after, h2.1, ite_true]
-            rw [ite_eq_right h2.2, ite_eq_right h2.2]; rfl
+        · exact same
+        · refine ⟨?_, fun x hx => ?_⟩
+          · simp only [after, hgiv, hio, after_io]
+          · by_cases h1 : k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat
+            · left
+              show (if _ then _ else _) = (if _ then _ else _)
+              rw [ite_eq_left h1, ite_eq_left h1, hio]
+            · have h2 := hx.resolve_left h1
+              left
+              show (if _ then _ else _) = (if _ then _ else _)
+              rw [ite_eq_right h1, ite_eq_right h1]
+              simp only [Mem.after, h2.1, ite_true]
+              rw [ite_eq_right h2.2, ite_eq_right h2.2, hans]
       | sys =>
         simp only [Thread.with, Ins.reads, Ins.writes] at h ⊢
         cases hw : words t.r with

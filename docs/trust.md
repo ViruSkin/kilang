@@ -121,6 +121,10 @@ functions, called at its entry with its arguments, comes to the end that the sou
 same calls of the system in the same order; or it stops for want of memory. It rests on the axioms of Lean alone. How the checker finds this
 out, and the hints it takes, need no trust.
 
+Most of the longer pieces that `kic` writes ready-made (`dot`, printing, the memory of `box`) are known to the checker by their bytes. The theorem `real_right` (`proof/Ki/Code/Heaps.lean`) says the same as `code_right` of a machine that runs the
+instructions of these pieces one by one, and where the kernel gives any answers, each time others: the source, run in one and the same world, comes to what that machine comes to. For that `dot` and
+printing are a part of what the source means: `dot` gives the sum that `SPEC.md` says, and `print-u64` and its like tell the world the bytes of the line.
+
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
 Structs of any size `kic` takes are among them (a copy of more than 2032 bytes is a loop, told as one). What it cannot read it names, and leaves out of the count. A program can be confirmed in part; a function that calls one that is left out is
@@ -131,7 +135,7 @@ the program (code taken in with `load-fn`), nothing is said of what that call co
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1232 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- Lean, and that `X86.lean` (1316 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
 - `Read.lean` (1762 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
@@ -145,15 +149,15 @@ What a confirmed function still takes on trust:
   (`proof/Ki/Code/Writes.lean`, `Print*.lean`): **whatever part the kernel takes each time, and however often it has no room, the bytes that it takes are, one after another, the string and the end of the line, or the
   digits of the number, with a minus before them if it is below 0, and the end of the line**: all of them and each once (`printStrX_writes` and so on). If there is no room and the output is not to be waited for, the piece waits in `poll`. No memory
   is written but 48 bytes (32 for a string) under the stack pointer, which is put back. Taken for granted there: that a call of the kernel changes no registers but the usual ones, and no memory but the answer of `poll`. If the kernel answers with an error,
-  the rest is not written, and the program goes on. These are theorems of their own, not a part of `code_right`;
+  the rest is not written, and the program goes on: what it took is then the first part of the line (`print_follows`). They are a part of `real_right`;
 - the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. The checker shows that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
   answer. What they do is proved apart from it, for each of the six and on the three machines (`Heap*.lean`, `Grow*.lean`), and what comes of it in `Heap.lean` and `Arrays.lean`: **a cell that is handed out lies apart from every
   cell in use, and those keep what they hold** (`take_new`, `new_array`); a cell given back changes nothing in the others (`give_back`, `free_array`); an array that grows keeps its elements, and its address goes where it was asked for
   (`grow_array`); the elements after the first come out as copies of it (`fill_copies`). If there is no room, the program stops. Taken for granted there: the list of the instructions (what each does stands beside its bytes, in the words of
-  `Vec.lean` and `Walk.lean`); that the program begins with the record of the cells empty, and writes neither into it nor into a cell it gave back (the types see to that); that an element has fewer than 64 MiB. These are
-  theorems of their own, not a part of `code_right`;
+  `Vec.lean` and `Walk.lean`); that the program begins with the record of the cells empty, and writes neither into it nor into a cell it gave back (the types see to that); that an element has fewer than 64 MiB. In `real_right`
+  these pieces are run too, and shown to keep the registers that the program counts on; that they write nothing in the part of the stack in use is asked for there, not shown, and what the memory of a box holds is not said by the source's meaning;
 - in the pieces for AArch64 and RISC-V some words are not compared, as they hold a distance or a line number that differs from place to place (the capital letters in the tables: `letters`);
 - a file mapped with `map-file`: its bytes are what the system says they are at the moment it is mapped;
 - of a program with no operating system under it: its loader (`examples/x86/boot.s`), which answers `hw-*`. After a call that may change memory (`hw-user`, `hw-call`
@@ -164,15 +168,15 @@ What a confirmed function still takes on trust:
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
-  shown that these lie within the arrays, as the source says. What the loops come to is proved too, for each of the six and on the three machines (`dot_i8_x86`,
+  shown that these lie within the arrays, as the source says. What the loops come to is proved, for each of the six and on the three machines (`dot_i8_x86`,
   `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in
   32 bits; over `f32` and `f64` with the products added in the order that `SPEC.md` gives; over weights in blocks (`q8`, `q4`, and the types 2, 3 and 8 of GGUF) with the
   exact sum of each block, its scales and the order of `SPEC.md`. On x86-64 that is so whichever of its two ways the processor takes. It holds whatever the additions,
   multiplications and conversions themselves give (the two operands of some stand the other way round, which can only change which NaN comes of two). The scales of 16 bits of
   a GGUF file are made 32 bits by an instruction or, on RISC-V and without AVX2, by a multiplication (`soft` in `Vec.lean`); that the two give the same number is not proved.
   No memory is written but a few bytes of the loop's own: 4 at 0x7ffffc (`i8` and the blocks, x86-64), 16 under the stack pointer (`f32`). What is taken for granted there: the
-  list of its instructions (what each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes. These are theorems of their own, not a
-  part of `code_right`;
+  list of its instructions (what each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes: the source's meaning says nothing of a `dot` over the stack or
+  over those 4 bytes. They are a part of `real_right` (`dot_follows`);
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That two threads at once come to the same is a theorem of its own (`par_any` in
   `proof/Ki/Code/Threads.lean`): if neither writes a byte that the other reads or writes, then in whatever order their steps come, both end as they do when `a` runs before `b`, and so does

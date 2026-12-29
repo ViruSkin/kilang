@@ -6,11 +6,6 @@ set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
 namespace Ki.Vec
 
-/-- The digits of n, as the characters 0 to 9. -/
-def digits (n : Nat) : List (BitVec 8) := if n < 10 then [BitVec.ofNat 8 (48 + n)] else digits (n / 10) ++ [BitVec.ofNat 8 (48 + n % 10)]
-/-- The line for a number: minus if it is below 0, its digits, the end of the line. -/
-def line (i : Int) : List (BitVec 8) := (if i < 0 then [45] else []) ++ digits i.natAbs ++ [10]
-
 /-- The bytes of l stand at a. -/
 def Holds (m : Bytes) (a : W) (l : List (BitVec 8)) : Prop := ∀ i (h : i < l.length), m (a + BitVec.ofNat 64 i) = l[i]
 

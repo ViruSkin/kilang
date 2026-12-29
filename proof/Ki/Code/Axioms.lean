@@ -1,3 +1,4 @@
+import Ki.Code.Heaps
 import Ki.Code.Arrays
 import Ki.Code.GrowX86
 import Ki.Code.GrowArm
@@ -79,3 +80,11 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.printU64R_writes
 #print axioms Ki.Vec.printI64R_writes
 #print axioms Ki.Vec.printStrR_writes
+#print axioms Ki.Code.run_right
+#print axioms Ki.Code.loop_bytes
+#print axioms Ki.Code.prints_bytes
+#print axioms Ki.Code.heap_bytes
+#print axioms Ki.Code.dot_follows
+#print axioms Ki.Code.print_follows
+#print axioms Ki.Code.heap_follows
+#print axioms Ki.Code.real_right

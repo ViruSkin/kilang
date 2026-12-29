@@ -9994,14 +9994,14 @@ pt
 (borrow! ks ksq (emit4 ksq 2594113504)))
 (do
 (borrow! ks ksq (emit4 ksq 2717951315))
-(borrow! ks ksq (emit4 ksq 1393939))))
+(borrow! ks ksq (emit4 ksq 1389843))))
 (if (!= (deref (. ks target)) 1)
 (do
 (borrow! ks ksq (emit4 ksq 505421856))
 (borrow! ks ksq (emit4 ksq 2594113504)))
 (do
 (borrow! ks ksq (emit4 ksq 2684396883))
-(borrow! ks ksq (emit4 ksq 1393939)))))
+(borrow! ks ksq (emit4 ksq 1389843)))))
 (borrow ks ksq (diag ksq 3 pos 1000000011 ty)))))))))))))))
 
 (publish (defn fclamp
