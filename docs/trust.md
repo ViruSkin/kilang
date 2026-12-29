@@ -21,7 +21,8 @@ Assuming the trusted base below is correct, every run of a program that `kic` ac
 - **Ends, if its effects say so.** A function without `div` has a `:dec` on each loop and recursion, and the
   decrease is proved.
 - **Does not stop, if it says so.** A function with `:total true` has no check left: it stops only for want of a
-  resource (SPEC §0, "Defining a function").
+  resource (SPEC §0, "Defining a function"). One with `:total memory` does not stop for that either, as long as the system gives
+  the memory whose addresses it gave: Linux may kill a program when the memory of the machine ends.
 
 A program can still stop for want of a resource: memory for regions (`oom` that it does not handle), for struct
 values, the stack, or threads. This is said as `ki: out of memory`. Nothing is claimed about time, memory use,

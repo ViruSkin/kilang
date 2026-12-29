@@ -140,13 +140,13 @@ def readyX (t : W) : Code := [
   (0x0, "64488b0c2508000000", fun s => s.load 9 1 (t + 8)),  -- mov rcx,QWORD PTR fs:0x8
   (0x9, "4883b99000000000", fun s => s.cmp 8 (wd s.mem (s.r 1 + 144)) 0),  -- cmp QWORD PTR [rcx+0x90],0x0
   (0x11, "7522", fun s => s.jump 2 0x35 fun a b => a != b),  -- jne 0x35
-  (0x13, "bac8020000", fun s => s.keep 5 2 712),  -- mov edx,0x2c8
+  (0x13, "ba08030000", fun s => s.keep 5 2 776),  -- mov edx,0x308
   (0x18, "48c784119000000000000000", fun s => s.store8 12 (s.r 1 + s.r 2 + 144) 0),  -- mov QWORD PTR [rcx+rdx*1+0x90],0x0
   (0x24, "4883ea08", fun s => (s.keep 4 2 (s.r 2 - 8)).cmp 0 (s.r 2) 8),  -- sub rdx,0x8
   (0x28, "75ee", fun s => s.jump 2 0x18 fun a b => a != b),  -- jne 0x18
   (0x2a, "48c7819000000001000000", fun s => s.store8 11 (s.r 1 + 144) 1)]  -- mov QWORD PTR [rcx+0x90],0x1
 
-theorem readyX_loop (t : W) : ∀ (j : Nat) (s : State), j < 89 → s.pc = 0x18 → s.r 2 = BitVec.ofNat 64 (8 * (j + 1)) →
+theorem readyX_loop (t : W) : ∀ (j : Nat) (s : State), j < 97 → s.pc = 0x18 → s.r 2 = BitVec.ofNat 64 (8 * (j + 1)) →
     Reach (readyX t) s 0x2a fun u => u.mem = zeros s.mem (s.r 1 + 152) (8 * (j + 1)) ∧ Keeps [2] s u := by
   intro j
   induction j with
@@ -188,13 +188,13 @@ theorem readyX_does (t : W) (s : State) (hp : s.pc = 0) :
   simp only
   by_cases h1 : wd m (wd m (t + 8) + 144) = 0
   · rw [ite_eq_left h1]
-    have a : Reach (readyX t) ⟨0, r, v, fl, m⟩ 0x18 fun u => u.r 2 = 712 ∧ u.r 1 = wd m (t + 8) ∧ u.mem = m ∧ Keeps [1, 2] ⟨0, r, v, fl, m⟩ u := by
+    have a : Reach (readyX t) ⟨0, r, v, fl, m⟩ 0x18 fun u => u.r 2 = 776 ∧ u.r 1 = wd m (t + 8) ∧ u.mem = m ∧ Keeps [1, 2] ⟨0, r, v, fl, m⟩ u := by
       refine ⟨?_, ?_, ?_⟩
       rotate_left
       · iterate 4 refine Go.next rfl (by walks [h1]; rfl) ?_
         exact .refl _
       exact ⟨rfl, rfl, rfl, rfl, by rest⟩
-    refine a.trans fun a pa ⟨a1, a2, a3, a4⟩ => (readyX_loop t 88 a (by omega) pa a1).trans fun b pb ⟨b1, b2⟩ => ?_
+    refine a.trans fun a pa ⟨a1, a2, a3, a4⟩ => (readyX_loop t 96 a (by omega) pa a1).trans fun b pb ⟨b1, b2⟩ => ?_
     have b3 := b2 1 (by decide)
     rw [a2] at b3
     rw [a3, a2] at b1
@@ -250,7 +250,7 @@ def fitX : Code := [
   (0x3, "7502", fun s => s.jump 2 0x7 fun a b => a != b),  -- jne 0xa
   (0x5, "ffc1", fun s => s.set 2 1 (wide (low (s.r 1) + 1))),  -- inc ecx
   (0x7, "4889ca", fun s => s.keep 3 2 (s.r 1)),  -- mov rdx,rcx
-  (0xa, "48c1ea24", fun s => (s.keep 4 2 (s.r 2 >>> 36)).cmp 0 (s.r 2 >>> 36) 0),  -- shr rdx,0x24
+  (0xa, "48c1ea25", fun s => (s.keep 4 2 (s.r 2 >>> 37)).cmp 0 (s.r 2 >>> 37) 0),  -- shr rdx,0x25
   (0xe, "740c", fun s => s.jump 2 0x1c fun a b => a == b),  -- je 0x1f
   (0x10, "bf______00b83c000000cc90", fun s => s.halt),  -- the program stops: exit, with the line
   (0x1c, "480fafcb", fun s => s.set 4 1 (s.r 1 * s.r 3)),  -- imul rcx,rbx
@@ -266,7 +266,7 @@ def fitX : Code := [
   (0x44, "48ffc9", fun s => s.set 3 1 (s.r 1 - 1)),  -- dec rcx
   (0x47, "480fbdc9", fun s => s.set 4 1 (BitVec.ofNat 64 (Nat.log2 (s.r 1).toNat))),  -- bsr rcx,rcx
   (0x4b, "ffc1", fun s => s.set 2 1 (wide (low (s.r 1) + 1))),  -- inc ecx
-  (0x4d, "83f923", fun s => s.cmp 3 (wide (low (s.r 1))) 35),  -- cmp ecx,0x23
+  (0x4d, "83f92b", fun s => s.cmp 3 (wide (low (s.r 1))) 43),  -- cmp ecx,0x2b
   (0x50, "760c", fun s => s.jump 2 0x5e fun a b => !b.ult a),  -- jbe 0x61
   (0x52, "bf______00b83c000000cc90", fun s => s.halt),  -- the program stops: exit, with the line
   (0x5e, "be01000000", fun s => s.keep 5 6 1),  -- mov esi,0x1
@@ -295,7 +295,7 @@ theorem fitX_rest (s : State) (hp : s.pc = 0x7) : Does fitX s 0x6e (fits (s.r 1)
   cases hp
   unfold fits
   simp only
-  by_cases h1 : r 1 >>> 36 = 0
+  by_cases h1 : r 1 >>> 37 = 0
   · rw [ite_eq_left h1]
     cases h2 : (1024 : W).ult (r 1 * r 3 + 8)
     · refine ⟨?_, ?_, ?_⟩
@@ -307,14 +307,14 @@ theorem fitX_rest (s : State) (hp : s.pc = 0x7) : Does fitX s 0x6e (fits (s.r 1)
       generalize hL : Nat.log2 (r 1 * r 3 + 8 - 1).toNat = L at hl ⊢
       have e1 := inc_low L hl
       have e2 := low_small (L + 1) (by omega)
-      by_cases h3 : 35 < L + 1
-      · have h4 : (35 : W).ult (BitVec.ofNat 64 (L + 1)) = true := (ult_small 35 (L + 1) (by omega) (by omega)).trans (decide_eq_true h3)
+      by_cases h3 : 43 < L + 1
+      · have h4 : (43 : W).ult (BitVec.ofNat 64 (L + 1)) = true := (ult_small 43 (L + 1) (by omega) (by omega)).trans (decide_eq_true h3)
         rw [ite_eq_left h3]
         refine ⟨?_, ?_, ?_⟩
         rotate_left
         · walk [h1, h2, hL, e1, e2, h4]
         rfl
-      · have h4 : (35 : W).ult (BitVec.ofNat 64 (L + 1)) = false := (ult_small 35 (L + 1) (by omega) (by omega)).trans (decide_eq_false h3)
+      · have h4 : (43 : W).ult (BitVec.ofNat 64 (L + 1)) = false := (ult_small 43 (L + 1) (by omega) (by omega)).trans (decide_eq_false h3)
         have e3 := mod_small (L + 1) (by omega)
         rw [ite_eq_right h3]
         refine ⟨?_, ?_, ?_⟩

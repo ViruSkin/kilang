@@ -70,7 +70,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 
 - **Fixed shape.** `(defn NAME :in ((x T)...) :out (r T) :body e...)`, with
   `:rgn (r...) :gen ((a val)...)` before `:in` and `:eff (...) :pre p :post q :dec (m)` after `:out` where wanted, in this order. `:in ()` is written even when empty.
-  At most 1024 parameters (8 if the function is used as a value), 4094 variables in scope, and 16 variables in a `loop`.
+  No limit you will meet, but one: at most 3 type parameters.
 - **Any order.** Functions and types may stand in any order and name each other. Only a macro stands before its uses.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
@@ -119,7 +119,8 @@ raises and does not catch exits with 1. Use `+%`, `-%`, `*%` and `cast%` where w
 
 To promise that a function never stops, write `:total true` after `:eff`. kic then refuses it (`E-TOTAL`, with the
 line) until every check in it is proved, and it may only call `:total` functions, each where its `:pre` is proved;
-no calls through function values, no `div`. Running out of memory is still allowed. Bound the parts of a sum:
+no calls through function values, no `div`. Running out of memory is still allowed; `:total memory` forbids that too: no `box`,
+no `split`, no recursion but inside a `guard`, `oom` caught or declared, calls only of `:total memory` functions. Bound the parts of a sum:
 `(mod x 1000)`, an `if` on the value, `:pre`, or `:post` of a call whose result is bound with `let`.
 
 ## Errors as values

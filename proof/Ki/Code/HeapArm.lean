@@ -142,14 +142,14 @@ def readyA (t : W) : Code := [
   (0x8, "2a4940f9", fun s => s.load 4 10 (s.r 9 + 144)),  -- ldr x10, [x9, #144]
   (0xc, "0a0100b5", fun s => s.on 4 0x2c ((s.r 10) != 0)),  -- cbnz x10, #32
   (0x10, "2a410291", fun s => s.keep 4 10 (s.r 9 + 144)),  -- add x10, x9, #144
-  (0x14, "2b610d91", fun s => s.keep 4 11 (s.r 9 + 856)),  -- add x11, x9, #856
+  (0x14, "2b610e91", fun s => s.keep 4 11 (s.r 9 + 920)),  -- add x11, x9, #920
   (0x18, "5f8d00f8", fun s => (s.store8 0 (s.r 10 + 8) 0).keep 4 10 (s.r 10 + 8)),  -- str xzr, [x10, #8]!
   (0x1c, "5f010beb", fun s => s.cmp 4 (s.r 10) (s.r 11)),  -- cmp x10, x11
   (0x20, "c3ffff54", fun s => s.jump 4 0x18 fun a b => a.ult b),  -- b.lo #-8
   (0x24, "2a0080d2", fun s => s.keep 4 10 1),  -- mov x10, #1
   (0x28, "2a4900f9", fun s => s.store8 4 (s.r 9 + 144) (s.r 10))]  -- str x10, [x9, #144]
 
-theorem readyA_loop (t : W) : ∀ (j : Nat) (s : State), j < 89 → s.pc = 0x18 → (s.r 10).toNat + 8 * (j + 1) = (s.r 11).toNat →
+theorem readyA_loop (t : W) : ∀ (j : Nat) (s : State), j < 97 → s.pc = 0x18 → (s.r 10).toNat + 8 * (j + 1) = (s.r 11).toNat →
     Reach (readyA t) s 0x24 fun u => u.mem = zeros s.mem (s.r 10 + 8) (8 * (j + 1)) ∧ Keeps [10] s u := by
   intro j
   induction j with
@@ -182,7 +182,7 @@ theorem readyA_loop (t : W) : ∀ (j : Nat) (s : State), j < 89 → s.pc = 0x18 
     refine ⟨w, g, w1, ?_, u4.trans w3⟩
     rw [w2, u3, u1]
     exact zeros_begin m (r 10 + 8) _ (j + 1) (by omega) rfl
-theorem readyA_does (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 864 < 2 ^ 64) :
+theorem readyA_does (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 928 < 2 ^ 64) :
     Reach (readyA t) s 44 fun u => u.r 9 = wd s.mem (t + 8) ∧ u.mem = ready (wd s.mem (t + 8)) s.mem ∧ Keeps [9, 10, 11] s u := by
   obtain ⟨pc, r, v, fl, m⟩ := s
   cases hp
@@ -190,13 +190,13 @@ theorem readyA_does (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8
   simp only at room ⊢
   by_cases h1 : wd m (wd m (t + 8) + 144) = 0
   · rw [ite_eq_left h1]
-    have a : Reach (readyA t) ⟨0, r, v, fl, m⟩ 0x18 fun u => u.r 10 = wd m (t + 8) + 144 ∧ u.r 11 = wd m (t + 8) + 856 ∧ u.r 9 = wd m (t + 8) ∧ u.mem = m ∧ Keeps [9, 10, 11] ⟨0, r, v, fl, m⟩ u := by
+    have a : Reach (readyA t) ⟨0, r, v, fl, m⟩ 0x18 fun u => u.r 10 = wd m (t + 8) + 144 ∧ u.r 11 = wd m (t + 8) + 920 ∧ u.r 9 = wd m (t + 8) ∧ u.mem = m ∧ Keeps [9, 10, 11] ⟨0, r, v, fl, m⟩ u := by
       refine ⟨?_, ?_, ?_⟩
       rotate_left
       · iterate 6 refine Go.next rfl (by walks [h1]; rfl) ?_
         exact .refl _
       exact ⟨rfl, rfl, rfl, rfl, rfl, by rest⟩
-    refine a.trans fun a pa ⟨a1, a2, a3, a4, a5⟩ => (readyA_loop t 88 a (by omega) pa (by rw [a1, a2]; bv_omega)).trans fun b pb ⟨b1, b2⟩ => ?_
+    refine a.trans fun a pa ⟨a1, a2, a3, a4, a5⟩ => (readyA_loop t 96 a (by omega) pa (by rw [a1, a2]; bv_omega)).trans fun b pb ⟨b1, b2⟩ => ?_
     have b3 := b2 9 (by decide)
     rw [a3] at b3
     rw [a4, a1, show wd m (t + 8) + 144 + 8 = wd m (t + 8) + 152 by bv_omega] at b1
@@ -237,7 +237,7 @@ theorem boxGiveA_bytes (t : W) : (boxGiveA t).fits 0 56 = true ∧ ((Ki.Code.ops
   · rw [show (boxGiveA t).fits 0 56 = (boxGiveA 0).fits 0 56 by simp only [boxGiveA, readyA, putA, Code.move, List.map, List.map_append, List.cons_append, List.nil_append, Code.fits]]; decide +kernel
   · rw [show (boxGiveA t).bytes = (boxGiveA 0).bytes by simp only [boxGiveA, readyA, putA, Code.bytes, Code.move, List.map, List.map_append]]; decide +kernel
 /-- `box-give` on AArch64 does what `give` says. -/
-theorem box_give_arm (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 864 < 2 ^ 64) :
+theorem box_give_arm (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 928 < 2 ^ 64) :
     Reach (boxGiveA t) s 56 fun u => u.mem = give (t) s.mem (s.r 1) (s.r 3) ∧ Keeps [9, 10, 11] s u := by
   refine ((readyA_does t s hp room).left (c := readyA t) rfl).trans fun a pa ⟨a1, a2, a3⟩ => ?_
   refine ((putA_does 1 3 "2a6963f8" "2a0000f9" "216923f8" { a with pc := 0 } rfl (by decide)).within (a := readyA t) (b := []) (p := 44) rfl rfl rfl pa (by decide)).trans fun b pb ⟨b1, b2⟩ => ?_
@@ -250,7 +250,7 @@ theorem box_give_arm (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 
 def fitA (e : Nat) (h0 : String) : Code := [
   (0x0, "9f0100f1", fun s => s.cmp 4 (s.r 12) 0),  -- cmp x12, #0
   (0x4, "8c159f9a", fun s => s.keep 4 12 (if s.equal then 0 + 1 else (s.r 12))),  -- csinc x12, x12, xzr, ne
-  (0x8, "8dfd64d3", fun s => s.keep 4 13 (s.r 12 >>> 36)),  -- lsr x13, x12, #36
+  (0x8, "8dfd65d3", fun s => s.keep 4 13 (s.r 12 >>> 37)),  -- lsr x13, x12, #37
   (0xc, "8d0000b4", fun s => s.on 4 0x1c ((s.r 13) == 0)),  -- cbz x13, #16
   (0x10, "LLLLLLLLa80b80d2TTTTTTTT", fun s => s.halt),  -- the program stops: exit, with the line
   (0x1c, h0, fun s => s.keep 4 12 (s.r 12 * (s.r e))),
@@ -266,7 +266,7 @@ def fitA (e : Nat) (h0 : String) : Code := [
   (0x44, "8e11c0da", fun s => s.keep 4 14 (clz (s.r 12))),  -- clz x14, x12
   (0x48, "0f0880d2", fun s => s.keep 4 15 64),  -- mov x15, #64
   (0x4c, "ee010ecb", fun s => s.keep 4 14 (s.r 15 - (s.r 14))),  -- sub x14, x15, x14
-  (0x50, "df8d00f1", fun s => s.cmp 4 (s.r 14) 35),  -- cmp x14, #35
+  (0x50, "dfad00f1", fun s => s.cmp 4 (s.r 14) 43),  -- cmp x14, #43
   (0x54, "89000054", fun s => s.jump 4 0x64 fun a b => !b.ult a),  -- b.ls #16
   (0x58, "LLLLLLLLa80b80d2TTTTTTTT", fun s => s.halt),  -- the program stops: exit, with the line
   (0x64, "2d0080d2", fun s => s.keep 4 13 1),  -- mov x13, #1
@@ -297,7 +297,7 @@ theorem fitA_rest (e : Nat) (h0 : String) (s : State) (hp : s.pc = 0x8) (hr : e 
   cases hp
   unfold fits
   simp only
-  by_cases h1 : r 12 >>> 36 = 0
+  by_cases h1 : r 12 >>> 37 = 0
   · rw [ite_eq_left h1]
     cases h2 : (1024 : W).ult (r 12 * r e + 8)
     · refine ⟨?_, ?_, ?_⟩
@@ -308,14 +308,14 @@ theorem fitA_rest (e : Nat) (h0 : String) (s : State) (hp : s.pc = 0x8) (hr : e 
       have hl := log_lt (r 12 * r e + 8 - 1)
       have e1 := clz_log (r 12 * r e + 8 - 1) (by simp only [BitVec.ult, decide_eq_true_eq] at h2; bv_omega)
       generalize Nat.log2 (r 12 * r e + 8 - 1).toNat = L at hl e1 ⊢
-      by_cases h3 : 35 < L + 1
-      · have h4 : (35 : W).ult (BitVec.ofNat 64 (L + 1)) = true := (ult_small 35 (L + 1) (by omega) (by omega)).trans (decide_eq_true h3)
+      by_cases h3 : 43 < L + 1
+      · have h4 : (43 : W).ult (BitVec.ofNat 64 (L + 1)) = true := (ult_small 43 (L + 1) (by omega) (by omega)).trans (decide_eq_true h3)
         rw [ite_eq_left h3]
         refine ⟨?_, ?_, ?_⟩
         rotate_left
         · walk [h1, h2, e1, h4]
         rfl
-      · have h4 : (35 : W).ult (BitVec.ofNat 64 (L + 1)) = false := (ult_small 35 (L + 1) (by omega) (by omega)).trans (decide_eq_false h3)
+      · have h4 : (43 : W).ult (BitVec.ofNat 64 (L + 1)) = false := (ult_small 43 (L + 1) (by omega) (by omega)).trans (decide_eq_false h3)
         have e3 := mod_small (L + 1) (by omega)
         rw [ite_eq_right h3]
         refine ⟨?_, ?_, ?_⟩
@@ -395,7 +395,7 @@ theorem arrFreeA_bytes (t : W) : (arrFreeA t).fits 0 184 = true ∧ ((Ki.Code.op
   · rw [show (arrFreeA t).bytes = (arrFreeA 0).bytes by simp only [arrFreeA, fitA, readyA, putA, Code.bytes, Code.move, List.map, List.map_append]]; decide +kernel
 
 /-- `arr-free` on AArch64 gives the array back to its list, or stops the program (if the array is longer than any can be). -/
-theorem arr_free_arm (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 864 < 2 ^ 64) :
+theorem arr_free_arm (t : W) (s : State) (hp : s.pc = 0) (room : (wd s.mem (t + 8)).toNat + 928 < 2 ^ 64) :
     Does (arrFreeA t) s 184 (freeArr (t) s.mem (s.r 0) (s.r 1)) fun m' u => u.mem = m' ∧ Keeps [4, 5, 9, 10, 11, 12, 13, 14, 15] s u := by
   have a : Reach (arrFreeA t) s 12 fun u => u.r 12 = wd s.mem (s.r 0) ∧ u.r 4 = s.r 0 ∧ u.mem = s.mem ∧ Keeps [4, 5, 12] s u := by
     obtain ⟨pc, r, v, fl, m⟩ := s

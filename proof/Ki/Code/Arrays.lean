@@ -115,20 +115,20 @@ theorem Heap.perm {used' : List Cell} (H : Heap t R m lo hi free used) (p : used
     pair := H.pair.perm (p.append_right free) Apart.symm }
 
 /-- Giving back writes only into the first word of the cell and into the record. -/
-theorem give_far {a l x : W} (found : wd m (t + 8) = R) (room : R.toNat + 864 < 2 ^ 64) (hl : 144 ≤ l.toNat ∧ l.toNat ≤ 856) (ha : a.toNat + 8 ≤ 2 ^ 64)
-    (h1 : ¬ (a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 8)) (h2 : ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864)) : give t m a l x = m x := by
+theorem give_far {a l x : W} (found : wd m (t + 8) = R) (room : R.toNat + 928 < 2 ^ 64) (hl : 144 ≤ l.toNat ∧ l.toNat ≤ 920) (ha : a.toNat + 8 ≤ 2 ^ 64)
+    (h1 : ¬ (a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 8)) (h2 : ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928)) : give t m a l x = m x := by
   rw [give_eq, found, st8_out (by bv_omega), st8_out (by bv_omega)]
   unfold ready
   split
   · rw [st8_out (by bv_omega)]
-    simp only [zeros, show ¬ (x - (R + 152)).toNat < 712 by bv_omega, ite_false]
+    simp only [zeros, show ¬ (x - (R + 152)).toNat < 776 by bv_omega, ite_false]
   · rfl
 
 /-- Taking a cell writes only into the record. -/
-theorem take_far {k : Nat} (H : Heap t R m lo hi free used) (k2 : k ≤ 89) {c a : W} {m' : Bytes} (e : take t m c (BitVec.ofNat 64 (144 + 8 * k)) = some (a, m')) {x : W}
-    (h : ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864)) : m' x = m x := by
+theorem take_far {k : Nat} (H : Heap t R m lo hi free used) (k2 : k ≤ 97) {c a : W} {m' : Bytes} (e : take t m c (BitVec.ofNat 64 (144 + 8 * k)) = some (a, m')) {x : W}
+    (h : ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928)) : m' x = m x := by
   have ro := H.room
-  have f : ∀ (n : Bytes) (l v : W), 128 ≤ l.toNat → l.toNat ≤ 856 → st8 n (R + l) v x = n x := fun n l v h1 h2 => st8_out (by bv_omega)
+  have f : ∀ (n : Bytes) (l v : W), 128 ≤ l.toNat → l.toNat ≤ 920 → st8 n (R + l) v x = n x := fun n l v h1 h2 => st8_out (by bv_omega)
   have hk : (BitVec.ofNat 64 (144 + 8 * k)).toNat = 144 + 8 * k := by simp only [BitVec.toNat_ofNat]; omega
   unfold take at e
   simp only [H.found] at e
@@ -145,7 +145,7 @@ theorem take_far {k : Nat} (H : Heap t R m lo hi free used) (k2 : k ≤ 89) {c a
       · rfl
 
 /-- A new array: its cell has room for it, lies apart from every cell in use, and those keep what they hold. -/
-theorem new_array (H : Heap t R m lo hi free used) {n s a : W} {m' : Bytes} (hs : s.toNat < 2 ^ 26) (e : newArr t m n s = some (a, m')) :
+theorem new_array (H : Heap t R m lo hi free used) {n s a : W} {m' : Bytes} (hs : s.toNat < 2 ^ 25) (e : newArr t m n s = some (a, m')) :
     ∃ k, max n.toNat 1 * s.toNat + 8 ≤ size k ∧ (∃ x, fit n s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k)) ∧
       (∃ free', Heap t R m' lo hi free' ((a, k) :: used)) ∧ (∀ c ∈ used, Apart (a, k) c) ∧ ∀ c ∈ used, ∀ x, c.has x → m' x = m x := by
   unfold newArr at e
@@ -168,7 +168,7 @@ theorem free_array {a s : W} {k : Nat} (H : Heap t R m lo hi free ((a, k) :: use
 
 /-- The word at p lies in cells in use, or away from the memory of the cells and from the record. -/
 def Place (t R : W) (lo hi : Nat) (used : List Cell) (p : W) : Prop := p.toNat + 8 ≤ 2 ^ 64 ∧ ∀ x : W, p.toNat ≤ x.toNat → x.toNat < p.toNat + 8 →
-  (∃ c ∈ used, c.has x) ∨ ¬ (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864 ∨ t.toNat + 8 ≤ x.toNat ∧ x.toNat < t.toNat + 16)
+  (∃ c ∈ used, c.has x) ∨ ¬ (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928 ∨ t.toNat + 8 ≤ x.toNat ∧ x.toNat < t.toNat + 16)
 
 theorem wd_eq {m m' : Bytes} {a : W} (ha : a.toNat + 8 ≤ 2 ^ 64) (h : ∀ x : W, a.toNat ≤ x.toNat → x.toNat < a.toNat + 8 → m' x = m x) : wd m' a = wd m a :=
   wd_congr fun x hx => h x (by bv_omega) (by bv_omega)
@@ -176,14 +176,14 @@ theorem st8_far {m : Bytes} {a x q : W} (ha : a.toNat + 8 ≤ 2 ^ 64) (h : ¬ (a
 
 /-- An array that is to have n elements: the word at p leads to it, `used` are the other cells in use. If the program is not stopped, then after it the record is in order; the
 word at p leads to an array whose length is n, or which was as long already; its elements are those it had; the other cells keep what they hold, but for the word at p. -/
-theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap t R m lo hi free ((wd m p, k) :: used)) (hs : s.toNat < 2 ^ 26) (hp : Place t R lo hi used p)
+theorem grow_array {again : Bool} {p n s r : W} {k : Nat} {m' : Bytes} (H : Heap t R m lo hi free ((wd m p, k) :: used)) (hs : s.toNat < 2 ^ 25) (hp : Place t R lo hi used p)
     (hk : ∃ x, fit (wd m (wd m p)) s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k)) (e : growArr again t m p n s = some (r, m')) :
     ∃ k' free', Heap t R m' lo hi free' ((wd m' p, k') :: used) ∧
       ((wd m (wd m p)).ult n = false ∧ r = 0 ∧ m' = m ∨ (wd m (wd m p)).ult n = true ∧ r = wd m (wd m p) + 1 ∧ wd m' (wd m' p) = n ∧ n.toNat * s.toNat + 8 ≤ size k' ∧
         ∀ i < (wd m (wd m p)).toNat * s.toNat, m' (wd m' p + 8 + BitVec.ofNat 64 i) = m (wd m p + 8 + BitVec.ofNat 64 i)) ∧
       (∀ c ∈ used, ∀ x, c.has x → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x) ∧
-      (if (wd m (wd m p)).ult n then ∃ x, fit n s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k') else k' = k) ∧ k' ≤ 89 ∧
-      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864) → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x := by
+      (if (wd m (wd m p)).ult n then ∃ x, fit n s = some x ∧ x.2 = BitVec.ofNat 64 (144 + 8 * k') else k' = k) ∧ k' ≤ 97 ∧
+      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928) → ¬ (p.toNat ≤ x.toNat ∧ x.toNat < p.toNat + 8) → m' x = m x := by
   obtain ⟨xo, fo, lo'⟩ := hk
   generalize ha : wd m p = a at *
   generalize ho : wd m a = o at *

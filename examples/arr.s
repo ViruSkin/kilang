@@ -1,5 +1,5 @@
 # Arrays on the heap: (box (new-arr n x)), unbox of one, grow! of one (box-arr, free-arr, grow-arr in kic.ki). An array of n elements of s bytes takes a cell
-# of 8 + max(n, 1) s bytes from the lists of box.s, which go on for it: after 65536 the sizes 2^17 to 2^35 (k from 71 to 89).
+# of 8 + max(n, 1) s bytes from the lists of box.s, which go on for it: after 65536 the sizes 2^17 to 2^43 (k from 71 to 97).
 #   new, fill (after the first element was written: the others are copies of it), free, grow (in place while the cell is large enough, else copied and the
 #   old one freed). All is given in registers and nothing is on the stack (each part says which), so that ki-check code can take them for pieces.
 # x_ x86-64 (GNU as), a_ AArch64, r_ RISC-V (llvm-mc).
@@ -12,7 +12,7 @@
     jne 61f
     inc ecx
 61: mov rdx, rcx
-    shr rdx, 36
+    shr rdx, 37
     je 62f
     mov edi, 3
     mov eax, 60
@@ -30,7 +30,7 @@
 71: dec rcx
     bsr rcx, rcx
     inc ecx
-    cmp ecx, 35
+    cmp ecx, 43
     jbe 72f
     mov edi, 3
     mov eax, 60
@@ -94,7 +94,7 @@
     jne 61f
     inc ecx
 61: mov rdx, rcx
-    shr rdx, 36
+    shr rdx, 37
     je 62f
     mov edi, 3
     mov eax, 60
@@ -112,7 +112,7 @@
 71: dec rcx
     bsr rcx, rcx
     inc ecx
-    cmp ecx, 35
+    cmp ecx, 43
     jbe 72f
     mov edi, 3
     mov eax, 60
@@ -124,7 +124,7 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     jne 92f
-    mov edx, 712
+    mov edx, 776
 91: mov qword ptr [rcx+rdx+144], 0
     sub rdx, 8
     jne 91b
@@ -149,7 +149,7 @@
     jne 61f
     inc ecx
 61: mov rdx, rcx
-    shr rdx, 36
+    shr rdx, 37
     je 62f
     mov edi, 3
     mov eax, 60
@@ -167,7 +167,7 @@
 71: dec rcx
     bsr rcx, rcx
     inc ecx
-    cmp ecx, 35
+    cmp ecx, 43
     jbe 72f
     mov edi, 3
     mov eax, 60
@@ -182,7 +182,7 @@
     jne 61f
     inc ecx
 61: mov rdx, rcx
-    shr rdx, 36
+    shr rdx, 37
     je 62f
     mov edi, 3
     mov eax, 60
@@ -200,7 +200,7 @@
 71: dec rcx
     bsr rcx, rcx
     inc ecx
-    cmp ecx, 35
+    cmp ecx, 43
     jbe 72f
     mov edi, 3
     mov eax, 60
@@ -254,7 +254,7 @@
     jne 61f
     inc ecx
 61: mov rdx, rcx
-    shr rdx, 36
+    shr rdx, 37
     je 62f
     mov edi, 3
     mov eax, 60
@@ -272,7 +272,7 @@
 71: dec rcx
     bsr rcx, rcx
     inc ecx
-    cmp ecx, 35
+    cmp ecx, 43
     jbe 72f
     mov edi, 3
     mov eax, 60
@@ -284,7 +284,7 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     jne 92f
-    mov edx, 712
+    mov edx, 776
 91: mov qword ptr [rcx+rdx+144], 0
     sub rdx, 8
     jne 91b
@@ -302,7 +302,7 @@
     mov x12, x0
     cmp x12, #0
     csinc x12, x12, xzr, ne
-    lsr x13, x12, #36
+    lsr x13, x12, #37
     cbz x13, 62f
     mov x0, #3
     mov x8, #93
@@ -320,7 +320,7 @@
     clz x14, x12
     mov x15, #64
     sub x14, x15, x14
-    cmp x14, #35
+    cmp x14, #43
     b.ls 72f
     mov x0, #3
     mov x8, #93
@@ -384,7 +384,7 @@
     mov x12, x5
     cmp x12, #0
     csinc x12, x12, xzr, ne
-    lsr x13, x12, #36
+    lsr x13, x12, #37
     cbz x13, 62f
     mov x0, #3
     mov x8, #93
@@ -402,7 +402,7 @@
     clz x14, x12
     mov x15, #64
     sub x14, x15, x14
-    cmp x14, #35
+    cmp x14, #43
     b.ls 72f
     mov x0, #3
     mov x8, #93
@@ -417,7 +417,7 @@
     ldr x10, [x9, #144]
     cbnz x10, 92f
     add x10, x9, #144
-    add x11, x9, #856
+    add x11, x9, #920
 91: str xzr, [x10, #8]!
     cmp x10, x11
     b.lo 91b
@@ -438,7 +438,7 @@
     mov x12, x3
     cmp x12, #0
     csinc x12, x12, xzr, ne
-    lsr x13, x12, #36
+    lsr x13, x12, #37
     cbz x13, 62f
     mov x0, #3
     mov x8, #93
@@ -456,7 +456,7 @@
     clz x14, x12
     mov x15, #64
     sub x14, x15, x14
-    cmp x14, #35
+    cmp x14, #43
     b.ls 72f
     mov x0, #3
     mov x8, #93
@@ -470,7 +470,7 @@
     mov x12, x16
     cmp x12, #0
     csinc x12, x12, xzr, ne
-    lsr x13, x12, #36
+    lsr x13, x12, #37
     cbz x13, 62f
     mov x0, #3
     mov x8, #93
@@ -488,7 +488,7 @@
     clz x14, x12
     mov x15, #64
     sub x14, x15, x14
-    cmp x14, #35
+    cmp x14, #43
     b.ls 72f
     mov x0, #3
     mov x8, #93
@@ -542,7 +542,7 @@
     ldr x10, [x9, #144]
     cbnz x10, 92f
     add x10, x9, #144
-    add x11, x9, #856
+    add x11, x9, #920
 91: str xzr, [x10, #8]!
     cmp x10, x11
     b.lo 91b
@@ -563,7 +563,7 @@
     mv t3, a2
     bnez t3, 61f
     li t3, 1
-61: srli t4, t3, 36
+61: srli t4, t3, 37
     beqz t4, 62f
     li a0, 3
     li a7, 93
@@ -583,7 +583,7 @@
     slli t4, t4, 1
     addi t5, t5, 8
     j 74b
-72: li t6, 856
+72: li t6, 920
     bgeu t6, t5, 73f
     li a0, 3
     li a7, 93
@@ -648,7 +648,7 @@
     mv t3, a5
     bnez t3, 61f
     li t3, 1
-61: srli t4, t3, 36
+61: srli t4, t3, 37
     beqz t4, 62f
     li a0, 3
     li a7, 93
@@ -668,7 +668,7 @@
     slli t4, t4, 1
     addi t5, t5, 8
     j 74b
-72: li t6, 856
+72: li t6, 920
     bgeu t6, t5, 73f
     li a0, 3
     li a7, 93
@@ -678,7 +678,7 @@
     ld t1, 144(t0)
     bnez t1, 92f
     addi t1, t0, 144
-    addi t2, t0, 856
+    addi t2, t0, 920
 91: addi t1, t1, 8
     sd zero, 0(t1)
     bltu t1, t2, 91b
@@ -700,7 +700,7 @@
     mv t3, a5
     bnez t3, 61f
     li t3, 1
-61: srli t4, t3, 36
+61: srli t4, t3, 37
     beqz t4, 62f
     li a0, 3
     li a7, 93
@@ -720,7 +720,7 @@
     slli t4, t4, 1
     addi t5, t5, 8
     j 74b
-72: li t6, 856
+72: li t6, 920
     bgeu t6, t5, 73f
     li a0, 3
     li a7, 93
@@ -730,7 +730,7 @@
     mv t3, a3
     bnez t3, 61f
     li t3, 1
-61: srli t4, t3, 36
+61: srli t4, t3, 37
     beqz t4, 62f
     li a0, 3
     li a7, 93
@@ -750,7 +750,7 @@
     slli t4, t4, 1
     addi t5, t5, 8
     j 74b
-72: li t6, 856
+72: li t6, 920
     bgeu t6, t5, 73f
     li a0, 3
     li a7, 93
@@ -801,7 +801,7 @@
     ld t1, 144(t0)
     bnez t1, 92f
     addi t1, t0, 144
-    addi t2, t0, 856
+    addi t2, t0, 920
 91: addi t1, t1, 8
     sd zero, 0(t1)
     bltu t1, t2, 91b

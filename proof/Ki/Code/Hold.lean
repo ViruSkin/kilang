@@ -25,23 +25,23 @@ def effect (again : Bool) (t : W) (m : Bytes) (a b c : W) : Cells → Option (W 
 
 /-- What a program gives to a piece, if `used` are its cells in use. -/
 def Asked (t R : W) (lo hi : Nat) (used : List Cell) (m : Bytes) (a b c : W) : Cells → Prop
-  | .take => ∃ k, 1 ≤ k ∧ k ≤ 89 ∧ a = BitVec.ofNat 64 (size k) ∧ b = headAt k
+  | .take => ∃ k, 1 ≤ k ∧ k ≤ 97 ∧ a = BitVec.ofNat 64 (size k) ∧ b = headAt k
   | .give => ∃ k, (a, k) ∈ used ∧ b = headAt k
-  | .new => b.toNat < 2 ^ 26
+  | .new => b.toNat < 2 ^ 25
   | .fill => ∃ k, (a, k) ∈ used ∧ b.toNat < (wd m a).toNat ∧ 0 < c.toNat ∧ (wd m a).toNat * c.toNat + 8 ≤ size k
-  | .free => b.toNat < 2 ^ 26 ∧ ∃ k, (a, k) ∈ used ∧ ∃ x, fit (wd m a) b = some x ∧ x.2 = headAt k
-  | .grow => c.toNat < 2 ^ 26 ∧ ∃ k rest, used.Perm ((wd m a, k) :: rest) ∧ Place t R lo hi rest a ∧ ∃ x, fit (wd m (wd m a)) c = some x ∧ x.2 = headAt k
+  | .free => b.toNat < 2 ^ 25 ∧ ∃ k, (a, k) ∈ used ∧ ∃ x, fit (wd m a) b = some x ∧ x.2 = headAt k
+  | .grow => c.toNat < 2 ^ 25 ∧ ∃ k rest, used.Perm ((wd m a, k) :: rest) ∧ Place t R lo hi rest a ∧ ∃ x, fit (wd m (wd m a)) c = some x ∧ x.2 = headAt k
 
 /-- The cells in use after a piece: r is its answer, m' the memory after. -/
 def Moved (m m' : Bytes) (r a b c : W) (used used' : List Cell) : Cells → Prop
-  | .take => ∃ k, k ≤ 89 ∧ b = headAt k ∧ used' = (r, k) :: used
+  | .take => ∃ k, k ≤ 97 ∧ b = headAt k ∧ used' = (r, k) :: used
   | .give | .free => ∃ k, used.Perm ((a, k) :: used')
-  | .new => ∃ k, k ≤ 89 ∧ (∃ x, fit a b = some x ∧ x.2 = headAt k) ∧ used' = (r, k) :: used
+  | .new => ∃ k, k ≤ 97 ∧ (∃ x, fit a b = some x ∧ x.2 = headAt k) ∧ used' = (r, k) :: used
   | .fill => used' = used
-  | .grow => ∃ k k' rest, used.Perm ((wd m a, k) :: rest) ∧ used' = (wd m' a, k') :: rest ∧ k' ≤ 89 ∧
+  | .grow => ∃ k k' rest, used.Perm ((wd m a, k) :: rest) ∧ used' = (wd m' a, k') :: rest ∧ k' ≤ 97 ∧
       if (wd m (wd m a)).ult b then ∃ x, fit b c = some x ∧ x.2 = headAt k' else k' = k
 
-theorem head_inj {j k : Nat} (hj : j ≤ 89) (hk : k ≤ 89) (h : headAt j = headAt k) : j = k := by
+theorem head_inj {j k : Nat} (hj : j ≤ 97) (hk : k ≤ 97) (h : headAt j = headAt k) : j = k := by
   have := congrArg BitVec.toNat h
   simp only [BitVec.toNat_ofNat] at this; omega
 
@@ -55,7 +55,7 @@ section
 variable {t R : W} {m m' : Bytes} {lo hi : Nat} {free used used' : List Cell}
 
 /-- The memory between the copy of an array that grows and the return of its old cell: the record is where it was. -/
-theorem grow_mid {p n s : W} {k : Nat} {y z} (H : Heap t R m lo hi free ((wd m p, k) :: used)) (hs : s.toNat < 2 ^ 26) (hp : Place t R lo hi used p)
+theorem grow_mid {p n s : W} {k : Nat} {y z} (H : Heap t R m lo hi free ((wd m p, k) :: used)) (hs : s.toNat < 2 ^ 25) (hp : Place t R lo hi used p)
     (hk : ∃ x, fit (wd m (wd m p)) s = some x ∧ x.2 = headAt k) (lt : (wd m (wd m p)).ult n = true) (fy : fit n s = some y) (ft : take t m y.1 y.2 = some z) :
     wd (st8 (copyN z.2 z.1 (wd m p) (wd m (wd m p) * s + 8).toNat) p z.1) (t + 8) = R := by
   obtain ⟨x, fo, _⟩ := hk
@@ -82,10 +82,10 @@ theorem grow_mid {p n s : W} {k : Nat} {y z} (H : Heap t R m lo hi free ((wd m p
 /-- What a piece leaves behind. -/
 theorem hold {again : Bool} {o : Cells} {a b c r : W} (H : Heap t R m lo hi free used) (A : Asked t R lo hi used m a b c o) (e : effect again t m a b c o = some (r, m')) (U : Moved m m' r a b c used used' o) :
     (∃ free', Heap t R m' lo hi free' used') ∧
-      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864) → (o = .grow → ¬ (a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 8)) → m' x = m x := by
+      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928) → (o = .grow → ¬ (a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + 8)) → m' x = m x := by
   have bo := H.bounds; have ro := H.room
   have giving : ∀ {k : Nat} {rest : List Cell}, used.Perm ((a, k) :: rest) → m' = give t m a (headAt k) → (∃ free', Heap t R m' lo hi free' rest) ∧
-      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864) → m' x = m x := fun {k rest} p e => by
+      ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ¬ (R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928) → m' x = m x := fun {k rest} p e => by
     subst e
     have H1 := H.perm p
     have c1 := H1.cell (a, k) (by simp); have i1 := H1.inside (c := (a, k)) (by simp)

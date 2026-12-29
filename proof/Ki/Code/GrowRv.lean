@@ -151,8 +151,8 @@ theorem arrGrowR_end (u : State) (hp : u.pc = 0x1d4) : Reach (arrGrowR) u 476 fu
   exact ⟨rfl, rfl, rfl, by rest⟩
 
 /-- `arr-grow` on RISC-V does what `growArr` says, or stops the program. -/
-theorem arr_grow_rv (s : State) (hp : s.pc = 0) (hs : (s.r 12).toNat < 2 ^ 26)
-    (room : (wd s.mem (wd s.mem (s.r 11))).ult (s.r 10) = true → ∀ y z, fit (s.r 10) (s.r 12) = some y → take (s.r 4) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 11)) (wd (s.mem) (wd s.mem (s.r 11)) * s.r 12 + 8).toNat) (s.r 11) z.1) (s.r 4 + 8)).toNat + 864 < 2 ^ 64) :
+theorem arr_grow_rv (s : State) (hp : s.pc = 0) (hs : (s.r 12).toNat < 2 ^ 25)
+    (room : (wd s.mem (wd s.mem (s.r 11))).ult (s.r 10) = true → ∀ y z, fit (s.r 10) (s.r 12) = some y → take (s.r 4) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 11)) (wd (s.mem) (wd s.mem (s.r 11)) * s.r 12 + 8).toNat) (s.r 11) z.1) (s.r 4 + 8)).toNat + 928 < 2 ^ 64) :
     Does (arrGrowR) s 476 (growArr false (s.r 4) s.mem (s.r 11) (s.r 10) (s.r 12)) fun x u => u.r 10 = x.1 ∧ u.mem = x.2 ∧ Keeps [5, 6, 7, 10, 13, 14, 15, 16, 28, 29, 30, 31] s u := by
   unfold growArr
   simp only

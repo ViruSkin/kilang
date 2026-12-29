@@ -34,22 +34,22 @@ def take (t : W) (m : Bytes) (c l : W) : Option (W × Bytes) :=
 /-- The cell a goes to the list l bytes after the record. -/
 def give (t : W) (m : Bytes) (a l : W) : Bytes :=
   let R := wd m (t + 8)
-  let m1 := if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 712) (R + 144) 1 else m
+  let m1 := if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 776) (R + 144) 1 else m
   st8 (st8 m1 a (wd m1 (R + l))) (R + l) a
 
 /-- The lists of the record R made ready: they are empty, if they were not in use. -/
-def ready (R : W) (m : Bytes) : Bytes := if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 712) (R + 144) 1 else m
+def ready (R : W) (m : Bytes) : Bytes := if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 776) (R + 144) 1 else m
 theorem give_eq (t : W) (m : Bytes) (a l : W) :
     give t m a l = st8 (st8 (ready (wd m (t + 8)) m) a (wd (ready (wd m (t + 8)) m) (wd m (t + 8) + l))) (wd m (t + 8) + l) a := rfl
 
 /-- The cell for an array of n elements of s bytes: its bytes, and where the head of its list lies in the record. None: it is too long. -/
 def fit (n s : W) : Option (W × W) :=
   let n1 := if n = 0 then 1 else n
-  if n1 >>> 36 = 0 then
+  if n1 >>> 37 = 0 then
     let b := n1 * s + 8
     if (1024 : W).ult b then
       let e := Nat.log2 (b - 1).toNat + 1
-      if 35 < e then none else some ((1 : W) <<< e, BitVec.ofNat 64 (8 * e + 576))
+      if 43 < e then none else some ((1 : W) <<< e, BitVec.ofNat 64 (8 * e + 576))
     else some ((b + 15) &&& 0xfffffffffffffff0, ((b + 15) &&& 0xfffffffffffffff0) >>> 1 + 144)
   else none
 
@@ -88,37 +88,37 @@ theorem size_ge {k : Nat} (h : 1 ≤ k) : 16 ≤ size k := by
   · omega
   · calc 16 = 2 ^ 4 := rfl
       _ ≤ 2 ^ (k - 54) := Nat.pow_le_pow_right (by decide) (by omega)
-theorem size_lt {k : Nat} (h : k ≤ 89) : size k ≤ 2 ^ 35 := by
+theorem size_lt {k : Nat} (h : k ≤ 97) : size k ≤ 2 ^ 43 := by
   unfold size; split
   · omega
   · exact Nat.pow_le_pow_right (by decide) (by omega)
 
-theorem fits_first {n s : W} (hs : s.toNat < 2 ^ 26) (h : (if n = 0 then 1 else n) >>> 36 = 0) :
+theorem fits_first {n s : W} (hs : s.toNat < 2 ^ 25) (h : (if n = 0 then 1 else n) >>> 37 = 0) :
     ((if n = 0 then 1 else n) * s + 8).toNat = max n.toNat 1 * s.toNat + 8 ∧ max n.toNat 1 * s.toNat + 8 < 2 ^ 62 + 8 := by
   have e : (if n = 0 then (1 : W) else n).toNat = max n.toNat 1 := by
     split
     · rename_i h; subst h; rfl
     · rename_i h; have : n.toNat ≠ 0 := fun h' => h (BitVec.eq_of_toNat_eq h'); omega
   generalize (if n = 0 then (1 : W) else n) = q at h e
-  have q1 : q.toNat < 2 ^ 36 := by
+  have q1 : q.toNat < 2 ^ 37 := by
     have := congrArg BitVec.toNat h
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at this
     exact Nat.lt_of_div_eq_zero (by decide) this
   have p : max n.toNat 1 * s.toNat < 2 ^ 62 := by
     rw [← e]
-    calc q.toNat * s.toNat ≤ q.toNat * 2 ^ 26 := Nat.mul_le_mul_left _ (Nat.le_of_lt hs)
-      _ < 2 ^ 36 * 2 ^ 26 := Nat.mul_lt_mul_of_pos_right q1 (by decide)
+    calc q.toNat * s.toNat ≤ q.toNat * 2 ^ 25 := Nat.mul_le_mul_left _ (Nat.le_of_lt hs)
+      _ < 2 ^ 37 * 2 ^ 25 := Nat.mul_lt_mul_of_pos_right q1 (by decide)
       _ = 2 ^ 62 := by decide
   refine ⟨?_, by omega⟩
   rw [BitVec.toNat_add, BitVec.toNat_mul, e, Nat.mod_eq_of_lt (a := max n.toNat 1 * s.toNat) (by omega)]
   exact Nat.mod_eq_of_lt (by show _ + 8 < _; omega)
 
 /-- What `fit` gives is a size of the lists, and the array has room in it: 8 bytes for its length, then n elements, or one if n is 0. -/
-theorem fit_size {n s c l : W} (hs : s.toNat < 2 ^ 26) (h : fit n s = some (c, l)) :
-    ∃ k, 1 ≤ k ∧ k ≤ 89 ∧ c = BitVec.ofNat 64 (size k) ∧ l = BitVec.ofNat 64 (144 + 8 * k) ∧ max n.toNat 1 * s.toNat + 8 ≤ size k := by
+theorem fit_size {n s c l : W} (hs : s.toNat < 2 ^ 25) (h : fit n s = some (c, l)) :
+    ∃ k, 1 ≤ k ∧ k ≤ 97 ∧ c = BitVec.ofNat 64 (size k) ∧ l = BitVec.ofNat 64 (144 + 8 * k) ∧ max n.toNat 1 * s.toNat + 8 ≤ size k := by
   unfold fit at h
   simp only at h
-  by_cases h1 : (if n = 0 then (1 : W) else n) >>> 36 = 0
+  by_cases h1 : (if n = 0 then (1 : W) else n) >>> 37 = 0
   · rw [ite_eq_left h1] at h
     obtain ⟨b1, b2⟩ := fits_first hs h1
     generalize (if n = 0 then (1 : W) else n) * s + 8 = b at h b1
@@ -154,12 +154,12 @@ theorem fit_size {n s c l : W} (hs : s.toNat < 2 ^ 26) (h : fit n s = some (c, l
   · rw [ite_eq_right h1] at h; cases h
 
 /-- An array that has a cell is not so long that its bytes could not be counted. -/
-theorem fit_count {o s : W} {x : W × W} (hs : s.toNat < 2 ^ 26) (h : fit o s = some x) : (o * s + 8).toNat = o.toNat * s.toNat + 8 ∧ o.toNat * s.toNat + 8 < 2 ^ 62 + 8 := by
+theorem fit_count {o s : W} {x : W × W} (hs : s.toNat < 2 ^ 25) (h : fit o s = some x) : (o * s + 8).toNat = o.toNat * s.toNat + 8 ∧ o.toNat * s.toNat + 8 < 2 ^ 62 + 8 := by
   by_cases h0 : o = 0
   · subst h0; simp
   · unfold fit at h
     simp only at h
-    by_cases h1 : (if o = 0 then (1 : W) else o) >>> 36 = 0
+    by_cases h1 : (if o = 0 then (1 : W) else o) >>> 37 = 0
     · have := fits_first hs h1
       rw [ite_eq_right h0] at this
       have o1 : o.toNat ≠ 0 := fun h' => h0 (BitVec.eq_of_toNat_eq h')
@@ -207,23 +207,23 @@ def Chain (m : Bytes) : W → List W → Prop
 structure Heap (t R : W) (m : Bytes) (lo hi : Nat) (free used : List Cell) : Prop where
   found : wd m (t + 8) = R
   bounds : 0 < lo ∧ lo ≤ hi ∧ hi < 2 ^ 64
-  room : R.toNat + 864 < 2 ^ 64 ∧ t.toNat + 16 < 2 ^ 64
-  record : R.toNat + 864 ≤ lo ∨ hi ≤ R.toNat + 128
+  room : R.toNat + 928 < 2 ^ 64 ∧ t.toNat + 16 < 2 ^ 64
+  record : R.toNat + 928 ≤ lo ∨ hi ≤ R.toNat + 128
   thread : t.toNat + 16 ≤ lo ∨ hi ≤ t.toNat + 8
-  other : t.toNat + 16 ≤ R.toNat + 128 ∨ R.toNat + 864 ≤ t.toNat + 8
+  other : t.toNat + 16 ≤ R.toNat + 128 ∨ R.toNat + 928 ≤ t.toNat + 8
   first : wd m (R + 128) = 0 → used = [] ∧ free = [] ∧ lo = (lowest R).toNat ∧ hi = (highest R).toNat
   next : wd m (R + 128) ≠ 0 → (wd m (R + 136)).toNat = lo ∧ lo ≤ (wd m (R + 128)).toNat ∧ (wd m (R + 128)).toNat ≤ hi
-  cell : ∀ c ∈ used ++ free, 1 ≤ c.2 ∧ c.2 ≤ 89 ∧ (wd m (R + 128)).toNat ≤ c.1.toNat ∧ c.1.toNat + size c.2 ≤ hi
+  cell : ∀ c ∈ used ++ free, 1 ≤ c.2 ∧ c.2 ≤ 97 ∧ (wd m (R + 128)).toNat ≤ c.1.toNat ∧ c.1.toNat + size c.2 ≤ hi
   pair : (used ++ free).Pairwise Apart
   off : wd m (R + 144) = 0 → free = []
-  chain : wd m (R + 144) ≠ 0 → ∀ k, 1 ≤ k → k ≤ 89 → Chain m (wd m (R + BitVec.ofNat 64 (144 + 8 * k))) (ofSize k free)
+  chain : wd m (R + 144) ≠ 0 → ∀ k, 1 ≤ k → k ≤ 97 → Chain m (wd m (R + BitVec.ofNat 64 (144 + 8 * k))) (ofSize k free)
 
 /-- Before the first cell: the record is all 0, and the memory of the main thread lies apart from it. -/
 theorem Heap.start {t R : W} {m : Bytes} (found : wd m (t + 8) = R) (h0 : wd m (R + 128) = 0) (h1 : wd m (R + 144) = 0)
-    (room : R.toNat + 864 < 2 ^ 64 ∧ t.toNat + 16 < 2 ^ 64)
-    (record : R.toNat + 864 ≤ (lowest R).toNat ∨ (highest R).toNat ≤ R.toNat + 128)
+    (room : R.toNat + 928 < 2 ^ 64 ∧ t.toNat + 16 < 2 ^ 64)
+    (record : R.toNat + 928 ≤ (lowest R).toNat ∨ (highest R).toNat ≤ R.toNat + 128)
     (thread : t.toNat + 16 ≤ (lowest R).toNat ∨ (highest R).toNat ≤ t.toNat + 8)
-    (other : t.toNat + 16 ≤ R.toNat + 128 ∨ R.toNat + 864 ≤ t.toNat + 8) :
+    (other : t.toNat + 16 ≤ R.toNat + 128 ∨ R.toNat + 928 ≤ t.toNat + 8) :
     Heap t R m (lowest R).toNat (highest R).toNat [] [] where
   found := found
   bounds := by unfold lowest highest; split <;> decide
@@ -279,7 +279,7 @@ theorem Heap.inside (H : Heap t R m lo hi free used) {c : Cell} (hc : c ∈ used
 
 /-- The words of the record, and that of the thread, are the same in m'; so are the first words of the free cells: then the record is in order in m' too. -/
 theorem Heap.same {m' : Bytes} (H : Heap t R m lo hi free used) (h0 : wd m' (t + 8) = R)
-    (h1 : ∀ i, 16 ≤ i → i ≤ 107 → wd m' (R + BitVec.ofNat 64 (8 * i)) = wd m (R + BitVec.ofNat 64 (8 * i)))
+    (h1 : ∀ i, 16 ≤ i → i ≤ 115 → wd m' (R + BitVec.ofNat 64 (8 * i)) = wd m (R + BitVec.ofNat 64 (8 * i)))
     (h2 : ∀ c ∈ free, wd m' c.1 = wd m c.1) : Heap t R m' lo hi free used := by
   have e1 : wd m' (R + 128) = wd m (R + 128) := h1 16 (by omega) (by omega)
   have e2 : wd m' (R + 136) = wd m (R + 136) := h1 17 (by omega) (by omega)
@@ -299,7 +299,7 @@ theorem Heap.same {m' : Bytes} (H : Heap t R m lo hi free used) (h0 : wd m' (t +
 
 /-- The program may write in the cells it uses, and anywhere outside the memory of the cells and the record. -/
 theorem Heap.write {m' : Bytes} (H : Heap t R m lo hi free used)
-    (h : ∀ x : W, (∀ c ∈ used, ¬ c.has x) → (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864 ∨
+    (h : ∀ x : W, (∀ c ∈ used, ¬ c.has x) → (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928 ∨
       t.toNat + 8 ≤ x.toNat ∧ x.toNat < t.toNat + 16) → m' x = m x) : Heap t R m' lo hi free used := by
   have out : ∀ x : W, ¬ (lo ≤ x.toNat ∧ x.toNat < hi) → ∀ c ∈ used, ¬ c.has x := fun x hx c hc ⟨h1, h2⟩ => by
     have := H.inside (List.mem_append_left free hc); omega
@@ -317,8 +317,8 @@ theorem Heap.write {m' : Bytes} (H : Heap t R m lo hi free used)
     · bv_omega
 
 /-- What comes of a word written into the record. -/
-theorem Heap.set (H : Heap t R m lo hi free used) {i : Nat} (i1 : 16 ≤ i) (i2 : i ≤ 107) (v : W) {a : W} (ha : a = R + BitVec.ofNat 64 (8 * i)) :
-    wd (st8 m a v) (t + 8) = R ∧ (∀ j, 16 ≤ j → j ≤ 107 → wd (st8 m a v) (R + BitVec.ofNat 64 (8 * j)) = if j = i then v else wd m (R + BitVec.ofNat 64 (8 * j))) ∧
+theorem Heap.set (H : Heap t R m lo hi free used) {i : Nat} (i1 : 16 ≤ i) (i2 : i ≤ 115) (v : W) {a : W} (ha : a = R + BitVec.ofNat 64 (8 * i)) :
+    wd (st8 m a v) (t + 8) = R ∧ (∀ j, 16 ≤ j → j ≤ 115 → wd (st8 m a v) (R + BitVec.ofNat 64 (8 * j)) = if j = i then v else wd m (R + BitVec.ofNat 64 (8 * j))) ∧
       ∀ x : W, lo ≤ x.toNat → x.toNat < hi → st8 m a v x = m x := by
   subst ha
   have r := H.record; have ro := H.room; have o := H.other
@@ -339,7 +339,7 @@ theorem Heap.keeps {m' : Bytes} (H : Heap t R m lo hi free used) (h : ∀ x : W,
   fun c hc x hx => by have := H.inside (List.mem_append_left free hc); have b := H.bounds; unfold Cell.has at hx; exact h x (by omega) (by omega)
 
 /-- A cell of the size k is taken: it lies apart from every cell in use, those keep what they hold, and the record stays in order. -/
-theorem take_new (H : Heap t R m lo hi free used) {k : Nat} (k1 : 1 ≤ k) (k2 : k ≤ 89) {a : W} {m' : Bytes}
+theorem take_new (H : Heap t R m lo hi free used) {k : Nat} (k1 : 1 ≤ k) (k2 : k ≤ 97) {a : W} {m' : Bytes}
     (e : take t m (BitVec.ofNat 64 (size k)) (BitVec.ofNat 64 (144 + 8 * k)) = some (a, m')) :
     (∃ free', Heap t R m' lo hi free' ((a, k) :: used)) ∧ (∀ c ∈ used, Apart (a, k) c) ∧ (∀ c ∈ used, ∀ x, c.has x → m' x = m x) := by
   suffices h : (∃ free', Heap t R m' lo hi free' ((a, k) :: used)) ∧ (∀ c ∈ used, ∀ x, c.has x → m' x = m x) by
@@ -397,7 +397,7 @@ theorem take_new (H : Heap t R m lo hi free used) {k : Nat} (k1 : 1 ≤ k) (k2 :
           · rw [ite_eq_right (by omega), f3 j hj]
             exact (H.chain hl.1 j j1 j2).congr fun b hb => w (b, j) (List.mem_append_right _ (ofSize_mem.1 hb)) }
   · have : ∃ (q : W) (m1 : Bytes), (if (q - wd m1 (R + 136)).ult (BitVec.ofNat 64 (size k)) then none else some (q - BitVec.ofNat 64 (size k), st8 m1 (R + 128) (q - BitVec.ofNat 64 (size k)))) = some (a, m') ∧
-        wd m1 (t + 8) = R ∧ (wd m1 (R + 136)).toNat = lo ∧ (∀ j, 18 ≤ j → j ≤ 107 → wd m1 (R + BitVec.ofNat 64 (8 * j)) = wd m (R + BitVec.ofNat 64 (8 * j))) ∧
+        wd m1 (t + 8) = R ∧ (wd m1 (R + 136)).toNat = lo ∧ (∀ j, 18 ≤ j → j ≤ 115 → wd m1 (R + BitVec.ofNat 64 (8 * j)) = wd m (R + BitVec.ofNat 64 (8 * j))) ∧
         (∀ x : W, lo ≤ x.toNat → x.toNat < hi → m1 x = m x) ∧ lo ≤ q.toNat ∧ q.toNat ≤ hi ∧ ∀ c ∈ used ++ free, q.toNat ≤ c.1.toNat := by
       by_cases hp : wd m (R + 128) = 0
       · simp only [hp, ite_true] at e
@@ -429,7 +429,7 @@ theorem take_new (H : Heap t R m lo hi free used) {k : Nat} (k1 : 1 ≤ k) (k2 :
       have r0 : wd m' (t + 8) = R := by rw [← e2, wd_other _ _ _ _ (by bv_omega) (by bv_omega)]; exact a1
       have r1 : wd m' (R + 128) = a := by rw [← e2]; exact wd_same _ _ _
       have r2 : (wd m' (R + 136)).toNat = lo := by rw [← e2, wd_other _ _ _ _ (by bv_omega) (by bv_omega)]; exact a2
-      have r3 : ∀ j, 18 ≤ j → j ≤ 107 → wd m' (R + BitVec.ofNat 64 (8 * j)) = wd m (R + BitVec.ofNat 64 (8 * j)) := fun j j1 j2 => by
+      have r3 : ∀ j, 18 ≤ j → j ≤ 115 → wd m' (R + BitVec.ofNat 64 (8 * j)) = wd m (R + BitVec.ofNat 64 (8 * j)) := fun j j1 j2 => by
         rw [← e2, wd_other _ _ _ _ (by bv_omega) (by bv_omega)]; exact a3 j j1 j2
       have r4 : ∀ x : W, lo ≤ x.toNat → x.toNat < hi → m' x = m x := fun x x1 x2 => by
         rw [← e2, st8_out (by bv_omega)]; exact a4 x x1 x2
@@ -466,14 +466,14 @@ theorem give_back {a : W} {k : Nat} (H : Heap t R m lo hi free ((a, k) :: used))
   have pr := H.pair
   rw [List.cons_append, List.pairwise_cons] at pr
   -- the lists made ready
-  obtain ⟨m1, d1, d2, d3, d4, d5, d6, d7⟩ : ∃ m1, (if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 712) (R + 144) 1 else m) = m1 ∧
+  obtain ⟨m1, d1, d2, d3, d4, d5, d6, d7⟩ : ∃ m1, (if wd m (R + 144) = 0 then st8 (zeros m (R + 152) 776) (R + 144) 1 else m) = m1 ∧
       wd m1 (t + 8) = R ∧ wd m1 (R + 128) = wd m (R + 128) ∧ wd m1 (R + 136) = wd m (R + 136) ∧ wd m1 (R + 144) ≠ 0 ∧
-      (∀ j, 1 ≤ j → j ≤ 89 → Chain m1 (wd m1 (R + BitVec.ofNat 64 (144 + 8 * j))) (ofSize j free)) ∧ (∀ x : W, lo ≤ x.toNat → x.toNat < hi → m1 x = m x) := by
+      (∀ j, 1 ≤ j → j ≤ 97 → Chain m1 (wd m1 (R + BitVec.ofNat 64 (144 + 8 * j))) (ofSize j free)) ∧ (∀ x : W, lo ≤ x.toNat → x.toNat < hi → m1 x = m x) := by
     refine ⟨_, rfl, ?_⟩
     split
     · rename_i h0
-      have z : ∀ x : W, 712 ≤ (x - (R + 152)).toNat → 8 ≤ (x - (R + 144)).toNat → st8 (zeros m (R + 152) 712) (R + 144) 1 x = m x := fun x x1 x2 => by
-        rw [st8_out x2]; simp only [zeros, show ¬ (x - (R + 152)).toNat < 712 by omega, ite_false]
+      have z : ∀ x : W, 776 ≤ (x - (R + 152)).toNat → 8 ≤ (x - (R + 144)).toNat → st8 (zeros m (R + 152) 776) (R + 144) 1 x = m x := fun x x1 x2 => by
+        rw [st8_out x2]; simp only [zeros, show ¬ (x - (R + 152)).toNat < 776 by omega, ite_false]
       refine ⟨(wd_congr fun x hx => z x (by bv_omega) (by bv_omega)).trans H.found, wd_congr fun x hx => z x (by bv_omega) (by bv_omega),
         wd_congr fun x hx => z x (by bv_omega) (by bv_omega), by rw [wd_same]; decide, fun j j1 j2 => ?_, fun x x1 x2 => z x (by bv_omega) (by bv_omega)⟩
       rw [H.off h0, wd_other _ _ _ _ (by bv_omega) (by bv_omega), wd_zeros _ _ _ _ (by decide) (by bv_omega)]

@@ -221,12 +221,17 @@ The order of the fields is fixed; `:in ()` is written when there are no paramete
 
 The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
-`:total true` (`kic` only) promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`. `(/ n 10)` and `(shr n 1)` are known to be less than an `n` above 0 (any number written out from 2 on, a shift from 1 on; `n` with no sign), `(+% i 1)` to be `i + 1` where `i` is below something.
+`:total true`, or `:total memory`, which promises more (both `kic` only), promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`. `(/ n 10)` and `(shr n 1)` are known to be less than an `n` above 0 (any number written out from 2 on, a shift from 1 on; `n` with no sign), `(+% i 1)` to be `i + 1` where `i` is below something.
 `kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
 a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" below; if it calls a function that is
 not `:total`, or one whose `:pre` is not shown at that call; if it calls through a function value; and if it
 declares `div`. What it may still do is run out of memory (`oom` handled or not, memory for struct values, the
-stack, threads that cannot be made): that ends the program with `ki: out of memory`, as without `:total`. A
+stack, threads that cannot be made): that ends the program with `ki: out of memory`, as without `:total`.
+`:total memory` promises that this does not happen either: beside the rest, what may run out must be handled, else `E-TOTAL`. Such a function takes
+no `(box e)`, has no `split`, calls neither itself nor a function that calls it (so its stack has a bound), and calls only functions with `:total memory`;
+memory of a region gives `oom`, which it catches or declares. In a `guard` all of this is allowed, because a guard gives an error for memory
+and stack: `(try (guard n mem (f x)) (catch (e u64) …))`. The system must keep its word: Linux gives addresses before it has the
+memory, and may kill a program when that ends (not with `vm.overcommit_memory` = 2). A
 `match` with an arm for every value is no check. To bound a sum, bound its parts: `(mod x 1000)`,
 `(bit-and x 1023)`, `(shr x 32)` and `(/ x 1000)` of an unsigned `x` have bounds of their own; so have `bit-or`, `bit-xor`
 and `shl` of parts that have. The result of a call bound by `let` lies where its `:post` says (`(let ((r (f x))) (+ r 1))`,
@@ -315,7 +320,7 @@ compiled before (`with LIB`) may be defined anew.
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
-- In `kic` a struct has at most 1024 fields and 65520 bytes by value, a function at most 1024 parameters and 4094 variables in scope at a time, and a `loop` at most 1024 variables (else `E-LIMIT`, which says what to do).
+- What `kic` can take is bounded by the memory of the machine, not by the language; its tables are listed in docs/kic.md ("Limits"): 65535 fields, parameters and variables of a `loop`, a value of 16 MiB, a million variables in a function (past them `E-LIMIT`, which says what to do). A type or function has at most 3 type parameters.
 - A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
@@ -381,7 +386,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
 - A file as an array, read as it is needed: `(map-file r fd off n)` is a new `(&! r (arr u8))` holding the `n` bytes of the open file
   `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
-  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 128 GiB in all, in a thread of `par` too. The effects are `(alloc r)` and `fs`; with
+  shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 16 TiB in all, 512 GiB in a thread of `par` (128 GiB on RISC-V and where the machine has fewer addresses); the file may be longer than the memory of the machine. The effects are `(alloc r)` and `fs`; with
   `slice-as` the bytes are numbers in place (a file of weights). Not with no operating system.
 - A sum of products: `(dot a b)` — `a` and `b` borrows of `(arr f32)` (or `(arr f64)`, `(arr i8)`: below) as long as each other (else an abort, as an index out
   of the array is; `prove` asks `(= (len a) (len b))`) — is the `f32` sum of `a[i] b[i]`, added in a fixed order so that every
@@ -426,7 +431,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
-  of 16 MiB, 128 GiB for its regions and the parts `r` of `split`, as the first thread has (1 GiB where the system has no such room), and 992 MiB for `box`, pages given as they are touched): `a` goes to one that is free, which
+  of its own, 512 GiB for its regions and the parts `r` of `split`, and 256 GiB for `box`; on RISC-V 128 GiB and 32 GiB; pages given as they are touched): `a` goes to one that is free, which
   waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
   thread is made for that `par` only; if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
   same result (so a branch must not wait for the other). Not with no operating system (it stops with 3). In `kic` a `par` written
@@ -469,7 +474,7 @@ type `u64` is raised, which `try` catches. The number says why: 1 a stop (an ind
 ~~~
 
 `steps` (`u64`) is how many calls and rounds of loops `e` may make: the same program with the same data ends at the same step on each machine. `mem`
-is how many bytes its arrays may take, and as many again its cells of `box`; its stack has 4 MiB. There is nothing to roll back, because `e` changes nothing outside: a variable made outside cannot be
+is how many bytes its arrays may take, as many again its cells of `box`, and as many its stack, which has 4 MiB at least. There is nothing to roll back, because `e` changes nothing outside: a variable made outside cannot be
 changed, used up, or lent so that it can change (`E-GUARD`), only read; `e` does no `io`, `fs` or devices, raises no error but `oom` (catch them
 in it), and takes memory in regions of its own. So its value is all that comes of it. A `guard` may hold others through calls or directly: the inner one gets no more than the outer
 one has left. A `par` in it runs its branches one after the other. In a program with a `guard` in its text every function counts its steps, which costs a few instructions for each call and each
@@ -1261,10 +1266,10 @@ inference, the agent. The code generator is trusted (see section 11).
   a struct field; a part of it (`at`) or a tree built anew is not checked, nor is an argument that did not get into
   the expansion: there is no check before the macro runs; `(syn ident)` — the argument must be a name, `(syn type)` and `(syn pat)` — any
   tree, `(syn list K)` — the remaining arguments. Field order: `:doc` (optional), `:in`, `:out`, `:body`;
-  at most 64 parameters. Evaluation limits: calls of macros and functions are nested no
-  deeper than 200, at most 1000000 calls and loop iterations per expansion (`E-MACRO-EVAL`); numbers are less than
+  at most 1000 parameters. Evaluation limits: calls of macros and functions are nested no
+  deeper than 100000, at most 10^12 calls and loop iterations per expansion (`E-MACRO-EVAL`); numbers are less than
   2^40, otherwise (and on division by 0, and on subtraction below 0) — `E-MACRO-EVAL`, although in a program a `u64` would overflow
-  only at 2^64; at most 64 expansion passes
+  only at 2^64; at most 10000 expansion passes
   (`E-MACRO-DEPTH`). Hygiene: every word of a template that is not a keyword, not a word of the language, not the name of a definition and
   not a macro is a name that the template itself introduces, and it is distinct in each expansion (`x` becomes `x%n`, one `n` for
   the whole expansion, including the calls inside); a field in `(. e f)` is not touched. A free name of a template can thus be

@@ -203,9 +203,9 @@ theorem Does.thenReach {α β} {c : Code} {s : State} {e e' : Nat} {o : Option �
 
 /-- `fit`, when n is at least 1. -/
 def fits (q s : W) : Option (W × W) :=
-  if q >>> 36 = 0 then
+  if q >>> 37 = 0 then
     if (1024 : W).ult (q * s + 8) then
-      if 35 < Nat.log2 (q * s + 8 - 1).toNat + 1 then none
+      if 43 < Nat.log2 (q * s + 8 - 1).toNat + 1 then none
       else some ((1 : W) <<< (Nat.log2 (q * s + 8 - 1).toNat + 1), BitVec.ofNat 64 (8 * (Nat.log2 (q * s + 8 - 1).toNat + 1) + 576))
     else some ((q * s + 8 + 15) &&& 0xfffffffffffffff0, ((q * s + 8 + 15) &&& 0xfffffffffffffff0) >>> 1 + 144)
   else none

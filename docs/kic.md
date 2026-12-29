@@ -67,7 +67,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   that is not for memory (`stop-seen`, from `emit4`, `xa` and `xstop-raw`) is `E-TOTAL` at the form being compiled; so
   is a call of a function without `:total` (`fn-total`), a call that goes to the copy that checks `:pre`
   (`call-target`), a call through a value (`val-call`), and `div` in `:eff`. The stop of a `match` after its last arm
-  cannot be reached and does not count (targs 1176). With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
+  cannot be reached and does not count (targs 1176). `:total memory` (targs 102999000) adds what `mem-asked` refuses outside a `guard`: `box`, `split`, recursion, and calls of
+  functions that do not say it (`total-mem`). With it the prover learned two things: `(mod x c)` of an unsigned `x` and a
   `c` written out lies in 0 to c - 1, and the value x + c of an unsigned type, x a node of the facts, does not
   exceed what the facts bound x by even when nothing bounds it from below (`iv-up`).
 - **Memory of the heap when an error leaves.** After each type that holds an `own` (and is not `:univ lin`) `drop-pass` writes a function `drop%T` into the
@@ -321,35 +322,33 @@ registers to spare, and with the variables of a loop in them it was no faster on
 
 ## Limits
 
-`kic` compiles a whole program at once into fixed tables:
+`kic` compiles a whole program at once. Its tables lie in memory that Linux gives only when it is touched, so they are large and a small
+program does not pay for them; the memory of the machine ends before most of them do.
 
 | What | Limit |
 |---|---|
-| functions of a program | 65536 (131072 with the lemmas and specifications) |
-| copies of generic functions (one per choice of types) | 65536 |
-| distinct function types | 9900 |
-| types declared; their fields; variants | 65536; 1048576; 1048576 |
-| source text, with what macros and imports add | 64 MiB |
-| modules imported | 4096 |
-| macros; calls of them | 4096, each with up to 64 parameters; 1048576 |
-| emitted code | 128 MiB |
-| loops of a function in each other | 250 |
-| parameters of a function, also of one used as a value | 1024 |
-| region parameters; regions and borrows in scope at a time | 48; 900 |
-| fields of a struct or of a variant | 1024 |
-| a value kept by value | 65520 bytes |
-| calls in each other; `if`, `match` and `try` in each other | 1000; 4000 |
-| variables of a function in scope at a time, its parameters among them | 4094 |
-| variables of a loop | 1024 |
-| type invariants, lemmas | 65536 each |
-| `defspec`s | 900 |
-| memory of a compiled program for arrays and `new` (then `oom`) | 128 GiB, taken at start as pages that Linux gives only when touched (`mmap` with `MAP_NORESERVE` at 64 GiB); where that fails about 768 MiB, and with no operating system about 1 GiB |
-| memory for struct and enum values (then exit 3) | 32 MiB |
-| memory for the cells of `box` in use at one time (then exit 3) | 48 GiB after that for arrays, given as it is touched; where the 176 GiB cannot be had 256 MiB; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536 |
-| worker threads kept for `par` (beyond them a thread is made for one `par`) | 64, each with a stack of 16 MiB, 128 GiB for the arrays and `new` of its branch (then `oom` in it) and the parts `r` of `split`, mapped on their own (1 GiB where that `mmap` fails), and 992 MiB for its cells of `box` |
-| elements of `(dot a b)` over `i8` (then exit 3) | 65536 |
+| source text, with what macros and imports add | 512 MiB |
+| emitted code | 1 GB; on AArch64 a call reaches 128 MiB; a jump inside one function 1 MiB on AArch64 and RISC-V (else `E-LIMIT`) |
+| functions of a program; copies of generic functions | 1048576 each (2097152 functions with the lemmas and specifications) |
+| types declared; their fields; variants | 480000; 16777216; 16777216 |
+| types made from generic types; distinct function types | 1000000; 499800 |
+| type parameters of a type or a function | 3 |
+| type invariants, lemmas; `defspec`s | 1048576 each; 2097152 |
+| modules imported; macros; calls of them | 131072; 131072, each with up to 1000 parameters; 1048576 |
+| variables of a function | 1048574 |
+| parameters of a function, arguments of a call, fields of a struct or of a variant, variables of a loop | 65535 |
+| region parameters; regions and borrows in scope at a time | 65000; 65580 |
+| closures in one call | 199999 |
+| a value kept by value | 16 MiB |
+| calls in each other, loops in each other; `if`, `match` and `try` in each other | 100000; 1000000 |
+| names bound by a quantified formula | 65535 |
+| memory of a compiled program for arrays and `new` (then `oom`) | 16 TiB of addresses, pages given when touched (examples/room.s); 128 GiB where the machine has only 39 bits of addresses (RISC-V with Sv39); with no operating system about 1 GiB |
+| memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
+| memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses; a quarter of the memory of the machine |
+| worker threads kept for `par` (beyond them a thread is made for one `par`, so there is no limit on branches) | 64, each with 512 GiB for the arrays and `new` of its branch and the parts `r` of `split`, and 256 GiB for its cells of `box`; on RISC-V 128 GiB and 32 GiB |
+| elements of `(dot a b)` over `i8` (then exit 3), so that the sum fits an `i32` | 65536 |
 | functions with `:slot true` | 131072 |
-| stack of a `guard` | 4 MiB (then its error 4) |
+| stack of a `guard` | as many bytes as its `mem`, 4 MiB at least (then its error 4) |
 
 `(live-at T top x e c)` is what `lib/live.ki` is built on, and is meant for it alone: while `e` runs the cells of `(box e)` come from the memory below the
 address `top` (examples/live.s), and `x` is a borrow of the value at `top` + 1024 (`_` for `x`: the value of `e`, a `T`, is put there); if `e` raises an error it goes on after
@@ -359,9 +358,9 @@ A program with `guard` in its text counts its steps: each function a few instruc
 tightest loop there is). A library it is compiled against (`with`) must count them too, that is, have a `guard` in its own text; else
 `kic` says so and ends with 1.
 
-Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 1024 parameters; pass an array"). Built from units (above), the
+Past a limit it reports `E-LIMIT`, which limit it is and what to do ("more than 65535 parameters; pass an array"). Built from units (above), the
 limits of the tables hold for each unit, a function with the heads of those it calls, and no longer for the program;
-the emitted code stays within 128 MiB, and a program within 131069 definitions.
+the emitted code stays within 1 GB.
 
 ## Any order of definitions
 

@@ -366,7 +366,7 @@ def alloc (n : Nat) : M Atom := do
 /-- n bytes from a to b, by 8, then by 4, 2, 1; more than 2032 in a loop, by 8 if n allows it, else by 4, else by 1. -/
 def copy (a b : Atom) (n : Nat) (p : Nat) : M Unit := do
   if n > 2032 then
-    if n > 65520 then throw s!"a copy of {n} bytes at {p}"
+    if n > 16777200 then throw s!"a copy of {n} bytes at {p}"
     let k := if n % 8 = 0 then 8 else if n % 4 = 0 then 4 else 1
     let t : IntTy := ⟨8 * k - 1, false⟩
     let i := (← get).n
@@ -591,7 +591,7 @@ def floatName : Ty → Option String | .float => some "f64" | .name "float32" _ 
 def cell (n : Nat) : Nat × Nat :=
   let r := room n
   if r ≤ 1024 then (r, 144 + r / 2) else
-    let k := (List.range 6).find? (fun k => r ≤ 2048 * 2 ^ k) |>.getD 5
+    let k := (List.range 14).find? (fun k => r ≤ 2048 * 2 ^ k) |>.getD 13
     (2048 * 2 ^ k, 664 + 8 * k)
 
 /-- A struct or an enum in bytes of its own, whatever it is. -/

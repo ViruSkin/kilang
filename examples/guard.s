@@ -2,7 +2,7 @@
 # thread, the word 8 bytes after the thread register. While e runs that limit is lower, so that e has mem bytes for its arrays,
 # and the record there tells the rest:
 #   0 the steps left   8 where to go on if e is stopped (0: no guard)   16 the frame   24 sp   32 40 48 the free addresses of
-#   box, of values and of arrays   56 the lowest sp of e (4 MiB)   64 to 104 the registers of variables (not x86-64)
+#   box, of values and of arrays   56 the lowest sp of e (as many bytes as its arrays may take, at least 4 MiB; where the stack itself ends before, the handler of room.s makes this the highest number and goes on at the word 8)   64 to 104 the registers of variables (not x86-64)
 # At sp (16 bytes): the limit before. The memory above the limit of a thread, 64 KiB, is not used for arrays: the record of no
 # guard lies there, all 0. A step (guard-step) is a call or a round of a loop; the functions of a program with a guard in it count
 # them. A stop is a trap as ever: its handler (stop.s), or the kernel, goes on at the word 8 of the record if it is not 0.
@@ -12,7 +12,7 @@
 .intel_syntax noprefix
 .text
     mov rcx, fs:[8]
-    movabs rdx, 0x4000000000
+    movabs rdx, 0x200000000000
     cmp rax, rdx
     cmova rax, rdx
     add rax, r15
@@ -43,7 +43,12 @@
     mov [rax+32], r13
     mov [rax+40], r14
     mov [rax+48], r15
-    lea rdx, [rsp-0x400000]
+    mov rdx, r15
+    sub rdx, rax
+    mov rsi, -0x400000
+    cmp rdx, rsi
+    cmovg rdx, rsi
+    add rdx, rsp
     cmp rdx, r8
     cmovb rdx, r8
     mov [rax+56], rdx
@@ -107,7 +112,7 @@ S:  mov rcx, fs:[8]
 .text
     mrs x9, tpidr_el0
     ldr x10, [x9, #8]
-    movz x11, #0x40, lsl #32
+    movz x11, #0x2000, lsl #32
     cmp x0, x11
     csel x0, x0, x11, ls
     add x0, x0, x28
@@ -137,7 +142,11 @@ S:  mov rcx, fs:[8]
     stp x29, x11, [x0, #16]
     stp x25, x26, [x0, #32]
     str x28, [x0, #48]
-    sub x11, x11, #1024, lsl #12
+    sub x12, x0, x28
+    mov x14, #0x400000
+    cmp x12, x14
+    csel x12, x12, x14, hs
+    sub x11, x11, x12
     cmp x11, x13
     csel x11, x11, x13, hs
     str x11, [x0, #56]
@@ -246,8 +255,11 @@ S:  mrs x9, tpidr_el0
     sd s8, 32(a0)
     sd s9, 40(a0)
     sd s11, 48(a0)
-    lui t1, 0x400
-    sub t1, sp, t1
+    sub t1, a0, s11
+    lui t2, 0x400
+    bgeu t1, t2, 1f
+    mv t1, t2
+1:  sub t1, sp, t1
     bgeu t1, t3, 1f
     mv t1, t3
 1:  sd t1, 56(a0)

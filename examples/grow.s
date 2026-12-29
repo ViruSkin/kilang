@@ -59,10 +59,10 @@
     .byte 0x64,0x48,0x8b,0x04,0x25,8,0,0,0   # mov rax, fs:[8]
     cmp rcx, rax
     ja 8f
-    lea rsi, [r12+rdx]        # mmap(page, n + d, READ | WRITE, PRIVATE | FIXED, fd, off - d)
+    lea rsi, [r12+rdx]        # mmap(page, n + d, READ | WRITE, PRIVATE | FIXED | NORESERVE (so that a file may be longer than the memory), fd, off - d)
     sub r9, rdx
     mov edx, 3
-    mov r10d, 18
+    mov r10d, 0x4012
     mov eax, 9
     syscall
     cmp rax, rdi
@@ -233,7 +233,7 @@
     mov x0, x13
     add x1, x11, x14
     mov x2, #3
-    mov x3, #18
+    mov x3, #0x4012
     mov x4, x9
     sub x5, x10, x14
     mov x8, #222
@@ -277,7 +277,8 @@
     mv a0, t1
     add a1, t4, t0
     li a2, 3
-    li a3, 18
+    lui a3, 4
+    addi a3, a3, 18
     mv a4, t2
     sub a5, t3, t0
     li a7, 222

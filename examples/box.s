@@ -4,8 +4,8 @@
 # At the end of the memory for arrays of a thread (the word 8 bytes after the thread register), after the record of a guard (guard.s), lie
 #   128  the free address for cells, downwards; 0 as long as nothing was taken      136  the lowest one
 #   144  1 when the lists below are in use                                          144 + 8 k  the first free cell of the size k, 0 for none
-# A cell is of 16 k bytes for k to 64, then of 2048, 4096, ... 65536 (k from 65 to 70; those of arrays, arr.s, to 89). A free one begins with the address of the next.
-# The main thread has 48 GiB from 0x3000000000 on, up to 240 GiB (a program has 256 GiB of addresses on RISC-V with Sv39, and its stack is at their end; 256 MiB from 0x30000000 on if the memory at 64 GiB could not be had), a worker of par what
+# A cell is of 16 k bytes for k to 64, then of 2048, 4096, ... 65536 (k from 65 to 70; those of arrays, arr.s, to 97). A free one begins with the address of the next.
+# The main thread has 16 TiB after the 16 TiB for arrays (room.s); where the machine has no such addresses 48 GiB from 0x3000000000 on, up to 240 GiB (a program has 256 GiB of addresses on RISC-V with Sv39, and its stack is at their end; 256 MiB from 0x30000000 on if the memory at 64 GiB could not be had), a worker of par what
 # lies after its memory for arrays. (All is given in registers: each part says which.)
 ## x_take
 # the cell into rax: rsi its bytes, rdi 144 + 8 k
@@ -49,7 +49,7 @@
     mov rcx, fs:[8]
     cmp qword ptr [rcx+144], 0
     jne 92f
-    mov edx, 712
+    mov edx, 776
 91: mov qword ptr [rcx+rdx+144], 0
     sub rdx, 8
     jne 91b
@@ -101,9 +101,11 @@
     mov rdx, [rsp]
     test rdx, rdx
     je 1f
-    add rdx, 0x7f000000
+    movabs rax, 0x7000000000
+    add rdx, rax
     mov [rcx+128], rdx
-    sub rdx, 0x3e000000
+    movabs rax, 0x4000000000
+    sub rdx, rax
     mov [rcx+136], rdx
     jmp 2f
 1:  mov rdx, [rsp+40]
@@ -155,7 +157,7 @@
     ldr x10, [x9, #144]
     cbnz x10, 92f
     add x10, x9, #144
-    add x11, x9, #856
+    add x11, x9, #920
 91: str xzr, [x10, #8]!
     cmp x10, x11
     b.lo 91b
@@ -200,10 +202,10 @@
     ldr x9, [x9, #8]
     ldr x10, [sp]
     cbz x10, 1f
-    movz x11, #0x7f00, lsl #16
+    movz x11, #0x70, lsl #32
     add x10, x10, x11
     str x10, [x9, #128]
-    movz x11, #0x3e00, lsl #16
+    movz x11, #0x40, lsl #32
     sub x10, x10, x11
     str x10, [x9, #136]
     b 2f
@@ -255,7 +257,7 @@
     ld t1, 144(t0)
     bnez t1, 92f
     addi t1, t0, 144
-    addi t2, t0, 856
+    addi t2, t0, 920
 91: addi t1, t1, 8
     sd zero, 0(t1)
     bltu t1, t2, 91b
@@ -306,10 +308,12 @@
     ld t0, 8(tp)
     ld t1, 0(sp)
     beqz t1, 1f
-    lui t2, 0x7f000
+    li t2, 1
+    slli t2, t2, 36
     add t1, t1, t2
     sd t1, 128(t0)
-    lui t2, 0x3e000
+    li t2, 1
+    slli t2, t2, 35
     sub t1, t1, t2
     sd t1, 136(t0)
     j 2f

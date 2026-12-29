@@ -154,8 +154,8 @@ theorem arrGrowA_end (t : W) (u : State) (hp : u.pc = 0x1e0) : Reach (arrGrowA t
   exact ⟨rfl, rfl, rfl, by rest⟩
 
 /-- `arr-grow` on AArch64 does what `growArr` says, or stops the program. -/
-theorem arr_grow_arm (t : W) (s : State) (hp : s.pc = 0) (hs : (s.r 2).toNat < 2 ^ 26)
-    (room : (wd s.mem (wd s.mem (s.r 1))).ult (s.r 0) = true → ∀ y z, fit (s.r 0) (s.r 2) = some y → take (t) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 1)) (wd (s.mem) (wd s.mem (s.r 1)) * s.r 2 + 8).toNat) (s.r 1) z.1) (t + 8)).toNat + 864 < 2 ^ 64) :
+theorem arr_grow_arm (t : W) (s : State) (hp : s.pc = 0) (hs : (s.r 2).toNat < 2 ^ 25)
+    (room : (wd s.mem (wd s.mem (s.r 1))).ult (s.r 0) = true → ∀ y z, fit (s.r 0) (s.r 2) = some y → take (t) s.mem y.1 y.2 = some z → (wd (st8 (copyN z.2 z.1 (wd s.mem (s.r 1)) (wd (s.mem) (wd s.mem (s.r 1)) * s.r 2 + 8).toNat) (s.r 1) z.1) (t + 8)).toNat + 928 < 2 ^ 64) :
     Does (arrGrowA t) s 488 (growArr false (t) s.mem (s.r 1) (s.r 0) (s.r 2)) fun x u => u.r 0 = x.1 ∧ u.mem = x.2 ∧ Keeps [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] s u := by
   unfold growArr
   simp only

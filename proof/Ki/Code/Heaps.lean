@@ -59,9 +59,9 @@ theorem heap_runs (M : Mach) (h : Cells) {u : Vec.State} (hp : u.pc = 0) (ht : M
     (A : Vec.Asked t R lo hi used u.mem (u.r (heapArgs M h).1) (u.r (heapArgs M h).2.1) (u.r (heapArgs M h).2.2) h) :
     ∃ v, Vec.Go (heapOf t M h).1 u v ∧ (v.pc = Vec.halted ∨ v.pc = (heapOf t M h).2 ∧ (∀ q, M.has q = true → held (M.reg q) = true → v.r q = u.r q) ∧
       ∃ r, heapDoes t M h u = some (r, v.mem) ∧ (h = .take ∨ h = .new ∨ h = .grow → v.r M.ret = r)) := by
-  have rm : (Vec.wd u.mem (t + 8)).toNat + 864 < 2 ^ 64 := by rw [H.found]; exact H.room.1
+  have rm : (Vec.wd u.mem (t + 8)).toNat + 928 < 2 ^ 64 := by rw [H.found]; exact H.room.1
   have mid : ∀ p n s : W, Vec.Asked t R lo hi used u.mem p n s .grow → (Vec.wd u.mem (Vec.wd u.mem p)).ult n = true → ∀ y z, Vec.fit n s = some y → Vec.take t u.mem y.1 y.2 = some z →
-      (Vec.wd (Vec.st8 (Vec.copyN z.2 z.1 (Vec.wd u.mem p) (Vec.wd u.mem (Vec.wd u.mem p) * s + 8).toNat) p z.1) (t + 8)).toNat + 864 < 2 ^ 64 := by
+      (Vec.wd (Vec.st8 (Vec.copyN z.2 z.1 (Vec.wd u.mem p) (Vec.wd u.mem (Vec.wd u.mem p) * s + 8).toNat) p z.1) (t + 8)).toNat + 928 < 2 ^ 64 := by
     rintro p n s ⟨hs, k, rest, q, hq, hk⟩ lt y z fy ft
     rw [Vec.grow_mid (H.perm q) hs hq hk lt fy ft]; exact H.room.1
   have some' : ∀ {o : Option (W × Vec.Bytes)} {x : W × Vec.Bytes} {m : Vec.Bytes}, o = some x → m = x.2 → o = some (x.1, m) := fun h1 h2 => by rw [h1, h2]
@@ -134,7 +134,7 @@ variable {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} {i nx : 
 /-- The memory of the cells, their record and the word that leads to it lie apart from the stack. -/
 structure Clear (k : Stack) (T R : W) (lo hi : Nat) : Prop where
   cells : hi ≤ k.lim ∨ k.top ≤ lo
-  record : R.toNat + 864 ≤ k.lim ∨ k.top ≤ R.toNat + 128
+  record : R.toNat + 928 ≤ k.lim ∨ k.top ≤ R.toNat + 128
   thread : T.toNat + 16 ≤ k.lim ∨ k.top ≤ T.toNat + 8
 
 /-- What the program holds when it comes to a piece for boxes or arrays, and what it holds after it. The word that leads to an array that grows is a field in a cell or in a region: it is not on the stack. -/
@@ -186,7 +186,7 @@ theorem heap_follows {M : Mach} {h : Cells} {u v : Vec.State} (hc : code s.pc = 
 
 /-- Nothing is written where the program has nothing to write: in the record of the cells, and in the memory of the cells but for those in use. -/
 def Tidy (T R : W) (lo hi : Nat) (used : List Vec.Cell) (s t : State) : Prop :=
-  ∀ x : W, (∀ c ∈ used, ¬ c.has x) → (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 864 ∨ T.toNat + 8 ≤ x.toNat ∧ x.toNat < T.toNat + 16) → t.mem x = s.mem x
+  ∀ x : W, (∀ c ∈ used, ¬ c.has x) → (lo ≤ x.toNat ∧ x.toNat < hi ∨ R.toNat + 128 ≤ x.toNat ∧ x.toNat < R.toNat + 928 ∨ T.toNat + 8 ≤ x.toNat ∧ x.toNat < T.toNat + 16) → t.mem x = s.mem x
 
 /-- What was done when the machine went from s to t: one instruction, as `step` says it (`Follows`; of a piece for which nothing is proved it is taken to be so), or all instructions of a piece.
 `used` and `used'` are the cells in use before and after. -/

@@ -1,6 +1,6 @@
 # (live-at T top x e c) (gen-live in kic.ki): the memory of (box e) of the thread is, while e runs, that below the address top, whose state lies after it as
-# that of a thread lies after its limit (box.s): the words from 128 to 872 of the two change places. Before the first time that state is all 0: it is made then.
-# The word 872 is not 0 in a live memory: par then runs its branches one after the other (x_seq), for the cells of a worker come from memory of its own.
+# that of a thread lies after its limit (box.s): the words from 128 to 936 of the two change places. Before the first time that state is all 0: it is made then.
+# The word 936 is not 0 in a live memory: par then runs its branches one after the other (x_seq), for the cells of a worker come from memory of its own.
 #   swap   top in x0 (rax, a0)
 #   map    os-map: fd, the address, how many bytes, where in the file; fd 2^64-1: memory of no file, at an address where nothing is (17 = EEXIST, negated, else)
 #   unmap  os-unmap: the address, how many bytes
@@ -15,9 +15,9 @@
     movabs rdx, 0x1000000000
     sub rcx, rdx
     mov [rax+136], rcx
-    mov qword ptr [rax+872], 1
+    mov qword ptr [rax+936], 1
 1:  mov rcx, fs:[8]
-    mov edx, 744
+    mov edx, 808
 2:  mov rsi, [rcx+rdx+128]
     mov rdi, [rax+rdx+128]
     mov [rcx+rdx+128], rdi
@@ -29,7 +29,7 @@
 .text
     mov rcx, fs:[8]
     mov rdx, [rcx+8]
-    or rdx, [rcx+872]
+    or rdx, [rcx+936]
     .byte 0x0f, 0x85, 0xa9, 0x01, 0, 0
 ## a_swap
 .text
@@ -40,12 +40,12 @@
     sub x9, x0, x9
     str x9, [x0, #136]
     mov x9, #1
-    str x9, [x0, #872]
+    str x9, [x0, #936]
 1:  mrs x9, tpidr_el0
     ldr x9, [x9, #8]
     add x9, x9, #128
     add x10, x0, #128
-    mov x11, #94
+    mov x11, #102
 2:  ldr x12, [x9]
     ldr x13, [x10]
     str x13, [x9], #8
@@ -57,7 +57,7 @@
 .text
     mrs x16, tpidr_el0
     ldr x16, [x16, #8]
-    ldr x17, [x16, #872]
+    ldr x17, [x16, #936]
     ldr x16, [x16, #8]
     orr x16, x16, x17
     cbnz x16, .+552
@@ -71,10 +71,10 @@
     sub t0, a0, t0
     sd t0, 136(a0)
     li t0, 1
-    sd t0, 872(a0)
+    sd t0, 936(a0)
 1:  ld t0, 8(tp)
     mv t1, a0
-    li t2, 94
+    li t2, 102
 2:  ld t3, 128(t0)
     ld t4, 128(t1)
     sd t4, 128(t0)
@@ -88,7 +88,7 @@
 .option norelax
 .text
     ld t0, 8(tp)
-    ld t1, 872(t0)
+    ld t1, 936(t0)
     ld t0, 8(t0)
     or t0, t0, t1
     beqz t0, .+8

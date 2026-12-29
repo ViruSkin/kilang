@@ -1,5 +1,6 @@
-# A worker has 0x7f000000 bytes: 16 MiB, 1 GiB for arrays, and from 0x41000000 on the memory of (box e) (box.s).
-# For its arrays it has 128 GiB more, mapped on their own, as many as the first thread, so that map-file in a thread takes a file of any
+# A worker has 2^39 bytes of addresses (2^37 on RISC-V, for which the numbers below are), pages given as they are touched. Its base lies 2^36 after their start: below it the values of structs and enums from the start on
+# (60 GiB) and the stack (4 GiB, from 16 MiB above the base downwards; the lowest MiB of these is no memory, so that a recursion without an end stops there); from the base on 16 MiB, 1 GiB for arrays, and the last 32 GiB for the memory of (box e) (box.s).
+# For its arrays it has 512 GiB more (128 GiB on RISC-V), mapped on their own, as many as the first thread, so that map-file in a thread takes a file of any
 # length; the 1 GiB is used where these cannot be had. Which of the two it is, the end of the arrays says (0xfffff8 of the worker): it is
 # 0x40ff0000 from its base, or 0x1fffff0000 from where the 128 GiB begin.
 # The code that kic emits for (par a b) (par-go, par-end, par-wait in kic.ki), for the three targets.
@@ -35,7 +36,7 @@ P:  mov x15, x2
     ldr x7, [x9, #8]
     cbnz x7, 6f
 4:  mov x0, #0
-    movz x1, #0x7f00, lsl #16
+    movz x1, #0x80, lsl #32
     mov x2, #3
     movz x3, #0x4022
     movn x4, #0
@@ -44,15 +45,27 @@ P:  mov x15, x2
     svc #0
     cmp x0, #0
     b.lt 8f
-    mov x7, x0
+    movz x10, #0x10, lsl #32
+    add x7, x0, x10
+    mov x2, #16
+    mov x8, #233
+    svc #0
+    movz x10, #0x1, lsl #32
+    sub x0, x7, x10
+    mov x1, #0x100000
+    mov x2, #0
+    mov x8, #226
+    svc #0
+    mov x2, #3
+    mov x8, #222
     mov x0, #0
-    movz x1, #0x20, lsl #32
+    movz x1, #0x80, lsl #32
     svc #0
     movz x10, #0x40ff, lsl #16
     add x2, x7, x10
     cmp x0, #0
     b.lt 1f
-    movz x10, #0x1f, lsl #32
+    movz x10, #0x7f, lsl #32
     movk x10, #0xffff, lsl #16
     add x2, x0, x10
 1:  movz x10, #0xff, lsl #16
@@ -71,7 +84,7 @@ P:  mov x15, x2
     svc #0
     cmp x0, #0
     b.lt NO
-    cbz x0, WL
+    cbz x0, NW
     cbz x9, 6f
     str x7, [x9, #8]
 6:  movz x10, #0xff, lsl #16
@@ -98,6 +111,15 @@ P:  mov x15, x2
     mov x8, #98
     svc #0
     b BK
+# a new worker: a stack for the signal that says that its own is used up
+NW: movz x10, #0x5000, lsl #16
+    add x0, x7, x10
+    str x0, [x0]
+    mov x1, #0x40000
+    str x1, [x0, #16]
+    mov x1, #0
+    mov x8, #132
+    svc #0
 WL: movz x10, #0xff, lsl #16
     movk x10, #0xfff0
     add x3, x7, x10
@@ -119,9 +141,10 @@ WL: movz x10, #0xff, lsl #16
     ldr x29, [x3, #-24]
     sub sp, x29, #16
     str x7, [sp]
-    mov x26, x7
-    movz x10, #0x80, lsl #16
-    add x25, x7, x10
+    movz x10, #0x1, lsl #32
+    sub x25, x7, x10
+    movz x10, #0x10, lsl #32
+    sub x26, x7, x10
     movz x10, #0x100, lsl #16
     add x28, x7, x10
     ldr x2, [x3, #8]
@@ -129,7 +152,7 @@ WL: movz x10, #0xff, lsl #16
     add x10, x7, x10
     cmp x2, x10
     b.eq 1f
-    movz x10, #0x1f, lsl #32
+    movz x10, #0x7f, lsl #32
     movk x10, #0xffff, lsl #16
     sub x28, x2, x10
 1:  ldr x5, [x3, #-16]
@@ -141,14 +164,15 @@ NO: movz x10, #0xff, lsl #16
     add x10, x7, x10
     cmp x0, x10
     b.eq 1f
-    movz x10, #0x1f, lsl #32
+    movz x10, #0x7f, lsl #32
     movk x10, #0xffff, lsl #16
     sub x0, x0, x10
-    movz x1, #0x20, lsl #32
+    movz x1, #0x80, lsl #32
     mov x8, #215
     svc #0
-1:  mov x0, x7
-    movz x1, #0x7f00, lsl #16
+1:  movz x10, #0x10, lsl #32
+    sub x0, x7, x10
+    movz x1, #0x80, lsl #32
     mov x8, #215
     svc #0
 8:  cbz x9, 9f
@@ -158,7 +182,7 @@ N9:
     ldr x0, [x2, #8]
     ldr x4, [x0, #8]
     cbnz x4, 1f
-    movz x4, #0x20, lsl #32
+    movz x4, #0x80, lsl #32
     add x4, x28, x4
     cmp x4, x0
     b.hs 1f
@@ -194,7 +218,7 @@ E:
     cbz x6, 1f
     # to WL, which lies this far before E
     ldr x0, [x5]
-    sub x0, x0, #292
+    sub x0, x0, #300
     br x0
 1:  mov x0, #0
     mov x8, #93
@@ -237,14 +261,15 @@ JB: .skip 4
     add x10, x7, x10
     cmp x0, x10
     b.eq 1f
-    movz x10, #0x1f, lsl #32
+    movz x10, #0x7f, lsl #32
     movk x10, #0xffff, lsl #16
     sub x0, x0, x10
-    movz x1, #0x20, lsl #32
+    movz x1, #0x80, lsl #32
     mov x8, #215
     svc #0
-1:  mov x0, x7
-    movz x1, #0x7f00, lsl #16
+1:  movz x10, #0x10, lsl #32
+    sub x0, x7, x10
+    movz x1, #0x80, lsl #32
     mov x8, #215
     svc #0
 4:
@@ -268,7 +293,8 @@ P:  mv t0, a2
     ld t2, 8(t3)
     bnez t2, 6f
 4:  li a0, 0
-    lui a1, 0x7f000
+    li a1, 1
+    slli a1, a1, 37
     li a2, 3
     lui a3, 4
     addi a3, a3, 0x22
@@ -277,7 +303,21 @@ P:  mv t0, a2
     li a7, 222
     ecall
     bltz a0, 8f
-    mv t2, a0
+    li t4, 1
+    slli t4, t4, 36
+    add t2, a0, t4
+    li a2, 16
+    li a7, 233
+    ecall
+    li t4, 1
+    slli t4, t4, 32
+    sub a0, t2, t4
+    lui a1, 0x100
+    li a2, 0
+    li a7, 226
+    ecall
+    li a2, 3
+    li a7, 222
     li a0, 0
     li a1, 1
     slli a1, a1, 37
@@ -303,7 +343,7 @@ P:  mv t0, a2
     li a7, 220
     ecall
     bltz a0, NO
-    beqz a0, WL
+    beqz a0, NW
     beqz t3, 6f
     sd t2, 8(t3)
 6:  lui t4, 0x1000
@@ -326,7 +366,7 @@ P:  mv t0, a2
     addi t0, t0, -8
     bnez t0, 7b
 AD: auipc a5, 0
-    addi a5, a5, 376
+    addi a5, a5, 432
     sd a5, -16(a3)
     li a2, 1
     fence rw, w
@@ -337,6 +377,15 @@ AD: auipc a5, 0
     li a7, 98
     ecall
     j BK
+# a new worker: a stack for the signal that says that its own is used up
+NW: lui t4, 0x50000
+    add a0, t2, t4
+    sd a0, 0(a0)
+    lui a1, 0x40
+    sd a1, 16(a0)
+    li a1, 0
+    li a7, 132
+    ecall
 WL: lui t4, 0x1000
     addi t4, t4, -16
     add a3, t2, t4
@@ -362,9 +411,12 @@ WL: lui t4, 0x1000
     ld s0, -24(a3)
     addi sp, s0, -16
     sd t2, 0(sp)
-    mv s9, t2
-    lui t4, 0x800
-    add s8, t2, t4
+    li t4, 1
+    slli t4, t4, 32
+    sub s8, t2, t4
+    li t4, 1
+    slli t4, t4, 36
+    sub s9, t2, t4
     lui t4, 0x1000
     add s11, t2, t4
     ld a2, 8(a3)
@@ -392,8 +444,11 @@ NO: lui t4, 0x1000
     add a0, a0, t4
     li a7, 215
     ecall
-1:  mv a0, t2
-    lui a1, 0x7f000
+1:  li a0, 1
+    slli a0, a0, 36
+    sub a0, t2, a0
+    li a1, 1
+    slli a1, a1, 37
     li a7, 215
     ecall
 8:  beqz t3, 9f
@@ -445,7 +500,7 @@ E:
     beqz a6, 1f
     # to WL, which lies this far before E
     ld a0, 0(a5)
-    addi a0, a0, -328
+    addi a0, a0, -352
     jr a0
 1:  li a0, 0
     li a7, 93
@@ -497,8 +552,11 @@ JB: .skip 8
     add a0, a0, t4
     li a7, 215
     ecall
-1:  mv a0, t2
-    lui a1, 0x7f000
+1:  li a0, 1
+    slli a0, a0, 36
+    sub a0, t2, a0
+    li a1, 1
+    slli a1, a1, 37
     li a7, 215
     ecall
 4:
@@ -524,7 +582,8 @@ P:  # edx: the bytes of the frame
     test r12, r12
     jnz 6f
 4:  xor edi, edi
-    mov esi, 0x7f000000
+    mov esi, 1
+    shl rsi, 39
     mov edx, 3
     mov r10d, 0x4022
     mov r8, -1
@@ -533,16 +592,29 @@ P:  # edx: the bytes of the frame
     syscall
     test rax, rax
     js 8f
-    mov r12, rax
+    mov r12, 0x1000000000
+    add r12, rax
+    mov rdi, rax
+    mov edx, 16
+    mov eax, 28
+    syscall
+    mov rdi, 0x100000000
+    neg rdi
+    add rdi, r12
+    mov esi, 0x100000
+    xor edx, edx
+    mov eax, 10
+    syscall
+    mov edx, 3
     xor edi, edi
     mov esi, 1
-    shl rsi, 37
+    shl rsi, 39
     mov eax, 9
     syscall
     lea rcx, [r12+0x40ff0000]
     test rax, rax
     js 1f
-    mov rcx, 0x1fffff0000
+    mov rcx, 0x7fffff0000
     add rcx, rax
 1:  lea rsi, [r12+0xfffbe0]
     mov [rsi+1032], rbx
@@ -556,7 +628,7 @@ P:  # edx: the bytes of the frame
     syscall
     test rax, rax
     js NO
-    jz WL
+    jz NW
     test rbx, rbx
     jz 6f
     mov [rbx+8], r12
@@ -579,6 +651,13 @@ P:  # edx: the bytes of the frame
     mov eax, 202
     syscall
     jmp BK
+# a new worker: a stack for the signal that says that its own is used up
+NW: lea rdi, [r12+0x50000000]
+    mov [rdi], rdi
+    mov qword ptr [rdi+16], 0x40000
+    xor esi, esi
+    mov eax, 131
+    syscall
 WL: lea rdi, [r12+0xfffff0]
     rdtsc
     mov r9d, eax
@@ -603,14 +682,18 @@ WL: lea rdi, [r12+0xfffff0]
 2:  mov rbp, [r12+0xffffd8]
     lea rsp, [rbp-16]
     mov [rsp], r12
+    mov rax, 0x100000000
+    mov r13, r12
+    sub r13, rax
+    mov rax, 0x1000000000
     mov r14, r12
-    lea r13, [r12+0x800000]
+    sub r14, rax
     lea r15, [r12+0x1000000]
     mov rax, [r12+0xfffff8]
     lea rcx, [r12+0x40ff0000]
     cmp rax, rcx
     je 1f
-    mov rcx, 0x1fffff0000
+    mov rcx, 0x7fffff0000
     sub rax, rcx
     mov r15, rax
 1:  jmp qword ptr [r12+0xffffe0]
@@ -618,14 +701,17 @@ NO: mov rdi, [r12+0xfffff8]
     lea rcx, [r12+0x40ff0000]
     cmp rdi, rcx
     je 1f
-    mov rcx, 0x1fffff0000
+    mov rcx, 0x7fffff0000
     sub rdi, rcx
     mov esi, 1
-    shl rsi, 37
+    shl rsi, 39
     mov eax, 11
     syscall
-1:  mov rdi, r12
-    mov esi, 0x7f000000
+1:  mov rax, 0x1000000000
+    mov rdi, r12
+    sub rdi, rax
+    mov esi, 1
+    shl rsi, 39
     mov eax, 11
     syscall
 8:  test rbx, rbx
@@ -635,7 +721,7 @@ N9:
 9:  mov rax, fs:[8]
     cmp qword ptr [rax+8], 0
     jnz 1f
-    mov rdi, 0x2000000000
+    mov rdi, 0x8000000000
     add rdi, r15
     cmp rdi, rax
     jae 1f
@@ -678,7 +764,7 @@ E:
     jz 1f
     # to WL, which lies this far before E
     mov rax, [r12+0xffffe0]
-    sub rax, 309
+    sub rax, 347
     jmp rax
 1:  xor edi, edi
     mov eax, 60
@@ -737,14 +823,17 @@ JB: .skip 5
     lea rcx, [r12+0x40ff0000]
     cmp rdi, rcx
     je 1f
-    mov rcx, 0x1fffff0000
+    mov rcx, 0x7fffff0000
     sub rdi, rcx
     mov esi, 1
-    shl rsi, 37
+    shl rsi, 39
     mov eax, 11
     syscall
-1:  mov rdi, r12
-    mov esi, 0x7f000000
+1:  mov rax, 0x1000000000
+    mov rdi, r12
+    sub rdi, rax
+    mov esi, 1
+    shl rsi, 39
     mov eax, 11
     syscall
 4:
