@@ -63,6 +63,12 @@
   (loop ((i (the u64 0)) (c (the u64 0)))
     (if (>= i l) c
       (do (let x (+% (+% (get ws (+ aw i)) (get ws (+ bw i))) c)) (set-at ws (+ ow i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32)))))))
+(publish (defn pk-num-add-if :doc "Slot o = o + b if yes is 1, o if it is 0: the carry out. The same steps for both." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (b u64) (yes u64)) :out (c u64) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< b 88))
+  :body
+  (let ow (* o 136)) (let bw (* b 136)) (let m (bit-and (-% 0 yes) 4294967295))
+  (loop ((i (the u64 0)) (c (the u64 0)))
+    (if (>= i l) c
+      (do (let x (+% (+% (get ws (+ ow i)) (bit-and (get ws (+ bw i)) m)) c)) (set-at ws (+ ow i) (bit-and x 4294967295)) (recur (+ i 1) (shr x 32)))))))
 (publish (defn pk-num-sub :doc "Slot o = a - b (o may be a or b): the borrow out." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64) (b u64)) :out (c u64) :eff (div) :pre (and (= (len ws) 11968) (<= l 136) (< o 88) (< a 88) (< b 88))
   :body
   (let ow (* o 136)) (let aw (* a 136)) (let bw (* b 136))

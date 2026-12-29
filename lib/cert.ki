@@ -191,10 +191,19 @@
       (pk-pem-next s "CERTIFICATE" p d at where)
       (if (> (get where 0) (len d)) (text-part r d 0 at) (recur (get where 1) (get where 0)))))))
 
-(publish (defn cert-roots
-  :doc "The roots that this system trusts, in DER one after another. Raises file-fail if none of the files is there in which Linux keeps them."
-  :rgn (r) :in () :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
+(publish (defn cert-file
+  :doc "The certificates in the file named path, in DER one after another, as cert-chain takes the roots; the file is a .pem, or holds just that. Raises file-fail, or pk-bad if it is neither."
+  :rgn (r a) :in ((path (& a str))) :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
   :body
   (region g
-    (let name (cond ((file-exists "/etc/ssl/certs/ca-certificates.crt") "/etc/ssl/certs/ca-certificates.crt") ((file-exists "/etc/pki/tls/certs/ca-bundle.crt") "/etc/pki/tls/certs/ca-bundle.crt") (else "/etc/ssl/cert.pem")))
-    (cert-pem r (file-read g name)))))
+    (let s (file-read g path))
+    ; DER is a row of SEQUENCEs that ends where the file does
+    (if (or (!= (bytes-at s 0) 48) (< (bytes-at s 1) 128)) (cert-pem r s)
+      (do (loop ((p (the u64 0))) (when (< p (len s)) (let e (pk-der-next s p)) (when (or (<= e p) (> e (len s)) (!= (get s p) 48)) (raise (pk-bad))) (recur e)))
+          (text-part r s 0 (len s)))))))
+
+(publish (defn cert-roots
+  :doc "The roots that this system trusts, in DER one after another: from the first of the files there is in which Linux keeps them, or from /etc/roots.der (cert-file). Raises file-fail if there is none."
+  :rgn (r) :in () :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
+  :body
+  (cert-file r (cond ((file-exists "/etc/ssl/certs/ca-certificates.crt") "/etc/ssl/certs/ca-certificates.crt") ((file-exists "/etc/pki/tls/certs/ca-bundle.crt") "/etc/pki/tls/certs/ca-bundle.crt") ((file-exists "/etc/ssl/cert.pem") "/etc/ssl/cert.pem") (else "/etc/roots.der")))))

@@ -177,8 +177,10 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   the lower 3. `(extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev))` is for the rest: ports, a random
   number, the end of a hart's slice, a restart, memory that is read only until
   the machine is reset (`hw_call` in `boot.s`; that is 8: also the code of the program is then read and run only, and
-  nothing else runs in ring 0; `examples/x86/lock.ki`), and the registers of devices above 512 GiB: `(hw-call 9 a 0)` is where the program
-  finds the physical address `a`, with the rest of its GiB, not cached (up to 512 GiB in all; 0 if that cannot be; below 512 GiB `a` + 0x8000000000 as ever). Not `hw-pmp`. `examples/x86/user.ki`; the tests:
+  nothing else runs in ring 0; `examples/x86/lock.ki`), and the registers and the memory of devices: `(hw-call 9 a kind)` is where the program
+  finds the physical address `a`. Kind 0: below 512 GiB `a` + 0x8000000000 as ever, above that not cached; 1: never cached; 2: write-combining (the memory of a video card;
+  its writes are out in order only after an instruction that waits for them). A view other than `a` + 0x8000000000 shows the whole GiB of `a`, up to 512 of them in all; 0 if that cannot be:
+  the processor has no such address, or there is ordinary memory in that GiB. Not `hw-pmp`. `examples/x86/user.ki`; the tests:
   `sh examples/x86/test.sh`.
 - **Names in the store:** `kic1 hash prog.ki names` writes, for each definition (its modules and macros included), its
   name and the hash it has in the store (SPEC.md, section 2), a line each — the same as `ki hash prog.ki` gives. The canonical text is that of `canon` in `old/rust/src/store.rs` (`cn-walk` binds

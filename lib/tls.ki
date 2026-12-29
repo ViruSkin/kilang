@@ -12,6 +12,9 @@
 ;
 ; It speaks TLS 1.3 only, with X25519, AES-128-GCM and ChaCha20-Poly1305, and checks the certificate as lib/cert.ki says, the name of the host too.
 ; It has no certificate of its own to show, and does not take up old sessions.
+;
+; A server is not here, but can be written on this module: tls-state, tls-greet, tls-message, tls-note, tls-digest, tls-label, tls-key, tls-finished, tls-record, tls-send,
+; tls-put and the fields of tls are meant for that too, and keep their names and meaning; a state is made by tls-state alone, as tls may get more fields.
 
 (import aead x25519 ed25519 cert pk dns net file text vec sha bytes)
 
@@ -60,6 +63,11 @@
   (let d (new-arr r 12 (the u8 0)))
   (loop ((i (the u64 0))) (when (< i 12) (set-at d i (bit-xor (get k (+ 32 i)) (if (< i 4) (the u8 0) (cast% u8 (shr n (* 8 (- 11 i))))))) (recur (+ i 1))))
   d))
+
+(publish (defn tls-state
+  :doc "The state of the open connection fd on which nothing was said yet: what tls-start-by greets with, and what a server is written on, with tls-message, tls-key, tls-send. hold: how many bytes of the greeting may wait to go out with what follows (held); 0: each is sent at once."
+  :rgn (r) :in ((fd u64) (hold u64)) :out (t (&! r tls)) :eff ((alloc r) (err oom))
+  :body (new r (tls fd 0 0 0 0 (new-arr r 16645 (the u8 0)) 0 0 (new-arr r 44 (the u8 0)) (new-arr r 44 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 65536 (the u8 0)) 0 0 0 0 (new-arr r hold (the u8 0)) 0))))
 
 ; ---- records
 
@@ -325,10 +333,8 @@
   :doc "TLS on the open connection fd, to the server of the name host, trusted if one of the roots (cert-roots, cert-pem) leads to it; all of it until the time until of os-clock (0: no limit). Raises tls-fail; fd stays open then."
   :rgn (r h k) :in ((fd u64) (host (& h str)) (roots (& k str)) (until u64)) :out (t (&! r tls)) :eff (fs io div heap (alloc r) (err oom) (err tls-fail))
   :body
-  (let rec (new-arr r 16645 (the u8 0)))
-  (let rkey (new-arr r 44 (the u8 0))) (let wkey (new-arr r 44 (the u8 0))) (let rsec (new-arr r 32 (the u8 0))) (let wsec (new-arr r 32 (the u8 0)))
-  (let log (new-arr r 65536 (the u8 0)))
-  (let t (new r (tls fd 0 0 0 0 rec 0 0 rkey wkey rsec wsec log 0 0 0 until (new-arr r 256 (the u8 0)) 0)))
+  (let t (tls-state r fd 256))
+  (set! (. t until) until)
   (tls-greet t host roots)
   t))
 

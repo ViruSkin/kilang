@@ -948,7 +948,7 @@ hw_hart:                        # rdi: the hart: why it stopped (then it is idle
 hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of port rsi, 1 rdx to it, 2 the slice of hart rsi ends at rdx (0: now),
         push rcx                # 3 a random number (0: none), 4 start the machine again, 5 the APIC of hart rsi, 6 the time now in counts of the processor, 7 start the system in the rdx bytes at rsi,
                         # 8 the rdx bytes of memory at rsi (whole pages) are read only until the machine is reset (see lock),
-                        # 9 where the program finds the physical address rsi (see far)
+                        # 9 where the program finds the physical address rsi as memory of the kind rdx (see far)
         push rdx
         mov ecx, edi
         test ecx, ecx
@@ -1026,20 +1026,68 @@ hw_call:                        # rdi: what; rsi, rdx: with what. 0 the byte of 
         pop rcx
         jmp back
 
-# rax: where the program finds the physical address rsi. Below 512 GiB that is PHYS + rsi. Of what lies above (registers of devices) the
-# GiB that rsi is in is shown from now on, not cached, not run: up to 512 of them, the next free place of FAR for each new one, so
-# that those asked for one after another lie side by side. 0: no place is left, or the processor has no such address. Uses rcx, rdx.
-# Nothing below 512 GiB is shown a second time: that would be a way around lock. After lock too, so written through pmlx
-far:    mov rax, rsi
-        shr rax, 39
+# rax: where the program finds the physical address rsi, as memory of the kind rdx. 0: below 512 GiB that is PHYS + rsi, cached unless the
+# processor is told otherwise (MTRR); what lies above (registers of devices) is not cached. 1: never cached. 2: not cached, but writes
+# are put together (write-combining: the memory of a video card; the order of writes is lost until sfence). But for PHYS the GiB that
+# rsi is in is shown from now on, not run: up to 512 of them, the next free place of FAR for each new one (a kind of a GiB is one),
+# so that those asked for one after another lie side by side. rax 0: no place is left, the processor has no such address, there is no
+# such kind, or a GiB below 512 GiB has memory in it: to show that a second time would be a way around lock, and memory both cached
+# and not. After lock too, so written through pmlx. Uses rcx, rdx
+far:    push rbx
+        push rdi
+        push r8
+        push r9
+        mov r9, rdx
+        cmp r9, 2
+        ja 8f
+        mov rcx, rsi
+        shr rcx, 39
         jnz 1f
         movabs rax, PHYS
         add rax, rsi
-        ret
-1:      push rbx
-        push rdi
-        push r8
-        mov eax, 0x80000008     # how many bits an address has
+        test r9, r9
+        jz 9f
+        # the first 4 GiB: what lies above the memory there is shown not cached already
+        mov rcx, rsi
+        shr rcx, 32
+        jnz 5f
+        cmp r9, 1
+        jne 5f
+        mov rcx, rsi
+        shr rcx, 21
+        lea rdi, pdlow[rip]
+        mov rcx, [rdi+rcx*8]
+        and ecx, 0x18
+        cmp ecx, 0x18
+        je 9f
+5:      mov r8, rsi             # is there memory in this GiB?
+        shr r8, 30
+        lea rdi, memmap[rip]
+        mov rbx, mapsize[rip]
+        add rbx, rdi
+6:      cmp rdi, rbx
+        jae 1f
+        mov eax, [rdi]
+        dec eax
+        cmp eax, 10
+        jae 7f
+        cmp eax, 7              # 8: unusable
+        je 7f
+        mov rax, [rdi+8]
+        mov rcx, [rdi+24]
+        test rcx, rcx
+        jz 7f
+        shl rcx, 12
+        lea rcx, [rax+rcx-1]
+        shr rax, 30
+        shr rcx, 30
+        cmp rax, r8
+        ja 7f
+        cmp rcx, r8
+        jae 8f
+7:      add rdi, dsize[rip]
+        jmp 6b
+1:      mov eax, 0x80000008     # how many bits an address has
         cpuid
         mov ecx, eax
         mov rax, rsi
@@ -1048,8 +1096,11 @@ far:    mov rax, rsi
         mov r8, rsi
         shr r8, 30
         shl r8, 30
-        or r8, 0x9b
-        bts r8, 63
+        or r8, 0x8b             # 0x08: entry 1 of the PAT (cpuinit), 0x18: entry 3
+        cmp r9, 2
+        je 1f
+        or r8, 0x10
+1:      bts r8, 63
         lea rdi, pdfar[rip]
         xor ecx, ecx
 2:      mov rax, [rdi+rcx*8]
@@ -1081,7 +1132,8 @@ far:    mov rax, rsi
         or rax, rdx
         movabs rdx, FAR
         add rax, rdx
-9:      pop r8
+9:      pop r9
+        pop r8
         pop rdi
         pop rbx
         ret
@@ -1723,6 +1775,15 @@ cpuinit:
         xgetbv
         mov eax, 7
         xsetbv
+        # the kinds of memory by the bits 0x08 and 0x10 of a page (PAT): as they are after a reset, but 0x08 alone is write-combining (far)
+        mov ecx, 0x277
+        mov eax, 0x00070106
+        mov edx, 0x00070406
+        wbinvd
+        wrmsr
+        wbinvd
+        mov rax, cr3
+        mov cr3, rax
         # syscall
         mov ecx, 0xc0000080
         rdmsr
@@ -1973,7 +2034,7 @@ font:   .include "font.s"
 calls:  .set i, 0
         .rept 335
         .set n, 0
-        .irp p, 0x3f0000, 0x400001, 0x390003, 0x500005, 0xde0009, 0xe2000a, 0xd7000b, 0x86000d, 0xdc0038, 0x5d003c, 0x6200ca, 0x3d00d9, 0x7100e4, 0x5e00e7, 0x380101, 0x230107, 0x116013e, 0x200049, 0x3e0008, 0x2e004d, 0x650023
+        .irp p, 0x3f0000, 0x400001, 0x390003, 0x500005, 0xde0009, 0xe2000a, 0xd7000b, 0x86000d, 0xdc0038, 0x5d003c, 0x6200ca, 0x3d00d9, 0x7100e4, 0x5e00e7, 0x380101, 0x230107, 0x116013e, 0x200049, 0x3e0008, 0x2e004d, 0x650023, 0xc60029, 0xcb002a, 0xca002b, 0xc80031, 0xc90032, 0xd00036, 0xf20120
         .if (\p & 0xffff) == i
         .set n, \p >> 16
         .endif
