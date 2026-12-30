@@ -962,6 +962,14 @@ partial def dot (u : Ty) (a i b j n : Atom) (p : Nat) : M R := do
   must (← push (.cmp .le u64 n (lit 65536)))
   return { x := ← floatOp "dot-i8" [← from' a i 0, ← from' b j 0, n] p, ty := .int ⟨31, true⟩ }
 
+/-- `dot` over i8 is a call of a function that `kic` adds, which adds up pieces of 65536 elements (`add-runtime` in kic.ki); in that function it is
+what the machine does. -/
+partial def dot8 (u : Ty) (w : String) (as : List Atom) (p : Nat) (els : M R) : M R := do
+  let me := (← get).name
+  if u != .int ⟨7, true⟩ || me = "dot8%" || me = "dotw%" || !(← read).fns.contains w then return ← els
+  let some i := (← read).at'.get? (w, 0) | throw s!"a call of {w}, which is not read, at {p}"
+  answer (.call i ((← get).cur :: as)) (.int ⟨31, true⟩) 0 false p
+
 partial def field (env : Vars) (s : S) (t : Ty) : M Val := do
   -- a field that is an array takes a reference to one: both are its address
   let v ← value env s (match t with | .arr _ => .ref t | _ => t)
@@ -1071,7 +1079,9 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let sg : Sig := { params := u64 :: more ++ ps.filterMap word, outs := (word out).toList ++ more, grow, raises := e == .unit, heap }
     return ← mayFail s.pos do answer (.callv sg a ((← hidden heap s.pos) ++ as)) out grow heap s.pos
   if w = "" then throw s!"a call through a value at {s.pos}"
-  match w, xs with
+  -- a program may have a function of its own with one of these names
+  let mine := (w = "print-str" || w = "print-u64" || w = "print-i64") && (← read).fns.contains w
+  match if mine then "" else w, xs with
   | "let", [.l bs _, b] =>
     let mut e := env
     for x in bs do
@@ -1340,18 +1350,20 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "dot", [a, b] =>
     let (a, u) ← elem env a
     let (b, _) ← elem env b
-    let n ← push (.load u64 a)
-    must (← push (.cmp .eq u64 n (← push (.load u64 b))))
-    dot u a (lit 0) b (lit 0) n s.pos
+    dot8 u "dotw%" [a, b] s.pos do
+      let n ← push (.load u64 a)
+      must (← push (.cmp .eq u64 n (← push (.load u64 b))))
+      dot u a (lit 0) b (lit 0) n s.pos
   | "dot", [a, i, b, j, n] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)
     let (b, _) ← elem env b
     let j ← number env j (.int u64)
     let n ← number env n (.int u64)
-    inside i n (← push (.load u64 a))
-    inside j n (← push (.load u64 b))
-    dot u a i b j n s.pos
+    dot8 u "dot8%" [a, i, b, j, n] s.pos do
+      inside i n (← push (.load u64 a))
+      inside j n (← push (.load u64 b))
+      dot u a i b j n s.pos
   | "dot", [a, o, t, b, j, sb, sj, n] =>
     let (a, _) ← elem env a
     let o ← number env o (.int u64)

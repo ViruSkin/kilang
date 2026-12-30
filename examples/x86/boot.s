@@ -975,11 +975,19 @@ hw_start:                       # rdi: the hart, rsi: the array, rdx: from which
         add rcx, i_block[rip]
         movabs rax, PHYS + 8
         add rcx, rax
+        cmp qword ptr [rcx+35*8], 4096
+        jae 3f                  # the program has said where the floating point registers go
         mov rax, rdx
         xor edx, edx
         mov esi, 68
         div rsi
         mov [rcx+35*8], rax
+        cmp qword ptr [rcx+35*8], 512
+        jb 3f
+        pop rsi                 # no such slot: -1
+        mov rax, -1
+        jmp 1f
+3:
         mov rdx, rdi
         pcof rdx
         pop rsi
@@ -1417,7 +1425,8 @@ split:  mov rax, [rdx]
 # kernel for both sees the call of a program alike: 2 rsp, 4 the base of fs, 8 rbx, 9 rbp, 10 to 15 rdi rsi rdx r10 r8 r9 (the
 # arguments of a call; 10 is its result too), 17 rax (the number of a call, as RISC-V has it), 18 to 21 r12 to r15, 28 rcx, 29 r11,
 # 30 the flags, 32 rip (at a call 4 bytes before the instruction after it), 33 the address of a fault, 34 the root of its tables
-# (its page in bits 0 to 43; bit 44: a table of four levels, else of three, for the first 512 GiB), 35 its slot (0 to 511) for the floating point registers, 36 0: those are fresh; 37 to 40 of a call:
+# (its page in bits 0 to 43; bit 44: a table of four levels, else of three, for the first 512 GiB), 35 where its floating point registers are kept: a slot (0 to 511) here, or an
+# address, a multiple of 64 as the program sees all the physical memory (PHYS + ...): 1024 bytes of its own, as many as it has memory for, 36 0: those are fresh; 37 to 40 of a call:
 # 1, rip, rax and rdi as they were (rip still there: the call is made again; 4 past it: it is done)
 enter:  mov [rbx+CTX], rcx
         lea rsp, [rbx]
@@ -1432,6 +1441,10 @@ enter:  mov [rbx+CTX], rcx
         movabs rbp, 0x8000000000000007
         jmp u_other
 1:      # floating point
+        mov rsi, [rcx+35*8]     # 512 and more: the address of the place for them
+        cmp rsi, 512
+        mov rdi, rsi
+        jae 5f
         mov rdi, [rcx+35*8]
         and edi, 511
         mov rsi, rdi
@@ -1439,6 +1452,7 @@ enter:  mov [rbx+CTX], rcx
         lea rax, fpa[rip]
         add rsi, rax
         inc edi
+5:
         mov r8, [rbx+NO]
         inc r8d
         cmp qword ptr [rcx+36*8], 0
@@ -1713,10 +1727,14 @@ u_keep: mov rcx, [rbx+CTX]
 3:      mov [rcx+32*8], rdi
         # floating point
         mov rsi, [rcx+35*8]
+        cmp rsi, 512
+        jae 5f
+        mov rsi, [rcx+35*8]
         and esi, 511
         shl rsi, 10
         lea rax, fpa[rip]
         add rsi, rax
+5:
         mov eax, 7
         xor edx, edx
         xsaveopt64 [rsi]

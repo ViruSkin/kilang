@@ -166,10 +166,11 @@ L:  adr x11, L
     ldr x16, [sp]
     ldr x16, [x16]
     add x17, x17, x16
-    ldr x16, [sp], #16
+    ldr x16, [sp]
     str x17, [x16]
     mrs x17, tpidr_el0
     str x16, [x17, #8]
+    add sp, sp, #16
 ## a_land
 .text
     mov x17, #1
@@ -284,9 +285,9 @@ L:  auipc t1, 0
     ld t0, 0(t0)
     add t1, t1, t0
     ld t0, 0(sp)
-    addi sp, sp, 16
     sd t1, 0(t0)
     sd t0, 8(tp)
+    addi sp, sp, 16
 ## r_land
 .option norelax
 .text

@@ -67,7 +67,7 @@ def sweep (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : Array (Nat × Ins
       ins := ins.push (p, i)
       let q := p
       p := nx
-      if let .jmp t := i then if q < was && was < t then strs := was :: strs; p := t
+      if let .jmp t := i then if q < was && was < t && was < nx + 64 then strs := was :: strs; p := t
       was := match i with | .imm _ v => v.toNat | _ => 0
     | none => p := hi
   return (ins, strs.reverse)
@@ -96,7 +96,25 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
   let mut back : Std.HashMap Nat Nat := {}
   -- the jump back to the second branch of a `par`, some instructions after its end, makes no loop
   let mut par := 0
+  -- in a function that is long, a jump may go by way of another that stands in an island (isle in kic.ki)
+  let on (t : Nat) : Nat := if hi - lo < 400000 then t else match code t with
+    | some (.jmp u, _) => u
+    | some (.imm _ _, n) => match code n with | some (.jmp u, _) => u | _ => t
+    | _ => t
+  -- the jump of an island is no jump back of its own: nothing runs into it, and those that go to it are taken as going on to where it goes
+  let mut isles : Std.HashSet Nat := {}
+  if hi - lo ≥ 400000 then
+    for (_, i) in ins do
+      match i with | .jmp t | .jcc _ t | .jca _ t | .jz _ _ t => if on t != t then isles := isles.insert t | _ => pure ()
+  let ends : Ins → Bool := fun i => match i with | .jmp _ | .ret | .back => true | _ => false
+  let mut last := Ins.nop
+  let mut past := Ins.nop
   for (q, i) in ins do
+    let slot := isles.contains q && ends last || isles.contains (q - 1) && ends past
+    past := last
+    last := i
+    if slot then continue
+    let i : Ins := match i with | .jmp t => .jmp (on t) | .jcc c t => .jcc c (on t) | .jca c t => .jca c (on t) | .jz a b t => .jz a b (on t) | _ => i
     match i with
     | .piece k => par := if (ops[k - 4]?).any (·.name.endsWith "par-done") then 7 else 0
     | .jmp t => if t ≤ q && lo ≤ t && par = 0 then back := back.insert t q

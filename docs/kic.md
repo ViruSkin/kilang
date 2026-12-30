@@ -328,11 +328,11 @@ program does not pay for them; the memory of the machine ends before most of the
 | What | Limit |
 |---|---|
 | source text, with what macros and imports add | 512 MiB |
-| emitted code | 1 GB; on AArch64 a call reaches 128 MiB; a jump inside one function 1 MiB on AArch64 and RISC-V (else `E-LIMIT`) |
+| emitted code | 1 GB; on AArch64 a call reaches 128 MiB (else `E-LIMIT`); a jump inside a function goes any distance (by way of islands, `isle` in `kic.ki`, where the machine itself reaches 1 MiB) |
 | functions of a program; copies of generic functions | 1048576 each (2097152 functions with the lemmas and specifications) |
-| types declared; their fields; variants | 480000; 16777216; 16777216 |
-| types made from generic types; distinct function types | 1000000; 499800 |
-| type parameters of a type or a function | 3 |
+| types declared; their fields; variants | 479999; 16777216; 16777216 |
+| types made from generic types; distinct function types | 1000000; 399900 |
+| type parameters of a type or a function | 65535 |
 | type invariants, lemmas; `defspec`s | 1048576 each; 2097152 |
 | modules imported; macros; calls of them | 131072; 131072, each with up to 1000 parameters; 1048576 |
 | variables of a function | 1048574 |
@@ -349,9 +349,8 @@ program does not pay for them; the memory of the machine ends before most of the
 | branches of `par` running at the same time | some 3000 threads with the 47 bits of addresses of x86-64; a branch for which no thread can be had runs before the other one, in the same thread |
 | memory of a branch of `par` in a thread of its own | 128 GiB for arrays, `new` and the parts `r` of `split`, 64 GiB for cells of `box`, 32 GiB for struct and enum values, 32 GiB of stack: addresses, pages given when touched. Each thread takes 1/256 of the addresses still free or less, so that after the first hundred and more these numbers halve, again and again; not below 1 GiB for arrays while there are 2 GiB of addresses left (examples/par-pool.s) |
 | processors with no operating system | those that ACPI names, at most 4093 (x86-64); 4095, as many as the CLINT has (RISC-V) |
-| programs with floating point registers kept by `examples/x86/boot.s` (element 35 of `hw-user`) | 512 |
-| elements of `(dot a b)` over `i8` (then exit 3), so that the sum fits an `i32` | 65536 |
-| functions with `:slot true` | 131072 |
+| programs with floating point registers kept (x86-64 with no operating system, element 35 of `hw-user`) | 512 in `examples/x86/boot.s` itself; any number where the kernel names 1024 bytes of its own for each |
+| functions with `:slot true` | as many as functions |
 | stack of a `guard` | as many bytes as its `mem`, 4 MiB at least (then its error 4) |
 
 `(live-at T top x e c)` is what `lib/live.ki` is built on, and is meant for it alone: while `e` runs the cells of `(box e)` come from the memory below the

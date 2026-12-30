@@ -320,7 +320,7 @@ compiled before (`with LIB`) may be defined anew.
 - Fields of enum variants are positional, without names: `(rect u64 u64)`, not `(rect (w u64) (h u64))`.
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
-- What `kic` can take is bounded by the memory of the machine, not by the language; its tables are listed in docs/kic.md ("Limits"): 65535 fields, parameters and variables of a `loop`, a value of 16 MiB, a million variables in a function (past them `E-LIMIT`, which says what to do). A type or function has at most 3 type parameters.
+- What `kic` can take is bounded by the memory of the machine, not by the language; its tables are listed in docs/kic.md ("Limits"): 65535 fields, parameters and variables of a `loop`, a value of 16 MiB, a million variables in a function (past them `E-LIMIT`, which says what to do). A type or a function may have as many type parameters.
 - A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
@@ -397,8 +397,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   Over `(arr f64)` (both arrays, `kic` only) it is the `f64` sum in eight lanes: `m` is the length less its rest after division by 8,
   lane `k` the sum of the products for `i < m` with `i mod 8 = k`; then `((s0 + s4) + (s2 + s6)) + ((s1 + s5) + (s3 + s7))`; then the
   products from `m` on one by one. It is some ten times quicker than a loop: `lib/mat.ki` rests on it.
-  Over `(arr i8)` (both arrays) `(dot a b)` is the `i32` sum of the products, exact, so in any order; the arrays may have
-  at most 65536 elements (else an abort), so that it always fits. `(dot a i b j n)` is the same over the `n` elements
+  Over `(arr i8)` (both arrays) `(dot a b)` is the `i32` sum of the products, exact, so in any order, however long
+  the arrays are; a sum that no `i32` holds is an abort (it takes more than 131071 elements). `(dot a i b j n)` is the same over the `n` elements
   from `a[i]` and from `b[j]` (`i`, `j`, `n` of type `u64`; the lanes of `f32` counted from `a[i]`, as if those `n` were
   arrays of their own); the parts must lie within the arrays (else an abort). It reads shared borrows, so the branches of
   a `par` can each take blocks of one array of weights: `(dot w (* r cols) x 0 cols)`. With nine operands,
