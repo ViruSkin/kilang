@@ -224,7 +224,7 @@
 
 (publish (defn ed25519-plus
   :doc "The point at p becomes p + q; q may be p."
-  :rgn (r) :in ((w (&! r (arr i64))) (p u64) (q u64)) :out (u unit) :eff (div)
+  :rgn (r) :in ((w (&! r (arr i64))) (p u64) (q u64)) :out (u unit) :eff ()
   :body
   (ed25519-sub w 208 (+ p 16) p) (ed25519-sub w 336 (+ q 16) q) (ed25519-mul w 208 208 336)
   (ed25519-add w 224 p (+ p 16)) (ed25519-add w 336 q (+ q 16)) (ed25519-mul w 224 224 336)

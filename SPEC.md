@@ -762,6 +762,7 @@ type-checked (for each hole, the expected type and context are reported), but it
 | `defn` | executable function |
 | `defspec` | logic function: pure, total, erased at compilation |
 | `deflemma` | lemma: the body is the proof, `:post` is the statement |
+| `defind` | definition by rules (an inductive predicate, `kic` only): what the rules lead to holds, and nothing else (section 6) |
 | `deftype` | `struct` or `enum` (algebraic type); or a function type, in which case it is another name for that type |
 | `defmacro` | typed tree transformation |
 | `extern` | external function/primitive with a declared (trusted) contract |
@@ -1095,6 +1096,7 @@ Everything outside the fragment the author does explicitly — and this is the "
 | `(inst fact a…)` | apply a known `forall` to concrete values |
 | `(witness e…)` | prove an `exists` by giving a witness |
 | `(obtain ((x T)…) fact body)` | unpack a known `exists` |
+| `(match (D a…) ((D.R x…) proof)…)` | a known `(D a…)` of a `defind` came from one of its rules: a proof for each |
 | `(admit p)` | accept without proof (relied on, also to remove checks); effect `admit` |
 
 Case analysis is an ordinary `if`/`match`; induction is a recursive call of a lemma (with `:dec`).
@@ -1137,6 +1139,34 @@ nothing is known of them. In a function whose program speaks of products in its 
 code are known so too. It does not find everything: a proof by cases is written with `if` (`(if (< b c) () (if (< c b) () ()))` as
 the body of a lemma), a longer way with `assert` on the way. In `(witness F t…)`, `(inst F t…)` and `(obtain (…) F body)` the formula
 `F` may be a `defspec` applied whose body is that quantifier: `(witness (math-divides d (* d x)) x)`.
+
+**Definitions by rules (`kic` only).** `defind` defines a condition by the rules that lead to it, where a formula or a recursion on a
+number would be clumsy: "there is a way from a to b", "the list is in order", "this state can be reached".
+
+~~~lisp
+; there is a way from a to b in g, where each place x leads to (get g x)
+(publish (defind path :in ((g (arr u64)) (a int) (b int))
+  :body ((refl ((g (arr u64)) (a int)) true (path g a a))
+         (step ((g (arr u64)) (a int) (b int)) (and (<= 0 b) (< b (len g)) (path g a b)) (path g a (get g b))))))
+
+(publish (deflemma path-trans :in ((g (arr u64)) (a int) (b int) (c int))
+  :pre (and (path g a b) (path g b c)) :post (path g a c) :dec ((path g b c))
+  :body (match (path g b c)
+    ((path.refl h x) ())
+    ((path.step h x y) (do (use path-trans g a b y) (use path.step g a y))))))
+~~~
+
+- A rule is `(NAME ((x T)…) CONDITION (D t…))`: for all `x…`, where the condition holds (`true`: always), `(D t…)` does. `D` may stand in the
+  condition only by itself or as a part of an `and` there, not under `or`, `not` or a quantifier nor in the terms (`E-IND`).
+- `(D a…)` is a condition like any other: in `:pre`, `:post`, `:inv`, `assert`, under quantifiers, in a `defspec`.
+- A rule is used as a lemma: `(use path.step g a y)` shows the condition and gives the conclusion.
+- `(match (D a…) ((D.R x…) proof)…)` in a lemma, with one branch for each rule: `(D a…)` must be known, and in the branch the rule was the last
+  one used, so its condition holds and `a…` are the terms of its conclusion; `x…` are names for the variables of the rule. A branch for a rule that
+  cannot have been the last contradicts itself, and there `()` is enough: what contradicts itself shows anything in a lemma, `false` as well.
+- Induction is a lemma that uses itself: `:dec ((D a…))` is the number of rules on the shortest way to `(D a…)`, which is less for
+  each `(D t…)` in the condition of the rule in a `match`.
+- `D` has 4 parameters at most, numbers or arrays, for `kic` to follow it. It exists in proofs only and costs a program nothing:
+  a function carries it in `:inv` and `:post`, with `(use path.step g a x)` at each step of its loop.
 
 `lib/math.ki` holds definitions and proved lemmas to `use`: powers, sums, factorials, divisibility, quotients, the greatest common
 divisor. A function that computes it, shown to do so:
@@ -1705,10 +1735,13 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 - **The Rust implementation** (`old/rust/`, see README.md) was the first: the content-addressed store, tree
   edits, checking of types, effects, linearity and regions, proofs, and compilation (Cranelift) for the machine
   it runs on. It is frozen at 0.7; what it answered is kept as the expected answers of the tests.
-- **`kic`** (`compiler/kic.ki`) is a compiler for Ki written in Ki. It checks the same language (with a few
-  recorded differences, see [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for
-  AArch64, RISC-V (RV64) and x86-64 and compiles itself; stages 2, 3 and 4 of the self-build are identical byte for
-  byte. For now it is a Linux program: it reads a file, writes an ELF, and its I/O is eleven system calls `os-*` (files, arguments, TCP sockets).
+- **`kic`** (`compiler/kic.ki`) is a compiler for Ki written in Ki. It checks the language (the few differences from the Rust
+  implementation are in [docs/kic.md](docs/kic.md)), proves lemmas and conditions, emits machine code for AArch64, RISC-V (RV64) and
+  x86-64, and compiles itself. It knows no operating system and no board: how a program begins, asks for memory and stops, and where
+  everything lies, is in a file of the library for each system (`lib/linux-start.ki`, `lib/virt-start.ki`, ...), and the calls of Linux are
+  ordinary functions of `lib/linux.ki` over one way out, `os-call`.
+- **`ki-check`** (`proof/`, in Lean, [docs/trust.md](docs/trust.md)) is a checker that is itself proved: it shows again each check that `kic`
+  left out, and that the machine code does what the source says. `kic` and `kis` are confirmed by it whole, for the three processors.
 - **`kis`** (`compiler/kis.ki`, [docs/kis.md](docs/kis.md)) keeps the store and runs its operations — the edits,
   the queries, `prove`, macros — in Ki, calling `kic` to check and hash. The build needs no Rust.
 - The language already has device access (`device`, `mmio-load`, `mmio-store`, the effects `dev` and `(mmio r)`; example 10.3
@@ -1716,40 +1749,14 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 
 ### What the language still lacks
 
-1. **More boards with no operating system.** A board is a file of the library (`lib/*-start.ki`: its start-up code and what a program may ask of it), not a part of the compiler. `kic` makes programs with no operating system for the machine `virt` of qemu
-   (`arm64-virt`, `riscv64-virt`), the Raspberry Pi 4 (`arm64-rpi4`) and the HiFive Unleashed (`riscv64-sifive`), the last
-   two tried in qemu only: the start-up code, and a handler of the system calls of the program (exit, and
-   write to the UART); drivers are written in Ki with `device`. Still missing: other boards, the rest of the I/O
-   through drivers instead of system calls. Interrupts are there as
-   events: `hw-wait` sleeps until one is pending, the program then asks the controller (the timer through
-   `hw-alarm`; `examples/virt/clock.ki`, `echo-*.ki`); and with a handler, the function `interrupt` (`hw-irq`;
-   `examples/virt/ticks.ki`; not on `x86_64-efi`). A program can run code in user mode and get back each trap of it
-   (`hw-user`, riscv64 for now): the start of a kernel that runs programs as processes; and lock memory until
-   reset, for itself too (`hw-pmp`: its code, what it must never write); and give user code to the other harts
-   (`hw-start`, `hw-hart`), which wait for it in the start-up.
-2. **Compiling one definition at a time.** Today `kic` compiles a whole program, and all its functions sit in
-   its fixed tables (hence its limits: 65536 functions, 9900 function types, 64 MiB of text). A program that grows
-   for years should not be rebuilt whole: a new definition is compiled alone, against the signatures of what it
-   calls, taken from the store by hash (section 2: callers depend only on the signature). The store and the tree edits
-   are in Ki already (`kis`); `kic hash` gives each definition of a program the hash the store gives it (`ki hash`), `kic` builds a
-   program from a store by hash, and compiles it a function at a time: each function into a unit of its own in
-   the store, against the heads of what it calls, only if that unit is not there yet, and the units linked into a
-   program (docs/kic.md, "Units"); and a library compiled once, against whose heads many programs are compiled and
-   linked (`kic ... lib`, `kic ... with LIB`; docs/kic.md, "Libraries");
-   a program in a file is built again in a fraction of the time with `kic TARGET SOURCE OUT again`: only the functions that changed
-   and those that depend on them are compiled (docs/kic.md, "Again");
-   a function can be compiled while the program runs, loaded into it and put in the place of another (`load-fn`, `slot!`, section 9).
-3. **Recoverable faults** are there since 0.28 for computations (`guard`: a budget of steps and of memory). A computation that changes data and is
-   undone if it fails is `with-live` (section 0): the data lies in a file, or in memory on `/dev/shm`.
-4. **Long-lived data.** A region is freed as a whole when it ends. Arrays grow by replacing an array field
-   (`lib/vec.ki`, `grow!`), in place when nothing was allocated after them; otherwise the old arrays stay until the
-   region ends. What lives long and changes in size is kept in `(own T)` and `(own (arr T))`, freed one by one (`unbox`, section on the heap).
-   A value that outlives the program: `lib/kept.ki`, `(deflive T body)` and `(with-kept T "path" b body)`: programs share it one at a time,
-   a program that stops in the middle changes nothing, and `kept-as` turns a value of an older type into one of the new.
-   `lib/live.ki` works on it where
-   it lies: 536 MB of records are opened, changed and closed in 5 ms.
-5. **A library for ordinary programs** is there since 0.32 (`text`, `strs`, `list`, `dict`, `own-list`, `map`, `file`, `dir`, `dec`, `date`, `json`, `net`, `http`; since 0.45 `csv`, `regex`, `flate`, `base`, `sha`, `ed25519`; since 0.47 `https`, `tls`, `dns` and what they are made of): with it other models
-   write small programs that are right, mostly at the first try. What is missing: more of it, as programs ask for it.
+1. **A proof of `kic`'s own checks** of types, effects, uniqueness and regions: `ki-check` takes these from `kic` (docs/trust.md).
+2. **Room in the prover**: in one function or lemma it follows 32 applications of definitions, each with 4 arguments at most, and 16 quantified formulas.
+3. **More of the library**, as programs ask for it.
+
+### What is not a part of the language
+
+Boards, drivers, how much memory a machine has, HTTPS, mathematics and strings: files of the library, or of the system that uses the language.
+A new system is a file `NAME-start.ki` (docs/kic.md, "The target is ARCH or ARCH-SYSTEM").
 
 The agent operating system is a separate project that depends on the language: drivers (UART, disk, network),
 the network stack, snapshots of the world, journals and the agent loop belong there.

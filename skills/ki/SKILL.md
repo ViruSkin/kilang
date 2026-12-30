@@ -144,6 +144,8 @@ leave) are in `SPEC.md` section 6.
   `(old t)` is what `t` was when the function was called; it stands in `:post`, `:inv` and `assert`. Callers know only
   what `:post` says, so name the fields that stay as well: `(= (deref (. c k)) (old (deref (. c k))))`.
 
+- `(defind D :in (...) :body ((RULE ((x T)...) CONDITION (D term...))...))` defines a condition by rules ("there is a way from a to b"); `(use D.RULE a...)` applies one,
+  `(match (D a...) ((D.RULE x...) proof)...)` in a lemma goes through them, `:dec ((D a...))` is the induction (`SPEC.md` section 6).
 - `kic check prog.ki prove` reports what is not shown: each step of a proof, and each check that stays in the program. `:goal` is what must hold there, `:known` what is known of the names in it,
   `:fix` what to write (mostly a condition to copy into `:pre`). `E-TOTAL` has the same fields. Then it prints the proof of the last definition: `(proof :obligations N :proved M :checks C
   :left-out L)`, where `left-out` counts the checks removed because they were proved.

@@ -1,6 +1,7 @@
-# A worker has T bytes of addresses in one piece, pages given as they are touched: T is the largest power of two up to 2^38 of which there is
-# still room for 256, but not less than 2^31 for that (it is looked for by mapping 256 T and giving it back), and then the largest that can be had, down to 2^28.
-# So the first hundred workers have 256 GiB each, those after them less, and there is room for some three thousand in the 2^47 bytes of a program.
+# A worker has T bytes of addresses in one piece, pages given as they are touched. While there are k times 2^43 bytes free in one piece (k from 11 down
+# to 1: it is looked for by mapping them and giving them back), T is 2^(27 + k): 256 GiB for the first, half of that with each 2^43 bytes taken, so the
+# worker number n has some 2^43 / n bytes, and there is room for some 65000 in the 2^47 bytes of a program. With less than 2^43 free T is the largest power
+# of two of which there is still room for 256, but not less than 2^31 for that, and then the largest that can be had, down to 2^28.
 # From its start on: T/8 for the values of structs and enums; T/8 for the stack, downwards (the lowest MiB of these is no memory, so that a recursion without
 # an end stops there), its state in the last bytes; T/2 for arrays (the first MiB: a stack for the signal that says that its own is used up; the last 64 KiB
 # for the records of guard.s and box.s); T/4 for the memory of (box e) (box.s). Its base is 16 MiB before the memory for arrays, and the end of the
@@ -37,10 +38,29 @@ P:  mov x15, x2
     cbz x9, 4f
     ldr x7, [x9, #8]
     cbnz x7, 6f
-4:  movz x6, #0x40, lsl #32
+4:  movz x6, #0x5800, lsl #32
     movz x3, #0x4022
     movn x4, #0
     mov x5, #0
+10: mov x0, #0
+    mov x1, x6
+    mov x2, #0
+    mov x8, #222
+    svc #0
+    cmp x0, #0
+    b.ge 11f
+    movz x10, #0x800, lsl #32
+    subs x6, x6, x10
+    b.ne 10b
+    movz x6, #4, lsl #32
+    b 1f
+11: mov x8, #215
+    svc #0
+    lsr x10, x6, #43
+    add x10, x10, #27
+    mov x6, #1
+    lsl x6, x6, x10
+    b 2f
 1:  lsr x10, x6, #31
     cmp x10, #1
     b.ls 2f
@@ -288,12 +308,32 @@ P:  mv t0, a2
     beqz t3, 4f
     ld t2, 8(t3)
     bnez t2, 6f
-4:  li t5, 1
-    slli t5, t5, 38
+4:  li t5, 11
+    slli t5, t5, 43
     lui a3, 4
     addi a3, a3, 0x22
     li a4, -1
     li a5, 0
+10: li a0, 0
+    mv a1, t5
+    li a2, 0
+    li a7, 222
+    ecall
+    bgez a0, 11f
+    li t4, 1
+    slli t4, t4, 43
+    sub t5, t5, t4
+    bnez t5, 10b
+    li t5, 1
+    slli t5, t5, 34
+    j 1f
+11: li a7, 215
+    ecall
+    srli t4, t5, 43
+    addi t4, t4, 27
+    li t5, 1
+    sll t5, t5, t4
+    j 2f
 1:  srli t4, t5, 31
     li a2, 1
     bgeu a2, t4, 2f
@@ -571,11 +611,33 @@ P:  # edx: the bytes of the frame
     mov r12, [rbx+8]
     test r12, r12
     jnz 6f
-4:  mov esi, 1
-    shl rsi, 38
+4:  mov esi, 11
+    shl rsi, 43
     mov r10d, 0x4022
     mov r8, -1
     xor r9d, r9d
+10: xor edi, edi
+    xor edx, edx
+    mov eax, 9
+    syscall
+    test rax, rax
+    jns 11f
+    mov eax, 1
+    shl rax, 43
+    sub rsi, rax
+    jnz 10b
+    mov esi, 1
+    shl rsi, 34
+    jmp 1f
+11: mov rdi, rax
+    mov eax, 11
+    syscall
+    mov rcx, rsi
+    shr rcx, 43
+    add ecx, 27
+    mov esi, 1
+    shl rsi, cl
+    jmp 2f
 1:  mov rax, rsi
     shr rax, 31
     cmp eax, 1

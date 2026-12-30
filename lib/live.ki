@@ -104,7 +104,7 @@
 
 (publish (defn live-open
   :doc "The value in the file at path, of the type said in shape, mapped."
-  :rgn (a) :in ((path (& a str)) (shape image)) :out (o live) :eff (div fs heap (err oom) (err kept-bad))
+  :rgn (a) :in ((path (& a str)) (shape image)) :out (o live) :eff (div fs heap (err kept-bad))
   :body
   (let r (try (region g
     (let fd (live-lock path))
@@ -140,7 +140,7 @@
 
 (publish (defn live-begin
   :doc "Room for a new value of the type said in shape in the open file fd: its first 128 KiB lie after the end of the file until live-save, so what is there now stays as it is."
-  :in ((fd u64) (shape image)) :out (o live) :eff (div fs io heap (err oom) (err kept-bad))
+  :in ((fd u64) (shape image)) :out (o live) :eff (div fs heap (err kept-bad))
   :body
   (let size (os-size fd))
   (let base (if (< size 131072) 131072 (* 4096 (/ (+ size 4095) 4096))))

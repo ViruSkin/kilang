@@ -32,7 +32,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   is given `prog.ki` as its name and `ARGS…`, and its exit code is that of `kic run`.
 - Checks the same language as the Rust implementation: types, effects, linearity, regions, generics,
   structs and enums, `match`, errors (`raise`, `try`/`catch`), function values, macros, and the conditions
-  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`. On an error a build prints reports in the same form
+  `:pre`, `:post`, `:dec`, `:inv`, `defspec`, `deflemma`, `defind`. On an error a build prints reports in the same form
   as the Rust implementation, the first error of each function ("After an error", below) and all the effects that are not declared (`E-EFF-UNDECLARED`).
 - **After an error.** A report stops `kic` wherever in the compiler the error is found. If it is in the body of a function, `kic` first writes to a file with no name (`O_TMPFILE` in `/tmp`, file 3) what it reported and where that body is, and
   becomes itself again (`os-exec` of `/proc/self/exe`, file 4, without the first argument: so it knows that it goes on). The bodies in the list are then read as `?`, of any type and without effects, and what was reported is not reported again (`go-on`,
@@ -101,7 +101,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   kind (`+ - * / %`, `g` get, `s` set-at, `c` cast, `p` the `:pre` of a call, `v` that of a call through a value, `F` a
   function begins), the byte of its form in the text, 0 in the copy that trusts `:pre` and 1 in the other, 0 or, in a
   copy for type arguments, its number, and 1 if the check was left out. `T N TYPES` says which types copy N is for, `S N` where in the text
-  what kic has added begins (its types have the first numbers, which errors carry). `ki-check` (`proof/`, in Lean) shows each of these again from the text alone, and that the functions without `div` end.
+  what kic has added begins (its types have the first numbers, which errors carry). `G PLACE COPY INST TYPES`: the name there is a function with type parameters used as a value, or a variant that carries nothing, whose types a later place told. `ki-check` (`proof/`, in Lean) shows each of these again from the text alone, and that the functions without `div` end.
   What it is worth: docs/trust.md.
 - **`ki-check code FILE TEXT LIST`** compares the machine code of a program (written with `names`; for x86-64, AArch64 or RISC-V) with its source
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
@@ -350,8 +350,8 @@ program does not pay for them; the memory of the machine ends before most of the
 | memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 256 MiB on x86-64, about 1 GiB together with the arrays on arm64 and riscv64 (arrays grow from below, cells from above). A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
 | memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses, 31 MiB with no operating system; a quarter of the memory of the machine |
 | worker threads kept for `par` (beyond them a thread is made for one `par`) | 64 |
-| branches of `par` running at the same time | some 3000 threads with the 47 bits of addresses of x86-64; a branch for which no thread can be had runs before the other one, in the same thread |
-| memory of a branch of `par` in a thread of its own | 128 GiB for arrays, `new` and the parts `r` of `split`, 64 GiB for cells of `box`, 32 GiB for struct and enum values, 32 GiB of stack: addresses, pages given when touched. Each thread takes 1/256 of the addresses still free or less, so that after the first hundred and more these numbers halve, again and again; not below 1 GiB for arrays while there are 2 GiB of addresses left (examples/par-pool.s) |
+| branches of `par` running at the same time | addresses for some 65000 threads with the 47 bits of x86-64: what the system allows a program (`ulimit -u`, `vm.max_map_count`, `pids.max`) and its memory end before; a branch for which no thread can be had runs before the other one, in the same thread |
+| memory of a branch of `par` in a thread of its own | 128 GiB for arrays, `new` and the parts `r` of `split`, 64 GiB for cells of `box`, 32 GiB for struct and enum values, 32 GiB of stack: addresses, pages given when touched. That is for the first 32 threads; the n-th has about 1/n of 4 TiB for arrays, half of that for `box`: 32 GiB for the hundredth, 4 GiB for the thousandth (examples/par-pool.s) |
 | processors with no operating system | those that ACPI names, at most 4093 (x86-64); 4095, as many as the CLINT has (RISC-V) |
 | programs with floating point registers kept (x86-64 with no operating system, element 35 of `hw-user`) | 512 in `examples/x86/boot.s` itself; any number where the kernel names 1024 bytes of its own for each |
 | functions with `:slot true` | as many as functions |

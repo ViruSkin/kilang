@@ -143,7 +143,7 @@ def word (p v : Nat) : Option (List Ins) := do
 is kept of the memory of the heap. -/
 def counts : List (List (Nat × Nat)) := [
   words "8332820003b302001303f3ff23b062006356030003b382006316030003b3820363786100LLLLLLLL9308e005TTTTTTTT",
-  words "8332820003b3823a83b28200b3e26200638402006f00402c",
+  words "8332820003b3823a83b28200b3e26200638402006f004031",
   words "8332820003b302008332010083b20200330353008332010023b0620023345200",
   words "8332820003b302088332010023b06208"]
 /-- `guardLand`: where a computation that is stopped goes on. -/

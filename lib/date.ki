@@ -94,7 +94,7 @@
   :in ((d i64)) :out (s (& static str)) :eff ()
   :body (match (date-weekday d) (1 "Monday") (2 "Tuesday") (3 "Wednesday") (4 "Thursday") (5 "Friday") (6 "Saturday") (_ "Sunday"))))
 
-(publish (defn date-now :doc "The time now: seconds since 1970, UTC." :in () :out (s i64) :eff (fs heap div) :body (cast i64 (/ (os-time) 1000000000))))
+(publish (defn date-now :doc "The time now: seconds since 1970, UTC." :in () :out (s i64) :eff (fs heap) :body (cast i64 (/ (os-time) 1000000000))))
 
 (publish (defn date-of-time :doc "The day of the time s." :in ((s i64)) :out (d i64) :eff () :body (date-floor s 86400)))
 

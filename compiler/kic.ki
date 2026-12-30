@@ -1760,6 +1760,15 @@
             (else (os-put 32) (say-type ks v 0) (if (< k 3) (recur (+ k 1) (get (. ks copies) (+ (+ (* 4 i) k) 1))) ()))))
         (os-put 10))
       ())))
+(publish (defn why-told
+    :doc "For why-say: the beginning of a line of G, for a name at p whose types a later place told (fn-gen-ty, none-at): its place, the copy of the function, the number of the copy for type arguments; the types follow, each after a space, then the end of the line. Is there a line to write at all?"
+    :rgn (kz) :in ((ks (& kz kstate)) (p u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (if (and (= (deref (. ks pmode)) 4) (= (deref (. ks strict)) 1) (< (deref (. ks copy)) 2) (< 1178 (len (. ks targs))))
+      (do
+        (os-put 71) (os-put 32) (digits p) (os-put 32) (digits (deref (. ks copy))) (os-put 32) (digits (if (= (deref (. ks incopy)) 1) (get (. ks targs) 1169) 0))
+        true)
+      false)))
 (publish (defn why-fn
     :doc "why-say, F: the body of the function whose head word ends at pos begins."
     :rgn (kz) :in ((ks (&! kz kstate)) (pos u64)) :out (r unit) :eff (div fs io heap)
@@ -1797,7 +1806,7 @@
     :rgn (kz) :in ((ks (& kz kstate)) (pos u64) (p u64)) :out (r bool) :eff (div)
     :body
     (let ((w (if (and (< pos (len (. ks text))) (!= (cast u64 (get (. ks text) pos)) 0)) (head-code (. ks text) p) (head-code (. ks orig) p))))
-      (or (= w 1852204388) (= w 28552639593997668) (= w 27977556341187940) (= w 7020387676518245732) (= w 8030590355653420388) (= w 121437607458917)))))
+      (or (= w 1852204388) (= w 28552639593997668) (= w 27977556341187940) (= w 7020387676518245732) (= w 110425377498468) (= w 8030590355653420388) (= w 121437607458917)))))
 
 (publish (defn say-shape
     :doc "A report of the schema (diag 50; see field-shape and shape-at): part 0 its code, 1 its message, 2 its :expected and :found. a: 0 expected a list, 1 a string (:doc, b = 0, or :tag), 2 a universe, 3 the result (name type), 4 a binder (name type), 5 a type parameter, 6 a type body, 7 an item of it, 8 a name twice, 9 an enum with no constructor, 10 a form with too few or too many parts (b: how many + its schema (see form-spec) * 2^16), 11 hole, 12 match, 13 loop, 14 region, 33 device, 15 try with no catch, 16 a type with too few or too many parts, 17 not a type, 18 a keyword for an expression, 19 a binding, 20 a match arm, 21 a catch clause, 22 a pattern, 23 an effect, 24 to 26 not the name of a region, a field, a variable, 27 no binder, 28 quasi, quote, unq out of place, 29 not a definition, 30 publish with other than one part, 31 an operation that is not publish."
@@ -1852,7 +1861,7 @@
             (if (= a 22) (do (os-put 34) (say "_ | name | literal | type.ctor | (ctor pattern...)") (os-put 34))
             (if (= a 23) (do (os-put 34) (say "label | (alloc r) | (err type) | (mmio r)") (os-put 34))
             (if (= a 27) (do (os-put 34) (say "((name type)...)") (os-put 34))
-            (if (= a 29) (say "(defn defspec deflemma extern deftype)")
+            (if (= a 29) (say "(defn defspec deflemma defind extern deftype)")
             (say "(bind check ctx define delete dependents deps find get insert move names publish rename replace retarget set-field sig swap tx type-of unbind unwrap wrap)")))))))))))))))))))))
         (if (or (= a 10) (= a 11) (= a 12))
           (do (os-put 10) (say "            :found ") (digits (bit-and b 65535)))
@@ -2181,7 +2190,7 @@
     :body
     (do
       (say "            :code ")
-      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) (if (or (= a 6) (= a 7)) "E-INV" "E-TOTAL") (if (= kind 70) "E-PROOF-OLD" (if (= kind 72) (if (>= a 6) "E-LIVE" "E-GUARD") (if (= kind 73) "E-SLOT" "E-NAME-TWICE"))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
+      (if (= kind 64) (say "W-TRY-UNUSED") (if (= kind 65) (say "W-EFF-UNUSED") (if (= kind 66) (say "I-HOLE") (if (>= kind 69) (say (if (= kind 69) (if (or (= a 6) (= a 7)) "E-INV" "E-TOTAL") (if (= kind 70) "E-PROOF-OLD" (if (= kind 72) (if (>= a 6) "E-LIVE" "E-GUARD") (if (= kind 73) "E-SLOT" (if (= kind 74) "E-IND" "E-NAME-TWICE")))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "E-SPLIT" "E-LIN-UNIVERSE"))
       (if (= kind 0) (say "E-COMPILE") 
 (if (= kind 1) (say "E-TYPE") 
 (if (= kind 2) (say "E-EFF") 
@@ -2217,7 +2226,7 @@
         (if (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))) (paren-hint (. ks text) 5 pos) (paren-hint (. ks orig) 5 (back-map (. ks xmap) pos up)))
         ())
       (say "            :msg ") (os-put 34)
-      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 73) (if (= a 1) "a function with :slot true has no :gen, :pre, :post or :total" (if (= a 2) "slot! is given the name of a function with :slot true" (if (= a 3) "slots and load-fn need an operating system, and a program compiled as a whole (not unit)" (if (= a 4) "load-fn is given the type of a function" (if (= a 5) "the type for load-fn names something of the program itself: only the library both are compiled with is known to both" "load-fn is given an array of u8"))))) (if (= kind 72) (if (= a 1) "the body of guard (or of with-live) cannot change or use up what was made outside it" (if (= a 6) "a live value is made of numbers, bool, unit, (own T), (own (arr T)) and structs and enums of these, 64512 bytes at most without what it owns" (if (= a 7) "the value of a body on live data cannot be or hold an (own T): it would be left in the file" (if (= a 2) "the body of guard only computes: no io, files or devices" (if (= a 3) "the body of guard cannot raise errors but oom (catch them in it with try) or take memory of a region outside it" "guard needs an operating system, and a program compiled as a whole (not unit)"))))) (if (= kind 71) "the program has another definition of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true, or memory (it does not run out of memory either)" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 8) "the value of :slot is true" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" (if (>= a 10) (if (= a 10) "a function with :total memory takes no box: the memory for it may not be there; allocate in a region, whose oom can be handled, or do it in a guard" (if (= a 13) "a function with :total memory has no split: there may be no room for its second part" (if (= a 11) "a function with :total memory does not call itself, nor one that calls it: how much stack that takes has no bound; write a loop, or call it in a guard" "a function with :total memory calls only such functions, but in a guard"))) (if (= a 9) "a :total function always terminates: here its :dec is not shown to get less (and to be 0 or more)" "a :total function always terminates: it cannot declare div"))))))))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
+      (if (= kind 64) (say "the body never raises this error") (if (= kind 65) (say "declared effects never happen") (if (= kind 66) (say "hole") (if (>= kind 69) (say (if (= kind 74) (if (= a 1) "a rule of a defind is (NAME ((x T)...) CONDITION (DEFINITION term...))" (if (= a 2) "what is defined may stand in the condition of its rule only by itself or as a part of an and there, and not in the terms" (if (= a 3) "a match in a proof takes an application of a defind" (if (= a 4) "a match on an application of a defind has one branch for each rule: ((DEFINITION.RULE x...) proof), a name for each variable of the rule" "this name stands in what is to be shown: give the variable of the rule another one")))) (if (= kind 73) (if (= a 1) "a function with :slot true has no :gen, :pre, :post or :total" (if (= a 2) "slot! is given the name of a function with :slot true" (if (= a 3) "slots and load-fn need an operating system, and a program compiled as a whole (not unit)" (if (= a 4) "load-fn is given the type of a function" (if (= a 5) "the type for load-fn names something of the program itself: only the library both are compiled with is known to both" "load-fn is given an array of u8"))))) (if (= kind 72) (if (= a 1) "the body of guard (or of with-live) cannot change or use up what was made outside it" (if (= a 6) "a live value is made of numbers, bool, unit, (own T), (own (arr T)) and structs and enums of these, 64512 bytes at most without what it owns" (if (= a 7) "the value of a body on live data cannot be or hold an (own T): it would be left in the file" (if (= a 2) "the body of guard only computes: no io, files or devices" (if (= a 3) "the body of guard cannot raise errors but oom (catch them in it with try) or take memory of a region outside it" "guard needs an operating system, and a program compiled as a whole (not unit)"))))) (if (= kind 71) "the program has another definition of this name before" (if (= kind 70) "(old t) is what t was when the function was called: it stands in :post, :inv or assert of a defn" (if (= a 0) "the value of :total is true, or memory (it does not run out of memory either)" (if (= a 1) "a :total function cannot stop here: prove the check (an index, an overflow, a division, a cast, a bound) or leave out :total" (if (= a 2) "a :total function calls a function that is not :total" (if (= a 3) "a :total function calls this function where its :pre is not shown" (if (= a 4) "a :total function cannot call through a function value" (if (= a 8) "the value of :slot is true" (if (= a 6) "the value of :inv is true" (if (= a 7) "a defspec with :inv true has one parameter, of the type it is the invariant of" (if (>= a 10) (if (= a 10) "a function with :total memory takes no box: the memory for it may not be there; allocate in a region, whose oom can be handled, or do it in a guard" (if (= a 13) "a function with :total memory has no split: there may be no room for its second part" (if (= a 11) "a function with :total memory does not call itself, nor one that calls it: how much stack that takes has no bound; write a loop, or call it in a guard" "a function with :total memory calls only such functions, but in a guard"))) (if (= a 9) "a :total function always terminates: here its :dec is not shown to get less (and to be 0 or more)" "a :total function always terminates: it cannot declare div")))))))))))))))) (if (or (= kind 67) (= kind 68)) (say (if (= kind 68) "the body of split cannot raise errors or take memory of a region outside it (catch errors in it with try)" (if (= a 1) "the type contains lin fields" "the type contains aff fields")))
       (if (and (= kind 0) (>= a 2000) (< a 3000)) (say-why a) (if (= kind 0) (if (= a 1) (say "type str has no run-time representation") (if (= a 2) (say "a type could not be inferred here; add an annotation, (the T e)") (if (= a 3) (say "type int has no run-time representation") (if (= a 4) (say "hw-wait, hw-time, hw-freq and hw-alarm are for a program with no operating system (arm64-virt, arm64-rpi4, riscv64-virt, riscv64-sifive, x86_64-efi)") (if (= a 5) (say "os-clock needs an operating system; with none, hw-time is the clock") (if (= a 6) (say "map-file needs an operating system") (if (= a 7) (say "hw-user, hw-start and hw-hart are for riscv64-virt, riscv64-sifive and x86_64-efi, hw-pmp for riscv64 only, hw-irq, hw-get, hw-swap and hw-add for arm64 and riscv64") (say (if (= a 8) "the function interrupt of a program with no operating system is :in ((cause u64)) :out (r unit) with no effect but dev (a loop has :dec), and no regions" (if (= a 9) "hw-irq needs the function that is called for an interrupt: (publish (defn interrupt :in ((cause u64)) :out (r unit) :eff (dev) :body ...))" (if (= a 90) "the program has no function main (or kic-main)" (if (= a 91) "an error inside kic: this program shows it" "the form cannot be compiled")))))))))))) 
 (if (= kind 1) (if (< a 2000) (say "type error") (say-why a)) 
 (if (= kind 2) (say "effect error") 
@@ -7588,6 +7597,11 @@ h))))))
         (let ((h (word src p (+ p 8))) (c (peek src (+ p 8))))
           (let ((k (the u64 (if (and (= h 8391100508813226608) (= c 114)) 1 (if (and (= h 3924092628415115888) (= c 52)) 2 (if (and (= h 3920714928694588016) (= c 52)) 3 0))))))
             (if (and (!= k 0) (extern-named src (len src) p 9)) k 0)))))))
+
+(publish (defn is-ind
+    :doc "Is defspec d a definition by rules (defind)? In dsx it has 1 where another has the place of the term of its :dec."
+    :rgn (kz) :in ((ks (& kz kstate)) (d u64)) :out (r bool) :eff ()
+    :body (if (>= d 2097152) false (= (get (. ks dsx) (+ 1 (* 3 d))) 1))))
 
 (publish (defn find-spec
     :doc "The number of the defspec named by the n bytes at p; 1000000 if there is none."
@@ -14069,9 +14083,9 @@ pt
 ; a defspec applied to at most four terms, each a number, a variable or an array: a number of its own, the same
 ; wherever the same application is written while nothing it is made from changes
 (let ((sd (borrow! ks ksq (find-spec src ksq p1 (- e1 p1)))))
-(if (= sd 1000000000)
+(if (or (= sd 1000000000) (and (is-ind ks sd) (= (get (. ks syms) 2398) 0)))
 (do (set! (. ks trk) 0) (set! (. ks tra) 0) (set! (. ks trc) 0))
-(let ((ag0 a1))
+(let ((ag0 (do (set-at (. ks syms) 2398 0) a1)))
 (let ((ah0 (the u64 (if (= (peek src ag0) 41) 0 1))))
 (let ((ak0 (the u64 (if (= ah0 1) (do (borrow! ks ksq (spec-term src ksq ag0 nl)) (deref (. ks trk))) 0))))
 (let ((ax0 (the u64 (if (= ah0 1) (deref (. ks tra)) 0))))
@@ -14351,6 +14365,13 @@ pt
               (recur (+ i 1)))
             (recur (+ i 1))))))))
 
+(publish (defn never-now
+    :doc "What is false comes into force, in a lemma: this place is never reached (0 - 0 <= -1)."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (if (= (deref (. ks lemcur)) 1) (borrow! ks ksq (push-edge ksq 2097152 2097152 18446744073709551615)) ())))
+
 (publish (defn cmp-nodes
     :doc "The comparison op of two terms, each a number (kind 1) or a node plus a number (2), the first as ka, xa, ca say, the second as trk to trc. mode 0: 1 if it follows from the facts in force; else it comes into force."
     :rgn (kz) :in ((ks (&! kz kstate)) (op u64) (ka u64) (xa u64) (ca u64) (nl u64) (mode u64)) :out (r u64) :eff (div)
@@ -14360,7 +14381,7 @@ pt
     (let ((kb (deref (. ks trk))) (xb (deref (. ks tra))) (cb (deref (. ks trc))))
     (if (and (= ka 1) (= kb 1))
                                           ; two numbers
-                                          (if (= op 60)
+                                          (let ((r2 (the u64 (if (= op 60)
                                             (if (slt ca cb) 1 0)
                                             (if (= op 15676)
                                               (if (sle ca cb) 1 0)
@@ -14370,7 +14391,8 @@ pt
                                                   (if (sle cb ca) 1 0)
                                                   (if (= op 61)
                                                     (if (= ca cb) 1 0)
-                                                    (if (!= ca cb) 1 0))))))
+                                                    (if (!= ca cb) 1 0)))))))))
+                                            (do (if (and (= mode 1) (= r2 0)) (borrow! ks ksq (never-now ksq)) ()) r2))
                                           (do
                                             (borrow! ks ksq (cmp-facts ksq op (the u64 (if (= ka 2) xa 2097152)) ca (the u64 (if (= kb 2) xb 2097152)) cb))
                                             (let ((n (deref (. ks nct))))
@@ -14401,6 +14423,29 @@ pt
                 (let ((p1 (borrow! ks ksq (cell-prom ksq))) (k1 (deref (. ks trk))) (x1 (deref (. ks tra))) (c1 (deref (. ks trc))))
                   (if (or (= k1 5) (= k2 5)) 0 (do (set! (. ks trk) k2) (set! (. ks tra) x2) (set! (. ks trc) c2) (borrow! ks ksq (cmp-nodes ksq op k1 x1 c1 nl mode)))))))))))))
 
+(publish (defn ind-term
+    :doc "The size of the application at p of a definition by rules (defind) goes to trk to trc: how many rules, one after another, the shortest way to it takes; it is negative where there is none, so the application holds where it is 0 or more. As a term written in the source the application is no number."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (nl u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (set-at (. ks syms) 2398 1)
+      (borrow! ks ksq (spec-term src ksq p nl))
+      (set-at (. ks syms) 2398 0))))
+
+(publish (defn ind-of
+    :doc "The number of the defind that the form at p applies; 1000000000 if it is no such application."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64)) :out (r u64) :eff (div fs io heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((h (skip-ws src (+ p 1))))
+      (if (or (!= (peek src p) 40) (= (peek src h) 40))
+        1000000000
+        (let ((d (borrow! ks ksq (find-spec src ksq h (- (sym-end src h) h)))))
+          (if (borrow ks ksq (is-ind ksq d)) d 1000000000))))))
+
 (publish (defn spec-walk
     :doc "The condition written at pos (comparisons of terms under and, or, not), or its opposite if neg = 1. mode 0: 1 if it follows from the facts in force. mode 1: it comes into force (what cannot be said as facts is left out)."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (nl u64) (neg u64) (mode u64)) :out (r u64) :eff (div fs io dev heap)
@@ -14408,7 +14453,10 @@ pt
     :post (ok-ks ks)
     :body
     (if (!= (peek src pos) 40)
-      (if (and (= (word src pos (sym-end src pos)) 1702195828) (= neg 0)) 1 0)
+      (let ((w0 (word src pos (sym-end src pos))))
+        (do
+          (if (and (= mode 1) (or (and (= w0 435728179558) (= neg 0)) (and (= w0 1702195828) (= neg 1)))) (borrow! ks ksq (never-now ksq)) ())
+          (if (or (and (= w0 1702195828) (= neg 0)) (and (= w0 435728179558) (= neg 1))) 1 0)))
       (let ((p1 (skip-ws src (+ pos 1))))
         (let ((e1 (sym-end src p1)))
           (let ((w (word src p1 e1)))
@@ -14502,6 +14550,15 @@ pt
 (borrow! ks ksq (q-holds ksq nd neg nl))))))
 ; a defspec applied: its body, the parameters standing for what it is applied to
 (let ((d (borrow! ks ksq (find-spec src ksq p1 (- e1 p1)))))
+(if (borrow ks ksq (is-ind ksq d))
+; a definition by rules: its size is 0 or more
+(if (= mode 2)
+0
+(do
+(borrow! ks ksq (ind-term src ksq pos nl))
+(if (or (= (deref (. ks trk)) 1) (= (deref (. ks trk)) 2))
+(borrow! ks ksq (cmp-nodes ksq (the u64 (if (= neg 0) 15676 62)) 1 0 0 nl mode))
+0)))
 (if (or (= d 1000000000) (= (deref (. ks inspec)) 1))
 0
 (do
@@ -14520,7 +14577,7 @@ pt
 (let ((r (let ((t461 (get (. ks dspec) (+ 2 (* 3 d))))) (borrow! ks ksq (spec-walk src ksq t461 nl neg mode)))))
 (do
 (set! (. ks inspec) 0)
-r))))))))))))))))
+r)))))))))))))))))
 
 (publish (defn cell-kill-refs
     :doc "Something was written through a reference that is not known to be a field of a struct that is followed: nothing is known any more of the number fields of such structs."
@@ -15343,6 +15400,11 @@ r))))))))))))))))
               ())
             ; one that nothing tells of: an annotation is missing, as Rust says (on the last pass: a later call may still tell it)
             (loop ((k (the u64 0))) :inv (ok-ks ks) (if (>= k gn) () (do (if (= (borrow ks ksq (tg-at ksq fb k)) 1000000000) (do (if (and (< k (get (. ks fgens) j)) (borrow! ks ksq (sig-has ksq j k))) (if (= (deref (. ks strict)) 1) (borrow ks ksq (diag ksq 0 p 2 0)) (set-at (. ks targs) 462 (+ (get (. ks targs) 462) 1))) ()) (borrow! ks ksq (tg-put ksq fb k 1))) ()) (recur (+ k 1)))))
+            (if (and (not (is-fn hint)) (borrow ks ksq (why-told ksq p)))
+              (do
+                (loop ((k (the u64 0))) (if (>= k gn) () (do (os-put 32) (borrow ks ksq (say-type ksq (tg-at ksq fb k) 0)) (recur (+ k 1)))))
+                (os-put 10))
+              ())
             (loop ((k (the u64 0))) :inv (ok-ks ks)
               (if (>= k np)
                 ()
@@ -15964,7 +16026,7 @@ r))))))))))))))))
 ; gives itself to them as a value. Its type says :pre and :post of gen, so a call through the value is shown as a
 ; call of gen is, goes to the copy that trusts :pre, and leaves what :post says.
 (publish (defn proof-head
-    :doc "The beginning of the report (its fields up to :kind) that a step of a proof at pos could not be shown; the program is compiled all the same. kind 0: an assert; 1: :pre of a lemma that is used; 2: :post of a lemma, from its body, or of a function, from the leaves of its body; 3: a lemma that is not checked here (its parameters or its body are of a kind that is not read); 4: a use of a lemma that is not shown or not known at that place, so nothing is taken from it; 5: an unfold of what is not an application of a defspec that may be unfolded; 6: the measure of a lemma used in itself; 7: :pre of the defspec unfolded; 8: the :dec of a loop at a recur; 9: the :dec of a function at a call of itself; 10: an obtain whose exists is not known; 11: an intro whose body does not end with (assert c); 12, 13, 14: an inst, witness or obtain not of its shape; 15, 16: a loop invariant on entry, at a recur."
+    :doc "The beginning of the report (its fields up to :kind) that a step of a proof at pos could not be shown; the program is compiled all the same. kind 0: an assert; 1: :pre of a lemma that is used; 2: :post of a lemma, from its body, or of a function, from the leaves of its body; 3: a lemma that is not checked here (its parameters or its body are of a kind that is not read); 4: a use of a lemma that is not shown or not known at that place, so nothing is taken from it; 5: an unfold of what is not an application of a defspec that may be unfolded; 6: the measure of a lemma used in itself; 7: :pre of the defspec unfolded; 8: the :dec of a loop at a recur; 9: the :dec of a function at a call of itself; 10: an obtain whose exists is not known; 11: an intro whose body does not end with (assert c); 12, 13, 14: an inst, witness or obtain not of its shape; 15, 16: a loop invariant on entry, at a recur; 17: a match on the application of a defind that is not known to hold."
     :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (pos u64)) :out (r unit) :eff (div fs io heap)
     :body
     (do
@@ -15973,10 +16035,10 @@ r))))))))))))))))
       (say "            :severity warning") (os-put 10)
       (say-at ks pos)
       (say "            :msg ") (os-put 34)
-      (if (= kind 0) (say "cannot prove: the assertion") (if (= kind 1) (say "cannot prove: the precondition of the lemma") (if (= kind 2) (say "cannot prove: the postcondition") (if (= kind 3) (say "the lemma is not checked here: its body is of a kind that is not read") (if (= kind 4) (say "the lemma is not shown here: nothing is taken from it") (if (= kind 5) (say "cannot unfold: not an application of a defspec that is known to end") (if (= kind 6) (say "cannot prove: the measure decreases") (if (= kind 7) (say "cannot prove: the precondition of the definition unfolded") (if (= kind 8) (say "cannot prove: the loop measure decreases") (if (= kind 9) (say "cannot prove: the measure decreases on the recursive call") (if (= kind 10) (say "cannot prove: the existential fact is known") (if (= kind 11) (say "cannot prove: the body of intro must end with (assert p); it proves (forall (...) p)") (if (= kind 12) (say "cannot prove: usage: (inst (forall ((x T)...) p) value...)") (if (= kind 13) (say "cannot prove: usage: (witness (exists ((x T)...) p) value...)") (if (= kind 14) (say "cannot prove: usage: (obtain ((x T)...) (exists ((y T)...) p) body)") (if (= kind 15) (say "cannot prove: the loop invariant holds on entry") (say "cannot prove: the loop invariant holds for the next iteration")))))))))))))))))
+      (if (= kind 0) (say "cannot prove: the assertion") (if (= kind 1) (say "cannot prove: the precondition of the lemma") (if (= kind 2) (say "cannot prove: the postcondition") (if (= kind 3) (say "the lemma is not checked here: its body is of a kind that is not read") (if (= kind 4) (say "the lemma is not shown here: nothing is taken from it") (if (= kind 5) (say "cannot unfold: not an application of a defspec that is known to end") (if (= kind 6) (say "cannot prove: the measure decreases") (if (= kind 7) (say "cannot prove: the precondition of the definition unfolded") (if (= kind 8) (say "cannot prove: the loop measure decreases") (if (= kind 9) (say "cannot prove: the measure decreases on the recursive call") (if (= kind 10) (say "cannot prove: the existential fact is known") (if (= kind 11) (say "cannot prove: the body of intro must end with (assert p); it proves (forall (...) p)") (if (= kind 12) (say "cannot prove: usage: (inst (forall ((x T)...) p) value...)") (if (= kind 13) (say "cannot prove: usage: (witness (exists ((x T)...) p) value...)") (if (= kind 14) (say "cannot prove: usage: (obtain ((x T)...) (exists ((y T)...) p) body)") (if (= kind 17) (say "cannot prove: what match takes holds") (if (= kind 15) (say "cannot prove: the loop invariant holds on entry") (say "cannot prove: the loop invariant holds for the next iteration"))))))))))))))))))
       (os-put 34) (os-put 10)
       (say "            :kind ")
-      (if (= kind 0) (say "assert") (if (= kind 1) (say "lemma-pre") (if (= kind 2) (say "post") (if (= kind 3) (say "lemma") (if (= kind 4) (say "use") (if (= kind 5) (say "unfold") (if (= kind 6) (say "dec") (if (= kind 7) (say "unfold-pre") (if (< kind 10) (say "dec") (if (= kind 11) (say "intro") (if (= kind 12) (say "inst") (if (= kind 13) (say "witness") (if (= kind 15) (say "inv-init") (if (= kind 16) (say "inv-step") (say "obtain"))))))))))))))))))
+      (if (= kind 0) (say "assert") (if (= kind 1) (say "lemma-pre") (if (= kind 2) (say "post") (if (= kind 3) (say "lemma") (if (= kind 4) (say "use") (if (= kind 5) (say "unfold") (if (= kind 6) (say "dec") (if (= kind 7) (say "unfold-pre") (if (< kind 10) (say "dec") (if (= kind 11) (say "intro") (if (= kind 12) (say "inst") (if (= kind 13) (say "witness") (if (= kind 15) (say "inv-init") (if (= kind 16) (say "inv-step") (if (= kind 17) (say "match") (say "obtain")))))))))))))))))))
 
 (publish (defn proof-warn
     :doc "Report that a step of a proof at pos could not be shown (kind: see proof-head)."
@@ -16517,7 +16579,7 @@ r))))))))))))))))
                                     (let ((w2 (the u64 (if (and (!= pp 0) (= (peek src pp) 40)) (sv-at src (skip-ws src (sym-end src (skip-ws src (+ pp 1))))) 0))))
                                       (let ((g (borrow! ks ksq (spec-ty src ksq q np rn rt w2))))
                                         (recur (skip-ws src (skip-form src q)) (the u64 (if (and (!= pp 0) (= (peek src pp) 40)) (skip-ws src (skip-form src pp)) 0)))))))
-                                (spec-out src snm))))
+                                (the u64 (if (borrow ks ksq (is-ind ksq si)) 3 (spec-out src snm))))))
                         ; (forall ((y T)*) c), exists: c is bool, with y* bound
                         (if (or (= w 119212747157350) (= w 126943989692517))
                           (let ((b (skip-ws src he)))
@@ -16941,6 +17003,25 @@ r))))))))))))))))
     (set-at (. ks syms) (+ 2400 (bit-and uc 7)) a)
     (set-at (. ks syms) 2399 (if (< uc 1000000000) (+ uc 1) uc))))
 
+(publish (defn never-here
+    :doc "Do the facts in force contradict each other, in a lemma? 1 if so: this place is never reached and anything follows. One of them, x - y <= c, does when y - x < -c follows too, and x - y is not c when both bounds are c."
+    :rgn (kz) :in ((ks (&! kz kstate)) (nl u64)) :out (r u64) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (deref (. ks lemcur)) 1)
+      0
+      (loop ((i (the u64 0))) :inv (ok-ks ks)
+        (if (or (>= i (deref (. ks nfact))) (>= i 400))
+          0
+          (let ((x (get (. ks facts) (* 4 i))) (y (get (. ks facts) (+ 1 (* 4 i)))) (c (get (. ks facts) (+ 2 (* 4 i)))) (k (get (. ks facts) (+ 3 (* 4 i)))))
+            (if (and (= x y) (= k 0))
+              (if (slt c 0) 1 (recur (+ i 1)))
+              (let ((b (borrow! ks ksq (bound ksq y x nl))))
+                (if (and (!= b 4611686018427387904) (if (= k 0) (slt b (sneg c)) (and (= k 1) (= b (sneg c)) (= (borrow! ks ksq (bound ksq x y nl)) c))))
+                  1
+                  (recur (+ i 1)))))))))))
+
 (publish (defn spec-again
     :doc "Does the condition at pos follow? If not at once, then with the unfolds made again in this place: 1 if so."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (nl u64)) :out (r u64) :eff (div fs io dev heap)
@@ -16948,8 +17029,9 @@ r))))))))))))))))
     :post (ok-ks ks)
     :body
     (let r (spec-walk src ks pos nl 0 0))
-    (if (or (= r 1) (= (get (. ks syms) 2399) 0)) r
-      (do (unfold-more src ks nl) (spec-walk src ks pos nl 0 0)))))
+    (let r2 (if (or (= r 1) (= (get (. ks syms) 2399) 0)) r
+      (do (unfold-more src ks nl) (spec-walk src ks pos nl 0 0))))
+    (if (= r2 1) 1 (never-here ks nl))))
 
 (publish (defn post-leaf
     :doc "The expression just compiled gives the result of the function: :post must follow for it from the facts in force here."
@@ -17019,8 +17101,8 @@ r))))))))))))))))
     (let ((q (skip-ws src p)))
       (let ((p1 (skip-ws src (+ q 1))))
         (let ((e1 (sym-end src p1)))
-          (if (or (!= (peek src q) 40) (= (peek src p1) 41) (>= d 16))
-            (the u64 (if (>= d 16) 0 1))
+          (if (or (!= (peek src q) 40) (= (peek src p1) 41))
+            (the u64 1)
             (let ((w (word src p1 e1)))
               (let ((a (skip-ws src e1)))
                 (if (= w 26217)
@@ -17143,6 +17225,32 @@ r))))))))))))))))
                         (set! (. ks nfact) 0)
                         (borrow! ks kfr (fn-fresh kfr)) (set! (. ks nq) 0) (set-at (. ks syms) 2399 0)))))))))))))
 
+(publish (defn ind-meas
+    :doc "The term of a :dec at p goes to trk to trc: for the application of a defind its size (ind-term)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (nl u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (if (= (borrow! ks ksq (ind-of src ksq p)) 1000000000) (borrow! ks ksq (spec-term src ksq p nl)) (borrow! ks ksq (ind-term src ksq p nl)))))
+
+(publish (defn rule-lem
+    :doc "The number among the lemmas of the rule named at p, D.R with D a defind: a rule is entered as a lemma that is shown, with the number of its defind above the length of its name. 1000000000 if there is none."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64)) :out (r u64) :eff (div fs io heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((e (sym-end src p)))
+      (let ((c (dot-at src p e)))
+        (if (= c 0)
+          1000000000
+          (let ((d (borrow! ks ksq (find-spec src ksq p (- c p)))))
+            (if (not (borrow ks ksq (is-ind ksq d)))
+              1000000000
+              (let ((n (- e (+ c 1))))
+                (loop ((i (the u64 0))) :inv (ok-ks ks)
+                  (if (>= i (deref (. ks nlem)))
+                    1000000000
+                    (if (and (= (get (. ks lems) (+ 1 (* 8 i))) (+ n (* 4294967296 (+ d 1)))) (same src (get (. ks lems) (* 8 i)) (+ c 1) n)) i (recur (+ i 1)))))))))))))
+
 (publish (defn use-at
     :doc "The form (use L t*) at pos, the name of the lemma at a: if L is a lemma shown before this place and its :pre follows from the facts in force, the terms standing for its parameters, its :post comes into force in the same way."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64) (a u64) (nl u64)) :out (r unit) :eff (div fs io dev heap)
@@ -17152,7 +17260,8 @@ r))))))))))))))))
     (let ((n (- (sym-end src a) a)))
       (let ((li (loop ((i (the u64 0))) :inv (ok-ks ks)
                   (if (>= i (+ (deref (. ks nlem)) (deref (. ks lemcur))))
-                    (the u64 1000000000)
+                    ; not a lemma: a rule of a defind, D.R
+                    (borrow! ks ksq (rule-lem src ksq a))
                     (if (and (= (get (. ks lems) (+ 1 (* 8 i))) n) (same src (get (. ks lems) (* 8 i)) a n)) i (recur (+ i 1)))))))
         (let ((say (the u64 (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1) (= (deref (. ks copy)) 0)) 1 0))))
           (do
@@ -17197,7 +17306,7 @@ r))))))))))))))))
                   ; a lemma used in itself: the term of its :dec, as it is here and for the terms given
 (let ((self (the u64 (if (= li (deref (. ks nlem))) 1 0))))
 (let ((dc (get (. ks lems) (+ 6 (* 8 li)))))
-(let ((k0 (the u64 (if (= self 1) (do (borrow! ks ksq (spec-term src ksq dc nl)) (deref (. ks trk))) 0))))
+(let ((k0 (the u64 (if (= self 1) (do (borrow! ks ksq (ind-meas src ksq dc nl)) (deref (. ks trk))) 0))))
 (let ((x0 (deref (. ks tra))) (c0 (deref (. ks trc))))
 (do
 (set! (. ks nmode) 1)
@@ -17210,7 +17319,7 @@ r))))))))))))))))
 (let ((okd (the u64 (if (= self 0)
 1
 (do
-(borrow! ks ksq (spec-term src ksq dc nl))
+(borrow! ks ksq (ind-meas src ksq dc nl))
 (let ((k1 (deref (. ks trk))) (x1 (deref (. ks tra))) (c1 (deref (. ks trc))))
 (let ((nn (borrow! ks ksq (tri-cmp ksq 15676 1 0 0 nl))))
 (do
@@ -17263,7 +17372,7 @@ r))))))))))))))))
       (loop ((z (+ p 1)) (acc (the u64 0)))
         (let ((q (skip-ws src z)))
           (if (or (= (peek src q) 41) (= (peek src q) 0) (= acc 1)) acc (recur (skip-form src q) (form-mentions src q bl)))))
-      (if (< (qb-index src bl p (- (sym-end src p) p)) 8) 1 0))))
+      (if (< (qb-index src bl p (- (sym-end src p) p)) 65535) 1 0))))
 
 (publish (defn q-def
     :doc "The quantified formula that a step of a proof names by the form at p: p itself if it is one (q-shape); if it is a defspec applied whose body is one, that body, the terms it is applied to being noted at 321000000 of syms and specin set: its names are to be read with inspec = 1 then. 0: neither."
@@ -17354,8 +17463,172 @@ r))))))))))))))))
                           (set! (. ks qb) 0)
                           (if (= h 1) (borrow! ks ksq (push-fact ksq 2097152 nd 18446744073709551615 0 nl)) ())))))))))))))))
 
+(publish (defn ind-diag
+    :doc "E-IND (a: see diag) at p, in the pass that reports."
+    :rgn (kz) :in ((ks (& kz kstate)) (p u64) (a u64)) :out (r unit) :eff (div fs io dev heap)
+    :body (if (and (= (deref (. ks strict)) 1) (= (deref (. ks copy)) 0)) (diag ks 74 p a 0) ())))
+
+(publish (defn ind-open
+    :doc "(match e b*) at q as a step of a proof, e at a: is e the application of a defind that is known to hold, and is there one branch b for each of its rules? 1 if so."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (q u64) (a u64) (nl u64)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((d (borrow! ks ksq (ind-of src ksq a))))
+      (if (= d 1000000000)
+        (do (borrow ks ksq (ind-diag ksq a 3)) 0)
+        (do
+          (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq a nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq a nl 0 0 3)))) ())) ())
+          (let ((nb (count-forms src (skip-form src a))) (nr (count-forms src (+ (get (. ks dspec) (+ 2 (* 3 d))) 1))))
+            ; each branch names a rule, and none twice: with as many branches as rules every rule has its own
+            (let ((bad (loop ((z (skip-ws src (skip-form src a))) (bad (the u64 (if (= nb nr) 0 q)))) :inv (ok-ks ks)
+                         (if (or (!= bad 0) (= (peek src z) 41) (= (peek src z) 0))
+                           bad
+                           (let ((h (if (= (peek src z) 40) (skip-ws src (+ z 1)) 0)))
+                             (let ((r (if (or (= h 0) (!= (peek src h) 40)) 0 (skip-ws src (+ h 1)))))
+                               (if (or (= r 0) (= (peek src r) 40) (!= (count-forms src (+ z 1)) 2))
+                                 (recur z z)
+                                 (let ((li (borrow! ks ksq (rule-lem src ksq r))))
+                                   (if (or (= li 1000000000) (!= (shr (get (. ks lems) (+ 1 (* 8 li))) 32) (+ d 1))
+                                           (!= (count-forms src (skip-ws src (sym-end src r))) (count-forms src (+ (get (. ks lems) (+ 2 (* 8 li))) 1)))
+                                           (loop ((y (skip-ws src (sym-end src r)))) (if (or (= (peek src y) 41) (= (peek src y) 0)) false (if (or (= (peek src y) 40) (bad-name src y (sym-end src y))) true (recur (skip-ws src (skip-form src y))))))
+                                           (loop ((y (skip-ws src (skip-form src a)))) (if (>= y z) false (let ((r2 (skip-ws src (+ (skip-ws src (+ y 1)) 1)))) (if (and (= (- (sym-end src r2) r2) (- (sym-end src r) r)) (same src r2 r (- (sym-end src r) r))) true (recur (skip-ws src (skip-form src y)))))))
+                                           (!= (name-twice src (skip-ws src (+ z 1)) 0) 0))
+                                     (recur z z)
+                                     (recur (skip-ws src (skip-form src z)) 0))))))))))
+              (if (!= bad 0)
+                (do (borrow ks ksq (ind-diag ksq bad 4)) 0)
+                (let ((held (borrow! ks ksq (spec-walk src ksq a nl 0 0))))
+                  (do
+                    (if (= (deref (. ks copy)) 0)
+                      (do
+                        (set! (. ks nassert) (+% (deref (. ks nassert)) 1))
+                        (if (= held 1)
+                          (set! (. ks nshown) (+% (deref (. ks nshown)) 1))
+                          (if (and (= (deref (. ks strict)) 1) (= (deref (. ks pmode)) 1)) (borrow ks ksq (proof-warn ksq 17 q)) ())))
+                      ())
+                    held))))))))))
+
+(publish (defn ind-sizes
+    :doc "The condition of a rule at p: the size of each application in it of the defind itself, d, is less than the size kept at 325000000 of syms, for the rule was the last on the shortest way."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (d u64) (nl u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (!= (peek src p) 40)
+      ()
+      (let ((h (skip-ws src (+ p 1))))
+        (if (= (word src h (sym-end src h)) 6581857)
+          (loop ((z (skip-ws src (sym-end src h)))) :inv (ok-ks ks)
+            (if (or (= (peek src z) 41) (= (peek src z) 0)) () (do (borrow! ks ksq (ind-sizes src ksq z d nl)) (recur (skip-ws src (skip-form src z))))))
+          (if (= (borrow! ks ksq (ind-of src ksq p)) d)
+            (do
+              (borrow! ks ksq (ind-term src ksq p nl))
+              (if (= (deref (. ks trk)) 2)
+                (let ((k (get (. ks syms) 325000000)) (x (get (. ks syms) 325000001)) (c (get (. ks syms) 325000002)))
+                  (let ((r (borrow! ks ksq (cmp-nodes ksq 62 k x c nl 1)))) ()))
+                ()))
+            ()))))))
+
+(publish (defn ind-branch
+    :doc "The branch ((D.R y*) proof) at br of a match on the application at a of a defind: the variables of rule R are new variables, called y*, from nl on. With held = 1 comes into force that the rule led to a: its terms are those of a, its condition holds, and the applications of D in the condition are smaller (ind-sizes). Result: how many variables."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (a u64) (br u64) (nl u64) (held u64)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((rn (skip-ws src (+ (skip-ws src (+ br 1)) 1))) (d (borrow! ks ksq (ind-of src ksq a))))
+      (let ((li (borrow! ks ksq (rule-lem src ksq rn))) (a1 (skip-ws src (sym-end src (skip-ws src (+ a 1))))))
+        (if (or (= li 1000000000) (= d 1000000000))
+          0
+          (let ((ins (get (. ks lems) (+ 2 (* 8 li)))) (pre (get (. ks lems) (+ 3 (* 8 li)))) (con (get (. ks lems) (+ 4 (* 8 li)))))
+            (let ((c1 (skip-ws src (sym-end src (skip-ws src (+ con 1))))))
+              (do
+                ; the terms of a, read before the new names are there: 326000000 on; its size: 325000000 on
+                (loop ((z a1) (j (the u64 0))) :inv (ok-ks ks)
+                  (if (or (= (peek src z) 41) (= (peek src z) 0) (>= j 65535))
+                    ()
+                    (do
+                      (borrow! ks ksq (spec-term src ksq z nl))
+                      (set-at (. ks syms) (+ 326000000 (* 3 j)) (deref (. ks trk)))
+                      (set-at (. ks syms) (+ 326000001 (* 3 j)) (deref (. ks tra)))
+                      (set-at (. ks syms) (+ 326000002 (* 3 j)) (deref (. ks trc)))
+                      (recur (skip-ws src (skip-form src z)) (+ j 1)))))
+                (borrow! ks ksq (ind-term src ksq a nl))
+                (set-at (. ks syms) 325000000 (deref (. ks trk)))
+                (set-at (. ks syms) 325000001 (deref (. ks tra)))
+                (set-at (. ks syms) 325000002 (deref (. ks trc)))
+                (let ((m (borrow! ks ksq (spec-params src ksq ins nl))))
+                  (do
+                    ; under the names the branch gives them
+                    (loop ((y (skip-ws src (sym-end src rn))) (k (the u64 0))) :inv (ok-ks ks)
+                      (if (or (>= k m) (= (peek src y) 41) (= (peek src y) 0))
+                        ()
+                        (do
+                          (let ((ty (borrow ks ksq (var-type (. ksq vars) (+ nl k))))) (borrow! ks ksq (add-local ksq (+ nl k) y (- (sym-end src y) y) ty)))
+                          (recur (skip-ws src (skip-form src y)) (+ k 1)))))
+                    ; an array of the rule that is a term of the conclusion is the array given there
+                    (if (= held 1)
+                      (loop ((z c1) (j (the u64 0))) :inv (ok-ks ks)
+                        (if (or (= (peek src z) 41) (= (peek src z) 0) (>= j 65535))
+                          ()
+                          (do
+                            (let ((k (the u64 (if (= (peek src z) 40) 65535 (qb-index src ins z (- (sym-end src z) z))))))
+                              (if (and (< k m) (= (get (. ks syms) (+ 326000000 (* 3 j))) 3) (= (get (. ks vroot) (+ nl k)) (+ nl k)) (is-arr (borrow ks ksq (var-type (. ksq vars) (+ nl k)))))
+                                (set-at (. ks vroot) (+ nl k) (get (. ks syms) (+ 326000001 (* 3 j))))
+                                ()))
+                            (recur (skip-ws src (skip-form src z)) (+ j 1)))))
+                      ())
+                    ; what the variables are, where the names of the rule are looked up
+                    (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j 192) () (do (set-at (. ks syms) (+ 322000000 j) 0) (recur (+ j 1)))))
+                    (loop ((y (skip-ws src (sym-end src rn))) (k (the u64 0))) :inv (ok-ks ks)
+                      (if (or (>= k m) (= (peek src y) 41) (= (peek src y) 0))
+                        ()
+                        (do
+                          (borrow! ks ksq (spec-term src ksq y (+ nl m)))
+                          (set-at (. ks syms) (+ 322000000 (* 3 k)) (deref (. ks trk)))
+                          (set-at (. ks syms) (+ 322000001 (* 3 k)) (deref (. ks tra)))
+                          (set-at (. ks syms) (+ 322000002 (* 3 k)) (deref (. ks trc)))
+                          (recur (skip-ws src (skip-form src y)) (+ k 1)))))
+                    (if (= held 1)
+                      (do
+                        (set! (. ks nmode) 1)
+                        (set! (. ks cins) ins)
+                        (set! (. ks argp) 322000000)
+                        (set! (. ks resname) 0)
+                        (loop ((z c1) (j (the u64 0))) :inv (ok-ks ks)
+                          (if (or (= (peek src z) 41) (= (peek src z) 0) (>= j 65535))
+                            ()
+                            (do
+                              (borrow! ks ksq (spec-term src ksq z (+ nl m)))
+                              (let ((k (get (. ks syms) (+ 326000000 (* 3 j)))) (x (get (. ks syms) (+ 326000001 (* 3 j)))) (c (get (. ks syms) (+ 326000002 (* 3 j)))))
+                                (if (and (or (= k 1) (= k 2)) (or (= (deref (. ks trk)) 1) (= (deref (. ks trk)) 2)) (not (and (= k 1) (= (deref (. ks trk)) 1))))
+                                  (let ((r (borrow! ks ksq (cmp-nodes ksq 61 k x c (+ nl m) 1)))) ())
+                                  ()))
+                              (recur (skip-ws src (skip-form src z)) (+ j 1)))))
+                        (let ((r (borrow! ks ksq (spec-walk src ksq pre (+ nl m) 0 1)))) ())
+                        (borrow! ks ksq (ind-sizes src ksq pre d (+ nl m)))
+                        (set! (. ks nmode) 0))
+                      ())
+                    m))))))))))
+
+(publish (defn pat-named
+    :doc "The first of the names from y to the closing parenthesis that stands in the form at p; 0 if none does."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (y u64)) :out (r u64) :eff (div fs io heap)
+    :body
+    (if (= p 0)
+      0
+      (if (= (peek src p) 40)
+        (loop ((q (skip-ws src (+ p 1))))
+          (if (or (= (peek src q) 41) (= (peek src q) 0))
+            0
+            (let ((r (pat-named src q y))) (if (!= r 0) r (recur (skip-ws src (skip-form src q)))))))
+        (loop ((z y))
+          (if (or (= (peek src z) 41) (= (peek src z) 0))
+            0
+            (if (and (= (- (sym-end src z) z) (- (sym-end src p) p)) (same src z p (- (sym-end src p) p))) z (recur (skip-ws src (skip-form src z))))))))))
+
 (publish (defn lemma-walk
-    :doc "A form of the body of a lemma at p, a proof: (), (do f*), (if c f f), (assert p), (use L t*), (unfold e), (inst Q t*), (witness Q t*), (intro ((x T)*) f), (obtain ((x T)*) Q f). tl = 1: the body ends with it, so where it ends the condition at post must follow (lembad is set if it does not). Result: 0 if there is a form here that is not one of these."
+    :doc "A form of the body of a lemma at p, a proof: (), (do f*), (if c f f), (assert p), (use L t*), (unfold e), (inst Q t*), (witness Q t*), (intro ((x T)*) f), (obtain ((x T)*) Q f), (match (D t*) ((D.R y*) f)*) for a defind D. tl = 1: the body ends with it, so where it ends the condition at post must follow (lembad is set if it does not). Result: 0 if there is a form here that is not one of these."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (p u64) (nl u64) (post u64) (tl u64)) :out (r u64) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -17404,6 +17677,25 @@ r))))))))))))))))
                                               (set! (. ks nfact) fs0)
                                               (borrow! ks ksq (cell-pop ksq))
                                               (bit-and r1 r2)))))))))
+                              (if ; match on the application of a defind: one branch for each rule that may have led to it
+                                (= w 448345170285)
+                                (let ((held (borrow! ks ksq (ind-open src ksq q a nl))))
+                                  (loop ((z (skip-ws src (skip-form src a))) (acc (the u64 1))) :inv (ok-ks ks)
+                                    (if (or (= (peek src z) 41) (= (peek src z) 0))
+                                      (do (if (and (= held 0) (= tl 1)) (set! (. ks lembad) 1) ()) acc)
+                                      (let ((fs0 (deref (. ks nfact))))
+                                        (do
+                                          (borrow! ks ksq (cell-push ksq))
+                                          (let ((m (borrow! ks ksq (ind-branch src ksq a z nl held))) (pt (skip-ws src (+ z 1))))
+                                            (let ((hid (the u64 (if (= tl 1) (pat-named src post (skip-ws src (sym-end src (skip-ws src (+ pt 1))))) 0))))
+                                              (do
+                                                (if (= hid 0) () (do (borrow ks ksq (ind-diag ksq hid 5)) (set! (. ks lembad) 1)))
+                                                (let ((r (borrow! ks ksq (lemma-walk src ksq (skip-ws src (skip-form src pt)) (+ nl m) post tl))))
+                                                  (do
+                                                    (set! (. ks nfact) fs0)
+                                                    (borrow! ks ksq (cell-pop ksq))
+                                                    (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j m) () (do (borrow! ks ksq (app-kill ksq 0 (+ nl j))) (recur (+ j 1)))))
+                                                    (recur (skip-ws src (skip-form src z)) (bit-and acc r))))))))))))
                               (if (= w 128034677158753)
                                 (do (borrow! ks ksq (assert-at src ksq q a nl)) 1)
                                 (if (= w 6648693)
@@ -17500,9 +17792,9 @@ r))))))))))))))))
                                                                         (if (= keep 1) (let ((r2 (borrow! ks ksq (spec-walk src ksq lp nl 0 1)))) ()) ())
                                                                         r))))))))))))))))
                                           ; another form: a term, which a proof does not take; its type is unit, as Rust says, or it is wrong (E-TYPE-MISMATCH)
-                                          (do (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq q nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq q nl 0 0 4)))) ())) ()) 0))))))))))))))
+                                          (do (if (and (= (deref (. ks copy)) 0) (= (deref (. ks strict)) 1)) (do (borrow! ks ksq (spec-names src ksq q nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq q nl 0 0 4)))) ())) ()) 0)))))))))))))))
                 (do
-                  (if (and (= tl 1) (= known 1) (!= w 28516) (!= w 26217) (!= post 0)
+                  (if (and (= tl 1) (= known 1) (!= w 28516) (!= w 26217) (!= w 448345170285) (!= post 0)
                            ; the body of an obtain has shown it already, unless a name in it is one of the new variables there
                            (not (and (= w 121398885638767) (<= (count-forms src (+ a 1)) 8) (= (form-mentions src post a) 0))))
                     (if (= (spec-again src ks post nl) 1) () (set! (. ks lembad) 1))
@@ -17560,7 +17852,7 @@ r))))))))))))))))
                               (set! (. ks lemcur) 1)
                               (if (!= pre 0) (do (borrow! ks ksq (spec-names src ksq pre nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq pre nl 0 0 3)))) ())) ())
                               ; each term of :dec, a number
-                              (let ((dc (get (. ks lems) (+ 6 (* 8 li))))) (if (= dc 0) () (loop ((q dc)) :inv (ok-ks ks) (if (or (= (peek src q) 41) (= (peek src q) 0)) () (do (borrow! ks ksq (spec-names src ksq q nl 0)) (let ((g (borrow! ks ksq (spec-ty src ksq q nl 0 0 999999998)))) ()) (recur (skip-ws src (skip-form src q))))))))
+                              (let ((dc (get (. ks lems) (+ 6 (* 8 li))))) (if (= dc 0) () (loop ((q dc)) :inv (ok-ks ks) (if (or (= (peek src q) 41) (= (peek src q) 0)) () (do (borrow! ks ksq (spec-names src ksq q nl 0)) (let ((g (let ((wn (the u64 (if (= (borrow! ks ksq (ind-of src ksq q)) 1000000000) 999999998 3)))) (borrow! ks ksq (spec-ty src ksq q nl 0 0 wn))))) ()) (recur (skip-ws src (skip-form src q))))))))
                               (set! (. ks lemcur) 0))
                             ())
                           (if (!= pre 0) (let ((r (borrow! ks ksq (spec-walk src ksq pre nl 0 1)))) ()) ())
@@ -23526,6 +23818,7 @@ e))
 (let ((nt (the u64 (if (and lo0 (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) (borrow! ks ksq (none-at ksq p ti)) 0))))
 (let ((vt (the u64 (if (= nt 0) vt0 nt))) (lo (and lo0 (= nt 0))))
 (do
+(if (and (!= nt 0) (borrow ks ksq (why-told ksq p))) (do (os-put 32) (borrow ks ksq (say-type ksq nt 0)) (os-put 10)) ())
 (let ((t471 (the u64 (if (and lo (or (= (deref (. ks incopy)) 1) (= (deref (. ks ngen)) 0))) 3 1)))) (borrow! ks ksq (construct ksq 0 vt 0 0 t471)))
 (set! (. ks rgn) 500000999)
 (set! (. ks ty) (the u64 (if (= nt 0) it nt))))))))))))
@@ -24828,6 +25121,90 @@ q)
         (if (= (word src hp (sym-end src hp)) 15917) (shape-at src ks v 1) (shape-at src ks v 15)))
       ()))))))))))
 
+(publish (defn name-uses
+    :doc "How many times the name at nm stands in the form at p."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (nm u64)) :out (r u64) :eff (div fs io heap)
+    :body
+    (if (= (peek src p) 40)
+      (loop ((q (skip-ws src (+ p 1))) (c (the u64 0)))
+        (if (or (= (peek src q) 41) (= (peek src q) 0)) c (recur (skip-ws src (skip-form src q)) (+% c (name-uses src q nm)))))
+      (if (and (= (- (sym-end src p) p) (- (sym-end src nm) nm)) (same src p nm (- (sym-end src nm) nm))) 1 0))))
+
+(publish (defn ind-pos
+    :doc "The condition at p of a rule of the defind whose name is at nm: does the defind stand in it only by itself, or as a part of an and, and not in the terms? Then every rule leads from what is smaller."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (nm u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (let ((n (- (sym-end src nm) nm)))
+      (if (!= (peek src p) 40)
+        (not (and (= (- (sym-end src p) p) n) (same src p nm n)))
+        (let ((h (skip-ws src (+ p 1))))
+          (let ((e (sym-end src h)) (self (and (!= (peek src h) 40) (= (- (sym-end src h) h) n) (same src h nm n))))
+            (if (and (!= (peek src h) 40) (= (word src h e) 6581857))
+              (loop ((z (skip-ws src e))) (if (or (= (peek src z) 41) (= (peek src z) 0)) true (if (ind-pos src z nm) (recur (skip-ws src (skip-form src z))) false)))
+              ; in anything else the name stands nowhere
+              (= (name-uses src p nm) (the u64 (if self 1 0))))))))))
+
+(publish (defn defind-at
+    :doc "A definition by rules, from just after the word: (defind D :in ((x T)*) :body ((R ((y T)*) c (D t*))*)). D holds where a rule leads to it and nowhere else. It is entered among the defspecs, with 1 where the term of :dec is (is-ind) and its rules in place of the body; each rule R is entered as a lemma that is shown, D.R (rule-lem), with c as :pre and (D t*) as :post. D stands for its size (ind-term), so it must stand in c where the size of the whole can count it (ind-pos)."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (pos u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((np (skip-ws src pos)) (d (deref (. ks ndspec))) (dp (borrow! ks ksq (defspec-at src ksq pos))))
+      (if (or (>= d 2097152) (= (deref (. ks ndspec)) d))
+        ()
+        (let ((bd (get (. ks dspec) (+ 2 (* 3 d)))) (npar (count-forms src (+ (get (. ks dspec) (+ 1 (* 3 d))) 1))))
+          (do
+            (set-at (. ks dsx) (* 3 d) 0)
+            (set-at (. ks dsx) (+ 1 (* 3 d)) 1)
+            (set-at (. ks dsx) (+ 2 (* 3 d)) 0)
+            (set! (. ks copy) 0)
+            (set! (. ks nfact) 0) (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nput) 0) (set! (. ks ncell) 0) (set! (. ks nsnap) 0)
+            (set! (. ks inspec) 0) (set! (. ks nmode) 0) (set! (. ks resname) 0)
+            (borrow! ks kfr (fn-fresh kfr)) (set! (. ks nq) 0) (set-at (. ks syms) 2399 0)
+            (let ((m (borrow! ks ksq (spec-params src ksq (get (. ksq dspec) (+ 1 (* 3 d))) 0)))) ())
+            (if (or (!= (peek src bd) 40) (= (count-forms src (+ bd 1)) 0)) (borrow ks ksq (diag ksq 74 bd 1 0)) ())
+            (let ((tw (name-twice src bd 1))) (if (= tw 0) () (borrow ks ksq (diag ksq 50 tw 8 0))))
+            (loop ((q (skip-ws src (+ bd 1)))) :inv (ok-ks ks)
+              (if (or (= (peek src q) 41) (= (peek src q) 0))
+                ()
+                (let ((rn (skip-ws src (+ q 1))))
+                  (let ((ins (skip-ws src (skip-form src rn))))
+                    (let ((c (skip-ws src (skip-form src ins))))
+                      (let ((con (skip-ws src (skip-form src c))) (li (deref (. ks nlem))) (n (- (sym-end src rn) rn)))
+                        (let ((ch (skip-ws src (+ con 1))))
+                          (do
+                            (if (or (!= (peek src q) 40) (!= (count-forms src (+ q 1)) 4) (bad-name src rn (sym-end src rn)) (!= (peek src ins) 40) (!= (peek src con) 40)
+                                    (!= (- (sym-end src ch) ch) (- (sym-end src np) np)) (not (same src ch np (- (sym-end src np) np))))
+                              (borrow ks ksq (diag ksq 74 q 1 0))
+                              ())
+                            (borrow! ks ksq (field-shape src ksq ins 5))
+                            (borrow ks ksq (shape-at src ksq ins 114))
+                            (borrow ks ksq (shape-at src ksq c 0))
+                            (borrow ks ksq (shape-at src ksq con 0))
+                            (if (and (ind-pos src c np) (ind-pos src con np)) () (borrow ks ksq (diag ksq 74 c 2 0)))
+                            (let ((nl (borrow! ks ksq (spec-params src ksq ins 0))))
+                              (do
+                                (borrow! ks ksq (spec-names src ksq c nl 0))
+                                (let ((g (borrow! ks ksq (spec-ty src ksq c nl 0 0 3)))) ())
+                                (borrow! ks ksq (spec-names src ksq con nl 0))
+                                (let ((g (borrow! ks ksq (spec-ty src ksq con nl 0 0 3)))) ())))
+                            (if (or (>= li 1048576) (< (len (. ks lems)) 8388608))
+                              (borrow ks ksq (diag ksq 22 np 32 0))
+                              (do
+                                (set-at (. ks lems) (* 8 li) rn)
+                                (set-at (. ks lems) (+ 1 (* 8 li)) (+ n (* 4294967296 (+ d 1))))
+                                (set-at (. ks lems) (+ 2 (* 8 li)) ins)
+                                (set-at (. ks lems) (+ 3 (* 8 li)) c)
+                                (set-at (. ks lems) (+ 4 (* 8 li)) con)
+                                (set-at (. ks lems) (+ 5 (* 8 li)) 0)
+                                (set-at (. ks lems) (+ 6 (* 8 li)) 0)
+                                (set-at (. ks lems) (+ 7 (* 8 li)) 0)
+                                (set! (. ks nlem) (+ li 1))))
+                            (recur (skip-ws src (skip-form src q)))))))))))
+            (set! (. ks nfact) 0)
+            (borrow! ks kfr (fn-fresh kfr)) (set! (. ks nq) 0) (set-at (. ks syms) 2399 0)))))))
+
 (publish (defn is-deftype
   :doc "Is the form at p of the top a type definition, (publish (deftype ...)) or (deftype ...)? Where the word deftype ends, or 0."
   :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r u64) :eff (div fs io)
@@ -24977,12 +25354,12 @@ nf)))
                             (let ((xw (let ((xh (skip-ws src (+ x 1)))) (word src xh (sym-end src xh)))))
                               (if (!= (count-forms src (+ p 1)) 2)
                                 (borrow ks ksq (diag ksq 50 p 30 0))
-                                (if (or (!= (peek src x) 40) (< (count-forms src (+ x 1)) 2) (not (or (= xw 1852204388) (= xw 27977556341187940) (= xw 7020387676518245732) (= xw 121437607458917) (= xw 28552639593997668) (= xw 8030590355653420388))))
+                                (if (or (!= (peek src x) 40) (< (count-forms src (+ x 1)) 2) (not (or (= xw 1852204388) (= xw 27977556341187940) (= xw 7020387676518245732) (= xw 110425377498468) (= xw 121437607458917) (= xw 28552639593997668) (= xw 8030590355653420388))))
                                   (borrow ks ksq (diag ksq 50 x 29 0))
                                   ()))))
                           ())
                         ; the fields of a definition: each known for its kind, in order, with a value, and those that must be there
-                        (let ((hk (the u64 (if (= w 1852204388) 1 (if (= w 27977556341187940) 2 (if (= w 7020387676518245732) 3 (if (= w 121437607458917) 4 (if (= w 28552639593997668) 5 0))))))))
+                        (let ((hk (the u64 (if (= w 1852204388) 1 (if (= w 27977556341187940) 2 (if (= w 7020387676518245732) 3 (if (= w 121437607458917) 4 (if (= w 28552639593997668) 5 (if (= w 110425377498468) 6 0)))))))))
                           (if (= hk 0)
                             ()
                             ; first the whole form: one that is not closed is reported as such
@@ -24991,8 +25368,8 @@ nf)))
                             (do
                             ; its name: not one the language keeps for itself
                             (if (or (bad-name src nm (sym-end src nm)) (= (peek src nm) 58) (= (word src nm (sym-end src nm)) 28262)) (borrow ks ksq (diag ksq 25 nm 0 0)) ())
-                            (let ((al (the u64 (if (= hk 1) 45031 (if (= hk 2) 20325 (if (= hk 3) 3877 (if (= hk 4) 999 2079))))))
-                                  (rq (the u64 (if (= hk 1) 2272 (if (= hk 2) 2144 (if (= hk 3) 2592 (if (= hk 4) 224 2048)))))))
+                            (let ((al (the u64 (if (= hk 1) 45031 (if (= hk 2) 20325 (if (= hk 3) 3877 (if (= hk 4) 999 (if (= hk 6) 2081 2079)))))))
+                                  (rq (the u64 (if (= hk 1) 2272 (if (= hk 2) 2144 (if (= hk 3) 2592 (if (= hk 4) 224 (if (= hk 6) 2080 2048))))))))
                               (loop ((q (skip-form src (skip-ws src e))) (last (the u64 0)) (seen (the u64 0))) :inv (ok-ks ks)
                                 (let ((x (skip-ws src q)))
                                   (if (or (= (peek src x) 41) (= (peek src x) 0))
@@ -25012,7 +25389,7 @@ nf)))
                                                 (borrow ks ksq (diag ksq 24 x (+ 200 fi) 0))
                                                 (if (and (!= seen 0) (<= (the u64 (if (= fi 15) 15 (if (>= fi 13) (- 41 (* 2 fi)) (* 2 fi)))) (the u64 (if (= last 15) 15 (if (>= last 13) (- 41 (* 2 last)) (* 2 last))))))
                                                   (borrow ks ksq (diag ksq 24 x (+ 300 fi) al))
-                                                  (do (if (and (>= fi 13) (!= (word src v (sym-end src v)) 1702195828) (not (and (= fi 13) (= (word src v (sym-end src v)) 133532402673005)))) (borrow ks ksq (diag ksq 69 v (the u64 (if (= fi 13) 0 (if (= fi 15) 8 6))) 0)) ()) (borrow! ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) (if (= total 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 fi)))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi)))))))))))))))))))))
+                                                  (do (if (and (>= fi 13) (!= (word src v (sym-end src v)) 1702195828) (not (and (= fi 13) (= (word src v (sym-end src v)) 133532402673005)))) (borrow ks ksq (diag ksq 69 v (the u64 (if (= fi 13) 0 (if (= fi 15) 8 6))) 0)) ()) (borrow! ks ksq (field-shape src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 (if (and (= fi 11) (= hk 6)) 99 fi))))) (if (= total 0) (borrow ks ksq (field-walk src ksq v (the u64 (if (and (= fi 11) (= hk 5)) 12 (if (and (= fi 11) (= hk 6)) 99 fi))))) ()) (recur (skip-form src v) fi (bit-or seen (shl 1 fi)))))))))))))))))))))
                         (if ; (publish X): X is compiled, the closing parenthesis is skipped later
                           (= w 29400294205060464)
                           (do
@@ -25052,7 +25429,9 @@ nf)
 (do
 (borrow! ks ksq (lemma-at src ksq e))
 (recur (skip-form src p) nf seg))
-(recur (skip-form src p) nf seg))))))))))))))))))))
+(do
+(if (= w 110425377498468) (borrow! ks ksq (defind-at src ksq e)) ())
+(recur (skip-form src p) nf seg)))))))))))))))))))))
 
 (publish (defn program-heads
   :doc "The first pass: the heads of all functions, no body, so that each function is known wherever it is written. Result: how many there are."
@@ -25623,7 +26002,10 @@ nf)
                                       (let ((xe (sym-end orig x)))
                                         (let ((sy (skip-ws orig xe)))
                                           (let ((kd (syn-kind orig sy)))
-                                            (if (or (bad-name orig x xe) (= kd 99) (!= (peek orig (skip-ws orig (skip-form orig sy))) 41))
+                                            (do
+                                              ; a word of the language (an effect too) names nothing: this is said of the name, not of the shape
+                                              (if (and (> xe x) (bad-name orig x xe)) (diag ks 25 x 0 1) ())
+                                              (if (or (= kd 99) (!= (peek orig (skip-ws orig (skip-form orig sy))) 41))
                                               (do (diag ks 26 q 0 0) (the u64 0))
                                               (do
                                                 ; a name given before: Rust says so (E-SHAPE-KIND, duplicate name)
@@ -25634,7 +26016,7 @@ nf)
                                                       (if (and (= (- (sym-end orig y) y) (- xe x)) (same orig y x (- xe x))) (diag ks 50 x 8 0) (recur (+ i 1))))))
                                                 (set-at mt (+ b (+ 6 (* 2 k))) x)
                                                 (set-at mt (+ b (+ 7 (* 2 k))) kd)
-                                                (recur (skip-ws orig (skip-form orig q)) (+ k 1) (>= kd 3))))))))))))))
+                                                (recur (skip-ws orig (skip-form orig q)) (+ k 1) (>= kd 3)))))))))))))))
                     (do
                       (if (= (syn-kind orig outp) 99) (diag ks 26 outp 0 0) ())
                       (set-at mt b nm)
@@ -26911,9 +27293,9 @@ nf)
     :body (loop ((i p) (h (the u64 5381))) (if (>= i e) (bit-and h 33554431) (recur (+ i 1) (+% (*% h 33) (peek src i)))))))
 
 (publish (defn is-def-word
-    :doc "Is w one of defn, deftype, extern, defspec and deflemma?"
+    :doc "Is w one of defn, deftype, extern, defspec, deflemma and defind?"
     :in ((w u64)) :out (r bool) :eff ()
-    :body (or (= w 1852204388) (= w 28552639593997668) (= w 121437607458917) (= w 27977556341187940) (= w 7020387676518245732))))
+    :body (or (= w 1852204388) (= w 28552639593997668) (= w 121437607458917) (= w 27977556341187940) (= w 7020387676518245732) (= w 110425377498468))))
 
 ; What a signature may leave out. A borrow may be written without its region, (& T): each in a parameter p is of a region of its own, p% (p%2 the
 ; next), and one in the result is of the region of the parameters, if there is one only (none: static; several: %, which nothing binds, so that it
@@ -28248,7 +28630,16 @@ nf)
                           (cn-walk src mark env st (cn-field src d 1701998650) 0 pe)
                           (cn-walk src mark env st (cn-field src d 500152889402) 0 oe)
                           (cn-walk src mark env st (cn-field src d 1667589178) 6 pe)
-                          (cn-walk src mark env st (cn-field src d 521376064058) 0 pe)))))))))))))))
+                          (if (= (cn-head src d) 110425377498468)
+                            (loop ((q (cn-from src (cn-field src d 521376064058) 0)))
+                              (if (= q 0) ()
+                                (let ((ri (cn-from src q 1)))
+                                  (do
+                                    (loop ((x (cn-from src ri 0))) (if (= x 0) () (do (cn-walk src mark env st (cn-from src x 1) 1 top) (recur (cn-next src x)))))
+                                    (let ((re (cn-binds src mark env st ri 1 top)))
+                                      (do (cn-walk src mark env st (cn-from src q 2) 0 re) (cn-walk src mark env st (cn-from src q 3) 0 re)))
+                                    (recur (cn-next src q))))))
+                            (cn-walk src mark env st (cn-field src d 521376064058) 0 pe))))))))))))))))
 
 (publish (defn cn-put :doc "Put the byte b at the end of the canonical text (st at 5); a full out is noted in st at 4." :rgn (o t) :in ((out (&! o (arr u8))) (st (&! t (arr u64))) (b u64)) :out (u unit) :eff ()
   :body (let ((k (get st 5))) (if (< k (len out)) (do (set-at out k (cast% u8 b)) (set-at st 5 (+ k 1))) (set-at st 4 1)))))
@@ -28551,7 +28942,7 @@ nf)
                  (if (or (>= q end) (= (peek src q) 0) (>= k 2097152)) k
                    (let ((d (if (and (= (peek src q) 40) (let ((h (kid-at src q 0))) (and (!= h 0) (= (word src h (sym-end src h)) 29400294205060464)))) (kid-at src q 1) 0)))
                      (let ((hd (cn-head src d)))
-                       (if (and (!= d 0) (= (peek src d) 40) (or (= hd 1852204388) (= hd 28552639593997668) (= hd 121437607458917) (= hd 27977556341187940) (= hd 7020387676518245732))
+                       (if (and (!= d 0) (= (peek src d) 40) (is-def-word hd)
                              ; drop%T is not the program's (drop-pass)
                              (let ((np (kid-at src d 1))) (or (< (- (sym-end src np) np) 6) (!= (word src np (+ np 5)) 160800141924))))
                          (do

@@ -68,7 +68,7 @@
     (text-add t to)
     (text-done r t))))
 
-(publish (defn https-more :doc "Read some more of the answer onto the end of b: false if this was the end." :rgn (r q) :in ((t (&! q tls)) (b (&! r bvec))) :out (ok bool) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+(publish (defn https-more :doc "Read some more of the answer onto the end of b: false if this was the end." :rgn (r q) :in ((t (&! q tls)) (b (&! r bvec))) :out (ok bool) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (let n (deref (. b n)))
   (when (< (- (len (. b data)) n) 16384) (bvec-reserve b (+ n 16384)))
@@ -76,7 +76,7 @@
   (set! (. b n) (+ n k))
   (> k 0)))
 
-(publish (defn https-need :doc "Read until b has n bytes. Raises https-fail 5 if the answer ends before." :rgn (r q) :in ((t (&! q tls)) (b (&! r bvec)) (n u64)) :out (u unit) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+(publish (defn https-need :doc "Read until b has n bytes. Raises https-fail 5 if the answer ends before." :rgn (r q) :in ((t (&! q tls)) (b (&! r bvec)) (n u64)) :out (u unit) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body (loop () (when (< (deref (. b n)) n) (when (not (https-more t b)) (raise (https-fail 5 0))) (recur)))))
 
 ; ---- an answer that comes in parts
@@ -85,10 +85,10 @@
   :doc "An answer whose body is still to come: status and head as in https-answer; buf[from..to): what was read already; kind: 0 the body has a length, 1 it comes in chunks, 2 it goes on until the server ends; left: how much of it is to come, or of this chunk; stage: 0 no chunk begun yet, 1 in the body, 2 at its end"
   :rgn (r) :body (struct (status u64) (head (& r str)) (buf (arr u8)) (from u64) (to u64) (kind u64) (left u64) (stage u64))))
 
-(publish (defn https-got :doc "tls-read, that raises https-fail: 8 if the time was over, else 5." :rgn (q r) :in ((t (&! q tls)) (b (&! r (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs io div heap (err oom) (err https-fail))
+(publish (defn https-got :doc "tls-read, that raises https-fail: 8 if the time was over, else 5." :rgn (q r) :in ((t (&! q tls)) (b (&! r (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs div heap (err oom) (err https-fail))
   :body (try (tls-read t b at n) (catch (e tls-fail) (match e ((tls-fail why more) (raise (https-fail (if (and (= why 1) (= more 1)) 8 5) 0))))))))
 
-(publish (defn https-byte :doc "The next byte of what frames the chunks. Raises https-fail 5 at the end." :rgn (q r) :in ((t (&! q tls)) (s (&! r (https-stream r)))) :out (c u64) :eff (fs io div heap (err oom) (err https-fail))
+(publish (defn https-byte :doc "The next byte of what frames the chunks. Raises https-fail 5 at the end." :rgn (q r) :in ((t (&! q tls)) (s (&! r (https-stream r)))) :out (c u64) :eff (fs div heap (err oom) (err https-fail))
   :body
   (when (= (deref (. s from)) (deref (. s to)))
     (let k (https-got t (. s buf) 0 (len (. s buf))))
@@ -98,7 +98,7 @@
   (set! (. s from) (+ i 1))
   (bytes-at (. s buf) i)))
 
-(publish (defn https-chunk :doc "Read what stands before the next chunk: its size." :rgn (q r) :in ((t (&! q tls)) (s (&! r (https-stream r)))) :out (n u64) :eff (fs io div heap (err oom) (err https-fail))
+(publish (defn https-chunk :doc "Read what stands before the next chunk: its size." :rgn (q r) :in ((t (&! q tls)) (s (&! r (https-stream r)))) :out (n u64) :eff (fs div heap (err oom) (err https-fail))
   :body
   (when (= (deref (. s stage)) 1) (when (or (!= (https-byte t s) 13) (!= (https-byte t s) 10)) (raise (https-fail 5 0))))
   ; the size in hex, perhaps something after a ;, and the end of the line
@@ -113,7 +113,7 @@
 
 (publish (defn https-read
   :doc "Read what has come of the body of the answer s, on the connection t, into b from at on, n bytes at most, waiting for the first: how many; 0: this was all of it. Raises https-fail 5 if the answer is cut off, 8 if the time was over."
-  :rgn (q r b) :in ((t (&! q tls)) (s (&! r (https-stream r))) (b (&! b (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs io div heap (err oom) (err https-fail))
+  :rgn (q r b) :in ((t (&! q tls)) (s (&! r (https-stream r))) (b (&! b (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs div heap (err oom) (err https-fail))
   :body
   (loop ()
     (let left (deref (. s left)))
@@ -138,7 +138,7 @@
 
 (publish (defn https-head
   :doc "Read the head of the answer from the connection; the body is then taken with https-read. bodiless: to a question to which no body comes (HEAD). Raises https-fail 5."
-  :rgn (r q) :in ((t (&! q tls)) (bodiless bool)) :out (s (&! r (https-stream r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r q) :in ((t (&! q tls)) (bodiless bool)) :out (s (&! r (https-stream r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (region g
     (let b (text-new g))
@@ -169,7 +169,7 @@
 
 (publish (defn https-answer-of
   :doc "Read the whole answer from the connection; bodiless: to a question to which no body comes (HEAD). Raises https-fail 5."
-  :rgn (r q) :in ((t (&! q tls)) (bodiless bool)) :out (p (& r (https-answer r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r q) :in ((t (&! q tls)) (bodiless bool)) :out (p (& r (https-answer r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (region g
     (let s (https-head g t bodiless))
@@ -192,7 +192,7 @@
 
 (publish (defn https-start
   :doc "Connect to the address u and ask; the answer is then to be read (https-head, https-answer-of), and the connection to be closed (tls-close). at: where that host is to be found, \"\" (its name is asked for), or a name or an address A.B.C.D, with :PORT or without; the certificate is to be for the name in u all the same. until: the time of os-clock at which it all ends, the body too, 0: no such time. s: no single wait is longer than so many seconds, 0: 120. Raises https-fail."
-  :rgn (r p k m a h b) :in ((until u64) (s u64) (at (& p str)) (roots (& k str)) (method (& m str)) (u (& a (https-url a))) (headers (& h str)) (body (& b str))) :out (t (&! r tls)) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r p k m a h b) :in ((until u64) (s u64) (at (& p str)) (roots (& k str)) (method (& m str)) (u (& a (https-url a))) (headers (& h str)) (body (& b str))) :out (t (&! r tls)) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (let secure (deref (. u secure)))
   (let port (deref (. u port)))
@@ -222,7 +222,7 @@
 
 (publish (defn https-send
   :doc "Ask the address u: https-ask, taken apart; until: the time of os-clock at which it ends, 0: 2 minutes for each wait."
-  :rgn (r k m a h b) :in ((until u64) (roots (& k str)) (method (& m str)) (u (& a (https-url a))) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r k m a h b) :in ((until u64) (roots (& k str)) (method (& m str)) (u (& a (https-url a))) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (region g
     (let t (https-start g until 0 "" roots method u headers body))
@@ -232,22 +232,22 @@
 
 (publish (defn https-open
   :doc "Ask the address url: the connection. Then https-head reads the head of the answer, https-read the body in parts, however long it is, and tls-close is the end, also before all of it was read. s: no single wait is longer than so many seconds. at: \"\", or where the host is to be found if not by its name, A.B.C.D or A.B.C.D:PORT; the certificate is to be for the name in url all the same. The rest as in https-ask."
-  :rgn (r p k m a h b) :in ((s u64) (at (& p str)) (roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (t (&! r tls)) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r p k m a h b) :in ((s u64) (at (& p str)) (roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (t (&! r tls)) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body (region g (https-start r 0 s at roots method (https-parse g url) headers body))))
 
 (publish (defn https-ask
   :doc "Ask the address url: method is GET, POST and so on; headers are lines that each end with \\r\\n, or empty; body may be empty; roots are those of cert-roots or cert-pem. One question and its answer, redirects not followed. Raises https-fail."
-  :rgn (r k m a h b) :in ((roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r k m a h b) :in ((roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body (region g (https-send r 0 roots method (https-parse g url) headers body))))
 
 (publish (defn https-within
   :doc "https-ask that has s seconds for everything, from the name to the last byte of the answer; https-fail 8 if they are over."
-  :rgn (r k m a h b) :in ((s u64) (roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r k m a h b) :in ((s u64) (roots (& k str)) (method (& m str)) (url (& a str)) (headers (& h str)) (body (& b str))) :out (p (& r (https-answer r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body (region g (https-send r (+ (os-clock) (* (if (< s 1000000000) s 1000000000) 1000000000)) roots method (https-parse g url) headers body))))
 
 (publish (defn https-get
   :doc "What is at the address url; redirects are followed, 10 at most, but none from https to http. Raises https-fail."
-  :rgn (r a) :in ((url (& a str))) :out (p (& r (https-answer r))) :eff (fs io div heap (alloc r) (err oom) (err https-fail))
+  :rgn (r a) :in ((url (& a str))) :out (p (& r (https-answer r))) :eff (fs div heap (alloc r) (err oom) (err https-fail))
   :body
   (region g
     (let roots (try (cert-roots g) (catch (e file-fail) "") (catch (e pk-bad) "")))

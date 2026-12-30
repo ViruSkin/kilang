@@ -74,6 +74,9 @@ structure Tab where
   /-- the variables that `kic` frees when an error leaves the form that begins here, in this copy of a function: the name, and how many with
   this name were made after it; the last made first -/
   cleans : Std.HashMap (Nat × Nat) (List (String × Nat)) := {}
+  /-- the types of a name that only a later place tells, in this copy of a function: those that the type parameters of a function stand for, or
+  the type of a variant (a guess: what is made with it is looked at as any other) -/
+  told' : Std.HashMap (Nat × Nat) (List Ty) := {}
 
 /-- A value: its word (`none`: it takes no space) and its type. -/
 structure Val where
@@ -314,7 +317,7 @@ end
 /-- Must a value of it be used exactly once? Then it is not copied where it is read. -/
 partial def once (types : Std.HashMap String S) : Ty → Bool
   | .own _ | .arr _ => true
-  | .name n as => ((types.get? n).bind (·.field ":univ")).isSome || match shape types n as with
+  | .name n as => ((types.get? n).bind (·.field ":univ")).any (·.word != "val") || match shape types n as with
     | some (_, vs) => vs.any fun (_, fs, _) => fs.any fun (_, u, _) => once types u
     | none => false
   | _ => false
@@ -732,7 +735,10 @@ partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
     if let some f := (← read).fns.get? w then return ← fnVal f want s.pos
     if let some d := (← read).gens.get? w then
       let (ps, o) := polyTy (← read).types d
-      return ← fnVal (← inst w (meet (.fn ps (.name "" [o])) want []) s.pos) want s.pos
+      let m := match want, (← read).told'.get? (s.pos, (← get).copy) with
+        | .unk, some ts => (genNames d).zip ts
+        | _, _ => meet (.fn ps (.name "" [o])) want []
+      return ← fnVal (← inst w m s.pos) want s.pos
     if let some n := w.toInt? then
       if floatName want |>.isSome then return ← real w want s.pos
       let .int t := want | throw s!"the type of {w} at {s.pos}"
@@ -1053,7 +1059,12 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     if (env.lookup w).isSome || w = "true" || w = "false" || w.toInt?.isSome || Ki.Read.isFloat w || w.startsWith "\"" then
       let v ← value env s want
       return { x := .ret v.a.toList, ty := v.ty }
-    if let some (t, false) := maker (← read).types w then return ← make env w t [] want s.pos
+    if let some (t, false) := maker (← read).types w then
+      let want := match (← read).told'.get? (s.pos, (← get).copy) with | some [u] => if known want then want else u | _ => want
+      return ← make env w t [] want s.pos
+    if (← read).fns.contains w || (← read).gens.contains w then
+      let v ← value env s want
+      return { x := .ret v.a.toList, ty := v.ty }
     throw s!"the word {w} at {s.pos}"
   | .l [] _ => return { x := .ret [], ty := .unit }
   | .l (h :: xs) _ =>

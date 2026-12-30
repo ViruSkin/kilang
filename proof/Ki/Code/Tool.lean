@@ -34,6 +34,16 @@ def freed (text : ByteArray) (t : String) : Std.HashMap (Nat × Nat) (List (Stri
         m := m.insert (p, c + 2 * g) (v :: m.getD (p, c + 2 * g) [])
   return m
 
+/-- The lines `G PLACE COPY G TYPES` of the list: `Tab.told'`. -/
+def toldBy (types : Std.HashMap String S) (t : String) : Std.HashMap (Nat × Nat) (List Ki.Read.Ty) := Id.run do
+  let mut m : Std.HashMap (Nat × Nat) (List Ki.Read.Ty) := {}
+  for l in t.splitOn "\n" do
+    if l.startsWith "G " then
+      let ws := l.splitOn " "
+      if let some [p, c, g] := (ws.drop 1 |>.take 3).mapM (·.toNat?) then
+        m := m.insert (p, c + 2 * g) ((parse (" ".intercalate (ws.drop 4)).toUTF8).map fun s => resolve types [] (typ' s))
+  return m
+
 /-- The names of the functions in the file with their addresses, and where the code of the file lies in memory. -/
 def symbols (b : ByteArray) : Std.HashMap String Nat × Nat := Id.run do
   let mut m : Std.HashMap String Nat := {}
@@ -275,6 +285,7 @@ def main (args : List String) : IO UInt32 := do
   for x in more ++ own do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
+  tab := { tab with told' := toldBy tab.types lines }
   -- the functions that split an array, themselves or in what they call
   let words := forms.filterMap fun x =>
     let d := if x.head = "publish" then x.kids.getD 1 default else x

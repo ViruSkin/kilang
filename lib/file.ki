@@ -124,11 +124,11 @@
   :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
   :body (region g (let z (file-path g s)) (= (os-rm z) 0))))
 
-(publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (io dev) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))
+(publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (dev) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))
 
 (publish (defn file-arg
   :doc "Argument i of the program, from 1 on (0 is its name), a string in the region r; an empty one if there is none."
-  :rgn (r) :in ((i u64)) :out (s (& r str)) :eff (io div (alloc r) (err oom) dev)
+  :rgn (r) :in ((i u64)) :out (s (& r str)) :eff (div (alloc r) (err oom) dev)
   :body
   (let n (loop ((n (the u64 0))) (if (= (os-arg i n) 0) n (recur (+ n 1)))))
   (let d (new-arr r n (the u8 0)))
