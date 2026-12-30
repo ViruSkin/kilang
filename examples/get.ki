@@ -11,7 +11,7 @@
     (let out (new g (buf (new-arr g 200 (the u8 0)) 0 2)))
     (buf-str out s) (fmt-u64 out n) (buf-put out 10) (buf-flush out)))
 
-(defn main :in () :out (code u64) :eff (io fs div heap (err oom) (err file-fail))
+(defn main :in () :out (code u64) :eff (dev io fs div heap (err oom) (err file-fail))
   :body
   (region g
     (if (!= (file-args) 1) (do (say "get URL; arguments: " (file-args)) 2)

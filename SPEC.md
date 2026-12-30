@@ -1716,7 +1716,7 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 
 ### What the language still lacks
 
-1. **More boards with no operating system.** `kic` makes programs with no operating system for the machine `virt` of qemu
+1. **More boards with no operating system.** A board is a file of the library (`lib/*-start.ki`: its start-up code and what a program may ask of it), not a part of the compiler. `kic` makes programs with no operating system for the machine `virt` of qemu
    (`arm64-virt`, `riscv64-virt`), the Raspberry Pi 4 (`arm64-rpi4`) and the HiFive Unleashed (`riscv64-sifive`), the last
    two tried in qemu only: the start-up code, and a handler of the system calls of the program (exit, and
    write to the UART); drivers are written in Ki with `device`. Still missing: other boards, the rest of the I/O

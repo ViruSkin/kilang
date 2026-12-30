@@ -1,0 +1,31 @@
+; efi-start: x86_64-efi, a program that a loader starts with no operating system; the loader answers the calls of Linux that it makes, and these
+; (examples/x86/boot.s).
+; Forms: (piece NAME "x86-64" "arm64" "riscv64"), hex text; (fn NAME "types" ...) the same, and a program may declare it (extern NAME ...), a name of up
+; to 8 letters: the first letter is what it gives, then what it takes (n u64, u unit, a (&! (arr u64)); ! first: it needs the function interrupt);
+; (from FILE) what is not here is there.
+(from linux-start)
+
+(fn hw-wait "u" "b900100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-time "n" "b901100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-freq "n" "b902100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-alarm "un" "b903100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-user "na" "b904100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-start "nnan" "b905100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-hart "nn" "b906100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")
+(fn hw-call "nnnn" "b900110000565741524889f24989fa4889de4889c789c80f05415a5f5e"
+  ""
+  "")

@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.62.0 — an early draft: the language and both implementations work, but much is
+Version 0.63.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.62.0/ki-0.62.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.62.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.62.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.63.0/ki-0.63.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.63.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.63.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
 ~~~
@@ -108,6 +108,7 @@ server, `examples/get.ki`, which fetches a page over HTTPS, and `examples/llm-se
 (`/v1/chat/completions`, streamed or not, `/v1/models`) for a language model written in Ki, with an echo in place of
 the model, are written with them.
 
+The compiler knows no system by name: a system or a board is a file of the library (`lib/*-start.ki`), and a new one needs no change of `kic`.
 `kic` also makes programs that run with no operating system on the machine `virt` of qemu (`riscv64-virt`,
 `arm64-virt`), on the Raspberry Pi 4 (`arm64-rpi4`) and on the HiFive Unleashed (`riscv64-sifive`; both tried in qemu,
 not yet on the boards themselves). A function named `interrupt` is called for an interrupt (`hw-irq`); drivers are written in Ki with `device` (`examples/virt/`, docs/kic.md). On `riscv64-virt`

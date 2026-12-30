@@ -45,8 +45,9 @@ These are the only places where a program's author can make `kic` believe someth
 The list ends with `(trust :admits N :devices M :checks C :left-out P)`: how many of each, how many checks the
 program has, and how many of them `kic` proved and left out.
 
-A program cannot add an external function: `kic` knows its own (`os-*`, the numbers with a point, `hw-*`) and
-uses its own signature for each, whatever the program declares.
+A program cannot add an external function: `kic` knows its own (`os-call` and three more, the numbers with a point) and
+uses its own signature for each, whatever the program declares. The file of the system (`lib/*-start.ki`, docs/kic.md) can give more (`hw-*`):
+those are trusted as the start-up code is.
 
 ## What is trusted
 

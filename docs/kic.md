@@ -107,8 +107,14 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
   `proof/Ki/Code/` does not know is refused there: `examples/build.sh` then says so.
 - **What a program needs of the system from its start** (memory, threads, the end, the message of a stop, `print-*`) are pieces of machine code that `kic` does not
-  have in itself: it reads them from `lib/linux-start.ki`, with no operating system from `lib/bare-start.ki`, `(piece NAME "x86-64" "arm64" "riscv64")`, and
-  knows only their names and what is in which register (`sys-load`, `emit-piece`). Another system is another such file. The sources are `examples/*.s`.
+  have in itself: it reads them from the file of the system, `(piece NAME "x86-64" "arm64" "riscv64")`, and
+  knows only their names and what is in which register (`sys-load`, `emit-piece`). The sources are `examples/*.s`.
+- **The target is ARCH or ARCH-SYSTEM**, and `kic` knows no system by name: `arm64-virt` means the file `virt-start.ki`, a target without a system `linux-start.ki`.
+  A new board or system is a new file, in `lib/` beside the program too; `kic` stays as it is. In such a file `(from FILE)` says where the pieces are that it does
+  not give, and `(fn NAME "types" "x86-64" "arm64" "riscv64")` is a function that a program may declare `extern`: a name of up to 8 letters, the types first of the
+  result, then of the parameters (`n` a u64, `u` unit, `a` a `(&! (arr u64))`), its code with the arguments in x0.. / a0.. / rax, rbx, rsi, the result in the first; its
+  effect is `dev`. A `!` before the types: the program must have the function `interrupt`. All `hw-*` are such functions. A system that has a piece
+  `base` (the address the program lies at) is one with no operating system; `skip`, `int-at`, `head` and `limit` are described in `bare-start.ki` and `rpi4-start.ki`.
   Modules are looked for in `lib/` of the directory of the program and those above it, in the directories of `KI_LIB`, and beside `kic` itself (`../lib/ki`, `../../lib`, `lib`).
 - **`os-call` is all that is known of a system:** the call and its six numbers go into the registers where the processor's convention wants them
   (examples/call.s). `os-open` and the others are functions of `lib/linux.ki`, which `kic.ki` and `kis.ki` import too; that they stay within the
@@ -121,7 +127,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   machine `virt` of qemu, run with `qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel out` or
   `qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel out`. The memory is laid out
   as on Linux, moved to where the RAM is (from 0x80000000 / 0x40200000; 2 GiB of RAM are needed). The start-up
-  code (`bare-start`) sets the stack (argc 1, an empty argv[0]), turns on the FPU (and on AArch64 the MMU with the
+  code (the piece `start` of `lib/virt-start.ki`) sets the stack (argc 1, an empty argv[0]), turns on the FPU (and on AArch64 the MMU with the
   identity map, so that memory is normal memory), and takes the system calls of the program in a handler of its
   own: exit ends qemu with the code (the test device of RISC-V, semihosting on AArch64), write puts the bytes on
   the UART (on RISC-V each when the UART can take it, LSR.THRE: qemu drops bytes written sooner when its output is slow), any other returns -38 (there are no files, no arguments, no sockets); any other exception ends qemu
