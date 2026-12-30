@@ -11,6 +11,19 @@ variable {P : Prog} {ι κ : Type} {K : κ → Option Sl} {m : Mem} {G : Gh} {d 
 
 /-! ### What the checker leaves of the variables -/
 
+theorem mask_len : (mask js Γ).length = Γ.length := by simp [mask]
+theorem mask_get {i : Nat} : (mask js Γ)[i]? = (Γ[i]?).map fun x => (x.1, if js.contains i then .moved else x.2) := by simp [mask, List.getElem?_mapIdx]
+theorem mix_get {Γ Δ : Env} {i : Nat} : (mix js Γ Δ)[i]? = (Γ[i]?).map fun x => (x.1, if js.contains i then x.2 else ((Δ[i]?).map (·.2)).getD .moved) := by simp [mix, List.getElem?_mapIdx]
+theorem Same.mix {Γ Δ : Env} (a : Same D keep (mask js Γ) Δ) : Same D keep Γ (mix js Γ Δ) := by
+  refine ⟨by simp [Ki.Own.mix], fun i t m h => ?_⟩
+  rw [mix_get, h]
+  cases hj : js.contains i with
+  | true => exact ⟨m, by simp only [Option.map_some, ite_true], .inl rfl⟩
+  | false =>
+    obtain ⟨m', h1, h2⟩ := a.2 i t m (by rw [mask_get, h]; simp only [Option.map_some, hj]; rfl)
+    rw [mask_len] at h2
+    exact ⟨m', by rw [h1]; simp, h2⟩
+
 theorem inferLeaf_same (h : inferLeaf P x keep Γ l = some (t, Γ')) : Same P.D keep Γ Γ' := by
   cases l <;> simp only [inferLeaf] at h
   case var => exact use_same h
@@ -176,6 +189,20 @@ theorem infer_same {x : At} {keep : Nat} {Γ Γ' : Env} {L : Option (List T)} {R
         have a1 := uses_same h1
         have := Same.tail (infer_same b h2 (by have := a1.1; simp; omega))
         exact a1.trans this
+    · simp at h
+  | .par js ks zs a b, h, k => by
+    rw [infer] at h
+    split at h
+    · split at h
+      · next h1 =>
+        dsimp only at h
+        split at h
+        · next h2 =>
+          simp only [Option.some.injEq, Prod.mk.injEq] at h; rw [← h.2]
+          have s1 := (infer_same a h1 (by rw [mask_len]; exact k)).mix
+          exact s1.trans (infer_same b h2 (by rw [mask_len, s1.1]; exact k)).mix
+        · simp at h
+      · simp at h
     · simp at h
   | .borrow u i b, h, k => by
     rw [infer] at h
@@ -354,6 +381,73 @@ theorem Marks.fm (h : Marks d K) (hθ : ∀ r ∈ θ, r ≤ d) : Marks d (Fm θ 
   · obtain ⟨t, m, v, _, _, c⟩ := fr_some e
     cases m <;> simp [slot] at c <;> subst c <;> simp at e'
     rw [← e'.1]; exact rg_le hθ _
+  · exact h i s κ u e e'
+
+/-- What the variables js are, for as long as something runs that may not touch them. -/
+def Rest (js : List Nat) (θ : List Nat) (Γ : Env) (ρ : List V) (K : κ → Option Sl) : Nat ⊕ κ → Option Sl :=
+  Sum.elim (fun i => if js.contains i then fr θ Γ ρ i else none) K
+
+/-- Some variables are put aside: whatever runs now does so in a state in which they are still all right, and leaves one. By `Inv.sole` nothing it
+can write is a place that these lead to. -/
+theorem Inv.aside (hD : P.D.Fine) (I : Inv P d (Fm θ Γ ρ K) m G) (js : List Nat) : Inv P d (Fm θ (mask js Γ) ρ (Rest js θ Γ ρ K)) m G := by
+  have look : ∀ {i : Nat} {s}, fr θ (mask js Γ) ρ i = some s → js.contains i = false ∧ fr θ Γ ρ i = some s := by
+    intro i s e
+    obtain ⟨t, m1, v, a, b, c⟩ := fr_some e
+    rw [mask_get, Option.map_eq_some_iff] at a
+    obtain ⟨⟨t', m'⟩, a, a'⟩ := a
+    simp only [Prod.mk.injEq] at a'
+    obtain ⟨rfl, rfl⟩ := a'
+    cases hj : js.contains i with
+    | true => simp only [hj, ite_true, slot] at c; exact absurd c (by simp)
+    | false => simp only [hj] at c; exact ⟨rfl, by rw [fr_get a b]; simpa using c⟩
+  have rest : ∀ {i : Nat} {s}, Rest js θ Γ ρ K (.inl i) = some s → js.contains i = true ∧ fr θ Γ ρ i = some s := by
+    intro i s e
+    simp only [Rest, Sum.elim_inl] at e
+    split at e
+    · next h => exact ⟨h, e⟩
+    · simp at e
+  refine I.pull hD (fun | .inl i => .inl i | .inr (.inl i) => .inl i | .inr (.inr k) => .inr k) ?_ ?_
+  · rintro (i | i | i) s e
+    · exact (look e).2
+    · exact (rest e).2
+    · exact e
+  · rintro (i | i | i) s (j | j | j) s' e e' x <;> simp at x <;> subst x
+    · exact .inl rfl
+    · have := (look e).1; rw [(rest e').1] at this; simp at this
+    · have := (look e').1; rw [(rest e).1] at this; simp at this
+    · exact .inl rfl
+    · exact .inl rfl
+
+/-- ... and taken up again. -/
+theorem Inv.back (hD : P.D.Fine) {js : List Nat} (I : Inv P d (Fm θ Δ ρ (Rest js θ Γ ρ K)) m G) (hs : Same P.D keep (mask js Γ) Δ) : Inv P d (Fm θ (mix js Γ Δ) ρ K) m G := by
+  refine I.pull hD (fun | .inl i => if js.contains i then .inr (.inl i) else .inl i | .inr k => .inr (.inr k)) ?_ ?_
+  · rintro (i | i) s e
+    · obtain ⟨t, m1, v, a, b, c⟩ := fr_some e
+      rw [mix_get, Option.map_eq_some_iff] at a
+      obtain ⟨⟨t', m0⟩, a, a'⟩ := a
+      simp only [Prod.mk.injEq] at a'
+      obtain ⟨rfl, a'⟩ := a'
+      simp only
+      split
+      · next h => rw [if_pos h] at a'; subst a'; simp only [Sum.elim_inr, Rest, Sum.elim_inl, h, ite_true]; rw [fr_get a b]; exact c
+      · next h =>
+        rw [if_neg h] at a'
+        obtain ⟨m', h1, _⟩ := hs.2 i t' m0 (by rw [mask_get, a]; simp only [Option.map_some]; rw [if_neg h])
+        rw [h1] at a'; simp only [Option.map_some, Option.getD_some] at a'; subst a'
+        simp only [Sum.elim_inl]; rw [fr_get h1 b]; exact c
+    · exact e
+  · rintro (i | i) s (j | j) s' _ _ x
+    · left; simp only at x; split at x <;> split at x <;> simp at x <;> rw [x]
+    · simp only at x; split at x <;> simp at x
+    · simp only at x; split at x <;> simp at x
+    · simp at x; exact .inl (by rw [x])
+
+theorem Marks.rest (h : Marks d K) (hθ : ∀ r ∈ θ, r ≤ d) : Marks d (Rest js θ Γ ρ K) := by
+  rintro (i | i) s κ u e e'
+  · simp only [Rest, Sum.elim_inl] at e
+    split at e
+    · exact h.fm hθ (.inl i) s κ u e e'
+    · simp at e
   · exact h i s κ u e e'
 
 /-- Everything in Γ is of the first n regions. -/
@@ -985,6 +1079,58 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
               simp only [List.length_cons, List.length_nil] at this ⊢
               rw [this, s1.hide]; exact .refl
             · exact .stop nothing
+        · simp at h
+      | par js ks us a b =>
+        rw [infer] at h; rw [eval]
+        split at h
+        · -- (one branch: what is the other's is put aside, and as it was after)
+          have one : ∀ {zs : List Nat} {e : E} {Γ1 Δ : Env} {s : St} {G : Gh}, infer P x keep (mask zs Γ1) none [] F e = some (.unit, Δ) → Γ1.length = Γ.length → Inv P d (Fm θ Γ1 ρ K) s.mem G →
+              Good P d θ ρ K keep Γ L R F .unit (mix zs Γ1 Δ) s.did (eval P W n d θ ρ s e) := by
+            intro zs e Γ1 Δ s G h1 e1 I
+            have l := infer_same e h1 (by rw [mask_len, e1]; exact hk)
+            obtain ⟨g1, G1, g2⟩ := ev (Rest zs θ Γ1 ρ K) x θ d ρ s e keep _ none [] F .unit Δ G h1 hx (by rw [mask_len, e1]; exact hk) (by rw [mask_len, hl, e1]) (hK.rest hx.le) (I.aside hD zs)
+            refine ⟨g1, G1, ?_⟩
+            revert g2
+            cases (eval P W n d θ ρ s e).1 with
+            | ok v =>
+              intro g2
+              have hv := (g2.ty (.inl 0) ⟨v, .unit, none⟩ rfl).1
+              have J0 : Inv P d (Fm θ Δ ρ (Rest zs θ Γ1 ρ K)) (eval P W n d θ ρ s e).2.mem G1 :=
+                Inv.cutv (A := []) (us := []) (vs := [v]) (Δ := fresh [.unit] ++ _) (ρ := ρ) hD g2 rfl .refl
+              have B : Inv P d (Fr [(T.unit, v)] (Fm θ (mix zs Γ1 Δ) ρ K)) (eval P W n d θ ρ s e).2.mem G1 := (Inv.back hD J0 l).ops.plain (flat_bare rfl) hv rfl
+              exact Inv.push (ts := [.unit]) (vs := [v]) hD B rfl
+            | err u v => intro g2; have := g2.1; simp at this
+            | again vs => rintro ⟨_, h, _⟩; simp at h
+            | stop | out => intro _; trivial
+            | gone | stuck => intro g2; exact g2.elim
+          split at h
+          · next h1 =>
+            dsimp only at h
+            split at h
+            · next h2 =>
+              simp only [Option.some.injEq, Prod.mk.injEq] at h
+              obtain ⟨rfl, rfl⟩ := h
+              have l1 := (infer_same a h1 (by rw [mask_len]; exact hk)).mix.1
+              obtain ⟨g1, G1, g2⟩ := one h1 rfl I
+              split
+              · next v s' e =>
+                rw [e] at g1 g2
+                have J := Inv.cutv (A := []) (us := []) (vs := [v]) (ρ := ρ) (Δ := fresh [.unit] ++ _) hD g2 rfl .refl
+                obtain ⟨g3, G2, g4⟩ := one h2 l1 J
+                exact ⟨fun e he => (g3 e he).elim (g1 e) .inr, G2, g4⟩
+              · next r hr =>
+                refine ⟨g1, G1, ?_⟩
+                revert g2 hr
+                generalize eval P W n d θ ρ s a = r0
+                obtain ⟨r1, s1⟩ := r0
+                cases r1 with
+                | ok v => intro _ hr; exact (hr v s1 rfl).elim
+                | err u v => intro g2 _; exact g2
+                | again vs => intro g2 _; exact g2
+                | stop | out => intro _ _; trivial
+                | gone | stuck => intro g2 _; exact g2.elim
+            · simp at h
+          · simp at h
         · simp at h
     · intro κ K x θ d ρ s b Γ ts vs R F t Γ' G h hx hl hv hK I
       rw [rounds]

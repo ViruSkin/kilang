@@ -1,5 +1,5 @@
 import Ki.Read
-import Ki.Own.Core
+import Ki.Own.Once
 /-!
 From the text of a program of Ki to the core with regions. Like `Ki.Read` it is taken on trust: what is said here of the meaning of a form.
 Each function is taken once for each list of types it is used with. A name becomes the place of its variable (a level, counted from the
@@ -727,7 +727,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       return (E.region e, t)
     match xs with
     -- (it takes memory from the heap: its first block)
-    | [r, b] => leafE c .unit fun c l => leafE c (.new false none .unit (c.ix l)) fun c _ => run c r b
+    | [r, b] => leafE c .unit fun c l => leafE c (.new false none .unit (c.ix l)) fun c l => leafE c (.unbox (c.ix l)) fun c _ => run c r b
     | [r, .a ":buf" _, a, b] =>
       if isPlace c a then place c a fun c p => withRef s c p true fun c _ _ => run c r b
       else val c a none fun c _ _ => run c r b
@@ -813,7 +813,15 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
   | "guard", [n, m, e] => vals c [(n, some u64), (m, some u64)] fun c _ _ => leafE c (.prim .coin [] .bool) fun c l => do
       let (e, t) ← ex c.lone e want
       return (.ite (c.ix l) (.bind (.leaf (.lit 64 false 1)) (.raise 0 u64 (t.getD .unit))) e, t)
-  | "par", [a, b] => val c a (some .unit) fun c _ _ => val c b (some .unit) fun c _ _ => fitE s c .unit .unit want
+  | "par", [a, b] => do
+    let (ea, _) ← ex c a (some .unit)
+    let (eb, _) ← ex c b (some .unit)
+    -- whose a variable is: that of the branch that names it
+    let who := c.vars.map fun (w, v) => (c.ix v.l, a.words.contains w, b.words.contains w)
+    let any := fun i => who.any fun (j, x, _) => i = j && x
+    let bny := fun i => who.any fun (j, _, y) => i = j && y
+    let all := List.range c.n
+    return (.par (all.filter fun i => !bny i) (all.filter fun i => bny i && !any i) (all.filter fun i => any i && bny i) ea eb, some .unit)
   | "device", [_, .l [.a u _, t, p] _, e] => do
     let t ← ty { ts := c.tys } t
     val c p (some u64) fun c l _ => do
@@ -1458,7 +1466,7 @@ partial def E.map (fns : Array Raw) (h : Nat → Nat) : E → E
   | .call f rs js => .call f ((fns[f]!.reps).map fun s => h (rs.getD (s - 1) 0)) js
   | .callv i rs js => .callv i (rs.map h) js
   | .sw r i as d t => .sw r i (arms as) (go d) (T.map h t) | .raise i u t => .raise i u (T.map h t) | .try t a b => .try t (go a) (go b) | .halt t => .halt (T.map h t)
-  | .region b => .region (go b) | .borrow u i b => .borrow u i (go b) | .split i j b => .split i j (go b)
+  | .region b => .region (go b) | .borrow u i b => .borrow u i (go b) | .split i j b => .split i j (go b) | .par js ks zs a b => .par js ks zs (go a) (go b)
 where
   go (e : E) : E := E.map fns h e
   fl : Fill → Fill | .tag k rs g => .tag k (rs.map h) g | x => x
@@ -1505,8 +1513,8 @@ def Src.show (st : St) : Src → String
   | .defn n as => if as.isEmpty then n else s!"{n} {(as.map (T.show st))}" | .wrap s _ => s.show st ++ " as a value"
 
 /-- Which types may be copied: all but those that hold what may not. -/
-def copyTable (datas : Array (Array (List T))) : Array Bool := Id.run do
-  let mut ok := Array.replicate datas.size true
+def copyTable (datas : Array (Array (List T))) (res : Array Bool) : Array Bool := Id.run do
+  let mut ok := res.map (!·)
   let mut again := true
   while again do
     again := false
@@ -1514,8 +1522,21 @@ def copyTable (datas : Array (Array (List T))) : Array Bool := Id.run do
       if ok[k]! && !(datas[k].all fun ts => ts.all (T.copy ⟨datas, ok, #[]⟩)) then ok := ok.set! k false; again := true
   return ok
 
+/-- The types declared `:univ lin`: resources that must be used. -/
+def resTable (tb : Tab) (st : St) : Array Bool :=
+  st.dataOf.map fun (n, _) => ((tb.types.get? n).bind (·.field ":univ")).any (·.word = "lin")
+/-- Which types hold something that must be used. -/
+def holdTable (datas : Array (Array (List T))) (res : Array Bool) : Array Bool := Id.run do
+  let mut on := res
+  let mut again := true
+  while again do
+    again := false
+    for h : k in [0:datas.size] do
+      if !on[k]! && datas[k].any fun ts => ts.any (T.lin on) then on := on.set! k true; again := true
+  return on
+
 /-- The program, and the functions that could not be read, with the reason; those are left as ones that stop. -/
-def program (forms : List S) : Prog × Array Raw × List (String × String) × St := Id.run do
+def program (forms : List S) : Prog × Array Raw × List (String × String) × St × Array Bool := Id.run do
   let (tb, order) := table forms
   let mut st : St := {}
   let mut bad : List (String × String) := []
@@ -1540,7 +1561,7 @@ def program (forms : List S) : Prog × Array Raw × List (String × String) × S
     let h := f.num
     let g := f.sch.sig
     { sig := { g with rn := f.reps.length, ps := g.ps.map (T.map h), out := T.map h g.out, outl := if f.fixed then g.outl else (f.outl.toList.map fun (a, b) => (h a, h b)) }, body := E.map raws h f.body : Fn }
-  return ({ D := { datas := st.datas, copies := copyTable st.datas, fns := st.sigs }, fns, exts := st.exts }, raws, bad.reverse, st)
+  return ({ D := { datas := st.datas, copies := copyTable st.datas (resTable tb st), fns := st.sigs }, fns, exts := st.exts }, raws, bad.reverse, st, holdTable st.datas (resTable tb st))
 
 /-- Where the checker says no: for work on this file. -/
 partial def why (P : Prog) (st : St) (x : At) (keep : Nat) (Γ : Env) (L : Option (List T)) (R : List T) (F : List String) (e : E) : String :=
@@ -1579,6 +1600,13 @@ partial def why (P : Prog) (st : St) (x : At) (keep : Nat) (Γ : Env) (L : Optio
     | none => "borrow"
   | .split i j b => match uses P.D keep Γ [i, j] with
     | some ([t, _], Γ) => why P st x keep (fresh [t, t] ++ Γ) L R F b | _ => s!"split {ts [i, j]}"
+  | .par js ks zs a b =>
+    if !Ki.Own.apart P.D Γ js ks zs then "par: a variable of neither"
+    else match infer P x keep (mask ks Γ) none [] F a with
+      | none => "par, first: " ++ why P st x keep (mask ks Γ) none [] F a
+      | some (t, Δ) => match infer P x keep (mask js (mix ks Γ Δ)) none [] F b with
+        | none => "par, second: " ++ why P st x keep (mask js (mix ks Γ Δ)) none [] F b
+        | some (u, _) => s!"par: {t.show st} / {u.show st}, or something is changed that both use"
   | .leaf l => s!"{(reprStr l).take 300} with {ts ((List.range 4))}{env} keep {keep} of {Γ.length}"
   | .halt _ => "halt"
 where
@@ -1595,7 +1623,8 @@ where
 /-- Checks the text; what is wrong, line by line, and the sums. -/
 def check (text : ByteArray) (more : Bool := false) : List String × Bool := Id.run do
   let forms := Ki.Read.parse text
-  let (P, raws, bad, st) := program forms
+  let (P, raws, bad, st, holds) := program forms
+  let K : Kept := ⟨P, holds⟩
   let mut said : List String := bad.map fun (n, e) => s!"types not read: {n}: {e}"
   let mut n := 0
   for (f, i) in P.fns.toList.zipIdx do
@@ -1603,7 +1632,10 @@ def check (text : ByteArray) (more : Bool := false) : List String × Bool := Id.
     let x : At := ⟨g.rn, g.rn, g.outl⟩
     match infer P x 0 (fresh g.ps) none g.errs g.effs f.body with
     | some (t, _) =>
-      if t = g.out && t.upto g.rn && g.ps.all (T.upto g.rn) then n := n + 1
+      if t = g.out && t.upto g.rn && g.ps.all (T.upto g.rn) then
+        match K.fn f with
+        | none => n := n + 1
+        | some e => said := said ++ [s!"an owner forgotten: {(raws.getD i default).src.show st}" ++ if more then ": " ++ e else ""]
       else said := said ++ [s!"types not right: {(raws.getD i default).src.show st}: gives {t.show st} not {g.out.show st}"]
     | none => said := said ++ [s!"types not right: {(raws.getD i default).src.show st}" ++ if more then ": " ++ why P st x 0 (fresh g.ps) none g.errs g.effs f.body else ""]
   let ok := said.isEmpty && P.check

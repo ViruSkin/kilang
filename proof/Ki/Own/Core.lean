@@ -186,6 +186,8 @@ inductive E where
   | borrow (u : Bool) (i : Nat) (b : E)
   /-- the first j elements of the array i, and the others, as two arrays in b -/
   | split (i j : Nat) (b : E)
+  /-- two branches that may run at the same time (here one runs after the other). js: the variables that are a's alone, ks: b's alone, zs: those that both only read -/
+  | par (js ks zs : List Nat) (a b : E)
 inductive Arms where
   | nil | arm (b : E) (r : Arms) | skip (r : Arms)
 end
@@ -395,6 +397,9 @@ def eval (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St →
         | some (some (c, o, m)) => if x.toNat ≤ m then eval P W n d θ ([.cut c o x.toNat, .cut c (o + x.toNat) (m - x.toNat)] ++ ρ) s b else (.stop, s)
         | some none => (.gone, s) | none => (.stuck, s)
       | _, _ => (.stuck, s)
+    | .par _ _ _ a b => match eval P W n d θ ρ s a with
+      | (.ok _, s) => eval P W n d θ ρ s b
+      | r => r
 /-- The rounds of a loop, the next one with the variables vs. -/
 def rounds (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St → List V → E → Res × St
   | 0, _, _, _, s, _, _ => (.out, s)
@@ -547,6 +552,19 @@ def callOk (x : At) (R : List T) (F : List String) (g : Sig) (rs : List Nat) (ts
   rs.length = g.rn && rs.all (· ≤ x.n) && g.ps.map (T.sub rs) = ts && g.errs.all (R.contains ·) && g.effs.all (F.contains ·) &&
   g.outl.all fun (a, b) => x.over (rg rs a) (rg rs b)
 
+/-- The variables, but for those of js, which are kept from what follows. -/
+def mask (js : List Nat) (Γ : Env) : Env := Γ.mapIdx fun i (t, m) => (t, if js.contains i then .moved else m)
+
+/-- The variables after something that could not touch js: these are as in Γ, the others as in Δ. -/
+def mix (js : List Nat) (Γ Δ : Env) : Env := Γ.mapIdx fun i (t, m) => (t, if js.contains i then m else ((Δ[i]?).map (·.2)).getD .moved)
+
+/-- The variables zs as they are for one that can only read them. -/
+def dim (D : Decls) (zs : List Nat) (Γ : Env) : Env := Γ.mapIdx fun i (t, m) => (if zs.contains i && !t.copy D then (match t with | .own t => .ref false 0 t | .ref _ r t => .ref false r t | t => .ref false 0 t) else t, m)
+
+/-- Whatever cannot be copied belongs to one of the two, or is read by both. -/
+def apart (D : Decls) (Γ : Env) (js ks zs : List Nat) : Bool :=
+  Γ.zipIdx.all fun ((t, m), i) => t.copy D || m != .free || js.contains i || ks.contains i || zs.contains i
+
 /-- The variables, and those of a loop around, are of regions that were there before. -/
 def stay (n : Nat) (Γ : Env) (L : Option (List T)) : Bool := Γ.all (fun (t, m) => t.upto n && match m with | .lent k _ => decide (k ≤ n) | _ => true) && (L.getD []).all (T.upto n)
 
@@ -603,6 +621,13 @@ def infer (P : Prog) (x : At) (keep : Nat) (Γ : Env) (L : Option (List T)) (R :
     | some ([.ref u r (.arr t), .num 64 false], Γ) => match infer P x keep (fresh [.ref u r (.arr t), .ref u r (.arr t)] ++ Γ) L R F b with
       | some (t1, Γ) => some (t1, Γ.drop 2) | none => none
     | _ => none
+  | .par js ks zs a b => if apart P.D Γ js ks zs then match infer P x keep (dim P.D zs (mask ks Γ)) none [] F a, infer P x keep (mask ks Γ) none [] F a with
+      | some _, some (.unit, Δ) =>
+        let Γ1 := mix ks Γ Δ
+        match infer P x keep (dim P.D zs (mask js Γ1)) none [] F b, infer P x keep (mask js Γ1) none [] F b with
+        | some _, some (.unit, Δ) => some (.unit, mix js Γ1 Δ) | _, _ => none
+      | _, _ => none
+    else none
 /-- Do all arms, one for each of the variants vs, give a t? w: what the parts are seen as; d: the type of what the arms left out do. -/
 def inferArms (P : Prog) (x : At) (keep : Nat) (Γ : Env) (L : Option (List T)) (R : List T) (F : List String) (w : T → T) (t : T) (d : Option (T × Env)) :
     List (List T) → Arms → Option Env

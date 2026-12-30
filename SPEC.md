@@ -1750,8 +1750,7 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 
 ### What the language still lacks
 
-1. **The last things `ki-check` takes from `kic`** (docs/trust.md): that the branches of `par` keep apart, and that no `own` is forgotten.
-2. **More of the library**, as programs ask for it.
+1. **More of the library**, as programs ask for it.
 
 ### What is not a part of the language
 

@@ -117,20 +117,23 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 - nothing is used after its region has ended, or after it was freed, and nothing is freed twice;
 - as long as a `&!` can be used, nothing else that can be used leads to its place (this is what the proof keeps from step to step); nothing is written through a `&`;
 - an `own` is given on, taken apart or freed at most once;
+- the branches of a `par` keep apart: each is checked, and proved safe, with what is the other's taken out of its reach, and what both use is only read by both;
 - a function ends with no error but those of its `:eff`, and does nothing to the world but what `:eff` says.
 
 It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
 The regions of references are found anew: what a function needs of those it is given (one ends no sooner than another) is worked out from its body and asked of every caller, whatever the names in the text say.
 
+It also looks whether an `own`, or a value of a type `:univ lin`, is forgotten: every one must be used on each way to where its name ends (`Once.lean`; `an owner forgotten` in the output). No theorem speaks of that
+part: a mistake there would lose memory, never use it wrongly. What is alive when an error leaves a function is freed by the code `kic` writes for that, which `ki-check code` compares.
+
 Not shown by it:
 
-- that an `own` is not forgotten: that would be memory lost, not memory used wrongly (`kic` refuses it: `E-LIN-UNUSED`);
-- that the branches of `par` keep apart: they are taken one after the other here. Nor what a `guard` undoes;
-- the effects `div` and `expand` of a function by itself (they are only passed on to those that call it), and `(alloc r)` and `(mmio r)`: they say what is done with a region, and for that one must be given it;
-- what the array behind `slice-as`, `map-file` or `device` shares with others: it is taken as new memory with some values of its type. `dot`, arithmetic with a point and calls of the system give some value
-  of their type.
+- that two threads give what one after the other gives: in the core the branches of a `par` run in turn, and the theorem speaks of that; that they touch nothing in common that either changes is what makes the two the same;
+- the effects `div` and `expand` of a function by itself (they are only passed on to those that call it; for `div` see "shown to end" above), and `(alloc r)` and `(mmio r)`: they say what is done with a region, and for that one must be given it;
+- what stands in memory that comes from outside: `map-file`, `device`, and the numbers `slice-as` sees in the bytes (the array itself is lent as long as they are seen) are some values of their type. So are the results of `dot`,
+  of arithmetic with a point and of calls of the system.
 
-On trust is `Read.lean` there, that it turns the text into that core rightly.
+On trust is `Read.lean` there, that it turns the text into that core rightly. That cannot be a theorem: the meaning of the text is written down nowhere but there.
 
 ## The machine code, compared with the source
 
