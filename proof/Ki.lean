@@ -5,7 +5,7 @@ import Ki.Sound
 import Ki.Ends
 import Ki.Examples
 import Ki.Tune
-import Ki.Types.Sound
-import Ki.Types.Read
+import Ki.Own.Sound
+import Ki.Own.Read
 import Ki.Code.Checked
 import Ki.Code.Axioms

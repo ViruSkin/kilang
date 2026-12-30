@@ -92,7 +92,7 @@ the limits of size, with 1000 variables or 250 loops in each other.
 What a program confirmed by `ki-check` still takes on trust:
 
 - Lean; `Core.lean` (331 lines), that it says what Ki means; `Read.lean` (about 1500), that it turns the text into the core rightly;
-- that `kic` was right about types (unless `ki-check types`, below, confirms them), effects, linearity and regions: a unique reference is believed to be unique, and what is freed when an
+- that `kic` was right about types, effects, linearity and regions, unless `ki-check types`, below, confirms them: a unique reference is believed to be unique; and what is freed when an
   error leaves a function is taken from `kic` (which variables hold memory of the heap there; that the machine code frees just those is confirmed);
 - that `kic` writes the code for what the text says, and keeps the checks it says it keeps, unless `ki-check code` (below) confirms it too. The bounds of `slice`,
   `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
@@ -101,23 +101,36 @@ What a program confirmed by `ki-check` still takes on trust:
 - that a function shown to end ends: that what the core does not look into (calls of the system, and what stands in it as `other`) comes back or stops the program. A function without `div`
   that calls one `ki-check` could not read is named as not shown.
 
-## The types
+## The types, the regions, and who owns what
 
 ~~~sh
-ki-check types prog.txt                         # exit 0: the types of every function are right; 1: a line for each that is not
+ki-check types prog.txt                         # exit 0: every function is right; 1: a line for each that is not
+ki-check types prog.txt why                     # the same, and the step at which each of these goes wrong
 ~~~
 
-`kic` checks the types when it compiles. This looks at them again, by a checker that shares nothing with it and is proved. `proof/Ki/Types/Core.lean` says what a program with types
-is and what it does: its memory is cells that hold values, a reference is a cell and the way to a place in it, and a step that is given another thing than it is for (a number where a
-reference is wanted, a part that the variant does not have, a call with other arguments) is `stuck`. The theorem `checked_never_stuck` (`Sound.lean`): in a program that the checker accepts no
-function, called with arguments of the types it asks for, is ever `stuck`, after any number of steps and whatever the system answers, as long as that is of the type asked for; and what it
-gives is of the type it says. The same checker sees to it that nothing is written through a `&`, that a function ends with no error but those of its `:eff`, and that every one is caught or passed on.
+`kic` checks these when it compiles. This looks at them again, by a checker that shares nothing with it and is proved. `proof/Ki/Own/Core.lean` says what a program with types and regions
+is and what it does. Its memory is cells that hold values; a reference is a cell and the way to a place in it; a cell is there until its region ends or it is freed. Two ends of a program are
+those that must never come: `stuck`, a step was given another thing than it is for (a number where a reference is wanted, a part that the variant does not have, a call with other arguments); and
+`gone`, a reference led to memory that is there no more. The theorem `checked_safe` (`Sound.lean`): a function of a program that the checker accepts, called with values of the types it asks for,
+is never `stuck` and never `gone`, after any number of steps and whatever the system answers, as long as that is of the type asked for; and it has no effect that it does not name. So
 
-It confirms `kic` (1427 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
+- nothing is used after its region has ended, or after it was freed, and nothing is freed twice;
+- as long as a `&!` can be used, nothing else that can be used leads to its place (this is what the proof keeps from step to step); nothing is written through a `&`;
+- an `own` is given on, taken apart or freed at most once;
+- a function ends with no error but those of its `:eff`, and does nothing to the world but what `:eff` says.
 
-Not shown by it: that a `&!` is the only way to its place, that an `own` is used once, that nothing is used after its region has ended (the theorem lets a program that does so end there: `gone`),
-and the effects other than `(err T)`. `par` is taken as one branch after the other. A read of `map-file`, `slice-as`, a register of a device, a call of the system, `dot` and arithmetic with a point give
-some value of their type. On trust is `Read.lean` there, that it turns the text into that core rightly.
+It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
+The regions of references are found anew: what a function needs of those it is given (one ends no sooner than another) is worked out from its body and asked of every caller, whatever the names in the text say.
+
+Not shown by it:
+
+- that an `own` is not forgotten: that would be memory lost, not memory used wrongly (`kic` refuses it: `E-LIN-UNUSED`);
+- that the branches of `par` keep apart: they are taken one after the other here. Nor what a `guard` undoes;
+- the effects `div` and `expand` of a function by itself (they are only passed on to those that call it), and `(alloc r)` and `(mmio r)`: they say what is done with a region, and for that one must be given it;
+- what the array behind `slice-as`, `map-file` or `device` shares with others: it is taken as new memory with some values of its type. `dot`, arithmetic with a point and calls of the system give some value
+  of their type.
+
+On trust is `Read.lean` there, that it turns the text into that core rightly.
 
 ## The machine code, compared with the source
 
