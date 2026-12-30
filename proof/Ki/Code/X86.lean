@@ -464,6 +464,7 @@ def floats : List FloatOp := [
      488d3ccd4002000064488b0c25080000004883b990000000007522ba0803000048c7841190000000000000004883ea0875ee48c7819000000001000000488b14394989124c8914394d8b11\
      4d8902498d4301"⟩,
   ⟨"os-lock", [0], 63, false, "bb06000000b949000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
+  ⟨"os-call", [0, 3, 6, 7, 8, 9, 10], 63, false, "4889fa4889df4d87c24d87c80f05"⟩,
   ⟨"os-seek", [0, 3], 63, false, "be00000000b908000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"os-cut", [0, 3], 63, false, "b94d000000565741524889f24989fa4889de4889c789c80f05415a5f5e"⟩,
   ⟨"os-time", [], 63, false, "4883ec104889e3b800000000b9e4000000565741524889f24989fa4889de4889c789c80f05415a5f5e488b0424488b5c24084883c410be00ca000048baffff0000ffffffff4821d6ba00009a3b4809d64889c2480fafd64801da4889d0"⟩,
@@ -558,6 +559,7 @@ def arms : List FloatOp := [
   ⟨"arm os-exec", [0, 3], 63, false, "620f008b630340f9630f038b6320009164200091e00301aae10303aae30304aa040082d2282380d2010000d4"⟩,
   ⟨"arm os-time", [], 63, false, "ff4300d1e1030091000080d2280e80d2010000d4e00340f9e10740f9ff430091024099d24273a7f20004029b"⟩,
   ⟨"arm os-lock", [0], 63, false, "c10080d2080480d2010000d4"⟩,
+  ⟨"arm os-call", [0, 3, 6, 7, 8, 9, 10], 63, false, "e80300aae00301aae10302aae20303aae30304aae40305aae50306aa010000d4"⟩,
   ⟨"arm os-seek", [0, 3], 63, false, "020080d2c80780d2010000d4"⟩,
   ⟨"arm os-cut", [0, 3], 63, false, "c80580d2010000d4"⟩,
   ⟨"arm os-nap", [0, 3], 63, false, "ff4300d1e00300f9e10700f9e0030091010080d2a80c80d2010000d4ff430091"⟩,
@@ -707,6 +709,7 @@ def rvs : List FloatOp := [
   ⟨"rv os-exec", [0, 3], 63, false, "131535003306ad0083360d0093963600b306dd009386860013878600138505009385060093060700371700009308901173000000"⟩,
   ⟨"rv os-time", [], 63, false, "130101ff9305010013050000930810077300000003350100833581001301010137d69a3b1b0606a03305c5023305b500"⟩,
   ⟨"rv os-lock", [0], 63, false, "930560009308000273000000"⟩,
+  ⟨"rv os-call", [0, 3, 6, 7, 8, 9, 10], 63, false, "9308050013850500930506001386060093060700138707009307080073000000"⟩,
   ⟨"rv os-seek", [0, 3], 63, false, "130600009308e00373000000"⟩,
   ⟨"rv os-cut", [0, 3], 63, false, "9308e00273000000"⟩,
   ⟨"rv os-nap", [0, 3], 63, false, "130101ff2330a1002334b1001305010093050000930850067300000013010101"⟩,
@@ -803,7 +806,7 @@ def nexts : List (String × String) := [
   ("rv par-wait", "13010101")]
 
 /-- The pieces after which nothing is known of the memory but for the stack: it is as the world says. -/
-def wilds : List String := ["box-take", "box-give", "arr-new", "arr-fill", "arr-free", "arr-grow", "hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call", "load-fn"].flatMap fun w => [w, "arm " ++ w, "rv " ++ w]
+def wilds : List String := ["box-take", "box-give", "arr-new", "arr-fill", "arr-free", "arr-grow", "hw-wait", "hw-user", "hw-start", "hw-hart", "hw-call", "os-call", "load-fn"].flatMap fun w => [w, "arm " ++ w, "rv " ++ w]
 def wild (k : Nat) : Bool := match ops[k - 4]? with | some f => 4 ≤ k && wilds.contains f.name | none => false
 
 /-- The highest bit of what piece k gives in rax, and whether it has a sign; 0 to 2 give 64 bits, 3 gives 32. -/

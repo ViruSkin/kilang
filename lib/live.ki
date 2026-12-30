@@ -18,11 +18,7 @@
 ; 5 another was in it for 10 s (or this program is in it already), 6 its place in memory is taken.
 ; It does not wait for the disk: after a power cut the value may be damaged. Up to 64 GiB; not with no operating system.
 ; The types are those of deflive (lib/kept.ki); its own forms (with-kept) read and write the whole value, in a file of another kind.
-(import kept vec)
-(publish (extern os-map :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs)))
-(publish (extern os-unmap :in ((at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-save :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs)))
-(publish (extern os-time :in () :out (ns u64) :eff (io)))
+(import linux kept vec)
 
 ; The memory: the value and the state of the memory for own (examples/live.s) in 128 KiB from top on, the cells below top, downwards, up to 64 GiB.
 ; The file: these 128 KiB (0 the word kilive01, 8 top, 16 how long what is said of the type is, 24 32 where a table of changes is and its length,

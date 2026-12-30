@@ -7,9 +7,8 @@
 ; servers in /etc/resolv.conf, over TCP. A name that is an address already, a.b.c.d, is that address.
 ; A server of names is given 5 seconds, a machine 20 to take the connection; dns-dial-by takes the time by which it must be there.
 
-(import net file bytes text)
+(import linux net file bytes text)
 
-(publish (extern os-clock :in () :out (ns u64) :eff (io)))
 
 (publish (deftype dns-none :doc "why = 1: no server answered (or none is known); 2: there is no such name, or it has no IPv4 address; 3: it cannot be a name" :body (struct (why u64))))
 
@@ -131,7 +130,7 @@
           (try (dns-ask r (net-at ip 53) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why)))))) )))
         (if (> (len ips) 0) ips (recur (+ (text-line-end s line) 1))))))))
 
-(publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (io)
+(publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (io fs heap div)
   :body (let now (os-clock)) (if (>= now until) 0 (+ (/ (- until now) 1000000000) 1))))
 
 (publish (defn dns-dial-by

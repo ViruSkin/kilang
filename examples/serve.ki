@@ -5,15 +5,12 @@
 ; request goes to the error stream: the method, the target, the status and the bytes of the body.
 ; Exit: 0 after N requests; 1 the port cannot be listened at; 2 the command line.
 ; Build: kic x86_64 examples/serve.ki serve   (or ki build examples/serve.ki -o serve)
-(import net http buf fmt bytes vec)
+(import linux net http buf fmt bytes vec)
 
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
-(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
 
 (publish (defn arg-num
   :doc "Command-line argument i as a number; 2^64 - 1 if it is not all digits, empty, or too large."
-  :in ((i u64)) :out (v u64) :eff (io div)
+  :in ((i u64)) :out (v u64) :eff (io div dev)
   :body (loop ((j (the u64 0)) (v (the u64 0)))
           (let ((c (cast u64 (os-arg i j))))
             (if (= c 0) (if (= j 0) 18446744073709551615 v)
@@ -21,7 +18,7 @@
 
 (publish (defn arg-copy
   :doc "Copy command-line argument i into dst from 0; its length (cut at the length of dst)."
-  :rgn (d) :in ((dst (&! d (arr u8))) (i u64)) :out (n u64) :eff (io div)
+  :rgn (d) :in ((dst (&! d (arr u8))) (i u64)) :out (n u64) :eff (io div dev)
   :body (loop ((j (the u64 0))) (let ((c (os-arg i j))) (if (or (= c 0) (>= j (len dst))) j (do (set-at dst j c) (recur (+ j 1))))))))
 
 (publish (defn send-err
@@ -101,7 +98,7 @@
                             (buf-flush eb)))))))))))
         (net-close c))))))
 
-(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom) dev)
   :body
   (region g
     (let ((ed (new-arr g 4096 (the u8 0))) (dir (new-arr g 4096 (the u8 0))))

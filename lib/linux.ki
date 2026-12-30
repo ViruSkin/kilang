@@ -1,0 +1,210 @@
+; linux: the calls of Linux, for a program that runs under it. The language knows none of them: all goes through os-call, the number of a
+; call and six numbers. Another system has a module of its own with these names, and the modules above (file, net, ...) stay as they are.
+; What a call gives is what Linux gives: a result above 2^63 is the error e, as 2^64 - e.
+
+(publish (extern os-call :in ((n u64) (a u64) (b u64) (c u64) (d u64) (e u64) (f u64)) :out (r u64) :eff (fs)))
+(publish (extern os-place :rgn (b) :in ((buf (& b (arr u8))) (at u64)) :out (a u64) :eff ()))
+(publish (extern os-cpu :in () :out (c u64) :eff ()))
+(publish (extern os-start :in () :out (a u64) :eff ()))
+
+(publish (defn os-nr
+  :doc "The number of a call: x on x86-64, a on the other processors."
+  :in ((x u64) (a u64)) :out (n u64) :eff () :body (if (= (os-cpu) 2) x a)))
+
+(publish (defn os-word
+  :doc "Put the n low bytes of v into b from at on, the lowest first."
+  :rgn (b) :in ((b (&! b (arr u8))) (at u64) (n u64) (v u64)) :out (u unit) :eff (div)
+  :body (loop ((i (the u64 0)) (v v)) (when (and (< i n) (< i 8) (<= at 4096) (< (+ at i) (len b)))
+    (set-at b (+ at i) (cast u8 (bit-and v 255))) (recur (+ i 1) (shr v 8))))))
+
+(publish (defn os-word-at
+  :doc "The 8 bytes of b from at on as a number, the lowest first."
+  :rgn (b) :in ((b (& b (arr u8))) (at u64)) :out (v u64) :eff (div)
+  :body (loop ((i (the u64 8)) (v (the u64 0))) (if (or (= i 0) (> i 8) (> at 4096)) v
+    (recur (- i 1) (bit-or (shl v 8) (if (< (+ at (- i 1)) (len b)) (cast u64 (get b (+ at (- i 1)))) (the u64 0))))))))
+
+(publish (defn os-ends :doc "Is there a 0 in the path?" :rgn (p) :in ((p (& p (arr u8)))) :out (r bool) :eff (div)
+  :body (loop ((i (the u64 0))) (if (>= i (len p)) false (if (= (get p i) 0) true (recur (+ i 1)))))))
+
+(publish (defn os-open
+  :doc "Open the file at path, which ends with a 0 byte: flags 0 to read, 577 to write anew. Result: its number."
+  :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs div)
+  :body (if (os-ends path) (os-call (os-nr 257 56) 18446744073709551516 (os-place path 0) flags mode 0 0) 18446744073709551615)))
+
+(publish (defn os-rm
+  :doc "Remove the file at path, which ends with a 0 byte."
+  :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs div)
+  :body (if (os-ends path) (os-call (os-nr 263 35) 18446744073709551516 (os-place path 0) 0 0 0 0) 18446744073709551615)))
+
+(publish (defn os-read
+  :doc "Read up to n bytes into buf from at on. Result: how many; 0 at the end."
+  :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)
+  :body (if (and (<= at (len buf)) (<= n (- (len buf) at))) (os-call (os-nr 0 63) fd (os-place buf at) n 0 0 0) 18446744073709551615)))
+
+(publish (defn os-write
+  :doc "Write n bytes of buf from at on. Result: how many it took."
+  :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)
+  :body (if (and (<= at (len buf)) (<= n (- (len buf) at))) (os-call (os-nr 1 64) fd (os-place buf at) n 0 0 0) 18446744073709551615)))
+
+(publish (defn os-link
+  :doc "Where the symbolic link at path (which ends with a 0 byte) leads, into buf. Result: how many bytes."
+  :rgn (p b) :in ((path (& p (arr u8))) (buf (&! b (arr u8)))) :out (r u64) :eff (fs div)
+  :body (if (os-ends path) (os-call (os-nr 267 78) 18446744073709551516 (os-place path 0) (os-place buf 0) (len buf) 0 0) 18446744073709551615)))
+
+(publish (defn os-dents
+  :doc "The entries of an open directory (getdents64), up to n bytes of them into buf from at on."
+  :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)
+  :body (if (and (<= at (len buf)) (<= n (- (len buf) at))) (os-call (os-nr 217 61) fd (os-place buf at) n 0 0 0) 18446744073709551615)))
+
+(publish (defn os-close :in ((fd u64)) :out (u unit) :eff (fs) :body (do (let r (os-call (os-nr 3 57) fd 0 0 0 0 0)) ())))
+(publish (defn os-exit :in ((code u64)) :out (u unit) :eff (fs) :body (do (let r (os-call (os-nr 231 94) code 0 0 0 0 0)) ())))
+(publish (defn os-seek :doc "The next read or write is at byte at." :in ((fd u64) (at u64)) :out (r u64) :eff (fs) :body (os-call (os-nr 8 62) fd at 0 0 0 0)))
+(publish (defn os-cut :doc "The file has n bytes from now on." :in ((fd u64) (n u64)) :out (r u64) :eff (fs) :body (os-call (os-nr 77 46) fd n 0 0 0 0)))
+(publish (defn os-lock :doc "0 if the lock on the file is now had, until it is closed; else another has it." :in ((fd u64)) :out (r u64) :eff (fs) :body (os-call (os-nr 73 32) fd 6 0 0 0 0)))
+(publish (defn os-take :doc "The next connection of the listening socket fd." :in ((fd u64)) :out (c u64) :eff (fs) :body (os-call (os-nr 43 202) fd 0 0 0 0 0)))
+
+; ---- the calls that are given a few numbers in memory
+
+(publish (defn os-asked
+  :doc "The call n with the numbers a, x, y, z, where x (as place 1), y (2) or z (3) may be the address of the 32 bytes that hold v, w: the one that at names. Result: what the call gives."
+  :in ((n u64) (at u64) (a u64) (x u64) (y u64) (z u64) (v u64) (w u64)) :out (r u64) :eff (fs heap div)
+  :body
+  (try (region g
+      (let b (new-arr g 32 (the u8 0)))
+      (os-word b 0 8 v) (os-word b 8 8 w)
+      (let p (os-place b 0))
+      (os-call n a (if (= at 1) p x) (if (= at 2) p y) (if (= at 3) p z) 16 0))
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-told
+  :doc "The call n with a and a place of 160 bytes that it fills: the number at the byte i of them times m, and the one after it added; 2^64 - 1 if the call fails."
+  :in ((n u64) (a u64) (i u64) (m u64)) :out (r u64) :eff (fs heap div)
+  :body
+  (try (region g
+      (let b (new-arr g 160 (the u8 0)))
+      (let r (os-call n a (os-place b 0) 0 0 0 0))
+      (if (> r 9223372036854775807) 18446744073709551615
+        (if (= m 0) (os-word-at b i) (+% (*% m (os-word-at b i)) (os-word-at b (if (<= i 100) (+ i 8) 0))))))
+    (catch (e oom) 18446744073709551615))))
+
+(publish (defn os-size :doc "The size of an open file." :in ((fd u64)) :out (n u64) :eff (fs heap div) :body (os-told (os-nr 5 80) fd 48 0)))
+(publish (defn os-clock :doc "A clock that only goes forward, in nanoseconds." :in () :out (ns u64) :eff (fs heap div) :body (os-told (os-nr 228 113) 1 0 1000000000)))
+(publish (defn os-time :doc "The time of the day: nanoseconds since 1970, UTC." :in () :out (ns u64) :eff (fs heap div) :body (os-told (os-nr 228 113) 0 0 1000000000)))
+
+(publish (defn os-nap
+  :doc "Sleep for s seconds and ns nanoseconds."
+  :in ((s u64) (ns u64)) :out (r u64) :eff (fs heap div)
+  ; clock_nanosleep(1, 0, [s, ns], 0)
+  :body (os-asked (os-nr 230 115) 2 1 0 0 0 s ns)))
+
+(publish (defn os-hold
+  :doc "A write to a connection that the other side has closed is an error from now on and does not end the program (SIGPIPE)."
+  :in () :out (r u64) :eff (fs heap div)
+  :body
+  (try (region g
+      (let b (new-arr g 32 (the u8 0)))
+      (os-word b 0 8 1)
+      (os-call (os-nr 13 134) 13 (os-place b 0) 0 8 0 0))
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-sock
+  :doc "A TCP socket (IPv4), whose address may be taken again at once (SO_REUSEADDR)."
+  :in () :out (fd u64) :eff (fs heap div)
+  :body
+  (do
+    (let fd (os-call (os-nr 41 198) 2 1 0 0 0 0))
+    (if (> fd 9223372036854775807) fd
+      (do (let r (os-asked (os-nr 54 208) 3 fd 1 2 0 1 0)) fd)))))
+
+(publish (defn os-serve
+  :doc "Take connections at the address whose first 8 bytes (sockaddr_in) are sa: bind and listen."
+  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs heap div)
+  :body
+  (do
+    (let h (os-hold))
+    (let r (os-asked (os-nr 49 200) 1 fd 0 16 0 sa 0))
+    (if (!= r 0) r (os-call (os-nr 50 201) fd 4096 0 0 0 0)))))
+
+(publish (defn os-dial
+  :doc "Connect to the address whose first 8 bytes (sockaddr_in) are sa."
+  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs heap div)
+  :body (do (let h (os-hold)) (os-asked (os-nr 42 203) 1 fd 0 16 0 sa 0))))
+
+(publish (defn os-limit
+  :doc "No wait on this socket is longer than s seconds, to connect, read or write; 0: no limit."
+  :in ((fd u64) (s u64)) :out (r u64) :eff (fs heap div)
+  :body
+  (do
+    (let r (os-asked (os-nr 54 208) 3 fd 1 20 0 s 0))
+    (if (!= r 0) r (os-asked (os-nr 54 208) 3 fd 1 21 0 s 0)))))
+
+; ---- memory shared with a file
+
+(publish (defn os-map
+  :doc "The n bytes of the open file fd from off on as memory at the address at. fd 2^64 - 1: memory of zeros with no file, only where there is none yet."
+  :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs)
+  :body (os-call (os-nr 9 222) at n 3 (if (= fd 18446744073709551615) 1064994 16402) fd off)))
+(publish (defn os-unmap :in ((at u64) (n u64)) :out (r u64) :eff (fs) :body (os-call (os-nr 11 215) at n 0 0 0 0)))
+(publish (defn os-save :doc "Write the n bytes of memory from at on to the file fd, from its byte off on." :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs) :body (os-call (os-nr 18 68) fd at n off 0 0)))
+
+; ---- the arguments, other programs, and the standard outputs
+
+(publish (defn os-peek :doc "The 8 bytes of memory at the address a." :in ((a u64)) :out (v u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))
+(publish (defn os-peek-byte :doc "The byte of memory at the address a." :in ((a u64)) :out (c u8) :eff (dev) :body (device d (u u8 a) (mmio-load u))))
+(publish (defn os-argc :doc "How many arguments there are, the name of the program included." :in () :out (n u64) :eff (dev) :body (if (= (os-start) 0) 0 (os-peek (os-start)))))
+(publish (defn os-argp :doc "The address of the text of argument i, 0 past the last." :in ((i u64)) :out (p u64) :eff (dev)
+  :body (if (>= i (os-argc)) 0 (os-peek (+% (os-start) (*% 8 (+% i 1)))))))
+(publish (defn os-arg
+  :doc "Byte j of argument i; 0 at its end and past it, and past the last argument."
+  :in ((i u64) (j u64)) :out (c u8) :eff (dev div)
+  :body
+  (do
+    (let p (os-argp i))
+    (if (= p 0) 0
+      (loop ((k (the u64 0))) (let ((c (os-peek-byte (+% p k)))) (if (or (= c 0) (= k j)) c (recur (+% k 1)))))))))
+(publish (defn os-env :doc "Where the addresses of the texts of the environment lie, a 0 after the last." :in () :out (p u64) :eff (dev) :body (+% (os-start) (*% 8 (+% (os-argc) 2)))))
+
+(publish (defn os-exec
+  :doc "Become the program in the open file fd, with the arguments of this one from number from - 1 on. It comes back only if that fails."
+  :in ((fd u64) (from u64)) :out (r u64) :eff (fs dev heap div)
+  ; execveat(fd, "", the arguments, the environment, AT_EMPTY_PATH)
+  :body
+  (try (region g
+      (let b (new-arr g 1 (the u8 0)))
+      (os-call (os-nr 322 281) fd (os-place b 0) (+% (os-start) (*% 8 from)) (os-env) 4096 0))
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-spawn
+  :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end; its two outputs go to the open file out, if that is less than 2^32. Result: its exit code, 128 and the signal, or 255."
+  :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs dev heap div)
+  :body
+  (try (region g
+      ; how many texts there are, and is there an empty one at the end?
+      (let n (loop ((i (the u64 0)) (k (the u64 0)) (new true))
+        (cond ((>= i (len cmd)) 0) ((= (get cmd i) 0) (if new k (recur (+ i 1) k true))) (else (recur (+ i 1) (if new (+% k 1) k) false)))))
+      (if (or (= n 0) (> n 500)) 255
+        (do
+          (let argv (new-arr g 4096 (the u8 0)))
+          (loop ((i (the u64 0)) (k (the u64 0)) (new true))
+            (when (and (< i (len cmd)) (< k n))
+              (if (= (get cmd i) 0) (recur (+ i 1) k true)
+                (do (if new (os-word argv (*% k 8) 8 (os-place cmd i)) ()) (recur (+ i 1) (if new (+% k 1) k) false)))))
+          ; clone(SIGCHLD): the child is a copy of this program
+          (let pid (os-call (os-nr 56 220) 17 0 0 0 0 0))
+          (cond
+            ((= pid 0)
+              (do
+                (when (< out 4294967296) (let r (os-call (os-nr 292 24) out 1 0 0 0 0)) (let q (os-call (os-nr 292 24) out 2 0 0 0 0)) ())
+                (let r (os-call (os-nr 59 221) (os-place cmd 0) (os-place argv 0) (os-env) 0 0 0))
+                (os-exit 127) 127))
+            ((> pid 9223372036854775807) 255)
+            (else
+              (let st (new-arr g 8 (the u8 0)))
+              (let r (os-call (os-nr 61 260) pid (os-place st 0) 0 0 0 0))
+              (let v (os-word-at st 0))
+              (if (> r 9223372036854775807) 255
+                (if (= (bit-and v 127) 0) (bit-and (shr v 8) 255) (+ 128 (bit-and v 127)))))))))
+    (catch (e oom) 255))))
+
+(publish (defn os-put :doc "One byte to the standard output for errors." :in ((c u64)) :out (u unit) :eff (fs heap div)
+  :body (try (region g (let b (new-arr g 1 (cast% u8 c))) (let r (os-write 2 b 0 1)) ()) (catch (e oom) ()))))

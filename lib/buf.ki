@@ -9,7 +9,7 @@
 ;
 ; Nothing is written until the array is full or buf-flush is called: call it before the program ends.
 
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(import linux)
 
 (publish (deftype buf :doc "the bytes not written yet: data[0..n); fd: where they go" :body (struct (data (arr u8)) (n u64) (fd u64))))
 

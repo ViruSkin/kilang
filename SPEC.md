@@ -103,44 +103,28 @@ error stream where it aborted: `ki: stopped (exit 3) at line N` (the line of the
 ` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N` (memory, or threads that
 cannot be made). A function marked `:total true` has no stop of the first kind (see "Defining a function").
 
-**Input and output** go through these external functions, which the modules `file`, `text`, `net` wrap; to use one yourself declare it. Failure is a result above `i64::MAX`. Each stays within the arrays it is given: `os-read`,
-`os-write` and `os-dents` with `at` and `n` not within the array, and `os-open`, `os-rm` and `os-spawn` whose path or
-strings do not end within it, give 2^64 - 1 and make no system call. What a program takes on trust (`admit`,
-`device`) is listed by `kic check prog.ki trust` (docs/trust.md). `kic TARGET prog.ki OUT doubt` builds the program with
-the proved checks kept: one that fails says that the prover was wrong (exit 4). `ki-check` (`proof/`) shows every check that
-was left out a second time, apart from `kic`, and is itself proved (docs/trust.md).
+**Input and output.** The language knows no operating system: no files, no network, no clock. It has one way out, the instruction of the
+processor that calls the system, and three small functions that go with it (`kic` only):
 
 ~~~lisp
-(extern os-argc :in () :out (n u64) :eff (io))                          ; number of arguments, the program's name included
-(extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io))             ; byte j of argument i, 0 at its end and past it, and past the last argument
-(extern os-open :in ((path (& (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs))
-                                                                        ; path ends with a 0 byte; flags 0 = read, else create
-(extern os-read :in ((fd u64) (buf (&! (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
-(extern os-write :in ((fd u64) (buf (& (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs))
-(extern os-close :in ((fd u64)) :out (u unit) :eff (fs))
-(extern os-size :in ((fd u64)) :out (n u64) :eff (fs))                  ; kic: the size of an open file (fstat), then map-file
-(extern os-lock :in ((fd u64)) :out (r u64) :eff (fs))                  ; kic: flock: 0 if the lock on the file is now had (until it is closed), else another has it
-(extern os-seek :in ((fd u64) (at u64)) :out (r u64) :eff (fs))         ; kic: the next read or write is at byte at
-(extern os-cut :in ((fd u64) (n u64)) :out (r u64) :eff (fs))           ; kic: the file has n bytes from now on
-(extern os-nap :in ((s u64) (ns u64)) :out (r u64) :eff (fs))           ; kic: sleep for s seconds and ns nanoseconds
-(extern os-exit :in ((code u64)) :out (u unit) :eff (io))
-(extern os-put :in ((c u64)) :out (u unit) :eff (io))                   ; one byte to stderr
-(extern os-sock :in () :out (fd u64) :eff (fs))                         ; a TCP socket (IPv4), SO_REUSEADDR
-(extern os-serve :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))        ; bind to the sockaddr_in whose first 8 bytes
-                                                                        ; are sa, listen; SIGPIPE is then ignored
-(extern os-dial :in ((fd u64) (sa u64)) :out (r u64) :eff (fs))         ; kic: connect the socket to that address; SIGPIPE is then ignored
-(extern os-limit :in ((fd u64) (s u64)) :out (r u64) :eff (fs))         ; kic: no wait on this socket is longer than s seconds, to connect, read or write (then 2^64 - 11, to connect 2^64 - 115); 0: no limit
-(extern os-take :in ((fd u64)) :out (c u64) :eff (fs))                  ; accept: the next connection
+(extern os-call :in ((n u64) (a u64) (b u64) (c u64) (d u64) (e u64) (f u64)) :out (r u64) :eff (fs)) ; call number n with six numbers
+(extern os-place :in ((buf (& (arr u8))) (at u64)) :out (a u64) :eff ())  ; the address of the element at, for os-call
+(extern os-start :in () :out (a u64) :eff ())                            ; the address of what the system put there at the start (the arguments)
+(extern os-cpu :in () :out (c u64) :eff ())                              ; the processor: 0 AArch64, 1 RISC-V, 2 x86-64
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
-(extern os-clock :in () :out (ns u64) :eff (io))                        ; a monotonic clock, in nanoseconds
-(extern os-time :in () :out (ns u64) :eff (io))                         ; kic: the time of the day: nanoseconds since 1970, UTC (lib/date.ki)
-(extern os-rm :in ((path (& (arr u8)))) :out (r u64) :eff (fs))            ; remove a file (path ends with 0): 0, or not
-(extern os-exec :in ((fd u64) (from u64)) :out (r u64) :eff (fs))      ; become the program in open file fd, with arguments from - 1 on
-(extern os-spawn :in ((cmd (& (arr u8))) (out u64)) :out (r u64) :eff (fs)) ; kic: run cmd (path, args, each 0-ended, then a 0), output to out; its exit code
-(extern os-dents :in ((fd u64) (buf (&! (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)) ; kic: getdents64 of an open directory
 ~~~
+
+What a call means is known to a library. For Linux it is the module `linux`: `(import linux)` gives `os-open`, `os-read`, `os-write`, `os-close`,
+`os-size`, `os-rm`, `os-dents`, `os-seek`, `os-cut`, `os-lock`, `os-clock`, `os-time`, `os-nap`, `os-sock`, `os-serve`, `os-dial`, `os-take`, `os-limit`,
+`os-map`, `os-argc`, `os-arg`, `os-exec`, `os-spawn`, `os-put`, `os-exit`, all of them ordinary functions (`lib/linux.ki`); `file`, `net`, `date` and the others are
+built on it. Failure is a result above `i64::MAX`. Those that take an array and `at` and `n` give 2^64 - 1 and make no call if these are not within the array, and so do those that take
+a path with no 0 at its end. Another system has a module of its own with the same names. `os-call` is trusted: what the system does with an address is not
+checked by `kic`; `ki-check` takes it that any memory but the stack may have changed. What a program takes on trust (`admit`,
+`device`) is listed by `kic check prog.ki trust` (docs/trust.md). `kic TARGET prog.ki OUT doubt` builds the program with
+the proved checks kept: one that fails says that the prover was wrong (exit 4). `ki-check` (`proof/`) shows every check that
+was left out a second time, apart from `kic`, and is itself proved (docs/trust.md).
 
 **Numbers with a point** have these external functions, each one instruction (or none) of the processor,
 with no effect; `lib/float.ki` declares them and builds on them `exp`, `log`, `sin`, `cos`, `pow`, `floor`,
@@ -168,7 +152,7 @@ them, and `examples/serve.ki` is a small web server.
 
 `(import NAME ...)` at the top of a file takes the modules named: module `NAME` is the file `lib/NAME.ki`,
 looked for in the directory of the program and then in each directory above it (the nearest wins), and then as
-`NAME.ki` in each directory named by the environment variable `KI_LIB` (parted by `:`, in order). A module is a
+`NAME.ki` in each directory named by the environment variable `KI_LIB` (parted by `:`, in order), then beside `kic` itself. A module is a
 file like any other: `publish` forms, and imports of its own (looked for from the directory of the program too).
 Every module is taken once, after the modules it imports, and all of them before the program; then the program is
 checked as if their definitions were written above it. A name of a module is of `a-z`, `0-9` and `-`;

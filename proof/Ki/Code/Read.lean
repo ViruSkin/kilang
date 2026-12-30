@@ -1555,7 +1555,6 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     | .int u, .int t => if w = "cast" then return { x := .cast t u (← check 'c' s.pos) (← atomOf v s.pos), ty := .int u } else return { x := .wrap t u (← atomOf v s.pos), ty := .int u }
     | .int u, .bool => if w = "cast" then return { x := .cast bool u .kept (← atomOf v s.pos), ty := .int u } else throw s!"cast at {s.pos}"
     | _, _ => throw s!"cast at {s.pos}"
-  | "os-put", [c] => return { x := .put (← number env c (.int u64)), ty := .unit }
   | "slot!", [f, e] =>
     let some d := (← read).fns.get? f.word | throw s!"the slot at {s.pos}"
     let own ← fnVal d .unk s.pos
@@ -1588,10 +1587,6 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "print-u64", [x] | "print-i64", [x] =>
     let _ ← push (← floatOp w [← number env x (.int (if w = "print-u64" then u64 else ⟨63, true⟩))] s.pos)
     return { x := .ret [], ty := .unit }
-  | "os-close", [x] | "os-exit", [x] =>
-    let a ← number env x (.int u64)
-    let _ ← push (.sys (if w = "os-close" then 3 else 231) a (lit 0) (lit 0) (lit 0))
-    return { x := .ret [], ty := .unit }
   -- the registers of a device are told as memory
   | "device", [_, .l [.a u _, t, a] _, b] =>
     let t ← tyM t
@@ -1618,16 +1613,15 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let h ← number env h (.int u64)
     let (x, _) ← elem env x
     return { x := ← floatOp w [h, x, ← number env i (.int u64)] s.pos, ty := .int u64 }
-  | "os-sock", [] | "os-time", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
-  | "os-take", [x] | "os-size", [x] | "os-lock", [x] => return { x := ← floatOp w [← number env x (.int u64)] s.pos, ty := .int u64 }
-  | "os-serve", [x, y] | "os-dial", [x, y] | "os-limit", [x, y] | "os-seek", [x, y] | "os-cut", [x, y] | "os-nap", [x, y] =>
-    let x ← number env x (.int u64)
-    return { x := ← floatOp w [x, ← number env y (.int u64)] s.pos, ty := .int u64 }
-  | "os-clock", [] => return { x := ← floatOp w [] s.pos, ty := .int u64 }
-  | "os-spawn", [a, b] | "os-exec", [a, b] =>
-    let a ← if w = "os-exec" then number env a (.int u64) else do pure (← elem env a).1
-    let b ← number env b (.int u64)
-    return { x := ← floatOp w [b, a] s.pos, ty := .int u64 }
+  | "os-call", xs => return { x := ← floatOp w (← xs.mapM fun x => number env x (.int u64)) s.pos, ty := .int u64 }
+  | "os-cpu", [] =>
+    let c ← read
+    return { x := .ret [lit (if c.rv then 1 else if c.arm then 0 else 2)], ty := .int u64 }
+  | "os-start", [] => return { x := .ret [← argsAt], ty := .int u64 }
+  | "os-place", [p, i] =>
+    let (a, _) ← elem env p
+    let i ← number env i (.int u64)
+    return { x := .ret [← push (.arith .wadd u64 .kept (← plus a 8) i)], ty := .int u64 }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
   | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }
@@ -1637,61 +1631,6 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "f32-sqrt", [x] => return { x := ← floatOp "sqrt-f32" [← number env x f32] s.pos, ty := f32 }
   | "f64-fma", [_, _, _] => return { x := ← floatOp "fma-f64" (← xs.mapM fun x => number env x f64) s.pos, ty := f64 }
   | "f32-fma", [_, _, _] => return { x := ← floatOp "fma-f32" (← xs.mapM fun x => number env x f32) s.pos, ty := f32 }
-  | "os-argc", [] => return { x := .load u64 (← argsAt), ty := .int u64 }
-  | "os-arg", [i, j] =>
-    let i ← number env i (.int u64)
-    let j ← number env j (.int u64)
-    let c ← push (.load u64 (← argsAt))
-    let c ← push (.cmp .ge u64 i c)
-    let (x, _) ← closed do
-      let i ← plus i 1
-      let a ← argsAt
-      let q ← push (.load u64 (← push (.arith .wadd u64 .kept a (← push (.arith .wmul u64 .kept i (lit 8))))))
-      let m := (← get).n
-      let (b, _) ← closed do
-        modify fun s => { s with n := m + 2 }
-        let b ← push (.load ⟨7, false⟩ (.var (m + 1)))
-        let q ← plus (.var (m + 1)) 1
-        let (x, _) ← closed do
-          let (x, _) ← closed do return (.recur [← push (.arith .wsub u64 .kept (.var m) (lit 1)), q], ())
-          return (.ite (.var m) x (.ret [b]), ())
-        return (.ite b x (.ret [lit 0]), ())
-      return (.loop [u64, u64] [j, q] b, ())
-    return { x := .ite c (.ret [lit 0]) x, ty := .int ⟨7, false⟩ }
-  | "os-open", p :: r | "os-rm", p :: r =>
-    -- the name must have a 0 in the array; else -1
-    let (a, _) ← elem env p
-    let fs ← r.mapM fun x => number env x (.int u64)
-    let l ← push (.load u64 a)
-    let q ← plus a 8
-    let e ← push (.arith .wadd u64 .kept l q)
-    let m := (← get).n
-    let (b, _) ← closed do
-      modify fun s => { s with n := m + 1 }
-      let c ← push (.cmp .ge u64 (.var m) e)
-      let (x, _) ← closed do
-        let b ← push (.load ⟨7, false⟩ (.var m))
-        let i ← plus (.var m) 1
-        return (.ite b (.recur [i]) (.sys (if w = "os-open" then 257 else 263) (lit (-100)) q (fs.getD 0 (lit 0)) (fs.getD 1 (lit 0))), ())
-      return (.ite c (.ret [lit (-1)]) x, ())
-    return { x := .loop [u64] [q] b, ty := .int u64 }
-  | "os-write", [d, p, i, n] | "os-read", [d, p, i, n] | "os-dents", [d, p, i, n] =>
-    -- the n bytes from the element i on, if they are in the array; else -1
-    let d ← number env d (.int u64)
-    let (a, _) ← elem env p
-    let i ← number env i (.int u64)
-    let n ← number env n (.int u64)
-    let l ← push (.load u64 a)
-    let c ← push (.cmp .gt u64 i l)
-    let (x, _) ← closed do
-      let r ← push (.arith .wsub u64 .kept l i)
-      let c ← push (.cmp .le u64 n r)
-      let (x, _) ← closed do
-        let b ← push (.arith .wadd u64 .kept a (lit 8))
-        let q ← push (.arith .wadd u64 .kept b i)
-        return (.sys (if w = "os-write" then 1 else if w = "os-read" then 0 else 217) d q n (lit 0), ())
-      return (.ite c x (.ret [lit (-1)]), ())
-    return { x := .ite c (.ret [lit (-1)]) x, ty := .int u64 }
   | _, _ =>
     if let some (op, k) := opOf w then
       let [x, y] := xs | throw s!"an operation at {s.pos}"

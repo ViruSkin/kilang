@@ -5,14 +5,14 @@
 ;   kic riscv64-virt examples/virt/pmp-riscv64.ki pmp
 ;   qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel pmp     (exit code 99, after "locked, still locked")
 (publish (extern hw-pmp :rgn (r) :in ((a (&! r (arr u64)))) :out (cfg u64) :eff (dev)))
-(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
+(import linux)
 
 (publish (defn peek64 :in ((a u64)) :out (r u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))
 (publish (defn poke64 :in ((a u64) (v u64)) :out (r unit) :eff (dev) :body (device d (u u64 a) (mmio-store u v))))
-(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (div io)
+(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (div io heap fs)
   :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (os-put (cast u64 (get s i))) (recur (+ i 1)))))))
 
-(publish (defn main :in () :out (code u64) :eff (dev div io heap (err oom))
+(publish (defn main :in () :out (code u64) :eff (dev div io heap (err oom) fs)
   :body (region r
     (let ((a (new-arr r 9 (the u64 0))) (short (new-arr r 8 (the u64 0))))
       (do (set-at a 0 (shr 2147483648 2)) (set-at a 1 (shr 2149580800 2)) (set-at a 2 (shr 3221225472 2)) (set-at a 3 (shr 3221229568 2))

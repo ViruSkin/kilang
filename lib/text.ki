@@ -13,9 +13,8 @@
 ; The functions that take memory take the region first: (text-new g), (text-done g t), (text-part g s p e). Their effects are
 ; (alloc g) and (err oom), under a region heap.
 
-(import vec bytes fmt)
+(import linux vec bytes fmt)
 
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
 
 ; ---- putting text together
 

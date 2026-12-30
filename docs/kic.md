@@ -39,16 +39,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   `go-start`). After 15 seconds, or where there is no `/proc` or `O_TMPFILE`, it stops at that error, as before.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
-  operating system to the UART), and twenty-one external functions `os-*` (Linux system calls): arguments, open, read, write, close, exit,
-  put a byte, a TCP socket (make one, bind and listen, accept, connect, limit the wait), a monotonic clock (`os-clock`), remove a file
-  (`os-rm path`) and become another program (`os-exec fd from`: the one in the open file `fd`, given the arguments
-  from number `from - 1` on), and run another program and wait for it (`os-spawn cmd out`: `cmd` holds the path and the
-  arguments, each ended by a 0, and an empty one after them; the child's output and errors go to the open file `out` if it
-  is below 2^32; the result is its exit code, 128 and the signal that ended it, or 127 if it could not be run; kic only),
-  and read the entries of a directory (`os-dents fd buf at n`, as `os-read`: Linux `getdents64`; kic only), and the size of
-  an open file (`os-size fd`: `fstat`, 2^64 - 1 if `fd` is not open; kic only), so that `map-file` can take all of it, and to lock, seek in and cut
-  an open file and to sleep (`os-lock`, `os-seek`, `os-cut`, `os-nap`; kic only); the last ten not
-  with no operating system. A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
+  operating system to the UART), and four external functions to reach the system: `os-call`, `os-place`, `os-start`, `os-cpu` (SPEC.md, "Input and output"). A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
   SPEC §0, Arrays).
 - **A stop says where:** a program that stops (an overflow, an index out of bounds, a division by zero, a cast out of
   range, `oom` it does not handle, memory for struct and enum values used up) writes to the error stream
@@ -115,10 +106,13 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **`ki-check code FILE TEXT LIST`** compares the machine code of a program (written with `names`; for x86-64, AArch64 or RISC-V) with its source
   (docs/trust.md); with `show` it says of a function it refuses where the code and the source part. A change of how `kic` writes code that
   `proof/Ki/Code/` does not know is refused there: `examples/build.sh` then says so.
-- **The external functions stay within their arrays:** `os-read`, `os-write`, `os-dents` check `at <= len` and
-  `n <= len - at`, `os-open` and `os-rm` that the path has a 0, `os-spawn` that an empty string (two 0s in a row, or a
-  0 first) comes before the end of `cmd`; if not, 2^64 - 1 and no system call, as the Rust implementation did (it
-  checked them; `kic` did not before). The code is in `examples/os-bounds.s`; the test `os-bounds`.
+- **What a program needs of the system from its start** (memory, threads, the end, the message of a stop, `print-*`) are pieces of machine code that `kic` does not
+  have in itself: it reads them from `lib/linux-start.ki`, with no operating system from `lib/bare-start.ki`, `(piece NAME "x86-64" "arm64" "riscv64")`, and
+  knows only their names and what is in which register (`sys-load`, `emit-piece`). Another system is another such file. The sources are `examples/*.s`.
+  Modules are looked for in `lib/` of the directory of the program and those above it, in the directories of `KI_LIB`, and beside `kic` itself (`../lib/ki`, `../../lib`, `lib`).
+- **`os-call` is all that is known of a system:** the call and its six numbers go into the registers where the processor's convention wants them
+  (examples/call.s). `os-open` and the others are functions of `lib/linux.ki`, which `kic.ki` and `kis.ki` import too; that they stay within the
+  arrays they are given is written there, in Ki.
 - **Names of the functions for perf and gdb:** `kic1 x86_64 prog.ki out names` writes the same program and after it,
   not loaded, an ELF symbol table with section headers (`sym-write`): each function `f` at its copy that trusts `:pre`,
   and `f.chk` at the copy that trusts nothing where there is one; a copy for type arguments is `f.N` (and `f.N.chk`), N as in the lines `T`

@@ -12,16 +12,7 @@
 
 (import buf fmt bytes hash)
 
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
-(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
-(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
-(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-spawn :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs)))
-(publish (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)))
-(publish (extern os-clock :in () :out (ns u64) :eff (io)))
+(import linux)
 
 (publish (deftype kis
   :doc "Everything kis knows. tx: the text of atoms (ntx used); tp: the tape (ntp); hs: the hashes, 52 bytes for each id (nid ids); ho: the root of the tree of each id; nm: the names, sorted, each a symbol node and its id (nnm of them); last: the id of $ and 1, or 0; dir: the path of the store, 0-ended; cs: what checking said of each id (0 not yet, 1 checked, 2 draft), cd: then the node of its diag, or 0; ms: for a macro published in this run, its defmacro as written (the store keeps only the function kic makes of it, without the kinds of its parameters), else 0; nx: how many macros were expanded in this run (their numbers go on from there, as Rust numbers them)."
@@ -96,8 +87,6 @@
   :body (let ((i (deref (. st ntp)))) (do (if (< i (len (. st tp))) (set-at (. st tp) i x) ()) (set! (. st ntp) (+ i 1)) i))))
 
 
-(publish (extern os-exit :in ((code u64)) :out (u unit) :eff (io)))
-(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
 
 (publish (defn put-byte
   :doc "Add a byte to the text."
@@ -799,7 +788,7 @@
 
 (publish (defn sh-run
   :doc "Run through /bin/sh the command whose text is cmd from 11 to e (cmd starts with /bin/sh, -c: see sh-start); its exit code."
-  :rgn (g) :in ((cmd (&! g (arr u8))) (e u64)) :out (r u64) :eff (div fs)
+  :rgn (g) :in ((cmd (&! g (arr u8))) (e u64)) :out (r u64) :eff (div fs dev heap)
   :body (if (>= (+ e 2) (len cmd)) 255 (do (set-at cmd e 0) (set-at cmd (+ e 1) 0) (os-spawn cmd 4294967296)))))
 
 (publish (defn sh-start
@@ -809,14 +798,14 @@
 
 (publish (defn make-store
   :doc "Make the directory objects/ of the store (mkdir -p through /bin/sh); its exit code."
-  :rgn (r g) :in ((st (& r kis)) (cmd (&! g (arr u8)))) :out (c u64) :eff (div fs)
+  :rgn (r g) :in ((st (& r kis)) (cmd (&! g (arr u8)))) :out (c u64) :eff (div fs dev heap)
   :body (let ((a (ap cmd (sh-start cmd) "mkdir -p '")))
     (let ((b (loop ((j (the u64 0)) (at a)) (if (or (>= j (len (. st dir))) (= (get (. st dir) j) 0) (>= at (len cmd))) at (do (set-at cmd at (get (. st dir) j)) (recur (+ j 1) (+ at 1)))))))
       (sh-run cmd (ap cmd b "/objects'"))))))
 
 (publish (defn load-objects
   :doc "Every file of objects/ whose name is 52 bytes long, as an object."
-  :rgn (r g) :in ((st (&! r kis)) (path (&! g (arr u8))) (fbuf (&! g (arr u8))) (dbuf (&! g (arr u8))) (opens (&! g (arr u64)))) :out (u unit) :eff (div fs)
+  :rgn (r g) :in ((st (&! r kis)) (path (&! g (arr u8))) (fbuf (&! g (arr u8))) (dbuf (&! g (arr u8))) (opens (&! g (arr u64)))) :out (u unit) :eff (div fs dev heap)
   :body
   (let ((z (path-of st "/objects" 0 path)))
     (let ((dfd (let ((d0 (os-open path 0 0))) (if (> d0 1000000) (let ((c (make-store st dbuf))) (os-open path 0 0)) d0))))
@@ -1059,7 +1048,7 @@
 
 (publish (defn tmp-stamp
   :doc "A stamp T for the files /tmp/kis-T.*, from the clock, that no other process has: /tmp/kis-T.ki is made here with O_EXCL, and if it is there already (a kis running beside this one, as the tests do), T + 1 is tried. path is where the name is made."
-  :rgn (g) :in ((path (&! g (arr u8)))) :out (t u64) :eff (io fs div)
+  :rgn (g) :in ((path (&! g (arr u8)))) :out (t u64) :eff (io fs div heap)
   :body (loop ((t (os-clock)) (k (the u64 0)))
     (let ((e (ap-tmp path 0 t ".ki")))
       (do (if (< e (len path)) (set-at path e 0) ())
@@ -1077,7 +1066,7 @@
 
 (publish (defn run-kic
   :doc "kic (the variable KIC, else kic on the PATH) on /tmp/kis-T.ki: kic check, or kic hash with /tmp/kis-T.h expand nx (the expansions of macros numbered from nx); what it says goes to /tmp/kis-T.out. Its exit code."
-  :rgn (g) :in ((t u64) (hash bool) (cmd (&! g (arr u8))) (nx u64)) :out (r u64) :eff (div fs)
+  :rgn (g) :in ((t u64) (hash bool) (cmd (&! g (arr u8))) (nx u64)) :out (r u64) :eff (div fs dev heap)
   :body (let ((a (ap cmd (sh-start cmd) (if hash "\"${KIC:-kic}\" hash " "\"${KIC:-kic}\" check "))))
     (let ((b (ap-tmp cmd a t ".ki")))
       (let ((c (if hash (ap-dec cmd (ap cmd (ap-tmp cmd (ap cmd b " ") t ".h") " expand ") nx) b)))
@@ -1085,7 +1074,7 @@
 
 (publish (defn rm-tmp
   :doc "Remove /tmp/kis-T.ki, .out and .h."
-  :rgn (g) :in ((t u64) (cmd (&! g (arr u8)))) :out (u unit) :eff (div fs)
+  :rgn (g) :in ((t u64) (cmd (&! g (arr u8)))) :out (u unit) :eff (div fs dev heap)
   :body (let ((a (ap cmd (sh-start cmd) "rm -f ")))
     (let ((r (sh-run cmd (ap-tmp cmd (ap cmd (ap-tmp cmd (ap cmd (ap-tmp cmd a t ".ki") " ") t ".out") " ") t ".h")))) ()))))
 
@@ -1467,7 +1456,7 @@
 
 (publish (defn check-id
   :doc "Check with kic the tree at x (of the definition id; nid if it is not in the store yet, and then syms: it uses names), its source in /tmp/kis-T.ki (path is also where the command is made, and marks where the reader keeps its stack); when id is in the store, cs and cd say what was found. Gives what kic said, read onto the tape (0 if it said nothing), and the line of x, as said | line << 40."
-  :rgn (r g) :in ((st (&! r kis)) (x u64) (id u64) (syms bool) (t u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (said u64) :eff (div fs heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (id u64) (syms bool) (t u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (said u64) :eff (div fs heap (err oom) dev)
   :body (let ((e (ap-tmp path 0 t ".ki")))
     (do (if (< e (len path)) (set-at path e 0) ())
       (let ((fd (os-open path 577 420)))
@@ -1564,7 +1553,7 @@
 
 (publish (defn put-tree
   :doc "The tree at x (it uses names) checked by kic and kept in the store (cs, cd say what checking found): its id, or an error result: E-SHAPE as (rejected ...) with (@ #h ...) for the id at (or (@ input ...) if at is nid); over: if its hash is that of at, it takes at's place (an edit that changed only names)."
-  :rgn (r g) :in ((st (&! r kis)) (x u64) (at u64) (over bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (at u64) (over bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body
   (let ((t (tmp-stamp path)))
     (let ((said (check-id st x (deref (. st nid)) true t marks path fbuf)))
@@ -1592,7 +1581,7 @@
 
 (publish (defn op-publish
   :doc "(publish X) (bind) or (define X): X checked by kic and kept in the store; published, it is bound to its name if it checks."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (bind bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (bind bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body
   (if (!= (kids st op) 2) (err-res st "E-OP-ARGS" (if bind "usage: (publish tree)" "usage: (define tree)") 0 0)
     (if (and (head-is st (kid st op 1) "defmacro") (not (macro-shape st (kid st op 1))))
@@ -1734,7 +1723,7 @@
 
 (publish (defn canon-of
   :doc "The canonical text of the tree at x (of the definition self, or nid; syms: it uses names), as kic hash gives it, read onto the tape: its node, or 2^64 - 1."
-  :rgn (r g) :in ((st (&! r kis)) (x u64) (self u64) (syms bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (c u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (x u64) (self u64) (syms bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (c u64) :eff (div fs io heap (err oom) dev)
   :body
   (let ((t (tmp-stamp path)))
     (let ((e (ap-tmp path 0 t ".ki")))
@@ -1801,7 +1790,7 @@
 
 (publish (defn op-rename
   :doc "(rename binder-addr new-name) on the tree of id (in ho), t the binder: it and its uses get the new name; 0 or an error result."
-  :rgn (r g w) :in ((st (&! r kis)) (op u64) (id u64) (t u64) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g w) :in ((st (&! r kis)) (op u64) (id u64) (t u64) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((root (get (. st ho) id)) (nw (kid st op 2)))
     (let ((c (canon-of st root id true marks path fbuf)))
       (region q
@@ -1818,7 +1807,7 @@
 
 (publish (defn op-edit
   :doc "One edit; 0, or an error result. wk: the trees changed and the names used (see work-set, note-name); ed: room for an edit (rebuild)."
-  :rgn (r g e h) :in ((st (&! r kis)) (op u64) (wk (&! g (arr u64))) (ed (&! e (arr u64))) (marks (&! h (arr u64))) (path (&! h (arr u8))) (fbuf (&! h (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g e h) :in ((st (&! r kis)) (op u64) (wk (&! g (arr u64))) (ed (&! e (arr u64))) (marks (&! h (arr u64))) (path (&! h (arr u8))) (fbuf (&! h (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((h (+ op 1)) (na (- (kids st op) 1)))
     (if (and (is-sym st h "delete") (!= na 1)) (err-usage st op)
     (if (and (or (is-sym st h "replace") (is-sym st h "wrap") (is-sym st h "unwrap") (is-sym st h "swap") (is-sym st h "rename")) (!= na 2)) (err-usage st op)
@@ -1916,7 +1905,7 @@
 
 (publish (defn tx-finish
   :doc "After the edits: each tree in wk that changed is checked and kept, its names bound to it if it checks; the result (unchanged, one result, or (results ...)), or an error result."
-  :rgn (r g w) :in ((st (&! r kis)) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g w) :in ((st (&! r kis)) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((n (get wk 0)))
     (let ((e (loop ((k (the u64 0)) (nr (the u64 0)))
                (if (>= k n) (bit-or 4611686018427387904 nr)
@@ -1942,7 +1931,7 @@
 
 (publish (defn op-tx
   :doc "(tx [:base a] edit...), or an edit alone (single): the edits one after another, then what changed is kept (tx-finish)."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (single bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (single bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body
   (region w
     (let ((wk (new-arr w 2048 (the u64 0))) (ed (new-arr w 16 (the u64 0))))
@@ -2036,7 +2025,7 @@
 
 (publish (defn op-retarget
   :doc "(retarget old new): each named definition that needs old (all the way down) is made again with new in its place (and the ones made before in place of theirs), fewest needs first; if it checks, its name is bound to it."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body
   (if (!= (kids st op) 3) (err-res st "E-OP-ARGS" "usage: (retarget old new)" 0 0)
     (let ((old (resolve st (kid st op 1))))
@@ -2082,7 +2071,7 @@
 
 (publish (defn status-of
   :doc "Check the definition id if that has not been done (cs, cd)."
-  :rgn (r g) :in ((st (&! r kis)) (id u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (id u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (u unit) :eff (div fs io heap (err oom) dev)
   :body (if (or (>= id (len (. st cs))) (!= (get (. st cs) id) 0)) ()
     (let ((t (tmp-stamp path)))
       (let ((said (check-id st (get (. st ho) id) id false t marks path fbuf)))
@@ -2099,7 +2088,7 @@
 
 (publish (defn op-probe
   :doc "(type-of a) or (ctx a): kic check SOURCE LINE COL at the node of the address says its type, (type T), and what is in scope there, (ctx ...); the one asked for (head: type or ctx)."
-  :rgn (r g s) :in ((st (&! r kis)) (op u64) (head (& s str)) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g s) :in ((st (&! r kis)) (op u64) (head (& s str)) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((a (addr st (kid st op 1))))
     (if (is-err a) a
       (let ((id (shr a 32)) (n (bit-and a 4294967295)) (t (tmp-stamp path)))
@@ -2126,7 +2115,7 @@
 
 (publish (defn op-prove
   :doc "(prove a): kic check SOURCE prove on the definition: (proof :hash #h :status verified|unverified :obligations N :proved K :diags (D...)), N its proof steps and run-time checks, K those shown (the checks left out), D what kic says of the steps not shown."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((a (addr st (kid st op 1))))
     (if (is-err a) a
       (let ((id (shr a 32)) (t (tmp-stamp path)))
@@ -2157,7 +2146,7 @@
 
 (publish (defn op-load
   :doc "(load \"FILE\"): every definition of FILE ((publish X) each, no import) checked by kic at once and kept, each bound to its name if the whole file checks: (loaded N), N how many. One kic check and one kic hash for all, where publishing them one by one checks each with what it needs: so the build makes the store of kic.ki. Not an operation of the Rust implementation."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (if (or (!= (kids st op) 2) (!= (nk (node st (kid st op 1))) 3)) (err-res st "E-OP-ARGS" "usage: (load \"file\")" 0 0)
     (let ((fa (kid st op 1)) (t (tmp-stamp path)))
       (do (loop ((j (the u64 0))) (if (or (>= j (nb (node st fa))) (>= (+ j 1) (len path))) (set-at path j 0) (do (set-at path j (cast% u8 (tx-at st fa j))) (recur (+ j 1)))))
@@ -2200,14 +2189,14 @@
 
 (publish (defn op-check
   :doc "(check a): what checking says of the definition."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((a (addr st (kid st op 1))))
     (if (is-err a) a
       (let ((id (shr a 32))) (do (status-of st id marks path fbuf) (b-result st id 0 0)))))))
 
 (publish (defn op-bind
   :doc "(bind name #h): name is bound to h, if h checks."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (if (or (!= (kids st op) 3) (!= (nk (node st (kid st op 1))) 1)) (err-res st "E-OP-ARGS" "usage: (bind name #hash)" 0 0)
     (let ((id (resolve st (kid st op 2))))
       (if (is-err id) id
@@ -2247,7 +2236,7 @@
 
 (publish (defn dispatch
   :doc "Do the operation at op; its result (an error has the high bit)."
-  :rgn (r g) :in ((st (&! r kis)) (op u64) (ids (&! g (arr u64))) (dd (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom))
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (ids (&! g (arr u64))) (dd (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (do (set-at dd 0 4611686018427387904)
     (if (head-is st op "names") (op-names st)
       (if (head-is st op "get") (op-get st op dd)
@@ -2268,7 +2257,7 @@
                             (if (is-edit st op) (op-tx st op true ids path fbuf)
                               (op-unknown st op))))))))))))))))))))))
 
-(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom) dev)
   :body
   (region g
     (let ((st (new g (kis (new-arr g 67108864 (the u8 0)) 0 (new-arr g 8388608 (the u64 0)) 0 (new-arr g 3407872 (the u8 0)) (new-arr g 65536 (the u64 0)) 0

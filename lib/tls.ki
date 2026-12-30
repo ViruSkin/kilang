@@ -16,9 +16,8 @@
 ; A server is not here, but can be written on this module: tls-state, tls-greet, tls-message, tls-note, tls-digest, tls-label, tls-key, tls-finished, tls-record, tls-send,
 ; tls-put and the fields of tls are meant for that too, and keep their names and meaning; a state is made by tls-state alone, as tls may get more fields.
 
-(import aead x25519 ed25519 cert pk dns net file text vec sha bytes)
+(import linux aead x25519 ed25519 cert pk dns net file text vec sha bytes)
 
-(publish (extern os-time :in () :out (ns u64) :eff (io)))
 
 (publish (deftype tls-fail
   :doc "why = 1: the connection broke off, without the end being said, or, with more = 1, nothing came in the time that was given; 2: the server refused, more is the number of its alert (40 no common way, 70 not this version, 112 no such name here); 3: what came is not TLS, or was changed; 4: the server wants a way this client does not have; 5: the server is not trusted, more says why as cert-chain does, or 7: it does not have the key of its certificate"
@@ -71,7 +70,7 @@
 
 ; ---- records
 
-(publish (defn tls-wait :doc "Before a read or a write: the connection must not wait beyond the time until. Raises tls-fail 1 1 if it is over." :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs io (err tls-fail))
+(publish (defn tls-wait :doc "Before a read or a write: the connection must not wait beyond the time until. Raises tls-fail 1 1 if it is over." :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs io (err tls-fail) heap div)
   :body
   (let until (deref (. t until)))
   (when (!= until 0)
@@ -233,7 +232,7 @@
 
 (publish (defn tls-trust
   :doc "Look at the message Certificate at log[from..to): are the server's certificates good for the host? Result: where the key of its own lies in the log. Raises tls-fail 5."
-  :rgn (r h k) :in ((t (& r tls)) (host (& h str)) (roots (& k str))) :out (key u64) :eff (io div heap (err oom) (err tls-fail))
+  :rgn (r h k) :in ((t (& r tls)) (host (& h str)) (roots (& k str))) :out (key u64) :eff (io div heap (err oom) (err tls-fail) fs)
   :body
   (let from (deref (. t from)))
   (let to (deref (. t to)))

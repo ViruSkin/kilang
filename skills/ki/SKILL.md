@@ -25,7 +25,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
    the type of the node.
 
 `(import NAME)` finds `lib/NAME.ki` next to the program or above it, then `NAME.ki` in the directories of
-`KI_LIB` (installed: `~/.local/lib/ki`). If an import is missing (`E-IMPORT-MISSING`), set `KI_LIB`.
+`KI_LIB` (installed: `~/.local/lib/ki`). An installed `kic` finds its own modules by itself; `KI_LIB` is for those that lie elsewhere.
 
 Never make a report go away by changing what the function promises: do not add `admit`, drop a `:post`, or
 declare effects the code does not have. If you cannot meet a contract, say which goal is open and why.
@@ -80,8 +80,8 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 - **Effects, if written, are exact.** `E-EFF-UNDECLARED` names the one to add and, in `:in`, the function; one answer has them all, up to `main`. `W-EFF-UNUSED` means one is declared that
   never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
   not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
-  need `heap` and `(err oom)`. Each extern's declaration names its effect: files and sockets (`os-open`,
-  `os-read`, `os-write`, ...) are `fs`; `print-*`, `os-arg`, `os-argc`, `os-clock`, `os-put` are `io`.
+  need `heap` and `(err oom)`. Each extern's declaration names its effect: `print-*` are `io`. Files, sockets, the clock and the arguments (`os-open`,
+  `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `heap`, `div`, for the arguments `dev`.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
   lends it for the call). A function that takes one: `:in ((a (& (arr T))))`.

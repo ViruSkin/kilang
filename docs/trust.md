@@ -12,9 +12,10 @@ Assuming the trusted base below is correct, every run of a program that `kic` ac
   either proved by `kic` or checked when the program runs, and a failed check stops the program (exit code 3,
   `ki: stopped (exit 3) at line N`). Memory is released with its region, so nothing is used after it is freed.
   A value is used once where its type says so, and the two branches of `par` share no array they can write.
-  The external functions take no address: `os-read`, `os-write`, `os-dents` give 2^64 - 1 and make no system call
-  if `at` and `n` are not within the array, and `os-open`, `os-rm`, `os-spawn` do the same if the path or the
-  strings do not end within it.
+  The exception is `os-call`, the way out to the system: it takes numbers, one of which may be an address (`os-place`), and what the system
+  does there is not checked. The functions of `lib/linux.ki` keep within the arrays they are given: `os-read`, `os-write`, `os-dents` give
+  2^64 - 1 and make no call if `at` and `n` are not within the array, `os-open`, `os-rm` if the path does not end within it. A program that
+  declares `os-call` itself answers for it.
 - **Meets the contracts that `kic` shows.** A `:post` that is shown holds when the function returns. A `:post`
   that is not shown is not given to callers, and `kic check prog.ki prove` lists it. Partial correctness only:
   a function that declares `div` may run forever.
@@ -145,13 +146,13 @@ What a confirmed function still takes on trust:
   type, and that its three errors are raised;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
-- five short pieces known by their bytes, taken to do what they are for: `os-spawn`, `os-exec`, `os-clock`, `os-time`, a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
+- a short piece known by its bytes, taken to do what it is for: a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
 - `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines
   (`proof/Ki/Code/Writes.lean`, `Print*.lean`): **whatever part the kernel takes each time, and however often it has no room, the bytes that it takes are, one after another, the string and the end of the line, or the
   digits of the number, with a minus before them if it is below 0, and the end of the line**: all of them and each once (`printStrX_writes` and so on). If there is no room and the output is not to be waited for, the piece waits in `poll`. No memory
   is written but 48 bytes (32 for a string) under the stack pointer, which is put back. Taken for granted there: that a call of the kernel changes no registers but the usual ones, and no memory but the answer of `poll`. If the kernel answers with an error,
   the rest is not written, and the program goes on: what it took is then the first part of the line (`print_follows`). They are a part of `real_right`;
-- the calls for sockets (`os-sock`, `os-serve`, `os-take`, `os-dial`, `os-limit`), `os-size`, `os-lock`, `os-seek`, `os-cut` and `os-nap`, known by their bytes too: what they answer is not said;
+- `os-call`, known by its bytes: what it answers is not said, and after it nothing is known of any memory but the stack;
 - the memory of `box` (examples/box.s, examples/arr.s): six pieces known by their bytes, which take a cell, give it back, copy the first element of an array over the
   others and make an array longer. The checker shows that they are given the right sizes and addresses in the right order, and that the program goes on rightly with whatever they
   answer. What they do is proved apart from it, for each of the six and on the three machines (`Heap*.lean`, `Grow*.lean`), and what comes of it in `Heap.lean` and `Arrays.lean`: **a cell that is handed out lies apart from every

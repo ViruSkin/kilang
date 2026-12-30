@@ -6,14 +6,8 @@
 ; non-ASCII bytes.
 ; Build: kic x86_64 examples/kj.ki kj   (or ki build examples/kj.ki)
 
-(import buf fmt bytes vec)
+(import linux buf fmt bytes vec)
 
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
-(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
-(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
 
 (publish (deftype jerr :doc "JSON that cannot be read: the offset, and what is wrong (see parse-msg)" :body (struct (at u64) (what u64))))
 (publish (deftype perr :doc "a path step that does not fit the value: the kind of the value, the step (0: a key, 1: an index) and where its key or number starts in the path" :body (struct (kind u64) (step u64) (at u64))))
@@ -434,12 +428,12 @@
 
 ; ---- the command line and the whole run
 
-(publish (defn arg-len :in ((i u64)) :out (n u64) :eff (io div)
+(publish (defn arg-len :in ((i u64)) :out (n u64) :eff (io div dev)
   :body (loop ((j (the u64 0))) (if (= (os-arg i j) 0) j (recur (+ j 1))))))
 
 (publish (defn arg-copy
   :doc "Argument i into b (with a zero after it); its length."
-  :rgn (a) :in ((b (&! a (arr u8))) (i u64)) :out (n u64) :eff (io div)
+  :rgn (a) :in ((b (&! a (arr u8))) (i u64)) :out (n u64) :eff (io div dev)
   :body (loop ((j (the u64 0)))
           (let ((c (os-arg i j)))
             (if (or (= c 0) (>= (+ j 1) (len b))) (do (set-at b j 0) j) (do (set-at b j c) (recur (+ j 1))))))))
@@ -466,7 +460,7 @@
 (publish (defn say-kind :rgn (e) :in ((eb (&! e buf)) (k u64)) :out (u unit) :eff (fs div)
   :body (buf-str eb (if (= k 1) "null" (if (<= k 3) "boolean" (if (= k 4) "number" (if (= k 5) "string" (if (= k 6) "array" "object"))))))))
 
-(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom) dev)
   :body
   (region g
     (let ((pa (new-arr g 4096 (the u8 0))) (fname (new-arr g 4096 (the u8 0))) (od (new-arr g 65536 (the u8 0))) (ed (new-arr g 4096 (the u8 0))))

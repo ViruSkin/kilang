@@ -11,16 +11,7 @@
 ; The errors are of the type kept-bad: 1 nothing is kept there, 2 it is of another type, 3 it is damaged or no such thing,
 ; 4 no room or no such place, 5 another was in it for 10 s.
 ; A type is made of numbers, bool, unit, (own T), (own (arr T)) and types declared by deflive before it; it has no parameters.
-(import float)
-(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
-(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
-(publish (extern os-size :in ((fd u64)) :out (n u64) :eff (fs)))
-(publish (extern os-lock :in ((fd u64)) :out (r u64) :eff (fs)))
-(publish (extern os-seek :in ((fd u64) (at u64)) :out (r u64) :eff (fs)))
-(publish (extern os-cut :in ((fd u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-nap :in ((s u64) (ns u64)) :out (r u64) :eff (fs)))
+(import linux float)
 
 (publish (deftype kept-bad :doc "Why a kept value cannot be had (see above)." :body (struct (why u64))))
 (publish (deftype image :doc "The bytes of a value: n of b, and at, where it is read. fd: the file they are of." :body (struct (b (own (arr u8))) (n u64) (at u64) (fd u64))))

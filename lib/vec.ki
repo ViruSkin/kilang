@@ -11,7 +11,7 @@
 ; in the region, unused, until the region ends. A function that pushes declares (alloc r) for the region r of the vec; a vec reached through borrow!
 ; cannot grow (its region is a borrow, not a region): pass the vec itself, it is lent to the call.
 
-(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
+(import linux)
 
 (publish (deftype vec :doc "the numbers data[0..n); data may be longer" :body (struct (data (arr u64)) (n u64))))
 (publish (deftype bvec :doc "the bytes data[0..n); data may be longer" :body (struct (data (arr u8)) (n u64))))

@@ -3,8 +3,8 @@
 ; the fault 14 there. Which address: 0 that page, 1 the code of this program, 2 the code of boot.s, 3 the root of its tables, 4 the
 ; same page through a table of the program's own at 2^40 (test.sh puts the number in place of WHICH).
 (publish (extern hw-call :in ((n u64) (a u64) (b u64)) :out (v u64) :eff (dev)))
-(publish (extern os-put :in ((c u64)) :out (u unit) :eff (io)))
-(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (io div)
+(import linux)
+(publish (defn say :rgn (a) :in ((s (& a str))) :out (u unit) :eff (io div fs heap)
   :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (os-put (cast u64 (get s i))) (recur (+ i 1)))))))
 (publish (defn at :doc "Where memory is for the program: all of it from 2^39 on." :in ((a u64)) :out (v u64) :eff () :total true :body (+% 549755813888 a)))
 (publish (defn pk :in ((a u64)) :out (r u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))

@@ -17,10 +17,8 @@
 ; stream: the method, the target, the status, the pieces made.
 ; Exit: 0 after N requests; 1 the port cannot be listened at; 2 the command line.
 ; Build: kic x86_64 examples/llm-serve.ki llm-serve   (KI_LIB=lib, or the modules installed)
-(import net http json buf fmt bytes vec)
+(import linux net http json buf fmt bytes vec)
 
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
 
 ; ---- the model: an echo, to be replaced
 
@@ -232,13 +230,13 @@
         (net-close c))))))
 (publish (defn arg-num
   :doc "Command-line argument i as a number; 2^64 - 1 if it is not all digits, empty, or too large."
-  :in ((i u64)) :out (v u64) :eff (io div)
+  :in ((i u64)) :out (v u64) :eff (io div dev)
   :body (loop ((j (the u64 0)) (v (the u64 0)))
           (let ((c (cast u64 (os-arg i j))))
             (if (= c 0) (if (= j 0) 18446744073709551615 v)
               (if (and (>= c 48) (<= c 57) (< v 100000000)) (recur (+ j 1) (+ (* v 10) (- c 48))) 18446744073709551615))))))
 
-(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom))
+(publish (defn main :in () :out (code u64) :eff (io fs div heap (err oom) dev)
   :body
   (region g
     (let ((eb (new g (buf (new-arr g 4096 (the u8 0)) 0 2))))

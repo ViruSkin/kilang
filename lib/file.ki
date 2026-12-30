@@ -7,14 +7,7 @@
 ;
 ; Each of them needs the effects (fs div heap (err oom) (err file-fail)); main may leave file-fail uncaught: the program ends with 1.
 
-(publish (extern os-open :rgn (p) :in ((path (& p (arr u8))) (flags u64) (mode u64)) :out (fd u64) :eff (fs)))
-(publish (extern os-read :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-write :rgn (b) :in ((fd u64) (buf (& b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
-(publish (extern os-close :in ((fd u64)) :out (u unit) :eff (fs)))
-(publish (extern os-size :in ((fd u64)) :out (n u64) :eff (fs)))
-(publish (extern os-rm :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs)))
-(publish (extern os-argc :in () :out (n u64) :eff (io)))
-(publish (extern os-arg :in ((i u64) (j u64)) :out (c u8) :eff (io)))
+(import linux)
 
 (publish (deftype file-fail :doc "a file that could not be read or written: the error number of Linux (2 there is none, 13 not allowed, 28 the disk is full)" :body (struct (code u64))))
 
@@ -131,11 +124,11 @@
   :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
   :body (region g (let z (file-path g s)) (= (os-rm z) 0))))
 
-(publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (io) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))
+(publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (io dev) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))
 
 (publish (defn file-arg
   :doc "Argument i of the program, from 1 on (0 is its name), a string in the region r; an empty one if there is none."
-  :rgn (r) :in ((i u64)) :out (s (& r str)) :eff (io div (alloc r) (err oom))
+  :rgn (r) :in ((i u64)) :out (s (& r str)) :eff (io div (alloc r) (err oom) dev)
   :body
   (let n (loop ((n (the u64 0))) (if (= (os-arg i n) 0) n (recur (+ n 1)))))
   (let d (new-arr r n (the u8 0)))

@@ -6,9 +6,8 @@
 ; kind is what Linux says: 4 a directory, 8 a file, 10 a link (what it points to is not looked at), others a device, a pipe or a socket.
 ; ino is the number of the file on its disk: two names with one number are the same file.
 
-(import text file)
+(import linux text file)
 
-(publish (extern os-dents :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs)))
 
 (publish (defn dir-each
   :doc "Call f with the name of each entry of the directory path, its kind and its number (see above). The name is there only during the call: text-part copies it. Raises file-fail if the directory cannot be read."
