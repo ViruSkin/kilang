@@ -1468,7 +1468,7 @@
                   (let ((said (if (or (= n 0) (> n (len fbuf))) 0 (try (borrow fbuf fq (read-forms st fq 0 n marks)) (catch (e rerr) 0)))))
                     (do (if (< id (len (. st cs)))
                           (do (set-at (. st cs) id (if (= code 0) 1 2))
-                              (set-at (. st cd) id (if (= said 0) 0 (diags-of st said x xl id))))
+                              (let ((w9 (the u64 (if (= said 0) 0 (diags-of st said x xl id))))) (set-at (. st cd) id w9)))
                           ())
                         (bit-or (bit-or said (shl xl 40)) (if (= code 0) 0 4611686018427387904))))))))))))))
 
@@ -1569,7 +1569,7 @@
                   (let ((id (canon-store st x n (if over at (deref (. st nid))) marks path fbuf)))
                     (if (>= id (len (. st cs))) (err-res st "E-INTERNAL" "the store is full, or kic hash gave a text that cannot be read" 0 0)
                       (do (set-at (. st cs) id (if bad 2 1))
-                          (set-at (. st cd) id (if (= d 0) 0 (diags-of st (bit-and said 1099511627775) x xl id)))
+                          (let ((w9 (the u64 (if (= d 0) 0 (diags-of st (bit-and said 1099511627775) x xl id))))) (set-at (. st cd) id w9))
                           id)))))))))))))
 
 (publish (defn macro-shape

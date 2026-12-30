@@ -124,13 +124,15 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 - nothing is used after its region has ended, or after it was freed, and nothing is freed twice;
 - as long as a `&!` can be used, nothing else that can be used leads to its place (this is what the proof keeps from step to step); nothing is written through a `&`;
 - an `own` is given on, taken apart or freed at most once;
+- what an `own` or `&!` field leads to stays while the operands after it are computed, although the machine has read its address already (`(get (. g a) (f g))`, where `f` makes the array anew, is refused since 0.75.0:
+  up to 0.74.0 both `kic` and this check let it through, the first because of a missing rule, the second because it read the field after the operands);
 - the branches of a `par` keep apart: each has what is its own, and what both use is lent to both, to be read; and a branch that has run to its end has changed nothing that the other can reach, by whatever chain of pointers
   (theorem `par_apart`, `Par.lean`, true of either branch; it takes for granted that the system writes only where a unique reference it is given leads);
 - the order in which the branches of a `par` run does not show: let them take their steps one after another in any order whatever; when both have come to their end, each has given what it gives where `a` runs before `b`,
   the memory is the same, cell for cell, and the effects of `a` with those of `b` after them are the effects of that run (theorem `par_mix`, `Mix.lean`; what it takes for granted stands below);
 - a function ends with no error but those of its `:eff`, and does nothing to the world but what `:eff` says.
 
-It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
+It confirms `kic` (1503 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
 The regions of references are found anew: what a function needs of those it is given (one ends no sooner than another) is worked out from its body and asked of every caller, whatever the names in the text say.
 
 It also looks whether an `own`, or a value of a type `:univ lin`, is forgotten: every one must be used on each way to where its name ends (`Once.lean`; `an owner forgotten` in the output). Of what lies on the heap that is

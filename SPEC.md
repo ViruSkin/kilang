@@ -1042,6 +1042,10 @@ or an `&` parameter, it is lent as `c` itself would be (see Arrays): `(bytes-cop
 result may hold the borrow. Two different fields of one `c` lent to one call do not overlap, and both may be lent:
 `(fill (. q a) (. q b))`, also `(. (. q p) x)` with `(. (. q p) y)` (kic; Rust 0.7 refuses them). The same field twice,
 or `c` with a field of it, or a field with a field of that field, is `E-LIN-BORROWED` (lent twice). `(borrow! c q (f (. q mem)))` does the same explicitly. The same holds for a chain of fields: `(. (. c p) y)` as a value consumes `c`, and `(set! (if c (. (. q p) y) …) e)`, where the branches take the field as a value, consumes `q`.
+What an `own` or `&!` field leads to is found **before** the operands that stand after it are computed. So in `(get (. c mem) i)`, `(set-at (. c mem) i x)`,
+`(f (. c mem) y)`, `(set! (. (. c p) x) y)`, `swap!` and `grow!`, `c` is lent while `i`, `x`, `y` are computed: they may read `c`, but not use it uniquely
+(`(get (. c mem) (next c))` with `next` taking `(&! cpu)` is `E-LIN-BORROWED`; `next` could free or replace the array). Compute it first: `(let ((i (next c))) (get (. c mem) i))`.
+A place that no such field leads to is not affected: `(set! (. c pc) (next c))` is right.
 
 **Reborrow.** `borrow`/`borrow!` of a variable that is itself a borrow gives
 a shorter borrow of the same place, not a pointer to a pointer: from `(&! r T)` one gets

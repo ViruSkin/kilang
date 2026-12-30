@@ -541,6 +541,30 @@ def withRef (s : S) (c : C) (p : Pl) (u : Bool) (k : C → Nat → T → M X) : 
     let (e, t) ← walk s { c.up with d := c.d + 1 } c.n (.ref u r a) p.way k
     return (.borrow u (c.ix p.l) e, t)
   | _ => fail s "a place"
+/-- Is a pointer read on the way to the place (whole: and to what the value there leads to)? The machine reads it before the operands that come after. -/
+partial def early (s : S) (p : Pl) (whole : Bool) : M Bool := do
+  let rec go (t : T) : List Stp → M Bool
+    | [] => return whole && match t.inner with | .own _ | .ref .. => true | _ => false
+    | .field f :: way => do
+      let some u := peelT t T.isData | fail s "a field"
+      if u != t then return true
+      go (← fieldT s u f).2 way
+    | .at _ :: way => do
+      let some u := peelT t T.isArr | fail s "an array"
+      if u != t then return true
+      match u with | .ref v r (.arr a) => go (.ref v r a) way | _ => fail s "an array"
+  match p.t with
+  | .ref false .. => return false
+  | .own a => go (.ref true 0 a) p.way
+  | t => go t p.way
+/-- What k gives, computed while each of the places is lent: nothing it does may change one of them. -/
+def held (c : C) (hs : List Pl) (k : C → M X) : M X := do
+  match hs with
+  | [] => k c
+  | p :: r =>
+    let _ ← openR (c.d + 1)
+    let (e, t) ← held { c.up with d := c.d + 1 } r k
+    return (.borrow false (c.ix p.l) e, t)
 /-- The place as a value: what it starts from is given for it. -/
 def takeRef (s : S) (c : C) (p : Pl) (k : C → Nat → T → M X) : M X := walk s c p.l p.t p.way k
 
@@ -723,7 +747,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
   | "set!", [p, x] => place c p fun c p => put s c p x want
   | "swap!", [p, x] => place c p fun c p => do
     let t := (← p.ty s).inner
-    valT c x t fun c m => withRef s c p true fun c l _ => fitE s c (.swap (c.ix l) (c.ix m)) t want
+    valT c x t (hs := if ← early s p false then [p] else []) fun c m => withRef s c p true fun c l _ => fitE s c (.swap (c.ix l) (c.ix m)) t want
   | "new-arr", [r, n, x] => do
     let el := match want with | some (.ref _ _ (.arr t)) => some t | _ => none
     val c n (some u64) fun c l _ => fill c x el fun c m t => memory s c fun c => do
@@ -796,7 +820,8 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       bindE c e fun c _ => k c
     place c a fun c p => do
       let some (.ref _ _ (.arr t)) := peelT (← p.ty s) T.isArr | fail s "an array"
-      val c n (some u64) fun c i _ => fill c x (some t) fun c y _ => match p.t, p.way with
+      let hs := if ← early s p false then [p] else []
+      val c n (some u64) (hs := hs) fun c i _ => fill c x (some t) (hs := hs) fun c y _ => match p.t, p.way with
         | .own (.arr _), [] => grow c i y p fun c => fit s c p.l p.t want
         -- (memory of the heap that is not there stops the program; that of a region is an error)
         | _, _ => do
@@ -984,22 +1009,22 @@ partial def made (s : S) (c : C) (r : String) : M Nat := do
   | none => if r = "static" then same v 0; return v else fail s s!"the region {r}"
 
 /-- What an array is filled with. -/
-partial def fill (c : C) (x : S) (want : Option T) (k : C → (C → Fill) → T → M X) : M X := do
-  if let .l [.a "the" _, u, x] _ := x then return ← fill c x (some (← ty { ts := c.tys } u)) k
+partial def fill (c : C) (x : S) (want : Option T) (k : C → (C → Fill) → T → M X) (hs : List Pl := []) : M X := do
+  if let .l [.a "the" _, u, x] _ := x then return ← fill c x (some (← ty { ts := c.tys } u)) k hs
   let w := match x with | .a w _ => w | .l [.a w _] _ => w | _ => ""
   if let some (.data d rs) := want then
     if !(← canCopy (.data d rs)) then
       if let [n, v] := w.splitOn "." then
         if let some i := ((← read).types.get? n).bind fun d => (variants d).idxOf? v then
           return ← k c (fun _ => .tag d rs i) (.data d rs)
-  val c x want fun c l t => match want with
+  val c x want (hs := hs) fun c l t => match want with
     | some t' => fits x c [((l, t), t')] fun c ls => k c (fun c => .var (c.ix (ls.headD 0))) t'
     | none => k c (fun c => .var (c.ix l)) t
 
 /-- Write x to the place. -/
 partial def put (s : S) (c : C) (p : Pl) (x : S) (want : Option T) : M X := do
   let t := (← p.ty s).inner
-  valT c x t fun c m => withRef s c p true fun c l _ => fitE s c (.store (c.ix l) (c.ix m)) .unit want
+  valT c x t (hs := if ← early s p false then [p] else []) fun c m => withRef s c p true fun c l _ => fitE s c (.store (c.ix l) (c.ix m)) .unit want
 
 /-- An expression that never gives a value, where one of the type wanted is. -/
 partial def done (_ : C) (e : E) (want : Option T) : M X := return match want with | some t => (endAs t e, want) | none => (e, none)
@@ -1055,14 +1080,14 @@ partial def both (c : C) (xs : List S) (all : Bool) (want : Option T) (s : S) : 
     return (if all then .ite (c.ix l) e no else .ite (c.ix l) no e, some .bool)
 
 /-- The value of s in a variable. -/
-partial def val (c : C) (s : S) (want : Option T) (k : C → Nat → T → M X) : M X := do
+partial def val (c : C) (s : S) (want : Option T) (k : C → Nat → T → M X) (hs : List Pl := []) : M X := do
   if let .a w _ := s then if let some v := c.vars.lookup w then if v.kind = .plain && (want.getD v.t).bare = v.t.bare then return ← k c v.l v.t
-  let (e, t) ← ex c.lone s want
+  let (e, t) ← held c.lone (if s matches .a .. then [] else hs) fun c => ex c s want
   match t with
   | none => return (e, none)
   | some t => bindE c e fun c l => k c l t
 /-- The value of s in a variable of just the type t. -/
-partial def valT (c : C) (s : S) (t : T) (k : C → Nat → M X) : M X := val c s (some t) fun c l u => fits s c [((l, u), t)] fun c ls => k c (ls.headD 0)
+partial def valT (c : C) (s : S) (t : T) (k : C → Nat → M X) (hs : List Pl := []) : M X := val c s (some t) (hs := hs) fun c l u => fits s c [((l, u), t)] fun c ls => k c (ls.headD 0)
 
 /-- Variables as ones of the types wanted. -/
 partial def fits (s : S) (c : C) (xs : List ((Nat × T) × T)) (k : C → List Nat → M X) : M X := do
@@ -1081,19 +1106,19 @@ partial def vals (c : C) (xs : List (S × Option T)) (k : C → List Nat → Lis
   | (x, want) :: r => val c x want fun c l t => vals c r fun c ls ts => k c (l :: ls) (t :: ts)
 
 /-- Arguments: what each is wanted as, and whether it is lent (some: to be changed or not) if it is a place. -/
-partial def argVals (c : C) (xs : List (S × T × Option Bool)) (k : C → List Arg → M X) : M X := do
+partial def argVals (c : C) (xs : List (S × T × Option Bool)) (k : C → List Arg → M X) (hs : List Pl := []) : M X := do
   match xs with
   | [] => k c []
   | (x, t, how) :: r =>
     let tb ← read
     let wanted := if t = .unit then (if untold tb c x then some u64 else none) else some t
-    let value := val c x wanted fun c l t => argVals c r fun c as => k c (.val l t :: as)
+    let value := val c x wanted (hs := hs) fun c l t => argVals c r (hs := hs) fun c as => k c (.val l t :: as)
     match how with
     | some u =>
       if isPlace c x then place c x fun c p => do
         let t ← p.ty x
         let .ref true .. := t | value
-        argVals c r fun c as => k c (.lend p u :: as)
+        argVals c r (hs := if ← early x p true then p :: hs else hs) fun c as => k c (.lend p u :: as)
       else value
     | none => value
 
@@ -1107,7 +1132,7 @@ partial def place (c : C) (s : S) (k : C → Pl → M X) : M X := do
     | some v => if v.kind = .cell then k c ⟨v.l, .own v.t, []⟩ else other
     | none => other
   | .l [.a "." _, a, .a f _] _ => place c a fun c p => k c { p with way := p.way ++ [.field f] }
-  | .l [.a "at" _, a, i] _ => place c a fun c p => val c i (some u64) fun c m _ => k c { p with way := p.way ++ [.at m] }
+  | .l [.a "at" _, a, i] _ => place c a fun c p => do val c i (some u64) (hs := if ← early a { p with way := p.way ++ [.at 0] } false then [p] else []) fun c m _ => k c { p with way := p.way ++ [.at m] }
   | .l [.a "deref" _, a] _ => place c a k
   | _ => other
 /-- The value at a place. -/
@@ -1138,7 +1163,7 @@ partial def lend (c : C) (p : S) (b : String) (u : Bool) (e : S) (want : Option 
 partial def args (c : C) (gs : List String) (xs : List (S × S)) (o : S) (want : Option T) (k : C → List (String × T) → List Arg → M X) (all : Bool := false) : M X := do
   let tb ← read
   -- the names of the type parameters mean what stands beside them here, all others what they mean around
-  let rec go9 (c : C) (m : List (String × T)) (xs : List (S × S)) (as : List Arg) : M X := do
+  let rec go9 (c : C) (m : List (String × T)) (xs : List (S × S)) (as : List Arg) (hs : List Pl) : M X := do
     match xs with
     | [] =>
       let m ← if gs.all fun g => (m.lookup g).isSome then pure m else match want with | some t => unify gs o t m | none => pure m
@@ -1151,8 +1176,8 @@ partial def args (c : C) (gs : List String) (xs : List (S × S)) (o : S) (want :
         let kept := all || p.kids.length > 2 && q != "static" && mentions [q] o
         place c x fun c pl => do
           if (match pl.t with | .ref false .. => false | .ref true .. => !kept | _ => true) then
-            go9 c (← unify gs p (← pl.ty x) m) r (.lend pl (p.head = "&!") :: as)
-          else takeRef x c pl fun c l t => do go9 c (← unify gs p t m) r (.val l t :: as)
+            go9 c (← unify gs p (← pl.ty x) m) r (.lend pl (p.head = "&!") :: as) (if ← early x pl true then pl :: hs else hs)
+          else takeRef x c pl fun c l t => do go9 c (← unify gs p t m) r (.val l t :: as) hs
       else
       let mut m := m
       if !known m && (untold tb c x || (tb.fns.contains x.word && (c.vars.lookup x.word).isNone)) then
@@ -1161,13 +1186,13 @@ partial def args (c : C) (gs : List String) (xs : List (S × S)) (o : S) (want :
         if !known m then if let some t := want then m ← unify gs o t m
       if known m then
         let t ← part' m p
-        val c x (some t) fun c l t => go9 c m r (.val l t :: as)
+        val c x (some t) (hs := hs) fun c l t => go9 c m r (.val l t :: as) hs
       else
-        val c x none fun c l t => do
+        val c x none (hs := hs) fun c l t => do
           let m ← unify gs p t m
           if !known m then fail x "the type parameters"
-          go9 c m r (.val l t :: as)
-  go9 c [] xs []
+          go9 c m r (.val l t :: as) hs
+  go9 c [] xs [] []
 where
   part' (m : List (String × T)) (p : S) : M T := do
     match ← ty { ts := m } p with | .arr t => return .ref true (← freshR) (.arr t) | t => return t
