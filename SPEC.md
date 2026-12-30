@@ -1165,7 +1165,7 @@ number would be clumsy: "there is a way from a to b", "the list is in order", "t
   cannot have been the last contradicts itself, and there `()` is enough: what contradicts itself shows anything in a lemma, `false` as well.
 - Induction is a lemma that uses itself: `:dec ((D a…))` is the number of rules on the shortest way to `(D a…)`, which is less for
   each `(D t…)` in the condition of the rule in a `match`.
-- `D` has 4 parameters at most, numbers or arrays, for `kic` to follow it. It exists in proofs only and costs a program nothing:
+- The parameters of `D` are numbers or arrays, as many as wanted. It exists in proofs only and costs a program nothing:
   a function carries it in `:inv` and `:post`, with `(use path.step g a x)` at each step of its loop.
 
 `lib/math.ki` holds definitions and proved lemmas to `use`: powers, sums, factorials, divisibility, quotients, the greatest common
@@ -1750,8 +1750,7 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 ### What the language still lacks
 
 1. **A proof of `kic`'s own checks** of types, effects, uniqueness and regions: `ki-check` takes these from `kic` (docs/trust.md).
-2. **Room in the prover**: in one function or lemma it follows 32 applications of definitions, each with 4 arguments at most, and 16 quantified formulas.
-3. **More of the library**, as programs ask for it.
+2. **More of the library**, as programs ask for it.
 
 ### What is not a part of the language
 

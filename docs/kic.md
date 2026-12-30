@@ -85,7 +85,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   dropped alone and without a report (`tinv-fail`), and not used where `p` names something else (`tinv-seen`).
 - **Two fields together:** what is known of one field against another (`n <= m`) is kept after an `if` of which one branch writes,
   and after a loop where the loop shows it at its end (`cells-note`, `cells-cond`, `cells-merge`).
-  A function has room for 32 such values; past that only bounds by numbers are kept.
+  Which nodes stand for cells is a set of any size (`mask-new`), kept for each branch.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
@@ -346,6 +346,7 @@ program does not pay for them; the memory of the machine ends before most of the
 | a value kept by value | 16 MiB |
 | calls in each other, loops in each other; `if`, `match` and `try` in each other | 100000; 1000000 |
 | names bound by a quantified formula | 65535 |
+| what the prover follows in one function or lemma | 65536 applications of definitions, with any number of arguments; 500000 quantified formulas; 65536 facts in force; 1000 cells (fields and elements at a number written out); 1024 comparisons in one condition. Past them a proof is not found, never a wrong one |
 | memory of a compiled program for arrays and `new` (then `oom`) | 16 TiB of addresses, pages given when touched (examples/room.s); 128 GiB where the machine has only 39 bits of addresses (RISC-V with Sv39); with no operating system about 1 GiB, on arm64 and riscv64 together with the cells of `box` |
 | memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 256 MiB on x86-64, about 1 GiB together with the arrays on arm64 and riscv64 (arrays grow from below, cells from above). A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
 | memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses, 31 MiB with no operating system; a quarter of the memory of the machine |
@@ -400,7 +401,7 @@ Both refuse the same programs with the same code, except:
   over the nodes its facts speak of (`pl-term`, kept as nodes of their own, so that equal polynomials are one node), and where the
   differences do not settle a comparison `pl-solve` looks for a contradiction in its opposite: facts as rows, elimination column by column with whole
   numbers (Fourier, Motzkin), then with squares and products of rows, then with equalities put in. Bounds: 32 terms, products of 4 nodes, 40
-  columns, 480 rows, 32 applications in a function; past them the step is just not shown. It is asked only in programs that have a product, quotient or rest in
+  columns, 480 rows, 8000 nodes in products in a function; past them the step is just not shown. It is asked only in programs that have a product, quotient or rest in
   a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
   check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
