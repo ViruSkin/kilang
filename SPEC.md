@@ -145,6 +145,19 @@ between targets (`0/0` is `0xfff8…` on x86-64, `0x7ff8…` on arm64 and riscv6
 
 On x86-64 `f64-fma` is `vfmadd213sd`, which needs a processor with FMA3 (from 2013 on).
 
+**For ciphers** there are four external functions on words, each an instruction of the processor, with no effect, and one that says whether it has them;
+`lib/aead.ki` declares them and makes AES-GCM of them:
+
+~~~lisp
+(extern aes-mid :in ((a u64) (b u64)) :out (r u64) :eff ())     ; a round of AES without its key: the first 8 bytes of what the 16 bytes a, b become; (aes-mid b a) the others
+(extern aes-end :in ((a u64) (b u64)) :out (r u64) :eff ())     ; the last round, which has no MixColumns
+(extern clmul :in ((a u64) (b u64)) :out (r u64) :eff ())       ; the low 64 bits of the product without carries (of polynomials over GF(2))
+(extern clmul-hi :in ((a u64) (b u64)) :out (r u64) :eff ())    ; and the high 64 bits
+(extern cpu-aes :in () :out (yes bool) :eff ())                 ; ask it first: on a processor without them a call of the others ends the program
+~~~
+
+The first byte of a block is the lowest of its word. On RISC-V `cpu-aes` is `false`, for a program cannot ask its processor there; the four are Zkne and Zbc.
+
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
 connection from `os-take` or `os-dial` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
 them, and `examples/serve.ki` is a small web server.

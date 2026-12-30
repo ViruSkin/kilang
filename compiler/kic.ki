@@ -6068,15 +6068,21 @@ h))))))
     (if (bare ks) (do (borrow! ks ksq (emit-piece ksq 500135195763)) (set-at (. ks targs) 140000011 (deref (. ks outp))) (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)))
     (do (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 7)) ()) (borrow! ks ksq (emit-piece ksq 500135195763))))
     (if (bare ks) () (borrow! ks ksq (stop-init ksq))))))
+(publish (defn prim-aes
+    :doc "Which of the externs for ciphers is w: 1 aes-mid, 2 aes-end, 3 clmul, 4 clmul-hi, 5 cpu-aes; 0 none of them."
+    :in ((w u64)) :out (r u64) :eff ()
+    :body (if (= w 28263415305954657) 1 (if (= w 28268878504355169) 2 (if (= w 465826573411) 3 (if (= w 7595370715410164835) 4 (if (= w 32481090370629731) 5 0)))))))
+
 (publish (defn prim-arity
     :doc "One more than the number of operands of the extern w, or 0 if w is not one."
     :in ((w u64)) :out (r u64) :eff ()
     :body
+    (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) 1 3)
     (if (= w 30518463016301423) 8 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (= w 7305790138891465583) 3
     ; the numbers: f64-bits, bits-f64, f32-bits, bits-f32, f64-sqrt, f32-sqrt take one, f64-fma and f32-fma three; os-clock none
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766)) 2 (if (or (= w 27423358353421926) (= w 27423358353290086)) 4 (if (or (= w 1) (= w 2) (= w 3))
                 2
-                0))))))))
+                0)))))))))
 
 (publish (defn prim-type
     :doc "The types of the extern w: its result (i = 0) and its parameters (i = 1, 2, ...)."
@@ -6084,6 +6090,7 @@ h))))))
     :body
     ; f64-bits: f64 to u64, bits-f64 back, f32-bits: f32 to u32, bits-f32 back; f64-sqrt, f64-fma (a b c: a b + c, rounded once) of f64, f32-sqrt, f32-fma of f32; os-clock: a u64
     ; os-map, os-save: four numbers, os-unmap: two
+    (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) (if (= i 0) 3 0) (if (<= i 2) 1 0))
     (if (= w 30518463016301423) (if (<= i 7) 1 0) (if (or (= w 129125560709999) (= w 8390876208521114479)) (if (= i 0) 1 0) (if (= w 7305790138891465583) (if (= i 1) 10 (if (<= i 2) 1 0))
     (if (= w 8319390282046256742) (if (= i 0) 1 (if (= i 1) 18 0))
     (if (= w 3762306884111198562) (if (= i 0) 18 (if (= i 1) 1 0))
@@ -6094,7 +6101,7 @@ h))))))
     (if (= w 27423358353421926) (if (<= i 3) 18 0)
     (if (= w 27423358353290086) (if (<= i 3) 19 0)
     (if (and (>= w 1) (<= w 3)) (if (= i 0) 4 (if (= i 1) (the u64 (if (= w 1) 17 (if (= w 2) 1 7))) 0))
-                    0))))))))))))))
+                    0)))))))))))))))
 
 (publish (defn prim-eff
     :doc "The effect of the extern w: fs (4), io (2, os-clock and os-time too) or none (the numbers, f64-sqrt and the like). The sockets (os-sock, os-serve, os-take, os-dial, os-limit) are fs, like the files; hw-wait, hw-time, hw-freq, hw-alarm, hw-user, hw-pmp, hw-start, hw-hart, hw-call, hw-irq, hw-get, hw-swap and hw-add are dev (128)."
@@ -6102,7 +6109,7 @@ h))))))
     :body
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
-    (if (or (= w 7305790138891465583) (= w 129125560709999) (= w 8390876208521114479)) 0 (if (= w 30518463016301423) 4 2)))))
+    (if (or (= w 7305790138891465583) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -6140,6 +6147,22 @@ h))))))
         (if (!= (deref (. ks target)) 1)
           (if (= w 8390893795238229606) (do (borrow! ks ksq (emit4 ksq 2657550336)) (borrow! ks ksq (emit4 ksq 509722624)) (borrow! ks ksq (emit4 ksq 2657484800))) (do (borrow! ks ksq (emit4 ksq 505872384)) (borrow! ks ksq (emit4 ksq 505528320)) (borrow! ks ksq (emit4 ksq 505806848))))
           (if (= w 8390893795238229606) (do (borrow! ks ksq (emit4 ksq 4060414035)) (borrow! ks ksq (emit4 ksq 1509949523)) (borrow! ks ksq (emit4 ksq 3791652179))) (do (borrow! ks ksq (emit4 ksq 4026859603)) (borrow! ks ksq (emit4 ksq 1476395091)) (borrow! ks ksq (emit4 ksq 3758097747))))))
+    (if ; aes-mid, aes-end, clmul, clmul-hi a b, and cpu-aes: examples/aes.s
+      (!= (prim-aes w) 0)
+      (let ((k (prim-aes w)) (tg (deref (. ks target))))
+        (do
+          (if (= k 5) () (do (borrow! ks ksq (pop-arg ksq 1)) (borrow! ks ksq (pop-arg ksq 0))))
+          (if (and (= k 5) (= tg 1)) (borrow! ks ksq (num ksq 0))
+            (do
+              (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+              (borrow! ks ksq (emit-hex ksq
+                (if (= tg 2)
+                  (if (= k 1) "66480f6ec066480f6ecb660f6cc1660fefc9660f38dcc166480f7ec0" (if (= k 2) "66480f6ec066480f6ecb660f6cc1660fefc9660f38ddc166480f7ec0"
+                    (if (= k 3) "66480f6ec066480f6ecb660f3a44c10066480f7ec0" (if (= k 4) "66480f6ec066480f6ecb660f3a44c100660f73d80866480f7ec0" "b8010000000fa281e10200000231c081f9020000020f94c0"))))
+                (if (= tg 0)
+                  (if (= k 1) "0000679e201c184e01e4006f2048284e0068284e0000669e" (if (= k 2) "0000679e201c184e01e4006f2048284e0000669e"
+                    (if (= k 3) "0000679e2100679e00e0e10e0000669e" (if (= k 4) "0000679e2100679e00e0e10e003c184e" "000638d5001c44d31f0400f1e0979f9a"))))
+                  (if (= k 1) "3305b536" (if (= k 2) "3305b532" (if (= k 3) "3315b50a" "3335b50a")))))))))))
     (if ; f64-fma, f32-fma a b c: fmadd d0, d0, d1, d2 / fmadd.d ft0, ft0, ft1, ft2: a b + c rounded once (on x86-64 vfmadd213sd: FMA3)
       (or (= w 27423358353421926) (= w 27423358353290086))
       (do
@@ -6160,7 +6183,7 @@ h))))))
                           (loop ((i (borrow ks ksq (sys-arity ksq w)))) :inv (and (ok-st ks) (ok-ks ks)) (when (and (> i 0) (< i 9)) (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1))))
                           (when (= (bit-and ty 255) 33) (set-at (. ks rgns) 300002 1))
                           (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 1)) ())
-                          (borrow! ks ksq (emit-piece ksq w)))))))))))))))
+                          (borrow! ks ksq (emit-piece ksq w))))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -23450,8 +23473,8 @@ r)))))))))))))))))
                           ; how many arguments, before what they are, as Rust checks them
                           (let ((na (count-forms src as))) (if (or (= ar 255) (= na ar)) () (borrow ks ksq (diag ksq 18 p1 ar na))))
                           (if (and (= ck 4) (!= aux 0)) (let ((q0 (borrow! ks ksq (param-type ksq ck ci 0)))) (borrow! ks ksq (arg-rgn ksq ci 0 fr q0 q0 (bit-and (- aux 1) 1099511627775) p0))) ())
-                          ; of a call with up to 8 arguments, those that are variables or numbers are not saved (arg-note)
-                          (let ((lz (and (= ck 4) (<= (+ (count-forms src as) (the u64 (if (= aux 0) 0 1))) 8) (borrow ks ksq (args-room ksq 8)))))
+                          ; of a call with up to 8 arguments, those that are variables or numbers are not saved (arg-note); nor those of an instruction for ciphers
+                          (let ((lz (and (or (= ck 4) (and (= ck 1) (!= (prim-aes w) 0))) (<= (+ (count-forms src as) (the u64 (if (= aux 0) 0 1))) 8) (borrow ks ksq (args-room ksq 8)))))
                           (let ((after (do (if (and lz (!= aux 0)) (borrow! ks ksq (arg-note ksq 0)) ()) (loop ((ap as) (n (the u64 (if (and (= ck 4) (!= aux 0)) 1 0))) (na nl)) :inv (ok-ks ks)
                                   (let ((x (skip-ws src ap)))
                                     (if (= (peek src x) 41)
@@ -23529,6 +23552,7 @@ r)))))))))))))))))
                                 (if (= ck 1)
                                   (do
                                     (borrow! ks ksq (add-eff ksq (if (!= (sys-types ksq w) 0) 128 (prim-eff w))))
+                                    (if lz (borrow! ks ksq (args-give ksq n)) ())
                                     (borrow! ks ksq (prim ksq w))
                                     (borrow! ks ksq (cell-prim ksq ab9 n)))
                                   (if (= ck 2)

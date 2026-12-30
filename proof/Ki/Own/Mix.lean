@@ -699,7 +699,7 @@ theorem homes (hL : W.Local) : ∀ n,
       have regs : ∀ rs : List Nat, ∀ r ∈ rs.map (rg θ), r ≤ d := fun rs r hr => by obtain ⟨x, _, rfl⟩ := List.mem_map.1 hr; exact rg_le hθ x
       have out : ∀ ρ s e, Homes d s.mem → Homes d ((eval P W n (d + 1) (θ ++ [d + 1]) ρ s e).2.leave (d + 1)).mem := fun ρ s e h => (ev _ _ ρ s e deep h.up).leave
       cases e with
-      | leaf l => simp only [eval]; exact Homes.leaf hL (s := { s.note with did := l.effs.map .eff ++ s.note.did }) h hθ l
+      | leaf l => simp only [eval]; exact Homes.leaf hL (s := { s.note with did := l.notes s.note.mem.length ++ s.note.did }) h hθ l
       | bind a b =>
         have := ev d θ ρ s.note a hθ h
         simp only [eval]; split

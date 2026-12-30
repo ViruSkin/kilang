@@ -106,7 +106,7 @@ def Zone.In (v : V) : Prop := ∀ π p c ρ, v.at π = some p → Cov p c ρ →
 def Zone.InR : Res → Prop | .ok v | .err _ v => O.In v | .again vs => ∀ v ∈ vs, O.In v | _ => True
 
 /-- The effects among what happened. -/
-def St.effs (s : St) : List String := s.did.filterMap fun | .eff e => some e | .was _ => none
+def St.effs (s : St) : List String := s.did.filterMap fun | .eff e => some e | _ => none
 def frame (k : Cell) : Nat × T := (k.home, k.ty)
 
 /-- Two states that are the same for the thread. -/
@@ -711,6 +711,10 @@ theorem Ok.look {P : Prog} {W : World} {a : Act} (h : ∀ s1 s2, O.Alike s1 s2 �
   rw [e1, e2]; exact ⟨.pure h1 h2 h3 h4 hr, hk r hr⟩
 
 theorem effs_note (s : St) : s.note.effs = s.effs := by simp [St.effs, St.note]
+theorem effs_catch (s : St) : s.catch.effs = s.effs := by simp [St.effs, St.catch]
+theorem effs_notes (l : Leaf) (n : Nat) : St.effs ⟨[], 0, l.notes n⟩ = l.effs := by
+  have : ∀ es : List String, (es.map Ev.eff).filterMap (fun | .eff e => some e | _ => none) = es := by intro es; induction es <;> simp_all
+  simp only [St.effs, Leaf.notes, List.filterMap_append, this]; split <;> simp
 
 /-! ### Which variables count -/
 
@@ -895,6 +899,8 @@ theorem evalT_local {P : Prog} {W : World} (hP : P.check = true) (hW : W.Local) 
     (∀ d f rs vs, O.d ≤ d → (∀ v ∈ vs, O.In v) → (runT P n d f rs vs).Local O P W) := by
   have note : ∀ {t : Tr}, t.Local O P W → (Tr.step .note fun _ => t).Local O P W := fun h s1 s2 h1 h2 h3 h4 =>
     ⟨⟨rfl, In.atom (fun s _ => by cases s <;> rfl) rfl, ⟨h1.at_, h1.sh, h1.asked⟩, h2, h3, h4, .refl, .refl, [], effs_note _, effs_note _⟩, h⟩
+  have caught : ∀ {t : Tr}, t.Local O P W → (Tr.step .catch fun _ => t).Local O P W := fun h s1 s2 h1 h2 h3 h4 =>
+    ⟨⟨rfl, In.atom (fun s _ => by cases s <;> rfl) rfl, ⟨h1.at_, h1.sh, h1.asked⟩, h2, h3, h4, .refl, .refl, [], effs_catch _, effs_catch _⟩, h⟩
   have leave : ∀ {d r} {k : Res → Tr}, O.d < d → O.InR r → (k r).Local O P W → (Tr.step (.leave d r) k).Local O P W := fun hd hr hk s1 s2 h1 h2 h3 h4 =>
     ⟨.leave h1 h2 h3 h4 hd hr, hk⟩
   intro n
@@ -914,14 +920,14 @@ theorem evalT_local {P : Prog} {W : World} (hP : P.check = true) (hW : W.Local) 
         split at h
         · have g := leaf_good h
           rw [evalT]; refine note fun s1 s2 h1 h2 h3 h4 => ?_
-          have h1' : O.Alike { s1 with did := l.effs.map .eff ++ s1.did } { s2 with did := l.effs.map .eff ++ s2.did } :=
+          have h1' : O.Alike { s1 with did := l.notes s1.mem.length ++ s1.did } { s2 with did := l.notes s2.mem.length ++ s2.did } :=
             ⟨h1.at_, h1.sh, h1.asked⟩
           have := leaf_local' (P := P) (θ := θ) (n := n) hW l (fun i hi v hv => A.free (g i hi) hv) h1' h2 h3 h4
           exact ⟨⟨this.res, this.inr, this.alike, this.closed, this.old1, this.old2, this.kept1, this.kept2, by
             obtain ⟨k, e1, e2⟩ := this.effs
-            refine ⟨k ++ St.effs ⟨[], 0, l.effs.map .eff⟩, ?_, ?_⟩
-            · simp only [Act.run]; rw [e1]; simp only [St.effs, List.filterMap_append, List.append_assoc]
-            · simp only [Act.run]; rw [e2]; simp only [St.effs, List.filterMap_append, List.append_assoc]⟩, this.inr⟩
+            refine ⟨k ++ l.effs, ?_, ?_⟩
+            · simp only [Act.run]; rw [e1, ← effs_notes l s1.mem.length]; simp only [St.effs, List.filterMap_append, List.append_assoc]
+            · simp only [Act.run]; rw [e2, ← effs_notes l s2.mem.length]; simp only [St.effs, List.filterMap_append, List.append_assoc]⟩, this.inr⟩
         · simp at h
       | bind a b =>
         rw [infer] at h
@@ -1069,7 +1075,7 @@ theorem evalT_local {P : Prog} {W : World} (hP : P.check = true) (hW : W.Local) 
           split at h
           · next h2 =>
             rw [evalT]; refine note (.bind (fun r hr => ?_) (ev _ _ _ _ _ _ _ _ _ _ _ _ hd h1 (Nat.le_refl _) A))
-            cases r <;> first | exact hr | (simp only; split; exact ev _ _ _ _ _ _ _ _ _ _ _ _ hd h2 (by simp; omega) (one A hr); exact hr)
+            cases r <;> first | exact hr | (simp only; split; exact caught (ev _ _ _ _ _ _ _ _ _ _ _ _ hd h2 (by simp; omega) (one A hr)); exact hr)
           · simp at h
         · simp at h
       | halt _ => rw [evalT]; exact note trivial

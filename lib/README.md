@@ -42,7 +42,7 @@ definition in it is named with the module's name in front.
 | `ed25519` | signatures — `ed25519-seed` (a new secret), `ed25519-public`, `ed25519-sign`, `ed25519-check` |
 | `pk` | was this signed with that key? RSA and ECDSA (P-256, P-384), as certificates and tokens have them — `pk-check`, `pk-pem` (a public key from a `.pem` file; raises `pk-bad`) |
 | `x25519` | a secret two make together in the open — `x25519-public`, `x25519-shared` (raise `x25519-bad`) |
-| `aead` | text encrypted and protected with a key: ChaCha20-Poly1305, AES-128-GCM — `aead-seal`, `aead-open` (raises `aead-bad`) |
+| `aead` | text encrypted and protected with a key: ChaCha20-Poly1305, AES-128-GCM (by the instructions of the processor where it has them) — `aead-seal`, `aead-open` (raises `aead-bad`) |
 | `hash` | BLAKE2b-256 — `hash-blake2b` (32 bytes), `hash-text` (the 52 letters of base32 by which the store names a definition) |
 | `float` | numbers with a point — the externs `f64-bits`, `bits-f64`, `f32-bits`, `bits-f32`, `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma`; `float-exp`, `float-log`, `float-sin`, `float-cos`, `float-pow`, `float-floor`, `float-ceil`, `float-trunc`, `float-round`, `float-abs`, `float-min`, `float-max`, `float-is-nan`, `float-is-inf`, the halves: `float-of-f16`, `float-to-f16`, `float-of-bf16`, `float-to-bf16`; numbers kept as bytes (little-endian): `float-le`, `float-f32-at`, `float-f64-at`, `float-f16-at`, `float-bf16-at`, `float-take` (a whole array of f32 from f32, f16 or bf16 bytes, a copy; f32 bytes can also be seen in place with `(slice-as f32 …)`) |
 | `sort` | heapsort in place — `sort-u64`, `sort-f32` (ascending), `sort-by-f32` (indexes by descending keys, for top-k), `sort-iota` |

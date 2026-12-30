@@ -5,7 +5,7 @@
 ;
 ; The nonce, 12 bytes, is not secret, but no two texts may have the same with one key: count them. The string after it is not encrypted, but
 ; protected with the text (a header; "" for none); open wants the same. What is sealed is 16 bytes longer than the text. A new key: ed25519-seed
-; (lib/ed25519.ki). No table and no branch depends on the key or the text, so that the time says nothing of them.
+; (lib/ed25519.ki). AES goes by the instructions of the processor if it has them (cpu-aes). No table and no branch depends on the key or the text, so that the time says nothing of them.
 
 (publish (deftype aead-bad :doc "it was not sealed so: something was changed, or the key, the nonce or the header is another; or their lengths are wrong" :body (struct)))
 
@@ -402,26 +402,122 @@
       (aead-gf-mul gs)
       (when (> (- n at) 16) (recur (+ at 16)))))))
 
+; ---- the same with the instructions of the processor, where it has them (cpu-aes): a block is two words, its bytes from the low one on
+
+(publish (extern aes-mid :doc "A round of AES without its key: the first 8 bytes of what the 16 bytes a, b become; (aes-mid b a) the others." :in ((a u64) (b u64)) :out (r u64) :eff ()))
+(publish (extern aes-end :doc "The same for the last round." :in ((a u64) (b u64)) :out (r u64) :eff ()))
+(publish (extern clmul :doc "The low 64 bits of the product without carries." :in ((a u64) (b u64)) :out (r u64) :eff ()))
+(publish (extern clmul-hi :doc "The high 64 bits of the product without carries." :in ((a u64) (b u64)) :out (r u64) :eff ()))
+(publish (extern cpu-aes :doc "Has the processor aes-mid, aes-end, clmul and clmul-hi? Without them a call of one ends the program." :in () :out (yes bool) :eff ()))
+
+(publish (defn aead-swap64 :doc "The 8 bytes of x the other way round." :in ((x u64)) :out (y u64) :eff ()
+  :body (let ((a (bit-or (shl (bit-and x 71777214294589695) 8) (bit-and (shr x 8) 71777214294589695))))
+    (let ((b (bit-or (shl (bit-and a 281470681808895) 16) (bit-and (shr a 16) 281470681808895)))) (bit-or (shl b 32) (shr b 32))))))
+
+(publish (defn aead-hw-expand :doc "The 11 round keys of key (16 bytes) into rk, two words each." :rgn (a g) :in ((key (& a (arr u8))) (rk (&! g (arr u64)))) :out (u unit) :eff (div)
+  :pre (and (= (len rk) 22) (>= (len key) 16))
+  :body
+  (set-at rk 0 (bit-or (aead-le32 key 0) (shl (aead-le32 key 4) 32))) (set-at rk 1 (bit-or (aead-le32 key 8) (shl (aead-le32 key 12) 32)))
+  (loop ((i (the u64 1)) (rc (the u64 1)))
+    (when (<= i 10)
+      (let a (get rk (- (* 2 i) 2))) (let b (get rk (- (* 2 i) 1)))
+      ; the last 4 bytes through SubBytes (in all four columns, so that ShiftRows moves nothing), one on
+      (let w (shr b 32)) (let v (bit-or w (shl w 32))) (let t (bit-and (aes-end v v) 4294967295))
+      (let k (bit-xor (bit-or (shr t 8) (bit-and (shl t 24) 4294967295)) rc))
+      (let c (bit-xor (bit-xor a k) (shl (bit-xor a k) 32)))
+      (let d (bit-xor b (shr c 32)))
+      (set-at rk (* 2 i) c) (set-at rk (+ (* 2 i) 1) (bit-xor d (shl d 32)))
+      (recur (+ i 1) (if (= rc 128) 27 (* rc 2)))))))
+
+(publish (defn aead-hw-ctr
+  :doc "buf[from..from+n) xor the key stream of the counter blocks iv (12 bytes), ctr, ctr + 1, ..., four blocks at once."
+  :rgn (h b g) :in ((rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+  :pre (and (= (len rk) 22) (>= (len iv) 12))
+  :body
+  (let a0 (bit-xor (get rk 0) (bit-or (aead-le32 iv 0) (shl (aead-le32 iv 4) 32)))) (let b0 (bit-xor (get rk 1) (aead-le32 iv 8)))
+  (region r
+    (let q (new-arr r 8 (the u64 0)))
+    (loop ((at (the u64 0)) (c ctr))
+      (when (< at n)
+        (loop ((k (the u64 2)) (a a0) (b (bit-xor b0 (aead-swap64 (bit-and c 4294967295))))
+                               (d a0) (e (bit-xor b0 (aead-swap64 (bit-and (+% c 1) 4294967295))))
+                               (f a0) (g (bit-xor b0 (aead-swap64 (bit-and (+% c 2) 4294967295))))
+                               (h a0) (i (bit-xor b0 (aead-swap64 (bit-and (+% c 3) 4294967295)))))
+          (let x (get rk k)) (let y (get rk (+ k 1)))
+          (if (< k 20)
+            (recur (+ k 2) (bit-xor x (aes-mid a b)) (bit-xor y (aes-mid b a)) (bit-xor x (aes-mid d e)) (bit-xor y (aes-mid e d))
+                           (bit-xor x (aes-mid f g)) (bit-xor y (aes-mid g f)) (bit-xor x (aes-mid h i)) (bit-xor y (aes-mid i h)))
+            (do (set-at q 0 (bit-xor x (aes-end a b))) (set-at q 1 (bit-xor y (aes-end b a))) (set-at q 2 (bit-xor x (aes-end d e))) (set-at q 3 (bit-xor y (aes-end e d)))
+                (set-at q 4 (bit-xor x (aes-end f g))) (set-at q 5 (bit-xor y (aes-end g f))) (set-at q 6 (bit-xor x (aes-end h i))) (set-at q 7 (bit-xor y (aes-end i h))))))
+        (let p (+ from at))
+        (if (>= (- n at) 64)
+          (slice-as u64 buf p 8 w (loop ((i (the u64 0))) (when (< i 8) (set-at w i (bit-xor (get w i) (get q i))) (recur (+ i 1)))))
+          (loop ((i (the u64 0)))
+            (when (< (+ at i) n)
+              (set-at buf (+ p i) (bit-xor (get buf (+ p i)) (cast% u8 (shr (get q (/ i 8)) (* 8 (mod i 8))))))
+              (recur (+ i 1)))))
+        (when (> (- n at) 64) (recur (+ at 64) (+ c 4))))))))
+
+(publish (defn aead-part64 :doc "The first k (at most 8) bytes of b from at, zeros after them: a number, the first byte highest." :rgn (h) :in ((b (& h (arr u8))) (at u64) (k u64)) :out (v u64) :eff (div)
+  :body (loop ((i (the u64 0)) (v (the u64 0))) (if (>= i 8) v (recur (+ i 1) (bit-or (shl v 8) (if (< i k) (cast u64 (get b (+ at i))) 0)))))))
+(publish (defn aead-hw-ghash
+  :doc "GHASH over b[from..from+n), the last block filled out with zeros: gs[0], gs[1] the sum so far, gs[2], gs[3] H, as in aead-ghash-add."
+  :rgn (g h) :in ((gs (&! g (arr u64))) (b (&! h (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div) :pre (= (len gs) 6)
+  :body
+  (let h1 (get gs 2)) (let h0 (get gs 3)) (let hm (bit-xor h0 h1))
+  (loop ((at (the u64 0)) (s1 (get gs 0)) (s0 (get gs 1)))
+    (if (>= at n) (do (set-at gs 0 s1) (set-at gs 1 s0))
+      (do
+        (let left (- n at)) (let p (+ from at))
+        (let y1 (bit-xor s1 (if (>= left 16) (aead-swap64 (slice-as u64 b p 1 w (get w 0))) (aead-part64 b p (if (< left 8) left 8)))))
+        (let y0 (bit-xor s0 (if (>= left 16) (aead-swap64 (slice-as u64 b (+ p 8) 1 w (get w 0))) (if (> left 8) (aead-part64 b (+ p 8) (- left 8)) 0))))
+        (let l0 (clmul y0 h0)) (let l1 (clmul-hi y0 h0)) (let m0 (clmul y1 h1)) (let m1 (clmul-hi y1 h1))
+        (let ym (bit-xor y0 y1))
+        (let n0 (bit-xor (clmul ym hm) (bit-xor l0 m0))) (let n1 (bit-xor (clmul-hi ym hm) (bit-xor l1 m1)))
+        (let v1 (bit-xor l1 n0)) (let v2 (bit-xor m0 n1))
+        ; one bit up, for GCM writes its numbers from the other end; then modulo x^128 + x^7 + x^2 + x + 1
+        (let w0 (shl l0 1)) (let w1 (bit-or (shl v1 1) (shr l0 63))) (let w2 (bit-or (shl v2 1) (shr v1 63))) (let w3 (bit-or (shl m1 1) (shr v2 63)))
+        (let a1 (bit-xor w1 (bit-xor (shl w0 63) (bit-xor (shl w0 62) (shl w0 57)))))
+        (let a2 (bit-xor w2 (bit-xor (bit-xor w0 (shr w0 1)) (bit-xor (shr w0 2) (shr w0 7)))))
+        (recur (if (>= left 16) (+ at 16) n)
+          (bit-xor w3 (bit-xor (bit-xor a1 (shr a1 1)) (bit-xor (shr a1 2) (shr a1 7))))
+          (bit-xor a2 (bit-xor (shl a1 63) (bit-xor (shl a1 62) (shl a1 57))))))))))
+
+; ---- one or the other
+
+(publish (defn aead-keys :doc "The round keys for aead-ctr: aead-hw-expand if hw, else aead-aes-expand." :rgn (r a) :in ((key (& a (arr u8))) (hw bool)) :out (rk (& r (arr u64))) :eff (div heap (alloc r) (err oom))
+  :body
+  (let rk (new-arr r (if hw (the u64 22) 88) (the u64 0)))
+  (if hw (aead-hw-expand key rk) (aead-aes-expand key rk))
+  rk))
+(publish (defn aead-ctr :rgn (h b g) :in ((hw bool) (rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+  :body (if hw (aead-hw-ctr rk iv ctr buf from n) (aead-aes-ctr rk iv ctr buf from n))))
+(publish (defn aead-ghash :rgn (g h) :in ((hw bool) (gs (&! g (arr u64))) (b (&! h (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div)
+  :body (if hw (aead-hw-ghash gs b from n) (aead-ghash-add gs b from n))))
+
 (publish (defn aead-aes-seal
   :doc "AES-128-GCM on buf[from..from+n) with key (the first 16 bytes of it), iv (12 bytes) and aad: seal (encrypt, the tag written after), or open (the tag at buf[from+n..+16) checked first, then decrypt): true if the tag was right."
   :rgn (a b c g) :in ((key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div heap (err oom))
   :body (region r
-    (let ((rk (new-arr r 88 (the u64 0))) (h (new-arr r 16 (the u8 0))) (z (new-arr r 12 (the u8 0))) (gs (new-arr r 6 (the u64 0))) (ln (new-arr r 16 (the u8 0))) (tag (new-arr r 16 (the u8 0))))
-      (do (aead-aes-expand key rk)
-          (aead-aes-ctr rk z 0 h 0 16)
+    (let ((hw (cpu-aes)) (h (new-arr r 16 (the u8 0))) (z (new-arr r 12 (the u8 0))) (gs (new-arr r 6 (the u64 0))) (ln (new-arr r 16 (the u8 0))) (tag (new-arr r 16 (the u8 0))))
+      (let ((rk (aead-keys r key hw))) (do
+          (aead-ctr hw rk z 0 h 0 16)
           (set-at gs 2 (aead-be64 h 0)) (set-at gs 3 (aead-be64 h 8)) (set-at gs 4 (aead-bit-rev (get gs 2))) (set-at gs 5 (aead-bit-rev (get gs 3)))
-          (aead-ghash-add gs aad 0 (len aad))
+          (region q
+            (let hd (new-arr q (len aad) (the u8 0)))
+            (loop ((i (the u64 0))) (when (< i (len aad)) (set-at hd i (get aad i)) (recur (+ i 1))))
+            (aead-ghash hw gs hd 0 (len aad)))
           ; the counter blocks: iv, then 2, 3, ... (1 is for the tag)
-          (if seal (aead-aes-ctr rk iv 2 buf from n) ())
-          (aead-ghash-add gs buf from n)
+          (if seal (aead-ctr hw rk iv 2 buf from n) ())
+          (aead-ghash hw gs buf from n)
           (aead-put64 ln 0 (* 8 (len aad))) (aead-put64 ln 8 (* 8 n))
-          (aead-ghash-add gs ln 0 16)
+          (aead-ghash hw gs ln 0 16)
           (aead-put64 tag 0 (get gs 0)) (aead-put64 tag 8 (get gs 1))
-          (aead-aes-ctr rk iv 1 tag 0 16)
+          (aead-ctr hw rk iv 1 tag 0 16)
           (if seal
             (do (loop ((i (the u64 0))) (if (>= i 16) () (do (set-at buf (+ from (+ n i)) (get tag i)) (recur (+ i 1))))) true)
             (let ((diff (loop ((i (the u64 0)) (d (the u64 0))) (if (>= i 16) d (recur (+ i 1) (bit-or d (bit-xor (cast u64 (get tag i)) (cast u64 (get buf (+ from (+ n i)))))))))))
-              (if (!= diff 0) false (do (aead-aes-ctr rk iv 2 buf from n) true)))))))))
+              (if (!= diff 0) false (do (aead-ctr hw rk iv 2 buf from n) true))))))))))
 
 (publish (defn aead-chacha-seal
   :doc "ChaCha20-Poly1305 (RFC 8439) on buf[from..from+n) with key (32 bytes), iv (12 bytes) and aad: seal, or open (the tag checked first): true if the tag was right."

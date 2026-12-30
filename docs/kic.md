@@ -89,6 +89,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   Which nodes stand for cells is a set of any size (`mask-new`), kept for each branch.
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
+- For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
+  not saved on the stack, as those of a call.
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
   and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
   `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.

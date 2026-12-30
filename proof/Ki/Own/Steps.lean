@@ -9,8 +9,8 @@ namespace Ki.Own
 
 /-- What is done at once. -/
 inductive Act where
-  /-- take down the state -/
-  | note
+  /-- take down the state; that an error is caught -/
+  | note | catch
   | leaf (θ : List Nat) (n : Nat) (ρ : List V) (l : Leaf)
   /-- what stands there -/
   | get (c : Nat) (p : List Step)
@@ -21,7 +21,8 @@ inductive Act where
 
 def Act.run (P : Prog) (W : World) : Act → St → Res × St
   | .note, s => (.ok .unit, s.note)
-  | .leaf θ n ρ l, s => Ki.Own.leaf P W θ n ρ { s with did := l.effs.map .eff ++ s.did } l
+  | .catch, s => (.ok .unit, s.catch)
+  | .leaf θ n ρ l, s => Ki.Own.leaf P W θ n ρ { s with did := l.notes s.mem.length ++ s.did } l
   | .get c p, s => match s.at c p with | some v => (.ok v, s) | none => (.gone, s)
   | .span a, s => match a.span s with | some (some (c, o, m)) => (.ok (.cut c o m), s) | some none => (.gone, s) | none => (.stuck, s)
   | .leave d r, s => (r, s.leave d)
@@ -67,7 +68,7 @@ def evalT (P : Prog) : Nat → Nat → List Nat → List V → E → Tr
       | _ => .done .stuck
     | .raise i t _ => match ρ[i]? with | some v => .done (.err t v) | none => .done .stuck
     | .try t e h => (evalT P n d θ ρ e).bind fun
-      | .err u v => if u = t then evalT P n d θ (v :: ρ) h else .done (.err u v)
+      | .err u v => if u = t then .step .catch fun _ => evalT P n d θ (v :: ρ) h else .done (.err u v)
       | r => .done r
     | .halt _ => .done .stop
     | .region b => (evalT P n (d + 1) (θ ++ [d + 1]) ρ b).bind fun r => .step (.leave (d + 1) r) .done
@@ -238,6 +239,13 @@ theorem Trail.note {k : Tr} (h : Trail' P W d k) : Trail P W d (.step .note fun 
   rcases List.mem_cons.1 a with rfl | a
   · exact here rfl
   · exact ((h _).2 x a).elim (fun e => here e) id
+theorem Trail.catch {k : Tr} (h : Trail P W d k) : Trail P W d (.step .catch fun _ => k) := by
+  intro s
+  simp only [Tr.run, Act.run, Tr.states]
+  refine ⟨fun e a => (h s.catch).1 e (by simp [St.catch, a]), fun x a => ?_⟩
+  rcases List.mem_cons.1 a with rfl | a
+  · obtain ⟨m, e, f⟩ := (h x.catch).2 _ (Tr.states_self _ _); exact ⟨m, e, f⟩
+  · exact (h _).2 x a
 theorem Trail.leave {k : Res → Tr} (a : d < d') (h : ∀ r, Trail P W d (k r)) : Trail P W d (.step (.leave d' r) k) := by
   intro s
   simp only [Tr.run, Act.run, Tr.states]
@@ -324,7 +332,7 @@ theorem evalT_trail (P : Prog) (W : World) (b0 : Nat) : ∀ n, (∀ d θ ρ e, b
             repeat' split
             all_goals first | exact ev _ _ _ _ hd | exact .done _
           · exact (Trail.done _).weak
-      | «try» t e h => rw [evalT]; refine .note ?_; exact ((ev _ _ _ _ hd).bind fun r => by cases r <;> first | exact .done _ | (simp only; split <;> first | exact ev _ _ _ _ hd | exact .done _)).weak
+      | «try» t e h => rw [evalT]; refine .note ?_; exact ((ev _ _ _ _ hd).bind fun r => by cases r <;> first | exact .done _ | (simp only; split <;> first | exact .catch (ev _ _ _ _ hd) | exact .done _)).weak
       | region b => rw [evalT]; refine .note ?_; exact out.weak
       | split i j b =>
         rw [evalT]; refine .note ?_

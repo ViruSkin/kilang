@@ -133,8 +133,11 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
 The regions of references are found anew: what a function needs of those it is given (one ends no sooner than another) is worked out from its body and asked of every caller, whatever the names in the text say.
 
-It also looks whether an `own`, or a value of a type `:univ lin`, is forgotten: every one must be used on each way to where its name ends (`Once.lean`; `an owner forgotten` in the output). No theorem speaks of that
-part: a mistake there would lose memory, never use it wrongly. What is alive when an error leaves a function is freed by the code `kic` writes for that, which `ki-check code` compares.
+It also looks whether an `own`, or a value of a type `:univ lin`, is forgotten: every one must be used on each way to where its name ends (`Once.lean`; `an owner forgotten` in the output). Of what lies on the heap that is
+proved. `checked_free` (`Kept.lean`): a function of a program that both checks accept, called with values that hold no pointer, has come to a result that holds none either, and caught no error on its way; then every cell that was made
+for an owner is freed. `checked_kept` says it of any result and with errors caught: a cell made for an owner is freed; or owners lead to it from the result; or it was there when an error was caught last, or owners lead to it
+from a cell that was. What was alive when an error left a function is freed by code that `kic` writes for that: the core has no such step, so the theorem says nothing of it, and `ki-check code` compares that code. Nor does it say
+anything of a value `:univ lin` that holds no `own` (a file, a socket).
 
 The effects `(alloc r)` and `(mmio r)` are looked at too, without a theorem: a function that makes memory in a region it is given, or works the registers of a device it is given, itself or by a call, must say so.
 
@@ -220,6 +223,7 @@ What a confirmed function still takes on trust:
 - the operations on numbers with a point: each is a few instructions known by their bytes (`floats` in `X86.lean`: 65 of them, for `+ - * /`,
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
+- the instructions for ciphers (`aes-mid`, `aes-end`, `clmul`, `clmul-hi`, `cpu-aes`): the same is so of them;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
   shown that these lie within the arrays, as the source says. What the loops come to is proved, for each of the six and on the three machines (`dot_i8_x86`,
   `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in

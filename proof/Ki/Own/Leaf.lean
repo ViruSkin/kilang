@@ -290,6 +290,37 @@ theorem Inv.halves (hD : P.D.Fine) {a : V} {s : St} (I : Inv P d (Fr ((.ref b r 
 theorem St.put_eq {s : St} (h : s.mem[c]? = some ⟨some w, r, t⟩) (e : w.put p x = some w') : s.put c p x = some { s with mem := s.mem.set c ⟨some w', r, t⟩ } := by
   simp [St.put, h, e]
 
+/-- The parts of the first value, then the others. -/
+theorem Inv.pieces {t : T} {v : V} (I : Inv P d (Fr ((t, v) :: xs) R) m G) (ys : List (T × V)) (st : Nat → Step) (hs : ∀ i j, st i = st j → i = j)
+    (hy : ∀ (i : Nat) y, ys[i]? = some y → Has P G y.2 y.1 ∧ y.1.upto d = true ∧
+      ∀ π u q, y.1.way P.D π = some u → y.2.at π = some q → t.way P.D (st i :: π) = some u ∧ v.at (st i :: π) = some q) : Inv P d (Fr (ys ++ xs) R) m G := by
+  have get : ∀ (i : Nat) (x : T × V), (ys ++ xs)[i]? = some x → (i < ys.length ∧ ys[i]? = some x) ∨ (¬ i < ys.length ∧ ((t, v) :: xs)[i - ys.length + 1]? = some x) := by
+    intro i x e
+    by_cases hi : i < ys.length
+    · rw [List.getElem?_append_left hi] at e; exact .inl ⟨hi, e⟩
+    · rw [List.getElem?_append_right (by omega)] at e; exact .inr ⟨hi, by simpa using e⟩
+  refine I.build (f := fun i π => if i < ys.length then .var (.inl 0) (st i :: π) else .var (.inl (i - ys.length + 1)) π) ⟨?_, ?_⟩ ?_
+  · intro i x π u q a b c e
+    rcases get i x a with ⟨hi, a⟩ | ⟨hi, a⟩
+    · obtain ⟨_, _, z⟩ := hy i x a
+      obtain ⟨z1, z2⟩ := z π u q b c
+      simp only [hi, ite_true]; exact ⟨I.at_occ (i := 0) rfl z1 z2 e, .inl trivial⟩
+    · simp only [hi, ite_false]; exact ⟨I.at_occ a b c e, .inl trivial⟩
+  · intro i x π u q i' x' π' u' q' _ _ _ _ _ _ _ _ _ n
+    by_cases hi : i < ys.length <;> by_cases hj : i' < ys.length <;> simp only [hi, hj, ite_true, ite_false, ne_eq, Loc.var.injEq, Sum.inl.injEq, List.cons.injEq, true_and]
+    · rintro ⟨z1, z2⟩; rcases n with n | n
+      · exact n (hs _ _ z1)
+      · exact n z2
+    · rintro ⟨z1, _⟩; omega
+    · rintro ⟨z1, _⟩; omega
+    · rintro ⟨z1, z2⟩; rcases n with n | n
+      · omega
+      · exact n z2
+  · intro i x a
+    rcases get i x a with ⟨hi, a⟩ | ⟨hi, a⟩
+    · exact ⟨(hy i x a).1, (hy i x a).2.1⟩
+    · exact I.at_ty a
+
 /-- All that values own is freed. -/
 theorem freeAll_ok : ∀ {n xs} {s : St} {G r}, Inv P d (Fr xs R) s.mem G → freeAll P.D n xs s = some r →
     r.1 = .ok .unit ∧ r.2.did = s.did ∧ ∃ G', Inv P d (Fr [] R) r.2.mem G'
@@ -297,37 +328,7 @@ theorem freeAll_ok : ∀ {n xs} {s : St} {G r}, Inv P d (Fr xs R) s.mem G → fr
   | n + 1, [], s, G, r, I, h => by simp [freeAll] at h; subst h; exact ⟨rfl, rfl, G, I⟩
   | n + 1, (t, v) :: xs, s, G, r, I, h => by
     have hty := I.at_ty (i := 0) rfl
-    -- (the parts of the first value, then the others)
-    have parts : ∀ (ys : List (T × V)) (st : Nat → Step), (∀ i j, st i = st j → i = j) → (∀ (i : Nat) y, ys[i]? = some y → Has P G y.2 y.1 ∧ y.1.upto d = true ∧
-        ∀ π u q, y.1.way P.D π = some u → y.2.at π = some q → t.way P.D (st i :: π) = some u ∧ v.at (st i :: π) = some q) →
-        Inv P d (Fr (ys ++ xs) R) s.mem G := by
-      intro ys st hs hy
-      have get : ∀ (i : Nat) (x : T × V), (ys ++ xs)[i]? = some x → (i < ys.length ∧ ys[i]? = some x) ∨ (¬ i < ys.length ∧ ((t, v) :: xs)[i - ys.length + 1]? = some x) := by
-        intro i x e
-        by_cases hi : i < ys.length
-        · rw [List.getElem?_append_left hi] at e; exact .inl ⟨hi, e⟩
-        · rw [List.getElem?_append_right (by omega)] at e; exact .inr ⟨hi, by simpa using e⟩
-      refine I.build (f := fun i π => if i < ys.length then .var (.inl 0) (st i :: π) else .var (.inl (i - ys.length + 1)) π) ⟨?_, ?_⟩ ?_
-      · intro i x π u q a b c e
-        rcases get i x a with ⟨hi, a⟩ | ⟨hi, a⟩
-        · obtain ⟨_, _, z⟩ := hy i x a
-          obtain ⟨z1, z2⟩ := z π u q b c
-          simp only [hi, ite_true]; exact ⟨I.at_occ (i := 0) rfl z1 z2 e, .inl trivial⟩
-        · simp only [hi, ite_false]; exact ⟨I.at_occ a b c e, .inl trivial⟩
-      · intro i x π u q i' x' π' u' q' _ _ _ _ _ _ _ _ _ n
-        by_cases hi : i < ys.length <;> by_cases hj : i' < ys.length <;> simp only [hi, hj, ite_true, ite_false, ne_eq, Loc.var.injEq, Sum.inl.injEq, List.cons.injEq, true_and]
-        · rintro ⟨z1, z2⟩; rcases n with n | n
-          · exact n (hs _ _ z1)
-          · exact n z2
-        · rintro ⟨z1, _⟩; omega
-        · rintro ⟨z1, _⟩; omega
-        · rintro ⟨z1, z2⟩; rcases n with n | n
-          · omega
-          · exact n z2
-      · intro i x a
-        rcases get i x a with ⟨hi, a⟩ | ⟨hi, a⟩
-        · exact ⟨(hy i x a).1, (hy i x a).2.1⟩
-        · exact I.at_ty a
+    have parts := I.pieces
     have skip : Inv P d (Fr xs R) s.mem G := parts [] .elem (by simp) (by simp)
     cases t with
     | own t =>

@@ -1640,6 +1640,9 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "bits-f32", [x] => return { x := .ret [← number env x (.int ⟨31, false⟩)], ty := f32 }
   | "f64-sqrt", [x] => return { x := ← floatOp "sqrt-f64" [← number env x f64] s.pos, ty := f64 }
   | "f32-sqrt", [x] => return { x := ← floatOp "sqrt-f32" [← number env x f32] s.pos, ty := f32 }
+  | "aes-mid", [_, _] | "aes-end", [_, _] | "clmul", [_, _] | "clmul-hi", [_, _] =>
+    return { x := ← floatOp w (← xs.mapM fun x => number env x (.int u64)) s.pos, ty := .int u64 }
+  | "cpu-aes", [] => return { x := ← if (← read).rv then pure (.ret [lit 0]) else floatOp "cpu-aes" [] s.pos, ty := .bool }
   | "f64-fma", [_, _, _] => return { x := ← floatOp "fma-f64" (← xs.mapM fun x => number env x f64) s.pos, ty := f64 }
   | "f32-fma", [_, _, _] => return { x := ← floatOp "fma-f32" (← xs.mapM fun x => number env x f32) s.pos, ty := f32 }
   | _, _ =>

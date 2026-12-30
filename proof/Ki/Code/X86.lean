@@ -301,6 +301,8 @@ the cell goes back to its list. `arr-new`: a cell for n elements of s bytes; `ar
 memory (`wilds`), and nothing is said of what is there afterwards. Without memory they stop the program (3, with the line of the text
 where `_` stands).
 
+`aes-mid`, `aes-end`, `clmul`, `clmul-hi`: an instruction for ciphers on two numbers of 64 bits; `cpu-aes`: has the processor those? (on RISC-V it is 0, `Read.lean`).
+
 `hw-wait` to `hw-call`: what a program with no operating system under it (`x86_64-efi`) asks of its loader (examples/x86/boot.s), by a number from 4096 on. But for
 `hw-time` and `hw-alarm` they change memory (`wilds`): `hw-user` runs a program of the user. -/
 def floats : List FloatOp := [
@@ -338,6 +340,11 @@ def floats : List FloatOp := [
   ⟨"eq-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f94c10f9bc220d10fb6c1"⟩,
   ⟨"ne-f32", [3, 0], 0, false, "660f6ec0660f6ecb0f2ec80f95c10f9ac208d10fb6c1"⟩,
   ⟨"sqrt-f32", [0], 31, false, "660f6ec0f30f51c0660f7ec0"⟩,
+  ⟨"aes-mid", [0, 3], 63, false, "66480f6ec066480f6ecb660f6cc1660fefc9660f38dcc166480f7ec0"⟩,
+  ⟨"aes-end", [0, 3], 63, false, "66480f6ec066480f6ecb660f6cc1660fefc9660f38ddc166480f7ec0"⟩,
+  ⟨"clmul", [0, 3], 63, false, "66480f6ec066480f6ecb660f3a44c10066480f7ec0"⟩,
+  ⟨"clmul-hi", [0, 3], 63, false, "66480f6ec066480f6ecb660f3a44c100660f73d80866480f7ec0"⟩,
+  ⟨"cpu-aes", [], 0, false, "b8010000000fa281e10200000231c081f9020000020f94c0"⟩,
   ⟨"fma-f32", [0, 3, 6], 31, false, "660f6ec0660f6ecb660f6ed6c4e271a9c2660f7ec0"⟩,
   ⟨"u64-to-f32", [0], 31, false, "4885c07807f3480f2ac0eb174889c148d1e989c283e2014809d1f3480f2ac1f30f58c0660f7ec0"⟩,
   ⟨"f32-to-u8", [0], 7, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
@@ -518,6 +525,11 @@ def arms : List FloatOp := [
   ⟨"arm eq-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0179f9a"⟩,
   ⟨"arm ne-f32", [3, 0], 0, false, "0000271e2100271e2020201ee0079f9a"⟩,
   ⟨"arm sqrt-f32", [0], 31, false, "0000271e00c0211e0000261e"⟩,
+  ⟨"arm aes-mid", [0, 3], 63, false, "0000679e201c184e01e4006f2048284e0068284e0000669e"⟩,
+  ⟨"arm aes-end", [0, 3], 63, false, "0000679e201c184e01e4006f2048284e0000669e"⟩,
+  ⟨"arm clmul", [0, 3], 63, false, "0000679e2100679e00e0e10e0000669e"⟩,
+  ⟨"arm clmul-hi", [0, 3], 63, false, "0000679e2100679e00e0e10e003c184e"⟩,
+  ⟨"arm cpu-aes", [], 0, false, "000638d5001c44d31f0400f1e0979f9a"⟩,
   ⟨"arm fma-f32", [0, 3, 6], 31, false, "0000271e2100271e4200271e0008011f0000261e"⟩,
   ⟨"arm u64-to-f32", [0], 31, false, "0000239e0000261e"⟩,
   ⟨"arm f32-to-u8", [0], 7, false, "0000271e0000399ee10300aae01f80d23f0000eb2030809a"⟩,
@@ -667,6 +679,10 @@ def rvs : List FloatOp := [
   ⟨"rv eq-f32", [3, 0], 0, false, "530005f0d38005f053a500a0"⟩,
   ⟨"rv ne-f32", [3, 0], 0, false, "530005f0d38005f053a500a013351500"⟩,
   ⟨"rv sqrt-f32", [0], 31, false, "530005f053000058530500e0"⟩,
+  ⟨"rv aes-mid", [0, 3], 63, false, "3305b536"⟩,
+  ⟨"rv aes-end", [0, 3], 63, false, "3305b532"⟩,
+  ⟨"rv clmul", [0, 3], 63, false, "3315b50a"⟩,
+  ⟨"rv clmul-hi", [0, 3], 63, false, "3335b50a"⟩,
   ⟨"rv fma-f32", [0, 3, 6], 31, false, "530005f0d38005f0530106f043001010530500e0"⟩,
   ⟨"rv u64-to-f32", [0], 31, false, "530035d0530500e0"⟩,
   ⟨"rv f32-to-u8", [0], 7, false, "530005f0531530c0d32500a0b305b0403375b500930505001305f00f63f4a50013850500"⟩,

@@ -1669,11 +1669,10 @@ def check (text : ByteArray) (more : Bool := false) : List String × Bool := Id.
     match infer P x 0 (fresh g.ps) none g.errs g.effs f.body with
     | some (t, _) =>
       if t = g.out && t.upto g.rn && g.ps.all (T.upto g.rn) then
-        match K.fn f with
-        | none => n := n + 1
-        | some e => said := said ++ [s!"an owner forgotten: {(raws.getD i default).src.show st}" ++ if more then ": " ++ e else ""]
+        if K.fn f then n := n + 1 else said := said ++ [s!"an owner forgotten: {(raws.getD i default).src.show st}"]
       else said := said ++ [s!"types not right: {(raws.getD i default).src.show st}: gives {t.show st} not {g.out.show st}"]
     | none => said := said ++ [s!"types not right: {(raws.getD i default).src.show st}" ++ if more then ": " ++ why P st x 0 (fresh g.ps) none g.errs g.effs f.body else ""]
+  if !K.fine then said := said ++ ["types not read: which of them hold what must be used"]
   let ok := said.isEmpty && P.check
   return (said ++ [s!"types right in {n - bad.length} of {P.fns.size} functions"], ok)
 end Ki.Own.Read

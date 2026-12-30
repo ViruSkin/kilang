@@ -241,8 +241,9 @@ structure Cell where
   home : Nat
   ty : T
 
-/-- What happened: an effect, or a state the run came through. No program knows of the second, only proofs look at it. -/
-inductive Ev where | eff (e : String) | was (m : List Cell)
+/-- What happened: an effect; a state the run came through; that cell c was made, and what it is owned by must free it; that an error was caught, when there were n cells.
+No program knows of any but the first, only proofs look at them. -/
+inductive Ev where | eff (e : String) | was (m : List Cell) | own (c : Nat) | caught (n : Nat)
 
 structure St where
   mem : List Cell
@@ -263,6 +264,10 @@ inductive Res where
 /-- The world: what it answers to a question, and what is in the cells then; `none`: the program ends there. -/
 abbrev World := Nat → Prim → List V → T → List Cell → Option (V × List (Option V))
 
+/-- What is taken down of a step, when there are n cells: its effects, and what it makes for an owner. -/
+def Leaf.notes (l : Leaf) (n : Nat) : List Ev := (match l with | .new false none .. | .newArr false none .. => [.own n] | _ => []) ++ l.effs.map .eff
+/-- Take down that an error was caught. -/
+def St.catch (s : St) : St := { s with did := .caught s.mem.length :: s.did }
 /-- Take down the state. -/
 def St.note (s : St) : St := { s with did := .was s.mem :: s.did }
 def St.at (s : St) (c : Nat) (p : List Step) : Option V := ((s.mem[c]?).bind (·.v)).bind (·.at p)
@@ -373,7 +378,7 @@ mutual
 def eval (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St → E → Res × St
   | 0, _, _, _, s, _ => (.out, s)
   | n + 1, d, θ, ρ, s, e => match e, s.note with
-    | .leaf l, s => leaf P W θ n ρ { s with did := l.effs.map .eff ++ s.did } l
+    | .leaf l, s => leaf P W θ n ρ { s with did := l.notes s.mem.length ++ s.did } l
     | .bind a b, s => match eval P W n d θ ρ s a with
       | (.ok v, s) => eval P W n d θ (v :: ρ) s b
       | r => r
@@ -396,7 +401,7 @@ def eval (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St →
       | _ => (.stuck, s)
     | .raise i t _, s => match ρ[i]? with | some v => (.err t v, s) | none => (.stuck, s)
     | .try t e h, s => match eval P W n d θ ρ s e with
-      | (.err u v, s) => if u = t then eval P W n d θ (v :: ρ) s h else (.err u v, s)
+      | (.err u v, s) => if u = t then eval P W n d θ (v :: ρ) s.catch h else (.err u v, s)
       | r => r
     | .halt _, s => (.stop, s)
     | .region b, s => match eval P W n (d + 1) (θ ++ [d + 1]) ρ s b with | (r, s) => (r, s.leave (d + 1))
