@@ -2,8 +2,9 @@ import Ki.Code.Read
 import Ki.Code.Sym
 import Ki.Code.Arm
 import Ki.Code.Rv
+import Ki.Join.Tool
 /-!
-  ki-check code FILE TEXT LIST [show|why NAME]
+  ki-check code FILE TEXT LIST [show|join]
 FILE: the program as `kic x86_64 PROG FILE names` writes it; TEXT, LIST: what `kic x86_64 PROG TEXT why 2> LIST` writes.
 Each function that `Low` has words for is compared with its machine code; what is confirmed is so by `Ki.Code.checked`: the last word is
 that of `checkCode` over all of them together.
@@ -327,6 +328,7 @@ def main (args : List String) : IO UInt32 := do
   let mut good : List (Def × Nat) := []
   let mut again := true
   let mut result := false
+  let mut code' : List Fun := []
   let mut hints : Std.HashMap Nat (List Int × List Nat × Bool) := {}
   let mut caught : Std.HashMap Nat (Nat × List Int) := {}
   -- the registers for variables that are written in a try: where its errors go they hold what nobody knows
@@ -377,6 +379,7 @@ def main (args : List String) : IO UInt32 := do
     let C : Ctx := { link := arm, dip := if rv then 48 else 16, code, prog, entry := fun i => entries.getD i 0, head := hints'.contains, writes := fun h => (hints'.getD h ([], [], false)).1, changes := fun h => (hints'.getD h ([], [], false)).2.1 ++ lost'.getD h [], again := fun h => (hints'.getD h ([], [], false)).2.2, catch' := caught'.get? }
     -- all of them at once; only if that fails, each by itself
     result := (checkAll C).val
+    code' := prog
     if result then break
     let oks := (todo.zip prog).zipIdx.map fun (((f, c), d), i) => (symName f c, Task.spawn fun _ => checkFun C i d)
     bad := oks.filterMap fun (n, t) => if t.get then none else some n
@@ -401,6 +404,10 @@ def main (args : List String) : IO UInt32 := do
       again := true
       continue
   if !rest.contains "sums" then for (n, e) in why.reverse do IO.println s!"{n}: {e}"
+  if result then
+    let (n, all, no) := Join.Tool.joined forms (good.map fun (f, c) => (f.d.kids.getD 1 default |>.word, f.inst, symName f c)) code'
+    if rest.contains "join" then for x in no do IO.println s!"{x}: not joined"
+    IO.println s!"from the text to the processor, one theorem: {n} functions of {all}"
   let no := (why.filter (·.2 = "NOT CONFIRMED")).length
   IO.println s!"machine code confirmed: {if result then good.length else 0} functions of {total}; refused {no}"
   return if no != 0 then 1 else if result && good.length = total then 0 else 2

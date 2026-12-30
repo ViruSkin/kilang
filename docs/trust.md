@@ -178,6 +178,21 @@ functions, called at its entry with its arguments, comes to the end that the sou
 same calls of the system in the same order; or it stops for want of memory. It rests on the axioms of Lean alone. How the checker finds this
 out, and the hints it takes, need no trust.
 
+**From the text to the processor.** `ki-check types` and `ki-check code` rest on two theorems about two readings of the text: one speaks of cells and values, the other of words and
+bytes. `Ki.Join.joined` (`proof/Ki/Join/`) puts them together, for the functions in which both readings are found to go the same way step by step (`agree`; `ki-check code` prints how many, and with
+`join` after it names the others). It says: the machine is at the entry of such a function, its registers hold the arguments, and memory says what the cells of the program say. Then
+
+- if the function comes to a value, the machine comes back with the word of that value, memory says what the cells say now, and no byte has changed outside those cells and the stack (or the
+  stack runs out, and the machine stops);
+- if the function stops, the machine stops, or a check that `kic` left out would have failed (that none does is shown by `ki-check prog.txt prog.why`; that proof is not joined to this one);
+- nothing else can happen: one thing is never taken for another, and memory that is gone is never used;
+- of a function that does not come to its end it says nothing.
+
+It speaks of functions that take and give whole numbers, `bool`, `unit` and references (to arrays, structs with one variant, and `own` fields in them), and in which there are arithmetic, comparisons, `if`, `loop`, regions, borrows, reading,
+writing, `len`, and calls of such functions. It does not speak yet of strings in the text, new memory, structs and enums as values, `match`, errors, functions as values, numbers with a point, calls of the system
+and `par`; a function that calls one with any of these is left out too. So of `kic` it is 782 functions of 2283, of `kis` 113 of 269 (a function with `:pre` counts twice); for the others the two theorems stand side by side, and that both readings mean the
+same is on trust. Of threads there are two separate theorems, `par_mix` for cells and `par_any` for the processor.
+
 Most of the longer pieces that `kic` writes ready-made (`dot`, printing, the memory of `box`) are known to the checker by their bytes. The theorem `real_right` (`proof/Ki/Code/Heaps.lean`) says the same as `code_right` of a machine that runs the
 instructions of these pieces one by one, and where the kernel gives any answers, each time others: the source, run in one and the same world, comes to what that machine comes to. For that `dot` and
 printing are a part of what the source means: `dot` gives the sum that `SPEC.md` says, and `print-u64` and its like tell the world the bytes of the line.

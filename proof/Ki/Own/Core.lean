@@ -104,7 +104,8 @@ def arith (o : Op) (w : Nat) (s : Bool) (x y : Int) : Option Int :=
   match o with
   | .add => fit (x + y) | .sub => fit (x - y) | .mul => fit (x * y)
   | .div => if y = 0 then none else fit (x.tdiv y)
-  | .mod => if y = 0 then none else fit (x.tmod y)
+  -- (the machine divides, so it stops where the quotient does not fit)
+  | .mod => if y = 0 ∨ inRange w s (x.tdiv y) = false then none else fit (x.tmod y)
   | .wadd => some (wrap w s (x + y)) | .wsub => some (wrap w s (x - y)) | .wmul => some (wrap w s (x * y))
   | .band => bits (· &&& ·) | .bor => bits (· ||| ·) | .bxor => bits (· ^^^ ·)
   | .shl => some (wrap w s (x * 2 ^ (y % w).toNat))

@@ -25,6 +25,8 @@ confirm() {
   "$out/kic" $1 compiler/$2.ki "$out/$3.txt" why 2> "$out/$3.why"
   "$check" code "$out/$3.names" "$out/$3.txt" "$out/$3.why" > "$out/$3.code" || { tail -20 "$out/$3.code"; echo "the machine code of $3 is not confirmed"; exit 1; }
   echo "$3: $(tail -1 "$out/$3.code")"
+  # how many of them one theorem speaks of, from the text to the processor (0.76 or later)
+  grep '^from the text' "$out/$3.code" | sed "s/^/$3: /" || true
   # that text is the program as it is written, its macros expanded and its closures compared a second time (0.73 or later)
   if [ $1 = x86_64 ] && grep -q 'macros expanded again' "$check"; then
     "$check" source compiler/$2.ki "$out/$3.txt" lib > "$out/$3.source" || { tail -20 "$out/$3.source"; echo "the text of $3 is not the source"; exit 1; }

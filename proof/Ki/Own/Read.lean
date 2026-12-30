@@ -1069,15 +1069,19 @@ partial def two (s : S) (c : C) (a b : S) (want : Option T) : M (E × E × Optio
       | _, some u => wrong s u t
       | _, none => return (x, endAs t (← ex c b none).1, tx)
 
-/-- `and` (all), `or`: the rest is looked at only if it may still change the answer. -/
+/-- `and` (all), `or`: the last is looked at only if it may still change the answer that those before it give. -/
 partial def both (c : C) (xs : List S) (all : Bool) (want : Option T) (s : S) : M X := do
   match xs with
   | [] => fitE s c (.bit all) .bool want
   | [x] => ex c x (some .bool)
-  | x :: r => val c x (some .bool) fun c l _ => do
-    let (e, _) ← both c r all want s
-    let no : E := .leaf (.bit !all)
-    return (if all then .ite (c.ix l) e no else .ite (c.ix l) no e, some .bool)
+  | _ => do
+    let k := fun (c : C) (l : Nat) => do
+      let (e, _) ← ex c (xs.getLastD default) want
+      let no : E := .leaf (.bit !all)
+      return (if all then E.ite (c.ix l) e no else .ite (c.ix l) no e, some T.bool)
+    match xs.dropLast with
+    | [x] => val c x (some .bool) fun c l _ => k c l
+    | ys => let (e, _) ← both c.lone ys all (some .bool) s; bindE c e k
 
 /-- The value of s in a variable. -/
 partial def val (c : C) (s : S) (want : Option T) (k : C → Nat → T → M X) (hs : List Pl := []) : M X := do
