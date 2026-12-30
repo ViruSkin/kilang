@@ -1,8 +1,10 @@
 import Ki.Sound
 import Ki.Tune
 import Ki.Code.Tool
+import Ki.Types.Read
 /-!
   ki-check TEXT LIST        TEXT, LIST: what `kic TARGET PROG.ki TEXT why 2> LIST` writes
+  ki-check types TEXT       the types alone: `Ki.Types.checked_never_stuck`
   ... all | sums | show | good | read | times      for work on it
 A line for each check left out that is not confirmed, then the sums. A check that the list does not name counts as left out;
 functions that run in `kic` itself, for macros, are no part of the program. Exit: 0 all confirmed, 1 not all, 2 it cannot be done.
@@ -14,7 +16,11 @@ def count (l : List (Char × Nat)) : Std.HashMap (Char × Nat) Nat := l.foldl (f
 
 def main (args : List String) : IO UInt32 := do
   if let "code" :: r := args then return ← Ki.Code.Tool.main r
-  let text :: list :: rest := args | IO.eprintln "ki-check TEXT LIST"; return 2
+  if let ["types", text] := args then
+    let (said, ok) := Ki.Types.Read.check (← IO.FS.readBinFile text)
+    for l in said do IO.println l
+    return if ok then 0 else 1
+  let text :: list :: rest := args | IO.eprintln "ki-check TEXT LIST | code FILE TEXT LIST | types TEXT"; return 2
   let bytes ← IO.FS.readBinFile text
   let cl := claims (← IO.FS.readFile list)
   -- all: each check of the list is looked at as if it had been left out

@@ -18,7 +18,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   **RISC-V (RV64)** or **x86-64**: `kic1 arm64 prog.ki out`, `kic1 riscv64 prog.ki out`, `kic1 x86_64 prog.ki out`.
   Programs for another machine run under qemu-user. kic writes AArch64 code; for x86-64 it translates each
   instruction as it is written (the functions `x…` before `emit4`), floats with SSE2.
-- Checks a program and writes nothing: `kic check prog.ki`. It goes on after most errors and reports each one,
+- Checks a program and writes nothing: `kic check prog.ki`, or for a system `kic check TARGET prog.ki` (`x86_64-efi`: then `hw-*` are known; what
+  follows `prog.ki` below may follow it here too). A file without `main` is checked as well. It goes on after most errors and reports each one,
   with `:related` where Rust gives it, and the warnings `W-TRY-UNUSED` and `W-EFF-UNUSED` and the holes (`(hole)`:
   `I-HOLE` with `:expected` and `:ctx`) that a build does not report; exit 0 if there is no error and no hole.
   `kic check prog.ki LINE COL` prints `(ctx ...)` and `(type T)` of the node at that place (as `ctx` and `type-of`

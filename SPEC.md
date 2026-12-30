@@ -74,6 +74,7 @@ what is not.
 kic run count.ki FILE          # compile it and run it; the exit code is main's result
 kic x86_64 count.ki count      # an executable for Linux (also arm64, riscv64)
 kic check count.ki             # only check: every error, with its place
+kic check x86_64-efi count.ki  # the same for another target, for one that has hw-* say
 ~~~
 
 **Do not check a program in your head.** Write it, run `kic`: it checks types, borrows, regions, effects and parentheses, says the line
@@ -1741,7 +1742,7 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
   everything lies, is in a file of the library for each system (`lib/linux-start.ki`, `lib/virt-start.ki`, ...), and the calls of Linux are
   ordinary functions of `lib/linux.ki` over one way out, `os-call`.
 - **`ki-check`** (`proof/`, in Lean, [docs/trust.md](docs/trust.md)) is a checker that is itself proved: it shows again each check that `kic`
-  left out, and that the machine code does what the source says. `kic` and `kis` are confirmed by it whole, for the three processors.
+  left out, that the machine code does what the source says, and that the types are right. `kic` and `kis` are confirmed by it whole, for the three processors.
 - **`kis`** (`compiler/kis.ki`, [docs/kis.md](docs/kis.md)) keeps the store and runs its operations — the edits,
   the queries, `prove`, macros — in Ki, calling `kic` to check and hash. The build needs no Rust.
 - The language already has device access (`device`, `mmio-load`, `mmio-store`, the effects `dev` and `(mmio r)`; example 10.3
@@ -1749,7 +1750,7 @@ ends. Preemption of programs is done by the scheduler of the OS, not by the lang
 
 ### What the language still lacks
 
-1. **A proof of `kic`'s own checks** of types, effects, uniqueness and regions: `ki-check` takes these from `kic` (docs/trust.md).
+1. **A proof of `kic`'s own checks** of effects, uniqueness and regions: `ki-check` takes these from `kic` (docs/trust.md); the types it checks itself.
 2. **More of the library**, as programs ask for it.
 
 ### What is not a part of the language

@@ -25,6 +25,11 @@ confirm() {
   "$out/kic" $1 compiler/$2.ki "$out/$3.txt" why 2> "$out/$3.why"
   "$check" code "$out/$3.names" "$out/$3.txt" "$out/$3.why" > "$out/$3.code" || { tail -20 "$out/$3.code"; echo "the machine code of $3 is not confirmed"; exit 1; }
   echo "$3: $(tail -1 "$out/$3.code")"
+  # its types, by a checker that is proved (0.67 or later)
+  if "$check" 2>&1 | grep -q 'types TEXT'; then
+    "$check" types "$out/$3.txt" > "$out/$3.types" || { tail -20 "$out/$3.types"; echo "the types of $3 are not confirmed"; exit 1; }
+    echo "$3: $(tail -1 "$out/$3.types")"
+  fi
 }
 for p in kic kis; do
   confirm x86_64 $p $p

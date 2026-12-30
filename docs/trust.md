@@ -53,8 +53,8 @@ those are trusted as the start-up code is.
 
 - **`kic` itself.** Its checks of types, effects, linearity and regions; its prover, which decides which checks
   to leave out; its code for AArch64, RISC-V and x86-64; the code of its external functions. None of it is proved.
-  Two parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
-  step leaves out a check that was needed), and the machine code (a wrong instruction).
+  Three parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
+  step leaves out a check that was needed), the machine code (a wrong instruction), and the types.
 - **Macros and closures.** `ki-check` compares the machine code with the text of the program after its macros are expanded and its closures are written
   as functions (docs/kic.md, "Closures"). That `kic` writes that text rightly is taken on trust; the file that `kic … why` writes shows it.
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
@@ -92,7 +92,7 @@ the limits of size, with 1000 variables or 250 loops in each other.
 What a program confirmed by `ki-check` still takes on trust:
 
 - Lean; `Core.lean` (331 lines), that it says what Ki means; `Read.lean` (about 1500), that it turns the text into the core rightly;
-- that `kic` was right about types, effects, linearity and regions: a unique reference is believed to be unique, and what is freed when an
+- that `kic` was right about types (unless `ki-check types`, below, confirms them), effects, linearity and regions: a unique reference is believed to be unique, and what is freed when an
   error leaves a function is taken from `kic` (which variables hold memory of the heap there; that the machine code frees just those is confirmed);
 - that `kic` writes the code for what the text says, and keeps the checks it says it keeps, unless `ki-check code` (below) confirms it too. The bounds of `slice`,
   `split` and `dot`, a `cast` of a number with a point, and the `:pre` of a function called through a value whose type names no
@@ -100,6 +100,24 @@ What a program confirmed by `ki-check` still takes on trust:
 - each `admit`;
 - that a function shown to end ends: that what the core does not look into (calls of the system, and what stands in it as `other`) comes back or stops the program. A function without `div`
   that calls one `ki-check` could not read is named as not shown.
+
+## The types
+
+~~~sh
+ki-check types prog.txt                         # exit 0: the types of every function are right; 1: a line for each that is not
+~~~
+
+`kic` checks the types when it compiles. This looks at them again, by a checker that shares nothing with it and is proved. `proof/Ki/Types/Core.lean` says what a program with types
+is and what it does: its memory is cells that hold values, a reference is a cell and the way to a place in it, and a step that is given another thing than it is for (a number where a
+reference is wanted, a part that the variant does not have, a call with other arguments) is `stuck`. The theorem `checked_never_stuck` (`Sound.lean`): in a program that the checker accepts no
+function, called with arguments of the types it asks for, is ever `stuck`, after any number of steps and whatever the system answers, as long as that is of the type asked for; and what it
+gives is of the type it says. The same checker sees to it that nothing is written through a `&`, that a function ends with no error but those of its `:eff`, and that every one is caught or passed on.
+
+It confirms `kic` (1427 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
+
+Not shown by it: that a `&!` is the only way to its place, that an `own` is used once, that nothing is used after its region has ended (the theorem lets a program that does so end there: `gone`),
+and the effects other than `(err T)`. `par` is taken as one branch after the other. A read of `map-file`, `slice-as`, a register of a device, a call of the system, `dot` and arithmetic with a point give
+some value of their type. On trust is `Read.lean` there, that it turns the text into that core rightly.
 
 ## The machine code, compared with the source
 

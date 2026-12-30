@@ -407,15 +407,37 @@
     (let d (cast u64 (os-arg 0 1)))
     (or (and (= n 5) (= c 99) (= d 104)) (and (= n 6) (= c 120) (= d 56)) (and (= n 10) (= c 120) (= d 56)) (and (= c 97) (= d 114) (or (= n 5) (= n 10))) (and (= c 114) (= d 105) (or (= n 7) (= n 12))))))
 
-(publish (defn arg-n
-    :doc "How many arguments there are, the name of kic with them."
-    :in () :out (n u64) :eff (div io dev)
-    :body (if (started-again) (+% (os-argc) 1) (os-argc))))
-
-(publish (defn arg-c
-    :doc "Byte j of argument i; argument 0 is the name of kic."
+(publish (defn arg-raw
+    :doc "Byte j of argument i as written; argument 0 is the name of kic."
     :in ((i u64) (j u64)) :out (c u8) :eff (div io dev)
     :body (if (= i 0) (the u8 0) (os-arg (if (started-again) (- i 1) i) j))))
+
+(publish (defn arg-is
+    :doc "Is argument i the word w, or, if sys, w and then - and the name of a system?"
+    :rgn (a) :in ((i u64) (w (& a str)) (sys bool)) :out (r bool) :eff (div io dev)
+    :body
+    (loop ((j (the u64 0)))
+      (if (>= j (len w))
+        (let ((c (arg-raw i j))) (or (= c 0) (and sys (= c 45))))
+        (if (= (arg-raw i j) (get w j)) (recur (+ j 1)) false)))))
+
+(publish (defn check-for
+    :doc "kic check TARGET SOURCE ...: is a target named? Then it is argument 2, and arg-n and arg-c leave it out."
+    :in () :out (r bool) :eff (div io dev)
+    :body
+    (let n (if (started-again) (+% (os-argc) 1) (os-argc)))
+    (if (or (< n 4) (not (arg-is 1 "check" false))) false
+      (or (arg-is 2 "x86_64" true) (arg-is 2 "arm64" true) (arg-is 2 "riscv64" true)))))
+
+(publish (defn arg-n
+    :doc "How many arguments there are, the name of kic with them, without the target of kic check (check-for)."
+    :in () :out (n u64) :eff (div io dev)
+    :body (-% (if (started-again) (+% (os-argc) 1) (os-argc)) (if (check-for) 1 0))))
+
+(publish (defn arg-c
+    :doc "Byte j of argument i; argument 0 is the name of kic; the target of kic check is left out (check-for)."
+    :in ((i u64) (j u64)) :out (c u8) :eff (div io dev)
+    :body (if (< i 2) (arg-raw i j) (arg-raw (if (check-for) (+% i 1) i) j))))
 
 (publish (deftype usage :doc "a command line that cannot be understood; the offending byte" :body (struct (byte u64))))
 (publish (deftype callee :doc "what the head of a call names: 0 unknown yet, 1 extern, 2 variant, 3 struct, 4 function; where to find its parameter types; how many; the result type; the number of the variant" :body (struct (kind u64) (index u64) (arity u64) (result u64) (aux u64))))
@@ -28193,13 +28215,14 @@ nf)
 (publish (defn sys-digit :doc "The value of a digit to the base 16, 0-9 or a-f." :in ((c u64)) :out (d u64) :eff () :body (if (>= c 97) (-% c 87) (-% c 48))))
 
 (publish (defn sys-name
-    :doc "The name of the file of the system into nm: what stands after the first - of the target (argument 1), or linux, and -start. Result: how long it is."
+    :doc "The name of the file of the system into nm: what stands after the first - of the target (argument 1, of kic check 2), or linux, and -start. Result: how long it is."
     :rgn (n) :in ((nm (&! n (arr u8))) (named bool)) :out (l u64) :eff (div io dev)
     :body
     (do
-      (let d (if named (loop ((j (the u64 0))) (let ((c (arg-c 1 j))) (if (or (= c 0) (>= j 64)) 0 (if (= c 45) (+ j 1) (recur (+ j 1)))))) 0))
+      (let a (the u64 (if (check-for) 2 1)))
+      (let d (if named (loop ((j (the u64 0))) (let ((c (arg-raw a j))) (if (or (= c 0) (>= j 64)) 0 (if (= c 45) (+ j 1) (recur (+ j 1)))))) 0))
       (let l (if (= d 0) (loop ((i (the u64 0))) (if (or (>= i 5) (>= i (len nm))) i (do (set-at nm i (get "linux" i)) (recur (+ i 1)))))
-        (loop ((i (the u64 0))) (let ((c (arg-c 1 (+ d i)))) (if (or (= c 0) (or (>= i 40) (>= i (len nm)))) i (do (set-at nm i (if (= c 47) 45 c)) (recur (+ i 1))))))))
+        (loop ((i (the u64 0))) (let ((c (arg-raw a (+ d i)))) (if (or (= c 0) (or (>= i 40) (>= i (len nm)))) i (do (set-at nm i (if (= c 47) 45 c)) (recur (+ i 1))))))))
       (loop ((i (the u64 0))) (if (or (>= i 6) (>= (+ l i) (len nm))) (+ l i) (do (set-at nm (+ l i) (get "-start" i)) (recur (+ i 1))))))))
 
 (publish (defn sys-int
@@ -28263,7 +28286,7 @@ nf)
       (let ((lb (new-arr h 4194304 (the u8 0))) (pb (new-arr h 4096 (the u8 0))) (ev (new-arr h 4096 (the u8 0))) (nm (new-arr h 64 (the u8 0))) (tg (deref (. ks target))))
         (do
           (when (< 142000000 (len (. ks targs))) (set-at (. ks targs) 142000000 142000001))
-          (let nl0 (sys-name nm (and (= (get (. ks vbits) 15) 0) (not (cn-mode)))))
+          (let nl0 (sys-name nm (or (check-for) (and (= (get (. ks vbits) 15) 0) (not (cn-mode))))))
           (do (imp-env ev) (imp-own ev))
           (loop ((nl nl0) (o (the u64 142000001)) (files (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
             (loop ((i (the u64 0))) (if (>= i (len lb)) () (if (= (get lb i) 0) () (do (set-at lb i (the u8 0)) (recur (+ i 1))))))
@@ -31452,7 +31475,7 @@ nf)
                   (do
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
-                    ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE (checked, nothing written): 2
+                    ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2
                     (set-at (. ks vbits) 15 (if (and (>= (arg-n) 3) (= (cast u64 (arg-c 1 0)) 114) (= (cast u64 (arg-c 1 1)) 117) (= (cast u64 (arg-c 1 2)) 110) (= (cast u64 (arg-c 1 3)) 0)) 1 (if (and (or (= (arg-n) 3) (= (arg-n) 4) (= (arg-n) 5)) (= (cast u64 (arg-c 1 0)) 99) (= (cast u64 (arg-c 1 1)) 104) (= (cast u64 (arg-c 1 2)) 101) (= (cast u64 (arg-c 1 3)) 99) (= (cast u64 (arg-c 1 4)) 107) (= (cast u64 (arg-c 1 5)) 0)) 2 0)))
                     (if (if (!= (get (. ks vbits) 15) 0) false (and (!= (arg-n) 4) (!= (arg-n) 5) (not (and (cn-mode) (= (arg-n) 6))) (!= (kl-arg) 5) (!= (kl-arg) 6) (not (kl-code?))))
                       (fail 0)
@@ -31475,7 +31498,7 @@ nf)
 (set-at (. ks vbits) 12 (if (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (= (cast u64 (arg-c 4 0)) 108) (= (cast u64 (arg-c 4 2)) 98)) 1 (if (and (= (kl-arg) 0) (kl-code?)) 1 (if (= (kl-arg) 6) 3 (if (!= (kl-arg) 0) 2 0)))))
 ; or names: the names of the functions go into the file too, for perf and gdb (sym-write)
 (set-at (. ks vbits) 30 (if (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (= (cast u64 (arg-c 4 0)) 110)) 1 0))
-(set! (. ks target) (if (!= (get (. ks vbits) 15) 0) (host-target) (if (cn-mode) 0 (try (target-of target) (catch (u usage) (do (fail (borrow u b (deref (. b byte)))) 0))))))
+(set! (. ks target) (if (check-for) (try (target-of (cast u64 (arg-raw 2 0))) (catch (u usage) 0)) (if (!= (get (. ks vbits) 15) 0) (host-target) (if (cn-mode) 0 (try (target-of target) (catch (u usage) (do (fail (borrow u b (deref (. b byte)))) 0)))))))
 (borrow! inpath q (arg-path q 2))
 ; ARCH-SYSTEM: what the system gives is in lib/SYSTEM-start.ki; it is one with no operating system (bare) if it has the number skip
 (borrow inpath ip (borrow! ks ksq (sys-load ksq ip)))

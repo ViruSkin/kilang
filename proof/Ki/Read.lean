@@ -38,7 +38,7 @@ partial def S.mean (m : List (String × S)) : S → S
 partial def S.means (m : List (String × S)) : S → S
   | .a w p => .a w p
   | .l (.a w q :: t :: xs) p =>
-    if w = "the" || w = "cast" || w = "cast%" then .l (.a w q :: t.mean m :: xs.map (S.means m)) p
+    if ["the", "cast", "cast%", "arr-of", "slice-as", "load-fn"].contains w then .l (.a w q :: t.mean m :: xs.map (S.means m)) p
     else .l (.a w q :: (t :: xs).map (S.means m)) p
   | .l xs p => .l (xs.map (S.means m)) p
 
