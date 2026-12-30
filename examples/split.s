@@ -41,8 +41,8 @@
     add x15, x15, #15
     and x15, x15, #0xfffffffffffffff0
 .ifdef BARE
-    .word 3534749703
-    .word 3573751839
+    .word 3534764551
+    .word 4181737703
 .else
     mrs x7, tpidr_el0
     ldr x7, [x7, #8]
@@ -113,8 +113,8 @@
     add x15, x15, #15
     and x15, x15, #0xfffffffffffffff0
 .ifdef BARE
-    .word 3534749703
-    .word 3573751839
+    .word 3534764551
+    .word 4181737703
 .else
     mrs x7, tpidr_el0
     ldr x7, [x7, #8]
@@ -292,8 +292,9 @@
     addi a7, a7, 15
     andi a7, a7, -16
 .ifdef BARE
-    lui a0, 0x5fe00
+    lui a0, 0x60d80
     slli a0, a0, 1
+    ld a0, 128(a0)
 .else
     ld a0, 8(tp)
 .endif
@@ -371,8 +372,9 @@
     addi a7, a7, 15
     andi a7, a7, -16
 .ifdef BARE
-    lui a0, 0x5fe00
+    lui a0, 0x60d80
     slli a0, a0, 1
+    ld a0, 128(a0)
 .else
     ld a0, 8(tp)
 .endif

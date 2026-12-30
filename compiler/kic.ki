@@ -248,8 +248,8 @@
 ; function has 127 variables of its own). At recur, all that was taken since the loop began (kept in one more variable
 ; after those of the loop): the new values of the loop move down there. When a catch takes an error, all that was taken
 ; since the try began (its fourth variable): the value of the error moves down there. An error that leaves a function
-; gives nothing back. (box e) takes its bytes from the other end of the free memory, 0x42000000 downwards (x25 / s8),
-; and these are never given back. Where the two ends would cross, the program stops with exit code 3 (room-chk).
+; gives nothing back. (box e) takes a cell from a memory of its own and gives it
+; back (alloc-b, free-b; examples/box.s). Where the values would pass the end of theirs (x25 / s8), the program stops with exit code 3 (room-chk).
 ; An error on its way to a catch is two words: the number of its type, then the value.
 ; A function with type parameters is compiled once as it stands, to check it, and once more for each choice of types
 ; that some call asks for (after the rest of the program, as functions 1024 and up): there every value lies as its
@@ -5995,12 +5995,29 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (bare ks) (borrow! ks ksq (patch-call ksq 136 main))
+    (if (bare ks) (do (let a (get (. ks targs) 140000010)) (let b (get (. ks targs) 140000011)) (borrow! ks ksq (patch-call ksq 136 a)) (borrow! ks ksq (patch-go ksq b 0 main)))
       (let ((t (deref (. ks target))))
         (do
           (borrow! ks ksq (patch-call ksq (the u64 (if (= t 2) 242 220)) main))
           (borrow! ks ksq (patch-go ksq (the u64 (if (= t 2) 242 220)) 1 (the u64 (if (= t 2) 270 (if (= t 1) 244 240)))))
           (borrow! ks ksq (patch-go ksq (the u64 (if (= t 2) 903 (if (= t 1) 836 780))) 0 main)))))))
+
+(publish (defn bare-heap
+    :doc "With no operating system, what is done before main: the record of the memory for cells (examples/box.s) at 0x81D00000 / 0xC1B00000, above the values of structs and enums. Arrays grow up from the code, cells come down from the end of the same memory, and what one has the other has not: the free address for cells, in the record, is the limit of the arrays (oom-check). On the Raspberry Pi 4 they begin below the memory of the video processor."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div fs io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (set-at (. ks targs) 140000010 (deref (. ks outp)))
+      (if (!= (deref (. ks target)) 1)
+        (do (borrow! ks ksq (emit4 ksq 3534764553)) (borrow! ks ksq (emit4 ksq 2852717561)) (borrow! ks ksq (emit4 ksq 3575369801)) (borrow! ks ksq (emit4 ksq 4177528105)) (borrow! ks ksq (emit4 ksq 4177545535))
+          ; movz x10, #end, lsl 16; str x10, [x9, #128]
+          (let rp (= (get (. ks rgns) 300001) 1))
+          (borrow! ks ksq (emit4 ksq (if rp 3534710794 3534748682)))(borrow! ks ksq (emit4 ksq 4177543466)))
+        (do (borrow! ks ksq (emit4 ksq 1624769079)) (borrow! ks ksq (emit4 ksq 1184275)) (borrow! ks ksq (emit4 ksq 134163)) (borrow! ks ksq (emit4 ksq 4338723)) (borrow! ks ksq (emit4 ksq 134363171)) (borrow! ks ksq (emit4 ksq 1608516407)) (borrow! ks ksq (emit4 ksq 1250067)) (borrow! ks ksq (emit4 ksq 140652579))))
+      (set-at (. ks targs) 140000011 (deref (. ks outp)))
+      (borrow! ks ksq (emit4 ksq 0)) (borrow! ks ksq (emit4 ksq 0)))))
 
 (publish (defn startup
     :doc "Start of the program: keep the initial stack pointer, take the memory for arrays, set the free addresses, call kic-main (filled in later, at 220; at 242 on x86-64; at 136 with no operating system: patch-main), exit with its value, or with 1 if it raised an error (x1 / a1 is not 0, fn-end). With an operating system stop-init follows."
@@ -6013,7 +6030,7 @@ h))))))
     ; the free memory starts at 0x800000: the code, from 0x400000, may take 4 MiB
     ; x86-64: mov [0x800000], rsp; mov r15d, 0x800410; mov r14d, 0x40000000; mov r13d, 0x42000000; arch_prctl (ARCH_SET_FS, 0x800000); call ? (at 163, 9 bytes); test rbx, rbx; jz +5; mov eax, 1; xchg rdi, rax; mov eax, 231 (exit_group: the threads that par keeps end too); syscall
     (do
-    (if (bare ks) (borrow! ks ksq (bare-start ksq))
+    (if (bare ks) (do (borrow! ks ksq (bare-start ksq)) (borrow! ks ksq (bare-heap ksq)))
     (if (= (deref (. ks target)) 2)
       (do
         (borrow! ks ksq (xtick ksq 7))
@@ -6848,7 +6865,7 @@ h))))))
           (if (= cr 0) (if arm (borrow! ks ksq (emit4 ksq 3531604003)) (borrow! ks ksq (emit4 ksq 1050259))) ())
           (if arm
             (do
-              (if (bare ks) (borrow! ks ksq (emit4 ksq 3534748674))
+              (if (bare ks) (do (borrow! ks ksq (emit4 ksq 3534764546)) (borrow! ks ksq (emit4 ksq 4181737538)))
                 (if (= (deref (. ks target)) 2) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq 8955888355428 8)) (borrow! ks ksq (xb ksq 0)))
                   (do (borrow! ks ksq (emit4 ksq 3577466946)) (borrow! ks ksq (emit4 ksq 4181722178)))))
               (borrow! ks ksq (emit4 ksq 3407609922))
@@ -6858,8 +6875,8 @@ h))))))
               (borrow! ks ksq (emit4 ksq (bit-or 3942776863 (shl r 5))))
               (borrow! ks ksq (emit4 ksq 1409286216)))
             (do
-              ; with no operating system the limit is above 2^31: lui a2, limit / 2; slli a2, a2, 1
-              (if (bare ks) (do (borrow! ks ksq (emit4 ksq 1608517175)) (borrow! ks ksq (emit4 ksq 1447443))) (do (borrow! ks ksq (emit4 ksq 132627)) (borrow! ks ksq (emit4 ksq 8795651))))
+              ; with no operating system the limit is where the cells of (box e) begin (bare-heap): lui a2, record / 2; slli a2, a2, 1; ld a2, 128(a2)
+              (if (bare ks) (do (borrow! ks ksq (emit4 ksq 1624770103)) (borrow! ks ksq (emit4 ksq 1447443)) (borrow! ks ksq (emit4 ksq 134624771))) (do (borrow! ks ksq (emit4 ksq 132627)) (borrow! ks ksq (emit4 ksq 8795651))))
               (borrow! ks ksq (emit4 ksq 1102448179))
               (borrow! ks ksq (emit4 ksq 4278584851))
               (borrow! ks ksq (add-big ksq 0 1939 s))
@@ -7159,13 +7176,32 @@ h))))))
     :in ((r u64)) :out (h u64) :eff (div)
     :body (if (<= r 1024) (+ 144 (/ r 2)) (loop ((s (the u64 2048)) (h (the u64 664))) (if (or (>= s r) (>= h 768)) h (recur (*% s 2) (+ h 8)))))))
 
+(publish (defn bare-box
+    :doc "With no operating system: a piece of examples/box.s or arr.s. The record it finds by the thread register lies at 0x81D00000 / 0xC1B00000 (bare-heap). Cells may come down to where the memory for arrays is free: that is put into it first (str x28, [x9, #136] / sd s11, 136(tp)). A stop is the call 94 there, not 93."
+    :rgn (kz a) :in ((ks (&! kz kstate)) (hex (& a str))) :out (r unit) :eff (div fs io)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (if (!= (deref (. ks target)) 1)
+        (do (borrow! ks ksq (emit4 ksq 3577466953)) (borrow! ks ksq (emit4 ksq 4177544508)))
+        (do (borrow! ks ksq (emit4 ksq 1624769079)) (borrow! ks ksq (emit4 ksq 1184275)) (borrow! ks ksq (emit4 ksq 162673699))))
+      (let o0 (deref (. ks outp)))
+      (borrow! ks ksq (emit-hex ksq hex))
+      (loop ((o o0)) :inv (ok-ks ks)
+        (when (< o (deref (. ks outp)))
+          (let v (borrow ks ksq (word4-at ksq o)))
+          (when (= v 3531606952) (borrow! ks ksq (patch4 ksq o 3531606984)))
+          (when (= v 97519763) (borrow! ks ksq (patch4 ksq o 98568339)))
+          (recur (+ o 4)))))))
+
 (publish (defn box-code
     :doc "Code of examples/box.s for cells of r bytes whose list is at h: the hex text with r and h put in where it says 0x11111111 and 0x22222222 (AArch64, RISC-V: as it is, r and h are in registers there, num-at)."
     :rgn (kz a) :in ((ks (&! kz kstate)) (hex (& a str)) (r u64) (h u64)) :out (r unit) :eff (div fs io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (!= (deref (. ks target)) 2) (borrow! ks ksq (emit-hex ksq hex))
+    (if (!= (deref (. ks target)) 2) (if (bare ks) (borrow! ks ksq (bare-box ksq hex)) (borrow! ks ksq (emit-hex ksq hex)))
       (loop ((i (the u64 0))) :inv (and (ok-st ks) (ok-ks ks))
         (if (>= (+ i 7) (len hex)) (loop ((i i)) :inv (and (ok-st ks) (ok-ks ks)) (if (>= (+ i 1) (len hex)) () (do (borrow! ks ksq (xn ksq (hex-byte hex i) 1)) (recur (+ i 2)))))
           (let ((w (+ (hex-byte hex i) (* 256 (+ (hex-byte hex (+ i 2)) (* 256 (+ (hex-byte hex (+ i 4)) (* 256 (hex-byte hex (+ i 6))))))))))
@@ -7187,7 +7223,7 @@ h))))))
           (when (and (< r 32) (< k 32)) (borrow! ks ksq (num-at ksq k s))))))))
 
 (publish (defn alloc-b
-    :doc "A cell for (box e), a value of n bytes, its address in x1 / a1: the first of the free ones of its size (free-b), else new bytes of the memory for cells (examples/box.s; on x86-64 that code has its words in registers, and the value waits on the stack). With no operating system the bytes come from the other end of the memory for struct and enum values, downwards, and are never given back: sub x25, x25, #n; mov x1, x25 / addi s8, s8, -n; addi a1, s8, 0, with n rounded up to 16."
+    :doc "A cell for (box e), a value of n bytes, its address in x1 / a1: the first of the free ones of its size (free-b), else new bytes of the memory for cells (examples/box.s; on x86-64 that code has its words in registers, and the value waits on the stack). With no operating system too (bare-heap)."
     :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div fs io)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -7195,7 +7231,6 @@ h))))))
     (let ((r (rnd (the u64 (if (= n 0) 1 n)) 16)) (tg (deref (. ks target))))
       (if (> r 16777200)
         (borrow ks ksq (diag ksq 22 0 4 0))
-        (if (not (bare ks))
           (let ((c (box-size n)))
             (do
               (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 1) ())
@@ -7204,10 +7239,7 @@ h))))))
               (if (!= tg 2) (do (borrow! ks ksq (num-at ksq (the u64 (if (= tg 0) 2 12)) c)) (borrow! ks ksq (num-at ksq (the u64 (if (= tg 0) 3 13)) (box-list c)))) ())
               (borrow! ks ksq (box-code ksq (if (= tg 2) "be11111111bf2222222264488b0c25080000004883b990000000007412488b04394885c07409488b1048891439eb61488b81800000004885c075304889ca48c1ea20741648b8000000003c00000048ba0000000030000000eb0ab800000040ba00000030488991880000004889c2482b91880000004839f2730cbf03000000b83c0000000f054829f0488981800000004889c3" (if (= tg 0) "49d03bd5290540f92a4940f9ca0000b4206963f8800000b40a0040f92a6923f813000014204140f9000100b58007c0d20a06c0d22bfd60d36b0000b50000a8d20a00a6d22a4500f92a4540f90a000acb5f0102eb82000054600080d2a80b80d2010000d4000002cb204100f9e10300aa" "8332820003b30209630e0300b383d20003b50300630805000333050023b063006f00000503b5020863140502370500403703003093d30202638a03001305f00013152502130330001313430223b4620803b38208330365406378c300130530009308d005730000003305c54023b0a20893050500")) c (box-list c)))
               (if (!= n 0) (borrow! ks ksq (code-3 ksq "488b0424488d642410" "e00741f8" "0335010013010101" 32 0)) ())
-              (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ())))
-        (if (!= tg 1)
-          (do (borrow! ks ksq (add-big ksq 3506438969 789523 r)) (borrow! ks ksq (emit4 ksq 2853766113)) (borrow! ks ksq (room-chk ksq)))
-          (do (borrow! ks ksq (add-big ksq 3506438969 789523 r)) (borrow! ks ksq (emit4 ksq 787859)) (borrow! ks ksq (room-chk ksq)))))))))
+              (if (< 1176 (len (. ks targs))) (set-at (. ks targs) 1176 0) ())))))))
 
 (publish (defn free-b
     :doc "The cell whose address was pushed, of a value of n bytes, is free: the first of its list. x0 / a0 stays."
@@ -8510,7 +8542,7 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (or (= ok 0) (= et 0) (and (>= et 5) (<= et 6)) (= et 17) (>= et 10000000) (is-arr et) (and (borrow! ks ksq (is-aff ksq et)) (or (< et 500000) (not (borrow! ks ksq (is-lin ksq et))))) (borrow! ks ksq (holds ksq et)) (borrow ks ksq (bare ksq)))
+    (if (or (= ok 0) (= et 0) (and (>= et 5) (<= et 6)) (= et 17) (>= et 10000000) (is-arr et) (and (borrow! ks ksq (is-aff ksq et)) (or (< et 500000) (not (borrow! ks ksq (is-lin ksq et))))) (borrow! ks ksq (holds ksq et)))
       (do (if (= (get (. ks targs) 466) 0) (borrow ks ksq (diag ksq 1 pos 2008 et)) ()) 0)
       (let ((at (peek64 (. ks targs) 1186)))
         (let ((ti (if (= at 0) 1000000000 (borrow! ks ksq (find-type src ksq at 4)))))
@@ -15257,9 +15289,9 @@ r))))))))))))))))
         ((and (>= t 30000000) (< t 40000000))
           (let tv (- t 30000000))
           (let more (or (and (>= tv 30000000) (< tv 40000000)) (!= (borrow! ks kq (drop-fn kq tv)) 1000000000)))
-          (when (not (bare ks)) (borrow! ks kq (push kq)))
-          (when more (borrow! ks kq (ld-ty kq tv)) (when (not (bare ks)) (borrow! ks kq (copy-val kq tv))))
-          (when (not (bare ks)) (let bs (borrow! ks kq (lay kq tv 0 0 0 0))) (borrow! ks kq (free-b kq bs)))
+          (borrow! ks kq (push kq))
+          (when more (borrow! ks kq (ld-ty kq tv)) (borrow! ks kq (copy-val kq tv)))
+          (let bs (borrow! ks kq (lay kq tv 0 0 0 0))) (borrow! ks kq (free-b kq bs))
           (when more (borrow! ks kq (emit-drop kq tv pos))))
         (else
           (let f (borrow! ks kq (drop-fn kq t)))
@@ -20261,12 +20293,11 @@ r))))))))))))))))
           ; as wide as the type: ldr x0, [x0] / ld a0, 0(a0); a struct is where it lies
           ; and the cell is free again: a struct or enum value gets bytes of its own first
           (let ((tv (the u64 (if (>= ta 30000000) (- ta 30000000) 0))))
-            (if (bare ks) (borrow! ks ksq (ld-ty ksq tv))
-              (do
-                (borrow! ks ksq (push ksq))
-                (borrow! ks ksq (ld-ty ksq tv))
-                (borrow! ks ksq (copy-val ksq tv))
-                (let ((bs (borrow! ks ksq (lay ksq tv 0 0 0 0)))) (borrow! ks ksq (free-b ksq bs))))))
+            (do
+              (borrow! ks ksq (push ksq))
+              (borrow! ks ksq (ld-ty ksq tv))
+              (borrow! ks ksq (copy-val ksq tv))
+              (let ((bs (borrow! ks ksq (lay ksq tv 0 0 0 0)))) (borrow! ks ksq (free-b ksq bs)))))
           (set! (. ks ty) (the u64 (if (>= ta 30000000) (- ta 30000000) 0)))
           (expect src pe)))))))
 
@@ -21533,8 +21564,8 @@ r))))))))))))))))
       (do
         (borrow! ks ksq (num-at ksq (the u64 (if (= (deref (. ksq target)) 0) 4 14)) sz))
         (borrow! ks ksq (emit-hex ksq (if (= (deref (. ksq target)) 0)
-          (if (bare ksq) "220040f91f0002eb89000054600080d2c80b80d2010000d4490000cb200000f9057c049b2b00058b6b210091257d049be6031caacea00091cf01058bef3d0091efed7c920700b0d21f2003d5ff0107eb28030054c9811ff8df011ff8c6811ef8fc030faae2030baae3030eaaf00305aa710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2c02100d104000014600080d2c80b80d2010000d4" "220040f91f0002eb89000054600080d2c80b80d2010000d4490000cb200000f9057c049b2b00058b6b210091257d049be6031caa6afd3f914acd74926c01058b8ccd74928d010acbbf4140f1eb080054cefc3f91cecd74926f2d4092ce010f8bce054091cf01058bef3d0091efed7c9247d03bd5e70440f9ff0107eb680b0054c9811ff8cd011ff8c6811ef8e2030baae3030eaa50010bcb710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2e2030caa83010bcb63000e8b7001058b10020ccb710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2e0030aaae1030daae2030daa630080d244010bcb84000e8b081b80d2010000d444010bcb84000e8b1f0004eb81000054fc030faac02100d126000014c9815ff8c6815ef8cea00091cf01058bef3d0091efed7c9247d03bd5e70440f9ff0107eb28030054c9811ff8df011ff8c6811ef8fc030faae2030baae3030eaaf00305aa710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2c02100d104000014600080d2a80b80d2010000d4")
-          (if (bare ksq) "03b605006378a600130530009308e00573000000b303a64023b0a500b308e502338e1501130e8e00b38ee30213870d00130f8702b308df019388f80093f808ff3705e05f13151500636a1507233c7ffe23380ffe2334effe938d080013060e0093060f0093820e003363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013058fff6f000001130530009308e00573000000" "03b605006378a600130530009308e00573000000b303a64023b0a500b308e502338e1501130e8e00b38ee30213870d00371600001306f6ffb7f6ffffb30fce00b3ffdf003308de013378d800b307f841b708010063ce1713330fc700337fdf00b378ce00330f1f01b7180000330f1f01b308df019388f80093f808ff03358200636c1519233c7ffe2338fffe2334effe13060e0093060f00b382cf413363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013060800b306c841b386e601b302de01b38202413363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013850f009385070013860700930630003387cf413307e7019308800d730000003387cf413307e701631ce500b308df019388f80093fd08ff13058fff6f00000a83338fff03378ffe130f8702b308df019388f80093f808ff03358200636a1507233c7ffe23380ffe2334effe938d080013060e0093060f0093820e003363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013058fff6f000001130530009308d00573000000"))))))))
+          (if (bare ksq) "220040f91f0002eb89000054600080d2c80b80d2010000d4490000cb200000f9057c049b2b00058b6b210091257d049be6031caacea00091cf01058bef3d0091efed7c92073ab0d2e74040f9ff0107eb28030054c9811ff8df011ff8c6811ef8fc030faae2030baae3030eaaf00305aa710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2c02100d104000014600080d2c80b80d2010000d4" "220040f91f0002eb89000054600080d2c80b80d2010000d4490000cb200000f9057c049b2b00058b6b210091257d049be6031caa6afd3f914acd74926c01058b8ccd74928d010acbbf4140f1eb080054cefc3f91cecd74926f2d4092ce010f8bce054091cf01058bef3d0091efed7c9247d03bd5e70440f9ff0107eb680b0054c9811ff8cd011ff8c6811ef8e2030baae3030eaa50010bcb710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2e2030caa83010bcb63000e8b7001058b10020ccb710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2e0030aaae1030daae2030daa630080d244010bcb84000e8b081b80d2010000d444010bcb84000e8b1f0004eb81000054fc030faac02100d126000014c9815ff8c6815ef8cea00091cf01058bef3d0091efed7c9247d03bd5e70440f9ff0107eb28030054c9811ff8df011ff8c6811ef8fc030faae2030baae3030eaaf00305aa710002cb31fe43d3f10000b411fe43d3b10000b4518440f8718400f8102200d1fbffff17b00000b45114403871140038100600d1fcffff17110080d2c02100d104000014600080d2a80b80d2010000d4")
+          (if (bare ksq) "03b605006378a600130530009308e00573000000b303a64023b0a500b308e502338e1501130e8e00b38ee30213870d00130f8702b308df019388f80093f808ff3705d8601315150003350508636a1507233c7ffe23380ffe2334effe938d080013060e0093060f0093820e003363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013058fff6f000001130530009308e00573000000" "03b605006378a600130530009308e00573000000b303a64023b0a500b308e502338e1501130e8e00b38ee30213870d00371600001306f6ffb7f6ffffb30fce00b3ffdf003308de013378d800b307f841b708010063ce1713330fc700337fdf00b378ce00330f1f01b7180000330f1f01b308df019388f80093f808ff03358200636c1519233c7ffe2338fffe2334effe13060e0093060f00b382cf413363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013060800b306c841b386e601b302de01b38202413363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013850f009385070013860700930630003387cf413307e7019308800d730000003387cf413307e701631ce500b308df019388f80093fd08ff13058fff6f00000a83338fff03378ffe130f8702b308df019388f80093f808ff03358200636a1507233c7ffe23380ffe2334effe938d080013060e0093060f0093820e003363d600137373006312030213d33200630e03000333060023b066001306860093868600938282ff6ff05ffe638e0200034306002380660013061600938616009382f2ff6ff09ffe1303000013058fff6f000001130530009308d00573000000"))))))))
 
 (publish (defn split-end
     :doc "The end of (split a k l r body) (gen-split): the value of body saved, r in x6 / a6, a (l) in x1 / a1, k in x0 / a0, elements of sz bytes. The length of a is k + (len r) again; the elements of r go back after the first k of a: copied, or (pages moved by split-start) the bytes at the ends copied, the pages moved back (mremap) and fresh pages mapped where they were (mmap; stop (3) if either fails); the free address for arrays goes back to what it was before the split (body takes no memory of a region outside it), and the value of body is in x0 / a0."

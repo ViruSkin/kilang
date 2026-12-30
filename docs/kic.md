@@ -342,9 +342,9 @@ program does not pay for them; the memory of the machine ends before most of the
 | a value kept by value | 16 MiB |
 | calls in each other, loops in each other; `if`, `match` and `try` in each other | 100000; 1000000 |
 | names bound by a quantified formula | 65535 |
-| memory of a compiled program for arrays and `new` (then `oom`) | 16 TiB of addresses, pages given when touched (examples/room.s); 128 GiB where the machine has only 39 bits of addresses (RISC-V with Sv39); with no operating system about 1 GiB |
-| memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 32 MiB together with struct and enum values, and cells are not given back. A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
-| memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses; a quarter of the memory of the machine |
+| memory of a compiled program for arrays and `new` (then `oom`) | 16 TiB of addresses, pages given when touched (examples/room.s); 128 GiB where the machine has only 39 bits of addresses (RISC-V with Sv39); with no operating system about 1 GiB, on arm64 and riscv64 together with the cells of `box` |
+| memory for the cells of `box` in use at one time (then exit 3) | 16 TiB after that for arrays; 48 GiB with 39 bits of addresses; with no operating system 256 MiB on x86-64, about 1 GiB together with the arrays on arm64 and riscv64 (arrays grow from below, cells from above). A cell takes a multiple of 16 bytes up to 1024, then 2048, 4096 … 65536; one array in it up to 8 TiB |
+| memory for struct and enum values; the stack (then exit 3) | 4 TiB of addresses, 31 MiB with no operating system; a quarter of the memory of the machine |
 | worker threads kept for `par` (beyond them a thread is made for one `par`) | 64 |
 | branches of `par` running at the same time | some 3000 threads with the 47 bits of addresses of x86-64; a branch for which no thread can be had runs before the other one, in the same thread |
 | memory of a branch of `par` in a thread of its own | 128 GiB for arrays, `new` and the parts `r` of `split`, 64 GiB for cells of `box`, 32 GiB for struct and enum values, 32 GiB of stack: addresses, pages given when touched. Each thread takes 1/256 of the addresses still free or less, so that after the first hundred and more these numbers halve, again and again; not below 1 GiB for arrays while there are 2 GiB of addresses left (examples/par-pool.s) |
