@@ -86,6 +86,14 @@ theorem inferLeaf_same (h : inferLeaf P x keep Γ l = some (t, Γ')) : Same P.D 
       simp only at e; subst e
       split at h <;> simp at h; rw [← h.2]; exact uses_same h1
     · simp at h
+  case renew =>
+    split at h
+    · next h1 =>
+      simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h1
+      obtain ⟨⟨_, _⟩, h1, _, _, _, e, _⟩ := h1
+      simp only at e; subst e
+      split at h <;> simp at h; rw [← h.2]; exact uses_same h1
+    · simp at h
   all_goals
     repeat' split at h
     all_goals first

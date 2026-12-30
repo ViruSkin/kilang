@@ -648,6 +648,66 @@ theorem leaf_keep [Fz] {W : World} (hW : W.Good K.P) (hf : K.fine = true) (hD : 
       rcases one h1 a r with r | ⟨rfl, rfl⟩
       · exact .inl ⟨t, v, r, q⟩
       · exact .inr (holds_own q)
+  | renew t' i j y =>
+    simp only [inferLeaf] at h
+    split at h
+    · next t1 Δ u h1 =>
+      split at h <;> simp at h
+      next c =>
+        obtain ⟨e1, e2⟩ := c
+        obtain ⟨e3, e4⟩ := h
+        subst e1 e2 e3 e4
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h1
+        obtain ⟨⟨_, Δ1⟩, h1, t', h2, e1, e2, e3⟩ := h1
+        simp only at e1 e2 h2
+        subst e1 e2 e3
+        obtain ⟨v0, w0, a, b, I'⟩ := two h1
+        obtain ⟨x, rfl, _⟩ := (I'.at_ty (i := 1) rfl).1.num
+        obtain ⟨c, rfl, lv, tM, _⟩ := (I'.at_ty (i := 0) rfl).1.owned
+        obtain ⟨w', hm, _, hw⟩ := look_cel I' lv
+        simp only [leaf, a, b, St.at_look, hw, V.at] at e
+        split at e <;> try (cases e; done)
+        next c' n' z e1 e2 e3 =>
+          cases e1; cases e2
+          simp only [hw, V.at] at e
+          split at e <;> try (cases e; done)
+          next vs e4 =>
+            cases e4
+            simp only [St.new] at e; cases e
+            have grown : ∀ {a}, Holds K.P.D (.arr (t'.sub θ)) (.arr vs) a → Holds K.P.D (.arr (t'.sub θ)) (.arr (vs ++ List.replicate (x.toNat - vs.length) z)) a := by
+              rintro a ⟨π, u, q1, q2⟩
+              refine ⟨π, u, q1, ?_⟩
+              cases π with
+              | nil => simp [V.at] at q2
+              | cons s π =>
+                cases s <;> simp only [V.at, nth_eq] at q2 ⊢
+                · simp at q2
+                · obtain ⟨z, z1, z2⟩ := Option.bind_eq_some_iff.1 q2
+                  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 z1).1, z1]; exact z2
+            have F : Keeps K.P.D (por (One false (.arr (t'.sub θ)) (.arr vs)) (por (Root o' ρ) S)) (s.free c) := by
+              refine J.free hm ?_ (fun a q => ⟨_, _, .inl ⟨rfl, rfl, rfl⟩, by have := tM ▸ q; simpa [T.sub] using this⟩)
+              rintro t v a' (r | r) q
+              · rcases spent h1 hs r with r | ⟨k, j', a1, b1, c1⟩
+                · exact .inl ⟨t, v, .inr (.inl r), q⟩
+                · match k with
+                  | 0 =>
+                    simp at a1 b1; subst a1 b1; rw [a] at c1; cases c1
+                    exact .inr (holds_own q)
+                  | 1 =>
+                    have b1 : T.num 64 false = t := by simpa using b1
+                    exact absurd (b1 ▸ q.owns) (atom_owns (t := .num 64 false) rfl)
+                  | k + 2 => simp at a1
+              · exact .inl ⟨t, v, .inr (.inr r), q⟩
+            have len : (s.free c).mem.length = s.mem.length := by simp [St.free]
+            have N := F.new (S' := por (One false (.own (.arr t')) (.ptr s.mem.length [])) (por (Root o' ρ) S)) (w := .arr (vs ++ List.replicate (x.toNat - vs.length) z)) (ty := .arr (t'.sub θ)) (r := 0)
+              (es := Leaf.notes (.renew t' i j y) s.mem.length) (q := s.asked) (by simp [Leaf.notes, Leaf.effs, len]) (fun _ => rfl)
+              (by
+                rintro t v a' (⟨_, rfl, rfl⟩ | r) q
+                · exact .inr (grown q)
+                · exact .inl ⟨t, v, .inr r, q⟩)
+              (fun _ => ⟨_, _, .inl ⟨rfl, rfl, rfl⟩, [], .arr t', rfl, by simp [len, V.at]⟩)
+            simpa [St.free, len, Kept.quiet] using N
+    · simp at h
   | drop t' i =>
     simp only [inferLeaf] at h
     split at h <;> simp at h

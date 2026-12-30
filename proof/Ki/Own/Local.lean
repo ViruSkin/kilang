@@ -662,6 +662,26 @@ theorem leaf_local {P : Prog} {W : World} (hW : W.Local) {ρ : List V} (hρ : �
       | none => exact same trivial
       | some v => cases v <;> first | exact same (cl.in (hρ _ _ h).ptr e) | exact same trivial
     · exact same trivial
+  case renew t i j x =>
+    split
+    · next c n x' h1 h2 h3 =>
+      rw [look1 (hρ _ _ h1).ptr]
+      cases e : s1.at c [] with
+      | none => exact same trivial
+      | some w =>
+        cases w <;> try exact same trivial
+        next vs =>
+        have hx : O.In x' := by
+          cases x with
+          | var j => exact hρ _ _ h3
+          | tag => simp [Fill.val] at h3; subst h3; exact (In.mem (by simp)).1 _
+        have hw : O.In (.arr (vs ++ List.replicate (n.toNat - vs.length) x')) := (In.mem fun i w e' => by
+          rcases List.mem_append.1 (List.mem_of_getElem? e') with h | h
+          · obtain ⟨k, hk⟩ := List.getElem?_of_mem h; exact In.elem (cl.in (hρ _ _ h1).ptr e) hk
+          · rw [List.eq_of_mem_replicate h]; exact hx).2
+        have F := Zone.Ok.free a cl o1 o2 (hρ _ _ h1).ptr unit
+        exact F.trans (.new F.alike F.closed F.old1 F.old2 hw)
+    · exact same trivial
   case unbox i =>
     split
     · next c h =>
@@ -790,7 +810,7 @@ def Leaf.vars : Leaf → List Nat
   | .ar _ _ _ i j | .cmp _ _ _ i j | .eqb _ i j | .store i j | .swap i j | .at i j => [i, j]
   | .prim _ js _ | .mk _ _ _ js | .arrOf _ _ js => js
   | .newArr _ _ _ i x => i :: x.vars
-  | .slice i j k => [i, j, k] | .grow i j x => i :: j :: x.vars
+  | .slice i j k => [i, j, k] | .grow i j x | .renew _ i j x => i :: j :: x.vars
 
 theorem pick_same {ρ ρ' : List V} : ∀ {js : List Nat}, (∀ j ∈ js, ρ'[j]? = ρ[j]?) → pick ρ' js = pick ρ js
   | [], _ => rfl
@@ -807,6 +827,7 @@ theorem leaf_same {P : Prog} {W : World} {ρ ρ' : List V} (l : Leaf) (h : ∀ i
   case arrOf => rw [pick_same h]
   case newArr => rw [h.1, Fill.val_same h.2]
   case grow => rw [h.1, h.2.1, Fill.val_same h.2.2]
+  case renew => rw [h.1, h.2.1, Fill.val_same h.2.2]
   case slice => rw [h.1, h.2.1, h.2.2]
   all_goals first | rw [h.1, h.2] | rw [h]
 theorem Fill.good {D : Decls} {x : At} {Γ Γ' : Env} {y : Fill} (a : Le Γ' Γ) (h : y.ty D x Γ' = some t) : ∀ i ∈ y.vars, ∃ t, Γ[i]? = some (t, .free) := by
@@ -834,6 +855,18 @@ theorem leaf_good {P : Prog} {x : At} {keep : Nat} {Γ Γ' : Env} {l : Leaf} (h 
       · exact Fill.good (use_same h1).le h2 i hi
     · simp at h
   case grow =>
+    split at h
+    · next e =>
+      simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at e
+      obtain ⟨⟨u, Γ1⟩, h1, w, h2, _⟩ := e
+      intro i hi
+      rcases List.mem_cons.1 hi with rfl | hi
+      · exact (uses_good h1).2 _ (by simp)
+      · rcases List.mem_cons.1 hi with rfl | hi
+        · exact (uses_good h1).2 _ (by simp)
+        · exact Fill.good (uses_same h1).le h2 i hi
+    · simp at h
+  case renew =>
     split at h
     · next e =>
       simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at e

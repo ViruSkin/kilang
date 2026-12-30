@@ -126,6 +126,8 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 - an `own` is given on, taken apart or freed at most once;
 - what an `own` or `&!` field leads to stays while the operands after it are computed, although the machine has read its address already (`(get (. g a) (f g))`, where `f` makes the array anew, is refused since 0.75.0:
   up to 0.74.0 both `kic` and this check let it through, the first because of a missing rule, the second because it read the field after the operands);
+- an array on the heap that `grow!` makes longer lies elsewhere afterwards, and where it lay is free: a reference to it from before is `gone` in the theorem too (since 0.77.0; up to 0.76.0 the theorem let the array
+  stay in its cell, and so said nothing of such references, though the rules refused them all the same). An array in a region stays in its cell: when it is copied, the old one is there until the region ends;
 - the branches of a `par` keep apart: each has what is its own, and what both use is lent to both, to be read; and a branch that has run to its end has changed nothing that the other can reach, by whatever chain of pointers
   (theorem `par_apart`, `Par.lean`, true of either branch; it takes for granted that the system writes only where a unique reference it is given leads);
 - the order in which the branches of a `par` run does not show: let them take their steps one after another in any order whatever; when both have come to their end, each has given what it gives where `a` runs before `b`,

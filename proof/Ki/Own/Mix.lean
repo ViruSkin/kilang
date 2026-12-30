@@ -676,6 +676,7 @@ theorem Homes.leaf (hL : W.Local) {s : St} (h : Homes d s.mem) (hθ : ∀ r ∈ 
     | exact h.new (rg_le hθ _)
     | exact h.new (Nat.zero_le _)
     | exact h.free
+    | exact h.free.new (Nat.zero_le _)
     | (next e => exact h.put e)
     | (next e _ => exact h.put e)
     | (next _ e => exact h.put e)

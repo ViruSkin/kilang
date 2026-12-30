@@ -822,11 +822,20 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       let some (.ref _ _ (.arr t)) := peelT (← p.ty s) T.isArr | fail s "an array"
       let hs := if ← early s p false then [p] else []
       val c n (some u64) (hs := hs) fun c i _ => fill c x (some t) (hs := hs) fun c y _ => match p.t, p.way with
-        | .own (.arr _), [] => grow c i y p fun c => fit s c p.l p.t want
+        | .own (.arr t), [] => fitE s c (.renew t (c.ix p.l) (c.ix i) (y c)) p.t want
         -- (memory of the heap that is not there stops the program; that of a region is an error)
         | _, _ => do
           let t ← p.ty s
-          if t matches .ref _ _ (.own _) then grow c i y p fun c => fitE s c .unit .unit want
+          let own := fun (t : T) => t matches .own (.arr _)
+          if let some (.ref _ _ (.own (.arr t))) := peelT t own then
+            -- the array is taken out of the place, an empty one stands there meanwhile
+            let put := fun (c : C) (x : Nat) => withRef s c p true fun c l u => peel s c l u own fun c l _ => fitE s c (.swap (c.ix l) (c.ix x)) (.own (.arr t)) none
+            return ← leafE c (.lit 64 false 0) fun c o => leafE c (.newArr false none t (c.ix o) (y c)) fun c e => do
+              let (old, _) ← put c e
+              bindE c old fun c a => leafE c (.renew t (c.ix a) (c.ix i) (y c)) fun c b => do
+                let (gap, _) ← put c b
+                bindE c gap fun c e => fitE s c (.drop (T.own (.arr t)) (c.ix e)) .unit want
+          if t matches .ref _ _ (.arr _) then fail s "a place that holds an array"
           else memory s c fun c => grow c i y p fun c => fitE s c .unit .unit want
   | "slot!", [.a f _, g] => do
     val c (.a f s.pos) none fun c l t => val c g (some t) fun c m _ => fitE s c (.prim .setSlot [c.ix l, c.ix m] .unit) .unit want
@@ -1520,7 +1529,7 @@ def Raw.num (f : Raw) : Nat → Nat :=
 partial def E.map (fns : Array Raw) (h : Nat → Nat) : E → E
   | .leaf l => .leaf (match l with
     | .prim k js t => .prim k js (T.map h t) | .mk k rs g js => .mk k (rs.map h) g js | .weak u r i => .weak u (h r) i
-    | .new q r t i => .new q (r.map h) (T.map h t) i | .newArr q r t i x => .newArr q (r.map h) (T.map h t) i (fl x) | .arrOf r t js => .arrOf (h r) (T.map h t) js
+    | .new q r t i => .new q (r.map h) (T.map h t) i | .newArr q r t i x => .newArr q (r.map h) (T.map h t) i (fl x) | .renew t i j x => .renew (T.map h t) i j (fl x) | .arrOf r t js => .arrOf (h r) (T.map h t) js
     | .grow i j x => .grow i j (fl x) | .drop t i => .drop (T.map h t) i | l => l)
   | .bind a b => .bind (go a) (go b) | .ite i a b => .ite i (go a) (go b) | .loop js b => .loop js (go b) | .recur js t => .recur js (T.map h t)
   | .call f rs js => .call f ((fns[f]!.reps).map fun s => h (rs.getD (s - 1) 0)) js

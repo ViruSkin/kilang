@@ -158,6 +158,8 @@ inductive Leaf where
   | through (i : Nat)
   /-- take the value out of its cell and free that -/
   | unbox (i : Nat)
+  /-- an array on the heap, of elements t, as a longer one, the new elements x: it lies elsewhere then, and where it lay is free -/
+  | renew (t : T) (i j : Nat) (x : Fill)
   /-- free what it owns -/
   | drop (t : T) (i : Nat)
   deriving Repr
@@ -166,7 +168,7 @@ def Prim.effs : Prim → List String
   | .ext _ es => es | .device => ["dev"] | .loadFn | .setSlot => ["dyn"] | _ => []
 /-- What the step does besides its value. Memory made in a region, and the registers of a device, are not told of here: for them one must be given the region. -/
 def Leaf.effs : Leaf → List String
-  | .prim k _ _ => k.effs | .new false none .. | .newArr false none .. => ["heap"] | _ => []
+  | .prim k _ _ => k.effs | .new false none .. | .newArr false none .. | .renew .. => ["heap"] | _ => []
 
 mutual
 inductive E where
@@ -266,7 +268,7 @@ inductive Res where
 abbrev World := Nat → Prim → List V → T → List Cell → Option (V × List (Option V))
 
 /-- What is taken down of a step, when there are n cells: its effects, and what it makes for an owner. -/
-def Leaf.notes (l : Leaf) (n : Nat) : List Ev := (match l with | .new false none .. | .newArr false none .. => [.own n] | _ => []) ++ l.effs.map .eff
+def Leaf.notes (l : Leaf) (n : Nat) : List Ev := (match l with | .new false none .. | .newArr false none .. | .renew .. => [.own n] | _ => []) ++ l.effs.map .eff
 /-- Take down that an error was caught. -/
 def St.catch (s : St) : St := { s with did := .caught s.mem.length :: s.did }
 /-- Take down the state. -/
@@ -372,6 +374,11 @@ def leaf (P : Prog) (W : World) (θ : List Nat) (n : Nat) (ρ : List V) (s : St)
   | .unbox i => match ρ[i]? with
     | some (.ptr c []) => match s.at c [] with | some v => (.ok v, s.free c) | none => (.gone, s)
     | _ => (.stuck, s)
+  | .renew t i j x => match ρ[i]?, ρ[j]?, x.val ρ with
+    | some (.ptr c []), some (.int n), some x => match s.at c [] with
+      | some (.arr vs) => (s.free c).new 0 (.arr (t.sub θ)) (.arr (vs ++ List.replicate (n.toNat - vs.length) x))
+      | some _ => (.stuck, s) | none => (.gone, s)
+    | _, _, _ => (.stuck, s)
   | .drop t i => match ρ[i]? with | some v => (freeAll P.D n [(t.sub θ, v)] s).getD (.out, s) | none => (.stuck, s)
 
 mutual
@@ -548,6 +555,8 @@ def inferLeaf (P : Prog) (x : At) (keep : Nat) (Γ : Env) (l : Leaf) : Option (T
   | .through i => match use D keep Γ i with
     | some (.ref u r (.own t), Γ) => some (.ref u r t, Γ) | some (.ref u r (.ref true _ t), Γ) => some (.ref u r t, Γ) | _ => none
   | .unbox i => match use D keep Γ i with | some (.own t, Γ) => if t.sized then some (t, Γ) else none | _ => none
+  | .renew t i j y => match (uses D keep Γ [i, j]).bind fun (ts, Γ) => (y.ty D x Γ).map (ts, Γ, ·) with
+    | some ([.own (.arr u), .num 64 false], Γ, w) => if t = u ∧ t = w then some (.own (.arr t), Γ) else none | _ => none
   | .drop t i => match use D keep Γ i with | some (u, Γ) => if t = u then some (.unit, Γ) else none | none => none
 
 /-- What is left of the variables when either way was gone. -/

@@ -858,6 +858,85 @@ theorem leaf_ok {W : World} (hW : W.Good P) (hc : W.Calm P) (hD : P.D.Fine) {x :
       obtain ⟨c, rfl, _⟩ := (J.at_ty (i := 0) rfl).1.owned
       obtain ⟨w, b, J⟩ := J.take
       simp only [leaf, a, St.at_look, b]; exact ⟨rfl, _, J⟩
+  | renew t' i j y =>
+    simp only [inferLeaf] at h
+    split at h
+    · next t1 Δ u h1 =>
+      split at h <;> simp at h
+      next c =>
+        obtain ⟨e1, e2⟩ := c
+        obtain ⟨e3, e4⟩ := h
+        subst e1 e2 e3 e4
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h1
+        obtain ⟨⟨_, Δ1⟩, h1, t', h2, e1, e2, e3⟩ := h1
+        simp only at e1 e2 h2
+        subst e1 e2 e3
+        obtain ⟨v, w, a, b, J⟩ := two h1
+        obtain ⟨x, rfl, _⟩ := (J.at_ty (i := 1) rfl).1.num
+        obtain ⟨z, b', J, sz, dup⟩ := fill_ok hD hx J (by rw [(uses_same h1).1]; exact hl) h2
+        obtain ⟨c, rfl, _⟩ := (J.at_ty (i := 0) rfl).1.owned
+        obtain ⟨w', h3, J⟩ := J.take
+        have ty := J.at_ty (i := 0) rfl
+        obtain ⟨vs, rfl, he⟩ := ty.1.elems
+        have hz := J.at_ty (i := 2) rfl
+        simp only [leaf, a, b, b', St.at_look, h3]
+        have elem : ∀ {i : Nat} {q : V} {π : List Step}, V.nth (vs ++ List.replicate (x.toNat - vs.length) z) i π = some q → (i < vs.length ∧ V.nth vs i π = some q) ∨ (¬ i < vs.length ∧ z.at π = some q) := by
+          intro i q π h
+          rw [nth_eq] at h ⊢
+          by_cases e : i < vs.length
+          · rw [List.getElem?_append_left e] at h; exact .inl ⟨e, h⟩
+          · rw [List.getElem?_append_right (by omega), List.getElem?_replicate] at h
+            split at h
+            · exact .inr ⟨e, h⟩
+            · simp at h
+        have hs := Src.mk (P := P) (S := Fr ([(T.sub θ (.arr t'), .arr vs), (T.sub θ (.num 64 false), .int x), (t'.sub θ, z)]) (Fm θ Δ1 ρ K)) (m := (s.mem.modify c fun k => { k with v := none })) (G := G.free c) (Z := Mine)
+            (L := [(.arr (t'.sub θ), .arr (vs ++ List.replicate (x.toNat - vs.length) z))])
+            (f := fun _ π => match π with | .elem i :: π => if i < vs.length then .var (.inl 0) (.elem i :: π) else .var (.inl 2) π | π => .var (.inl 0) π)
+            (by
+              intro i y π u q a b c e
+              cases i <;> simp at a; subst a
+              cases π with
+              | nil => simp [T.way] at b; subst b; simp [T.pt] at e
+              | cons s π =>
+                cases s with
+                | part => simp [T.way] at b
+                | elem i =>
+                  simp only [V.at] at c
+                  rcases elem c with ⟨h1, h2⟩ | ⟨h1, h2⟩
+                  · simp only [h1, ite_true]
+                    exact ⟨J.at_occ (i := 0) (π := .elem i :: π) rfl (by simpa [T.way, T.sub] using b) (by simpa [V.at] using h2) e, .inl trivial⟩
+                  · simp only [h1, ite_false]
+                    exact ⟨J.at_occ (i := 2) rfl (by simpa [T.way] using b) h2 e, .inl trivial⟩)
+            (by
+              intro i y π u q i' y' π' u' q' a b c e a' b' c' e' hu n
+              cases i <;> simp at a; subst a
+              cases i' <;> simp at a'; subst a'
+              cases π with
+              | nil => simp [T.way] at b; subst b; simp [T.pt] at e
+              | cons s π =>
+                cases s with
+                | part => simp [T.way] at b
+                | elem i =>
+                  cases π' with
+                  | nil => simp [T.way] at b'; subst b'; simp [T.pt] at e'
+                  | cons s' π' =>
+                    cases s' with
+                    | part => simp [T.way] at b'
+                    | elem i' =>
+                      simp only [V.at] at c
+                      rcases elem c with ⟨h1, h2⟩ | ⟨h1, h2⟩
+                      · simp only [h1, ite_true]; split
+                        · simpa using n
+                        · simp
+                      · simp [dup π u (by simpa [T.way] using b) (by simp [h2]) e] at hu)
+        obtain ⟨G', J⟩ := J.new (r := 0) (b := true) hs (.arr fun i v h => by
+            by_cases e : i < vs.length
+            · rw [List.getElem?_append_left e] at h; exact he i v h
+            · rw [List.getElem?_append_right (by omega), List.getElem?_replicate] at h
+              split at h <;> simp at h
+              subst h; exact hz.1) ty.2 (by simpa [T.cell] using sz) (Nat.zero_le _) (.inl ⟨rfl, rfl⟩)
+        exact ⟨rfl, G', by simpa [St.free, St.new, T.sub] using J⟩
+    · simp at h
   | drop t' i =>
     simp only [inferLeaf] at h
     split at h <;> simp at h
