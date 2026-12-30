@@ -21,11 +21,17 @@ structure Sch where
   sig : Sig
   /-- the names of its regions, each with the number of the place memory is made in -/
   makes : List (String × Nat)
+  /-- the places of regions it says it makes memory in (false), or works the registers of (true) -/
+  may : List (Bool × Nat) := []
   deriving Inhabited, Repr, DecidableEq
 
 /-! Regions while a function is read: 0 is static, then the places of its signature, then those it opens, then those not known yet. -/
 def opens : Nat := 1000000
 def metas : Nat := 1000000000
+
+/-- The regions named in `(alloc r)` (false) and `(mmio r)` (true). -/
+def tolds (e : S) : List (Bool × String) :=
+  e.kids.filterMap fun x => match x with | .l [.a "alloc" _, r] _ => some (false, r.word) | .l [.a "mmio" _, r] _ => some (true, r.word) | _ => none
 
 /-- What is known of the regions of the function being read. -/
 structure Reg where
@@ -38,6 +44,8 @@ structure Reg where
   calls : Array (Nat × Array Nat) := #[]
   /-- the same where memory is made: the region the program names, and that taken for it, which must not end later. No checker can see that. -/
   makes : Array (Nat × Nat) := #[]
+  /-- the regions memory is made in (false), and those of registers (true) -/
+  told : Array (Bool × Nat) := #[]
   deriving Inhabited
 
 structure St where
@@ -129,6 +137,7 @@ def freshR (w : String := "") : M Nat := do
   | none => set { st with reg := { st.reg with metas := st.reg.metas + 1 } }; return metas + st.reg.metas
 def over (a b : Nat) : M Unit := unless a = b do onReg fun g => { g with overs := g.overs.push (a, b) }
 def same (a b : Nat) : M Unit := do over a b; over b a
+def tell (io : Bool) (a : Nat) : M Unit := onReg fun g => { g with told := g.told.push (io, a) }
 def makes (a b : Nat) : M Unit := do over a b; onReg fun g => { g with makes := g.makes.push (a, b) }
 def openR (d : Nat) : M Nat := do
   let k := (← get).reg.depth.size
@@ -179,6 +188,8 @@ structure Names where
   self : Nat := 0
   /-- do the regions in type parameters have places of their own too? -/
   anew : Bool := false
+  /-- the name of the region of the reference around: that of the arrays in what it leads to -/
+  host : String := ""
 
 def Names.rgn (m : Names) (w : String) : M Nat := do
   if w = "static" then return 0
@@ -192,8 +203,8 @@ partial def ty (m : Names) (s : S) : M T := do
     | some t => if m.anew || m.rs.isNone && !t.regions.isEmpty && (← get).slots.isNone then renew t else return t
     | none => match base w with | some t => return t | none => named m s w []
   | .l xs _ => match xs with
-    | .a "&" _ :: r => return .ref false (← m.rgn (if r.length > 1 then (r.headD default).word else "")) (← ty m (r.getLastD default))
-    | .a "&!" _ :: r => return .ref true (← m.rgn (if r.length > 1 then (r.headD default).word else "")) (← ty m (r.getLastD default))
+    | .a "&" _ :: r => let w := if r.length > 1 then (r.headD default).word else ""; return .ref false (← m.rgn w) (← ty { m with host := w } (r.getLastD default))
+    | .a "&!" _ :: r => let w := if r.length > 1 then (r.headD default).word else ""; return .ref true (← m.rgn w) (← ty { m with host := w } (r.getLastD default))
     | .a "arr" _ :: r => return .arr (← ty m (r.headD default))
     | [.a "own" _, t] => return .own (← ty m t)
     | .a "refine" _ :: b :: _ => ty m (S.nth b 1)
@@ -216,13 +227,16 @@ partial def fnTy (m : Names) (ps o e : S) : M T := do
   modify fun st => { st with slots := old }
   -- what is given back may be of what is given, where the names are the same
   let outl := (List.range k).flatMap fun i => (List.range (ws.size - k)).filterMap fun j => if ws[i]! != "" && ws[i]! = ws[k + j]! then some (i + 1, k + j + 1) else none
-  return .fn (← sig { rn := ws.size, ps, out := o, errs := order (← errs m e), effs := effsOf e, outl })
+  return .fn (← sig { rn := ws.size, ps, out := o, errs := order (← errs m e), effs := effsOf e, outl, told := placesOf ws e })
 /-- The errors in a list of effects. -/
 partial def errs (m : Names) (e : S) : M (List T) :=
   e.kids.filterMapM fun x => match x with | .l [.a "err" _, t] _ => (fun t => some t.bare) <$> ty { m with rs := some [] } t | _ => return none
 /-- The other effects; those of a region go with that. -/
 partial def effsOf (e : S) : List String :=
   ((e.kids.filterMap fun x => match x with | .a w _ => some w | .l (.a "err" _ :: _) _ | .l (.a "alloc" _ :: _) _ | .l (.a "mmio" _ :: _) _ => none | x => some x.head).eraseDups).mergeSort (· ≤ ·)
+/-- The places of the regions named in `(alloc r)` (false) and `(mmio r)` (true); ws: the names of the places. -/
+partial def placesOf (ws : Array String) (e : S) : List (Bool × Nat) :=
+  (tolds e).flatMap fun (io, r) => (List.range ws.size).filterMap fun i => if ws[i]! = r || ws[i]! = "^" ++ r then some (io, i + 1) else none
 partial def sig (g : Sig) : M Nat := do
   let st ← get
   match st.sigAt.get? g with
@@ -243,7 +257,7 @@ partial def dataT (m : Names) (s : S) (n : String) (d : S) (rs : List Nat) (as :
   let gs := d.gens
   let body := (d.field ":body").getD default
   if body.head != "struct" && body.head != "enum" then return ← ty { ts := gs.zip as, rs := if m.rs.isSome || !rs.isEmpty then some (d.rgns.zip rs) else none, self := m.self } body
-  let self ← do if ← holdsArrM n then (if m.rs.isSome then pure [m.self] else do pure [← freshR]) else pure []
+  let self ← do if ← holdsArrM n then (if m.rs.isSome then pure [m.self] else do pure [← freshR (if m.host = "" then "" else "^" ++ m.host)]) else pure []
   let (cas, slots) := canon as
   let all := rs ++ self ++ slots
   if let some k := (← get).dataAt.get? (n, cas) then return .data k all
@@ -445,9 +459,9 @@ def schOf (d : S) (as : List T) : M Sch := do
   let e := (d.field ":eff").getD (.l [] 0)
   let es ← errs m e
   let makes ← d.rgns.mapM fun w => return (w, ← freshR w)
-  let n := (((← get).slots).getD #[]).size
+  let ws := ((← get).slots).getD #[]
   modify fun st => { st with slots := old }
-  return { sig := { rn := n, ps, out, errs := order es, effs := effsOf e, outl := [] }, makes }
+  return { sig := { rn := ws.size, ps, out, errs := order es, effs := effsOf e, outl := [] }, makes, may := placesOf ws e }
 
 /-- The definition n as a function of the core, for the type arguments as; what stands for its regions. -/
 def target (d : S) (n : String) (as : List T) : M (Nat × Sch × Array Nat) := do
@@ -631,7 +645,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
           let .fn k ← fnTy { ts := d.gens.zip as } ((d.field ":in").getD (.l [] 0)) (S.nth ((d.field ":out").getD default) 1) ((d.field ":eff").getD (.l [] 0)) | fail s "a function"
           pure k
       let some h := (← get).sigs[k]? | fail s "a function"
-      return ← fitE s c (.fn (← fnNo (.wrap (.defn w as) k) { sig := h, makes := [] }) k) (.fn k) want
+      return ← fitE s c (.fn (← fnNo (.wrap (.defn w as) k) { sig := h, makes := [], may := h.told }) k) (.fn k) want
     match w.splitOn "." with
     | [n, v] => if tb.types.contains n then return ← make c s n (some v) [] want
     | _ => pure ()
@@ -648,6 +662,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
         if g.ps.length != xs.length then fail s "a call"
         let inst ← (List.range g.rn).mapM fun _ => freshR
         for (a, b) in g.outl do over (rg inst a) (rg inst b)
+        for (io, a) in g.told do tell io (rg inst a)
         let given := g.out.regions
         argVals c (xs.zip g.ps |>.map fun (x, t) => (x, t.sub inst, match t with | .ref u r _ => if given.contains r then none else some u | _ => none)) fun c as => lendAll s c as fun c ls =>
           fits s c (ls.zip (g.ps.map (T.sub inst))) fun c ls => out s c (.callv (c.ix l) inst (ls.map c.ix)) (g.out.sub inst) want
@@ -829,8 +844,11 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       let c' := { c with d := c.d + 1 }
       let (e, te) ← leafE c' (.prim .device [c.ix l] (.ref true r t)) fun c m => ex (c.add u { l := m, t := .ref true r t }) e want
       return (.region e, te)
-  | "mmio-load", [p] => place c p fun c p => withRef s c p false fun c l t => fitE s c (.prim .mmioLoad [c.ix l] t.inner) t.inner want
+  | "mmio-load", [p] => place c p fun c p => do
+    if let .ref _ r _ ← p.ty s then tell true r
+    withRef s c p false fun c l t => fitE s c (.prim .mmioLoad [c.ix l] t.inner) t.inner want
   | "mmio-store", [p, x] => place c p fun c p => do
+    if let .ref _ r _ ← p.ty s then tell true r
     val c x (some (← p.ty s).inner) fun c m _ => withRef s c p true fun c l _ => fitE s c (.prim .mmioStore [c.ix l, c.ix m] .unit) .unit want
   | "raise", [x] => val c x none fun c l t => do
     for r in t.regions do same r 0
@@ -924,10 +942,12 @@ partial def call (c : C) (s : S) (rs : Option (List String)) (want : Option T) :
             out s c e g.sig.out want
         let (f, g, inst) ← target d w tys
         -- where it makes memory: what the call says, else what the arguments are of
+        let does := tolds ((d.field ":eff").getD (.l [] 0))
         for ((r, slot), i) in g.makes.zipIdx do
           let v := inst.getD (slot - 1) 0
+          let say := fun (q : Nat) => for (io, w) in does do if w = r then tell io q
           match rs.bind (·[i]?) with
-          | some q => if let some (_, q) := c.rgns.find? (·.1 = q) then makes q v else do same 0 v; makes 0 v
+          | some q => if let some (_, q) := c.rgns.find? (·.1 = q) then do makes q v; say q else do same 0 v; makes 0 v
           | none =>
             let from' := fun (u : Bool) => (ps.zip as).flatMap fun (p, a) =>
               let p := S.nth p 1
@@ -937,7 +957,7 @@ partial def call (c : C) (s : S) (rs : Option (List String)) (want : Option T) :
             if qs.isEmpty then
               qs := from' false
               for (p, a) in ps.zip as do if let .lend pl _ := a then qs := qs ++ regsOf tb r (S.nth p 1) (← arrT pl)
-            for q in qs do makes q v
+            for q in qs do makes q v; say q
         fits s c (ls.zip (g.sig.ps.map (T.sub inst.toList))) fun c ls => do
           let e := E.call f inst.toList (ls.map c.ix)
           if o.word = "never" then return (.bind e (.halt (want.getD .unit)), want)
@@ -956,7 +976,7 @@ where arrT (p : Pl) : M T := do
 partial def made (s : S) (c : C) (r : String) : M Nat := do
   let v ← freshR
   match c.rgns.find? (·.1 = r) with
-  | some (_, q) => makes q v; return v
+  | some (_, q) => makes q v; tell false q; return v
   | none => if r = "static" then same v 0; return v else fail s s!"the region {r}"
 
 /-- What an array is filled with. -/
@@ -1311,6 +1331,8 @@ structure Raw where
   /-- for each place of the signature the one that stands for it (0: static); (a, b): a may not end before b -/
   cls : Array Nat
   outl : Array (Nat × Nat) := #[]
+  /-- of each region in `reg.told`: the places of the signature it comes from -/
+  roots : Array (Bool × List Nat) := #[]
   /-- what the regions not known were found to be: a place of the signature, or an opened one -/
   found : Array Nat := #[]
   /-- its signature was given: nothing may be asked beyond it -/
@@ -1417,8 +1439,9 @@ def solve (fns : Array Raw) (f : Raw) : Raw := Id.run do
     let (a, b) := (of a, of b)
     if a != b && a != 0 && b != 0 && a ≤ k && b ≤ k then outl := outl.insert (a, b)
   let found := (Array.range f.reg.metas).map fun j => let v := of (k + 1 + p + j); if v ≤ k then v else opens + (v - k - 1)
-  if f.fixed then return { f with found }
-  return { f with found, cls := (Array.range (k + 1)).map of, outl := outl.toArray.qsort fun (a, b) (c, d) => a < c || a = c && b < d }
+  let roots := f.reg.told.map fun (io, r) => (io, (src[comp[ix r]!]!).1)
+  if f.fixed then return { f with found, roots }
+  return { f with found, roots, cls := (Array.range (k + 1)).map of, outl := outl.toArray.qsort fun (a, b) (c, d) => a < c || a = c && b < d }
 
 /-- The regions of all functions: again as long as a function called asks for more. -/
 def solveAll (fns : Array Raw) : Array Raw := Id.run do
@@ -1447,6 +1470,10 @@ def Raw.honest (f : Raw) : Bool :=
   f.reg.makes.all fun (a, b) =>
     let (a, b) := (of a, of b)
     a = b || a = 0 || if b ≥ opens then a < opens || deep a < deep b else b != 0 && f.outl.contains (a, b)
+
+/-- Does it say of every region it is given and makes memory in, or works the registers of, that it does? -/
+def Raw.tells (f : Raw) : Bool :=
+  f.roots.all fun (io, vs) => vs.all fun v => f.sch.may.any fun (io', a) => io = io' && (a = v || f.cls.getD a 0 = f.cls.getD v 0)
 
 /-- The places of the signature that are left, in order. -/
 def Raw.reps (f : Raw) : List Nat := (List.range f.cls.size).filter fun s => s != 0 && f.cls[s]! = s
@@ -1557,6 +1584,7 @@ def program (forms : List S) : Prog × Array Raw × List (String × String) × S
     | .error e => bad := (src.show st, e) :: bad; raws := raws.push raw
   raws := solveAll raws
   for f in raws do if !f.honest then bad := (f.src.show st, "the region memory is made in") :: bad
+  for f in raws do if !f.tells then bad := (f.src.show st, "an (alloc r) or (mmio r) that :eff does not name") :: bad
   let fns := raws.map fun f =>
     let h := f.num
     let g := f.sch.sig

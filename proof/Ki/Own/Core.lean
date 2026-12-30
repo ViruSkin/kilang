@@ -36,6 +36,8 @@ structure Sig where
   effs : List String
   /-- (a, b): region a does not end before b -/
   outl : List (Nat × Nat)
+  /-- (false, a): it makes memory in region a; (true, a): it works the registers of the device a. The reader sees to these. -/
+  told : List (Bool × Nat) := []
   deriving DecidableEq, Repr, Inhabited, Hashable
 
 /-- The types a program declares: the parts of each variant; whether values may be copied; the function types. -/

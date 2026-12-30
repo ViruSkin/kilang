@@ -126,10 +126,12 @@ The regions of references are found anew: what a function needs of those it is g
 It also looks whether an `own`, or a value of a type `:univ lin`, is forgotten: every one must be used on each way to where its name ends (`Once.lean`; `an owner forgotten` in the output). No theorem speaks of that
 part: a mistake there would lose memory, never use it wrongly. What is alive when an error leaves a function is freed by the code `kic` writes for that, which `ki-check code` compares.
 
+The effects `(alloc r)` and `(mmio r)` are looked at too, without a theorem: a function that makes memory in a region it is given, or works the registers of a device it is given, itself or by a call, must say so.
+
 Not shown by it:
 
 - that two threads give what one after the other gives: in the core the branches of a `par` run in turn, and the theorem speaks of that; that they touch nothing in common that either changes is what makes the two the same;
-- the effects `div` and `expand` of a function by itself (they are only passed on to those that call it; for `div` see "shown to end" above), and `(alloc r)` and `(mmio r)`: they say what is done with a region, and for that one must be given it;
+- the effects `div` and `expand` of a function by itself: they are only passed on to those that call it (that a function without `div` ends is shown by `ki-check` with the list, above);
 - what stands in memory that comes from outside: `map-file`, `device`, and the numbers `slice-as` sees in the bytes (the array itself is lent as long as they are seen) are some values of their type. So are the results of `dot`,
   of arithmetic with a point and of calls of the system.
 
