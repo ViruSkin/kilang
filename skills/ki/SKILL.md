@@ -72,6 +72,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   `:rgn (r...) :gen ((a val)...)` before `:in` and `:eff (...) :pre p :post q :dec (m)` after `:out` where wanted, in this order. `:in ()` is written even when empty.
   There is no limit you will meet.
 - **Any order.** Functions and types may stand in any order and name each other. Only a macro stands before its uses.
+- **A macro is Ki too**: its body may call any function of the program or a module (strings, arrays, lists, `f64`), computed while compiling. `(tree-str t)` gives the string an argument holds, `(str-tree s)` a tree from a string, `(quasi … (unq e) …)` builds the code.
 - **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
   `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.

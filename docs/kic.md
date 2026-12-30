@@ -340,6 +340,7 @@ program does not pay for them; the memory of the machine ends before most of the
 | type parameters of a type or a function | 65535 |
 | type invariants, lemmas; `defspec`s | 1048576 each; 2097152 |
 | modules imported; macros; calls of them | 131072; 131072, each with up to 1000 parameters; 1048576 |
+| what one expansion of a macro computes | calls 1048576 deep; 10^12 calls and rounds; 8 GiB of values; 512 MiB of text; 10000 passes |
 | variables of a function | 1048574 |
 | parameters of a function, arguments of a call, fields of a struct or of a variant, variables of a loop | 65535 |
 | region parameters; regions and borrows in scope at a time | 65000; 65580 |

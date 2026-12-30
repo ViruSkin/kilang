@@ -180,7 +180,7 @@ Functions and types stand in any order, and may name each other:
 (defn value :in ((e expr)) :out (r u64) :body (match e ((expr.num n) n) ((expr.block b) (run (unbox b)))))
 ~~~
 
-Only a macro stands before its uses, after the functions its body calls. One name for two definitions is `E-NAME-TWICE`.
+Only a macro stands before its uses. One name for two definitions is `E-NAME-TWICE`.
 A type that holds itself by value, also through others, is `E-TYPE-INFINITE`: put an `own` between.
 Functions that call each other have `div`, unless each has `:dec` and at each call among them the `:dec` of the one called
 is shown to be less than that of the caller. A store (`kis`) still takes a definition only after those it names.
@@ -750,8 +750,8 @@ Definition forms use named fields in a fixed order:
 | `(f g x…)`, `g` a region, `f` with region parameters | `((rgn f g) x…)` |
 | `(defn …)`, `(deftype …)`, `(extern …)`, `(defspec …)`, `(deflemma …)` at the top level | `(publish …)` of it |
 
-Reports give the places of the text as it was written; hashes, proofs and libraries see the forms of the right column. In the body of a macro, and in a function called
-while macros are expanded, they are not known. A variable may be named by a word that the language knows only at the head of a form (`len`, `dot`, `val`), a definition may not.
+Reports give the places of the text as it was written; hashes, proofs and libraries see the forms of the right column. In the body of a macro they are
+read the same way. A variable may be named by a word that the language knows only at the head of a form (`len`, `dot`, `val`), a definition may not.
 
 **Holes.** `(hole)` or `(hole T)` is a legal node. A tree with holes is stored as a draft and is
 type-checked (for each hole, the expected type and context are reported), but it is not compiled or published.
@@ -1203,122 +1203,67 @@ inference, the agent. The code generator is trusted (see section 11).
 - Hygiene: free names in `quasi` are resolved to hashes at the moment the macro is defined; binders that the macro introduces are renamed automatically.
 - The hash of a definition is computed from the expanded tree. The source tree with the macro call is stored next to it as a projection; an error in the expanded code is addressed both to the call node and to the expansion node.
 - Macros can produce proofs (a proof is also a tree), but this gives them no extra trust: the kernel checks the result.
-- **What is done (both implementations, `kic` and Rust).** The body of a macro is an expression that is evaluated when
-  a call is expanded; its value is a tree that takes the place of the call. The body language: names (parameters and names bound by `let` and `loop`),
-  numbers, `true`, `false`, `(quasi T)` — a tree from a template (anywhere in the body), `(if c a b)`, `(let ((x e)…) b)`
-  (each name is visible to the next ones and to the body), `(the T e)`, `(loop ((x e)…) b)` and `(recur e…)` (the initial values
-  of the loop are in the enclosing names; `recur` is inside the loop, with as many values as the loop has names; `:inv` and `:dec`
-  are not written in a macro body),
-  `(len t)`, `(at t i)`, `(drop t i)` (the list elements from the `i`-th on), `(is-word t w)` (atom `t` is the word `w`),
-  `(is-name t)`, `(is-list t)`, `(num t)` (the number written in the argument), `(+ a b)`, `(- a b)`, `(* a b)`,
-  `(/ a b)`, `(mod a b)`, `(< a b)`, `(<= a b)`, `(> a b)`, `(>= a b)`, `(= a b)`, `(!= a b)`, `(and a…)`, `(or a…)`
-  (left to right, until one decides), `(not a)`, `(fail)` and `(fail "why")`, and also **a call of a macro as
-  a function**: `(m e…)`, where `m` is a macro defined earlier, or this macro itself (recursion). In such a call
-  the arguments are values, the parameters are bound to them (a list parameter — to the list of the remaining ones), the value of the call is
-  the value of the body; the kind of a parameter (`ident` etc.) is not checked here. And **a call of a Ki function**: `(f e…)`, where
-  `f` is a `defn` defined before the macro; its body is also evaluated at expansion, by the same evaluator. In the body
-  of such a function there may be names, numbers, `true`, `false`, `(if c a b)`, `(let ((x e)…) b)`, `(the T e)`, `(loop ((x e)…) b)`
-  and `(recur e…)` (the loop's `:inv` and `:dec` are skipped), the same operations on numbers and truth values, and function calls,
-  and in a function with the effect `expand` also the forms over trees (below). Anything else (`do`, arrays, a macro call, an extern
-  function) is an expansion error when evaluation reaches it. The same function works both at expansion and
-  in the program:
+- **The body is Ki.** The body of `(defmacro name :in ((x (syn kind))…) :out (syn kind) :body e)` is an expression that is computed when a call is
+  expanded; its value is a tree that takes the place of the call. It is checked as the body of
+  `(defn name :in ((x tree)…) :out (out% tree) :eff (div heap (err oom) expand) :body e)`, before any expansion, and it may use all of the language
+  and call any function of the program or of a module: arrays, regions, `box` and owned values, strings, numbers with a point, closures and functions held
+  in a value, `raise` and `try`, `grow!`, `split`, `par` (its branches one after the other), generic functions. A value computed then is the one the
+  program would compute: the same widths, wrapping and rounding; what stops a program (an index past the end, an overflow, a division by 0) is
+  `E-MACRO-EVAL`. The same function works at expansion and in the program:
   ~~~lisp
   (defn fib :in ((n u64)) :out (r u64) :eff (div)
     :body (loop ((i (the u64 0)) (a (the u64 0)) (b (the u64 1))) (if (>= i n) a (recur (+ i 1) b (+ a b)))))
   (defmacro fibc :in ((n (syn expr))) :out (syn expr) :body (quasi (the u64 (unq (fib (num n))))))
   ; (fibc 10) expands to (the u64 55)
   ~~~
-  **Functions over trees: the type `tree` and the effect `expand`.** A function that declares the effect `expand` can
-  work with program trees: the type `tree` — for parameters, the result, `let`, `the`. It has the forms of a macro
-  body: `(quasi T)` — a tree (in the template `(unq e)` takes a tree, a `u64` or a `bool`, `(unq* e)` — a tree),
-  `(len t)` — `u64`, `(at t i)` and `(drop t i)` — trees, `(join a b)` — one word made of two, `(as-str t)` — the string that writes `t`,
-  `(same a b)` — `bool`, are both the same word (these three `kic` only), `(num t)` — `u64`, `(is-word t w)`, `(is-name t)`,
-  `(is-list t)` — `bool`, `(fail)` and `(fail s)` give no value, `(quote T)` — the tree `T` as written: `unq` in it
-  is not read, and names are not made private to the expansion (in `quasi` every name `x` not bound globally becomes
-  `x%N`), so `quote` is the way to give a name to the caller's code: `(quasi (let (((unq (quote it)) (unq c))) (unq b)))`
-  binds `it`, visible in `b`; `quote` inside a template is still `E-SHAPE-UNSUPPORTED`. Such a function is checked like any other:
-  types (`E-TYPE-MISMATCH`, `E-TYPE-ARITY`; `=` and arithmetic do not take trees), effects (`quasi` and `len`
-  of a tree are `expand`, a call of such a function is too, so it cannot be called from ordinary code: `E-EFF-UNDECLARED`),
-  the shape of the template (`quasi` or `quote` inside, `unq`/`unq*` not with one expression or outside a template, `unq*` in place of
-  the whole template — `E-SHAPE-UNSUPPORTED`). It has no code: the Rust implementation refuses to compile it
-  (`E-COMPILE`), and `kic` compiles it, but the forms over trees give 0, and nothing can call it. The words `at`, `drop`,
-  `num`, `fail`, `is-word`, `is-name`, `is-list` are forms only in a function with `expand` (and if no
-  variable has that name); in other functions they are ordinary names (`kic.ki` has a function `num`). A template in a function is not
-  expanded where it is written: a macro call in it is data, which the next pass will expand.
+  Not computed (`E-MACRO-EVAL`): what needs a system or a device (`os-call`, `device`, `map-file`, `guard`), `dot` over blocks of packed numbers, and
+  an `extern` other than the eight of floating point (`f64-bits`, `f64-sqrt`, `f64-fma`…). A literal whose type only its use tells, as an operand of a wrapping, bit
+  or floating operation of two literals, needs `(the T …)`.
+- **Trees: the type `tree` and the effect `expand`.** A function that declares `expand` can work with program trees, in parameters, results, `let`, `the`.
+  Only there, and only if no variable has that name, these words are forms:
 
-  **A macro is a function over trees.** The body of `(defmacro name :in ((x (syn kind))…) :out (syn kind) :body e)`
-  is checked as the body of `(defn name :in ((x tree)…) :out (out% tree) :eff (div expand) :body e)`: types, effects,
-  template shape — before any expansion (`if` on a tree, `len` of an array from a tree — `E-TYPE-MISMATCH` on the
-  macro definition). From a macro body and from a function with `expand`, a macro is called as this function: as many
-  arguments as parameters (a list parameter takes one tree — a list), `E-MACRO-ARGS` otherwise. A function with
-  `expand` is evaluated at expansion, like a macro body, so macro calls in it are not expanded. In `kic`
-  a macro in the text becomes such a function (its body as written, errors shown in their place), and an
-  expansion error is reported only if there are no errors before the form that holds the call: this way the type of the macro body is checked
-  before it is evaluated — as in the Rust implementation, where a macro is checked when it is defined.
+  | Form | Value |
+  |---|---|
+  | `(quasi T)` | a tree from a template. In it `(unq e)` is the value of `e`: a tree, a number of any type, a `bool` or a string; `(unq* e)` the elements of a list, spliced in |
+  | `(quote T)` | the tree `T` as written: `unq` in it is not read, no name is made private |
+  | `(len t)`, `(at t i)`, `(drop t i)` | how many elements; the `i`-th; the list of those from the `i`-th on |
+  | `(is-word t w)`, `(is-name t)`, `(is-list t)`, `(same a b)` | `bool`: is `t` the word `w`, a name, a list; are both the same word |
+  | `(num t)`, `(as-str t)`, `(join a b)` | the number written there, a `u64`; the string literal that writes `t`; one word made of two |
+  | `(tree-str t)` | a `(& static str)`: what the string literal `t` holds, or the text of `t` |
+  | `(str-tree s)` | the tree that the string `s` holds: one form, else `E-MACRO-EVAL` |
+  | `(fail)`, `(fail "why")` | no value: the expansion is refused, `E-MACRO-FAIL` with that message |
+
+  With `tree-str` and `str-tree` a macro can read a language of its own from a string:
   ~~~lisp
-  (defn rev-list :in ((xs tree)) :out (r tree) :eff (div expand)
-    :body (loop ((acc (quasi ())) (i (len xs)))
-            (if (= i 0) acc (recur (quasi ((unq* acc) (unq (at xs (- i 1))))) (- i 1)))))
-  (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-list xs))
-  ; (rev 3 10 -) expands to (- 10 3)
+  (defmacro formula :in ((s (syn expr))) :out (syn expr) :body (str-tree (tree-str s)))
+  ; (formula "(+ (the u64 40) 2)") expands to (+ (the u64 40) 2)
   ~~~
- Values: a tree, a list, a number (less than
-  2^40), true/false. In a template `(unq e)` is the value of `e` (a list — in parentheses, a number — in digits), `(unq* e)` —
-  the elements of a list, spliced into the list. A macro named like a body form (`at`, `drop`, `num`…) cannot be called from a body.
+  Such a function is checked like any other: types (`=` and arithmetic do not take trees), effects (it cannot be called from ordinary code: `E-EFF-UNDECLARED`),
+  the shape of a template (`quasi` or `quote` inside one, `unq` outside of one: `E-SHAPE-UNSUPPORTED`). It has no code. A macro call in a template is data: the next
+  pass expands it, so an expansion may hold macro calls.
+- **A macro is a function over trees**: from a macro body and from a function with `expand` it is called as one, with as many arguments as parameters
+  (a list parameter takes one tree, a list), `E-MACRO-ARGS` otherwise. It may call itself:
   ~~~lisp
   (defmacro rev-acc :in ((xs (syn expr)) (acc (syn expr))) :out (syn expr)
     :body (if (= (len xs) 0) acc (rev-acc (drop xs 1) (quasi ((unq (at xs 0)) (unq* acc))))))
   (defmacro rev :in ((xs (syn list expr))) :out (syn expr) :body (rev-acc xs (quasi ())))
   ; (rev 3 10 -) expands to (- 10 3)
   ~~~
-  A call where definitions stand may expand to several: `(do (publish …) (publish …) …)` (`kic` only; `publish` is written into the
-  template as `(unq (quote publish))`, for it is no word of the language). So a macro makes the functions of a type: `deflive` of `lib/kept.ki`.
-  The result of an expansion can also contain macro calls — the next pass will expand them (this is how `cond` is written).
-  Schemas: `(syn expr)` and `(syn expr T)`: an argument with type `T`, inserted into the expansion as is (`(unq x)` or
-  `x` as the value of the body), becomes `(the T argument)`, and the whole expansion with `:out (syn expr T)` becomes `(the T expansion)`;
-  this way the ordinary check of the expanded code also checks the schema (`E-TYPE-MISMATCH`, `E-TYPE-LITERAL-RANGE`), and evaluation
-  does not change. "As is" means the argument's tree itself, including one that went through `let`, `if`, a function call or
-  a struct field; a part of it (`at`) or a tree built anew is not checked, nor is an argument that did not get into
-  the expansion: there is no check before the macro runs; `(syn ident)` — the argument must be a name, `(syn type)` and `(syn pat)` — any
-  tree, `(syn list K)` — the remaining arguments. Field order: `:doc` (optional), `:in`, `:out`, `:body`;
-  at most 1000 parameters. Evaluation limits: calls of macros and functions are nested no
-  deeper than 100000, at most 10^12 calls and loop iterations per expansion (`E-MACRO-EVAL`); numbers are less than
-  2^40, otherwise (and on division by 0, and on subtraction below 0) — `E-MACRO-EVAL`, although in a program a `u64` would overflow
-  only at 2^64; at most 10000 expansion passes
-  (`E-MACRO-DEPTH`). Hygiene: every word of a template that is not a keyword, not a word of the language, not the name of a definition and
-  not a macro is a name that the template itself introduces, and it is distinct in each expansion (`x` becomes `x%n`, one `n` for
-  the whole expansion, including the calls inside); a field in `(. e f)` is not touched. A free name of a template can thus be
-  only global; names of the body get into a template only through `unq`. Definition errors: `E-MACRO-SHAPE` (shape),
-  `E-MACRO-NAME` (the name is already taken), `E-SHAPE-NAME` (the name is a word of the language); body errors are the same as for a function:
-  `E-NAME-UNBOUND`, `E-TYPE-ARITY`, `E-TYPE-MISMATCH`, `E-SHAPE-UNSUPPORTED` (a template of the wrong shape) and others.
-  There is no separate body language: the body is a Ki expression, checked by types; what cannot be
-  evaluated at expansion is `E-MACRO-EVAL` at expansion. Call errors: `E-MACRO-ARGS` (number of arguments,
-  `:expected`/`:found`), `E-MACRO-SYN` (not a name for `(syn ident)`), `E-MACRO-EVAL` (an argument not of the shape that
-  the macro takes apart — for example `at` past the end of a list; a value of the wrong kind (now the type check almost always
-  catches it earlier);
-  evaluation too long; a function that the macro calls uses something that cannot be evaluated at expansion;
-  a number out of range), `E-MACRO-FAIL` (`fail`; the message is its string). `kic` expands in the text before
-  compilation: the call is copied into a separate area, where the value trees are also built (64 MiB per expansion, more is
-  `E-LIMIT`; the Rust implementation has no such limit); a macro, like a function, must be defined before
-  the call, otherwise `E-NAME-UNBOUND`, as in the Rust implementation (a call in a template is data: it is expanded where
-  the expansion stands, so a template can call a macro defined after the one that holds the template); a function that a macro calls is evaluated by `kic` from
-  the text as written, while the Rust implementation keeps for this the session's functions before macros in them are expanded — so
-  both equally refuse a function that contains a macro call; an error inside an expansion is shown at the line and column of the call, after
-  expansion — in its own place in the source text. The Rust implementation expands the tree at `publish`/`define` and keeps
-  macros in the session (they are not in the store); a macro must be declared before the call. **Not yet:** all of Ki at
-  expansion — evaluated are numbers, truth values, `()`, trees, values of structs and enums (`(point a b)`,
-  `(option.some x)`, `option.none`; `match` with patterns takes them apart, as in the program), `do`, `match`,
-  `cast` and `cast%` between integers, `+% -% *%` (at expansion — like `+ - *`: numbers there are less than 2^40, and what
-  would wrap in the program is `E-MACRO-EVAL`), `bit-and bit-or bit-xor shl shr`, references to local
-  values (`borrow`, `borrow!`, `deref`, `set!`, field `(. r f)`; `borrow!` of a variable, when it ends,
-  writes into it what was written through the reference), `raise` and `try`/`catch` (the first `catch` whose type
-  accepts the value catches it: a struct or enum — by the type name, a number — by an integer type), proof steps
-  (`assert`, `use`… do nothing, as at run time). Not evaluated: numbers with a point and a call through a
-  function value (`E-MACRO-EVAL`); arrays, regions and `box` are unavailable anyway: they need the effect `heap`
-  or `alloc`, and a macro has only `div` and `expand`. `kic` keeps struct values and reference cells on
-  a separate heap, 262144 words per expansion (more is `E-LIMIT`); checks of the type of a `(syn expr T)` argument that did not
-  get into the expansion as is; "call — expansion" projections in the store; a name of a local variable (and of a parameter in `extern`/`defn`)
-  that matches the name of a macro is read by `kic` as a call.
+  A macro that an ordinary function calls is expanded there when that function is computed for a macro.
+- **A call where definitions stand** may expand to several: `(do (publish …) (publish …) …)` (`publish` is written into the template as
+  `(unq (quote publish))`, for it is no word of the language). So a macro makes the functions of a type: `deflive` of `lib/kept.ki`.
+- **Schemas.** `(syn expr)` any tree; `(syn expr T)`: an argument put into the expansion as it is becomes `(the T argument)`, and with `:out (syn expr T)` the
+  whole expansion becomes `(the T expansion)`, so the ordinary check of the expanded code checks the schema too; a part of an argument (`at`), a tree built anew
+  and an argument that does not get into the expansion are not checked. `(syn ident)`: a name, else `E-MACRO-SYN`; `(syn type)`, `(syn pat)` any tree; `(syn list K)`
+  the remaining arguments.
+- **Hygiene.** Every word of a template that is not a keyword, a word of the language, the name of a definition or a macro is a name the template introduces, and it
+  is distinct in each expansion (`x` becomes `x%n`, one `n` for the whole expansion with the calls inside); a field in `(. e f)` is not touched. So a free name of
+  a template can only be global, and names of the caller get in through `unq`. To give the caller's code a name: `(quasi (let (((unq (quote it)) (unq c))) (unq b)))` binds
+  `it`, visible in `b`.
+- **Order and errors.** Field order: `:doc` (optional), `:in`, `:out`, `:body`. A macro stands before its uses (`E-NAME-UNBOUND`); a template may name a later one. Errors
+  of a definition: `E-MACRO-SHAPE`, `E-MACRO-NAME` (the name is taken), `E-SHAPE-NAME` (a word of the language), and those of any function; of a call: `E-MACRO-ARGS`,
+  `E-MACRO-SYN`, `E-MACRO-EVAL`, `E-MACRO-FAIL`, `E-MACRO-DEPTH` (more than 10000 passes). An error inside an expansion is shown at the call, one in an argument in its own place.
+  The name of a local variable that is also the name of a macro is read as a call where it stands first in a list. The limits are in docs/kic.md.
 
 ---
 

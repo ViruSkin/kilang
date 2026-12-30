@@ -2,10 +2,13 @@ import Ki.Sound
 import Ki.Tune
 import Ki.Code.Tool
 import Ki.Own.Read
+import Ki.Source
 /-!
   ki-check TEXT LIST        TEXT, LIST: what `kic TARGET PROG.ki TEXT why 2> LIST` writes
   ki-check types TEXT       the types, regions, unique references, owners and effects: `Ki.Own.checked_safe`
   ki-check types TEXT why   ... and where each function that is refused goes wrong
+  ki-check source PROG.ki TEXT LIB... [why]   is TEXT the program that was written? Macros are expanded and closures compared again (`Ki.Source`).
+                              LIB: a directory of modules, +NAME: one more module, that of the system the program is for
   ... all | sums | show | good | read | times      for work on it
 A line for each check left out that is not confirmed, then the sums. A check that the list does not name counts as left out;
 functions that run in `kic` itself, for macros, are no part of the program. Exit: 0 all confirmed, 1 not all, 2 it cannot be done.
@@ -21,6 +24,14 @@ def main (args : List String) : IO UInt32 := do
     let (said, ok) := Ki.Own.Read.check (← IO.FS.readBinFile text) !more.isEmpty
     for l in said do IO.println l
     return if ok then 0 else 1
+  if let "source" :: prog :: text :: more := args then
+    let libs := (more.filter fun x => x ≠ "why" && !x.startsWith "+").map System.FilePath.mk
+    match ← Ki.Source.readAll prog libs ((more.filter (·.startsWith "+")).map fun x => (x.drop 1).toString) with
+    | .error e => IO.eprintln e; return 2
+    | .ok src =>
+      let (said, ok) := Ki.Source.check src (forms (← IO.FS.readBinFile text)) (more.contains "why")
+      for l in said do IO.println l
+      return if ok then 0 else 1
   let text :: list :: rest := args | IO.eprintln "ki-check TEXT LIST | code FILE TEXT LIST | types TEXT"; return 2
   let bytes ← IO.FS.readBinFile text
   let cl := claims (← IO.FS.readFile list)

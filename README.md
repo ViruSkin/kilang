@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.72.0 — an early draft: the language and both implementations work, but much is
+Version 0.73.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.72.0/ki-0.72.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.72.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.72.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.73.0/ki-0.73.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.73.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.73.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
 ~~~
@@ -222,6 +222,7 @@ on trust — each `admit` and `device` — and docs/trust.md says what a program
 `kic TARGET prog.ki OUT doubt` keeps the proved checks in the program: one that fails says that the prover was wrong.
 `ki-check` (`proof/`, in Lean; in the release) shows again every check that `kic` left out, and that the functions without `div` end, and is proved to be right about it (docs/trust.md).
 `ki-check code` does the same for the translation: that the machine code (x86-64, AArch64, RISC-V) of each function does what its source says.
+`ki-check source` expands the macros and compares the closures of a program a second time, so that what the rest confirms is the program as it was written.
 `ki-check types` checks the types, regions, unique references, owners and effects of a program again, by a checker with a proof: a program it accepts never takes one thing for another,
 never uses memory that is gone, frees nothing twice, keeps the branches of a `par` apart, and does nothing that its `:eff` does not name.
 

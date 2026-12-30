@@ -25,6 +25,11 @@ confirm() {
   "$out/kic" $1 compiler/$2.ki "$out/$3.txt" why 2> "$out/$3.why"
   "$check" code "$out/$3.names" "$out/$3.txt" "$out/$3.why" > "$out/$3.code" || { tail -20 "$out/$3.code"; echo "the machine code of $3 is not confirmed"; exit 1; }
   echo "$3: $(tail -1 "$out/$3.code")"
+  # that text is the program as it is written, its macros expanded and its closures compared a second time (0.73 or later)
+  if [ $1 = x86_64 ] && grep -q 'macros expanded again' "$check"; then
+    "$check" source compiler/$2.ki "$out/$3.txt" lib > "$out/$3.source" || { tail -20 "$out/$3.source"; echo "the text of $3 is not the source"; exit 1; }
+    echo "$3: $(tail -1 "$out/$3.source")"
+  fi
   # its types, regions, owners and effects, by a checker that is proved (0.67 or later: the types)
   if "$check" 2>&1 | grep -q 'types TEXT'; then
     "$check" types "$out/$3.txt" > "$out/$3.types" || { tail -20 "$out/$3.types"; echo "the types of $3 are not confirmed"; exit 1; }

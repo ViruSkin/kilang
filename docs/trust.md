@@ -56,7 +56,8 @@ those are trusted as the start-up code is.
   Three parts of that need no trust where `ki-check` (below), which is proved, confirms the program: the prover (a wrong
   step leaves out a check that was needed), the machine code (a wrong instruction), and the types.
 - **Macros and closures.** `ki-check` compares the machine code with the text of the program after its macros are expanded and its closures are written
-  as functions (docs/kic.md, "Closures"). That `kic` writes that text rightly is taken on trust; the file that `kic … why` writes shows it.
+  as functions (docs/kic.md, "Closures"). That this text is the program as it was written is looked at too, by
+  `ki-check source prog.ki prog.txt LIB` (below): it is a second implementation, not a theorem.
 - **The build of `kic`.** It is built from the seed `bin/kic-seed-x86_64.xz` by itself; stages 2, 3 and 4 are the
   same byte for byte, which shows that the seed compiles `kic` as `kic` does, not that the seed is honest.
 - **The machine and Linux.** The processor runs the instructions as its manual says, and Linux behaves as it
@@ -75,6 +76,12 @@ list of the checks that `kic` left out, and shows each of them again by its own 
 kic x86_64 prog.ki prog.txt why 2> prog.why     # the text, and a line for each check: what became of it
 ki-check prog.txt prog.why                      # exit 0: all confirmed; 1: a line for each that is not
 ~~~
+
+`ki-check source prog.ki prog.txt LIB` (LIB: a directory of modules) answers whether that text is the program that was written. It reads the source and its modules, expands the
+macros with an evaluator of its own (`proof/Ki/Expand.lean`: all of Ki that a macro may compute, numbers with a point rounded exactly), and compares definition by
+definition (`proof/Ki/Source.lean`): each closure with the function that `kic` made of it, each copy of a function that takes closures with that function, each condition with what was
+written. A `drop%T` may do nothing but take apart and free. What the text adds and the source does not say (regions and effects left out) the check of types looks at. It is not proved: it is on trust as the
+reading of the text is, but shares no code with `kic`, so an error has to be made twice to be missed.
 
 What a core of Ki means is written down in `proof/Ki/Core.lean`. The theorem `checked_never_wrong` says: if the checker says yes to a
 program of the core, no check that was left out would have failed, for any arguments, any memory and any number of steps.

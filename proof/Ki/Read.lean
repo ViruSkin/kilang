@@ -62,7 +62,8 @@ partial def S.made : S → S
     | none => .l xs p
   | s => s
 
-partial def parse (b : ByteArray) : List S := Id.run do
+/-- The forms of a text, as they are written. -/
+partial def forms (b : ByteArray) : List S := Id.run do
   let mut stack : List (Nat × Array S) := []
   let mut cur : Array S := #[]
   let mut start := 0
@@ -91,7 +92,9 @@ partial def parse (b : ByteArray) : List S := Id.run do
       let p := i
       while i < n && b.get! i > 32 && b.get! i != 40 && b.get! i != 41 && b.get! i != 59 && b.get! i != 34 do i := i + 1
       cur := cur.push (.a ((String.fromUTF8? (b.extract p i)).getD "?") p)
-  return cur.toList.map S.made
+  return cur.toList
+
+def parse (b : ByteArray) : List S := (forms b).map S.made
 
 /-- A line of the list: the kind of check, its place, the copy of the function. The value: was it left out?
 Of the kind `F`: this copy of the function is in the program. -/

@@ -133,23 +133,20 @@
 ;                 straight or crosswise, so (+ acc (+ i 1)) is (tri (+ i 1)) where acc is (tri i); where the terms
 ;                 differ by known numbers, so do the sums (a fact made when a sum is met)
 ;   macros        (defmacro name :doc? :in ((x (syn kind))*) :out (syn kind) :body e): before the text is
-;                 compiled, each call is replaced by the value of the body, computed then (mac-eval): names, numbers,
-;                 true, false, (), if, let, do, match, the, loop and recur, len, at, drop, is-word, is-name, is-list, num,
-;                 + - * / mod < <= > >= = != and or not, fail, values of structs and enums (made on a heap of values,
-;                 rec-new; taken apart by match, pat-bind), (quasi template) with (unq e) and (unq* e) replaced by values,
-;                 calls of macros as functions, and calls of functions (defn),
-;                 whose bodies are computed too (the same forms, and in a
-;                 function that declares the effect expand the forms over trees: quasi, len, and at, drop, num, fail,
-;                 is-word, is-name, is-list, which elsewhere are names of functions). Such a function is checked as any
-;                 other, with the type tree: (quasi T) is a tree, (unq e) takes a tree, a number or a truth value,
+;                 compiled, each call is replaced by the value of the body, computed then (mx-ev, mx-form: they evaluate the text itself).
+;                 The body is Ki: all forms and types but what needs a system or a device (docs in SPEC.md, section 7); functions
+;                 of the program and of its modules are computed as they are written, macros called in them expanded on the way.
+;                 In a function that declares the effect expand there are also the forms over trees: quasi, quote, len, and at, drop, num, fail,
+;                 is-word, is-name, is-list, join, same, as-str, tree-str, str-tree, which elsewhere are names of functions. Such a function is checked as any
+;                 other, with the type tree: (quasi T) is a tree, (unq e) takes a tree, a number, a truth value or a string,
 ;                 (unq* e) a tree; (at t i), (drop t i) trees; (num t) a u64; is-word, is-name, is-list truth values;
 ;                 fail gives none; = and the operators do not take trees. It is compiled too, but never runs: no
 ;                 function without expand can call it, and its forms over trees give 0 (gen-quasi, gen-tree). A
 ;                 function with expand is computed at expansion, as a macro is: neither its templates nor the calls of
 ;                 macros in it are expanded where they are written (mac-pass). A macro is such a function itself: the
-;                 first pass writes it as (defn name :in ((x tree)...) :out (out% tree) :eff (div expand) :body e) (mac-head),
+;                 first pass writes it as (defn name :in ((x tree)...) :out (out% tree) :eff (div heap (err oom) expand) :body e) (mac-head),
 ;                 so its body is checked as any; called from a body, it takes as many values as it has parameters. Trees
-;                 made on the way are built in an arena, where the call is copied. Passes go on (at most 64) while calls are left; a name a template binds is its own in
+;                 made on the way are built in an arena, where the call is copied. Passes go on (at most 10000) while calls are left; a name a template binds is its own in
 ;                 each expansion (x%n). An error inside an expansion is shown at the call (see mac-expand), and only if
 ;                 no error comes before the form that holds the call (mac-defer, diag): the type of a body is checked first
 ;   devices       (mmio-load r) reads and (mmio-store r e) writes through a reference, as deref and set! do; it is the
@@ -391,6 +388,12 @@
 
 (publish (extern bits-f64 :in ((u u64)) :out (r f64) :eff ()))
 (publish (extern f32-bits :in ((x f32)) :out (r u32) :eff ()))
+(publish (extern f64-bits :in ((x f64)) :out (r u64) :eff ()))
+(publish (extern bits-f32 :in ((u u32)) :out (r f32) :eff ()))
+(publish (extern f64-sqrt :in ((x f64)) :out (r f64) :eff ()))
+(publish (extern f32-sqrt :in ((x f32)) :out (r f32) :eff ()))
+(publish (extern f64-fma :in ((a f64) (b f64) (c f64)) :out (r f64) :eff ()))
+(publish (extern f32-fma :in ((a f32) (b f32) (c f32)) :out (r f32) :eff ()))
 (import linux)
 
 ; ---- after an error in the body of a function: kic starts again without it ----
@@ -1641,8 +1644,8 @@
                       (if (= a 2)
                         (say "a value in the macro is not of the kind its use asks for")
                         (if (= a 6)
-                          (say "a function the macro calls is not one an expansion computes: what it computes is made of names, integers, true, false, (), trees, values of structs and enums and references to them; it has no arrays, regions, boxes, numbers with a point, or calls through a value")
-                          (if (= a 7) (say "a number in the macro is out of range: 2 to the 40 or more, below 0, divided by 0, or not of the type a cast asks for") (say "the macro computes too long: calls nested deeper than 100000, or more than 1000000000000 calls and turns of loops")))))
+                          (say "a function the macro calls does what is not computed while macros are expanded: a call of the system, a device, guard, map-file, dot of blocks, or a function that is not in the program")
+                          (if (= a 7) (say "a number in the macro is out of range: 2 to the 64 or more, or not of the type its place asks for") (if (= a 9) (say "the macro raises an error that nothing catches") (if (= a 10) (say "the macro stops: an index out of an array, a division by 0, an overflow, or a cast of a number that does not fit") (say "the macro computes too long: calls nested deeper than 1048576, or more than 1000000000000 calls and turns of loops")))))))
                     (if (= a 0)
                       (say "the macro does not take these arguments")
                       (loop ((i a)) (if (or (>= i b) (>= i (len (. ks orig)))) () (do (os-put (cast u64 (get (. ks orig) i))) (recur (+ i 1))))))))))))))))))))))))))))))))))))
@@ -23630,13 +23633,13 @@ r)))))))))))))))))
                                 after)))))))))))))))))
 
 (publish (defn tree-word
-    :doc "Is w (a word as word packs it) one of at, drop, join, as-str, same, num, fail, is-word, is-name, is-list: in a function that declares the effect expand, a form over trees?"
+    :doc "Is w (a word as word packs it) one of at, drop, join, as-str, same, num, fail, is-word, is-name, is-list, tree-str, str-tree: in a function that declares the effect expand, a form over trees?"
     :in ((w u64)) :out (r bool) :eff ()
     :body
-    (or (= w 29793) (= w 1886351972) (= w 1852403562) (= w 125844474131297) (= w 1701667187) (= w 7173486) (= w 1818845542) (= w 28273320737469289) (= w 28549237875503977) (= w 32777993922114409))))
+    (or (= w 29793) (= w 1886351972) (= w 1852403562) (= w 125844474131297) (= w 1701667187) (= w 7173486) (= w 1818845542) (= w 28273320737469289) (= w 28549237875503977) (= w 32777993922114409) (= w 8247343456434090612) (= w 7306371813782746227))))
 
 (publish (defn gen-tmpl
-    :doc "The template at x of a quasi (top = 1: the template itself): each (unq e) in it is compiled, a tree, a number or a truth value, and each (unq* e), a tree; their values are not kept. A quasi or quote inside, an unq or unq* without one expression, or unq* as the whole template is an error (E-SHAPE-UNSUPPORTED)."
+    :doc "The template at x of a quasi (top = 1: the template itself): each (unq e) in it is compiled, a tree, a number, a truth value or a string, and each (unq* e), a tree; their values are not kept. A quasi or quote inside, an unq or unq* without one expression, or unq* as the whole template is an error (E-SHAPE-UNSUPPORTED)."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (x u64) (nl u64) (top u64)) :out (r unit) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -23655,7 +23658,7 @@ r)))))))))))))))))
                     (let ((pe (do (set! (. ks hint) want) (borrow! ks ksq (g src ksq a nl)))))
                       (let ((t (deref (. ks ty))))
                         (if (= hw 7433845)
-                          (if (or (= t 99) (= t 1) (= t 3) (= t 5) (= t 6)) () (borrow ks ksq (diag ksq 3 a 1000000007 t)))
+                          (if (or (= t 99) (= t 3) (= t 5) (= t 6) (= t 10) (= t 11) (= t 17) (is-int t) (is-float t)) () (borrow ks ksq (diag ksq 3 a 1000000007 t)))
                           (borrow! ks ksq (check ksq a t 99))))))))
               (loop ((p (skip-ws src (+ x 1)))) :inv (ok-ks ks)
                 (if (or (= (peek src p) 41) (= (peek src p) 0))
@@ -23683,7 +23686,7 @@ r)))))))))))))))))
           (expect src (skip-form src t0)))))))
 
 (publish (defn gen-tree
-    :doc "(w e*), w a form over trees (tree-word), from just after w (e; p: where the form begins), in a function that declares expand: computed when macros are expanded, so the value here is 0. (at t i) and (drop t i) are trees, (num t) a u64, (is-word t v) (v a word), (is-name t) and (is-list t) truth values; (fail) and (fail s) (s a string) give none."
+    :doc "(w e*), w a form over trees (tree-word), from just after w (e; p: where the form begins), in a function that declares expand: computed when macros are expanded, so the value here is 0. (at t i) and (drop t i) are trees, (num t) a u64, (is-word t v) (v a word), (is-name t) and (is-list t) truth values, (tree-str t) a string, (str-tree s) a tree; (fail) and (fail s) (s a string) give none."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (p u64) (e u64) (nl u64) (w u64)) :out (r u64) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -23695,12 +23698,12 @@ r)))))))))))))))))
             (borrow ks ksq (diag ksq 55 p want n))
             e)
           (let ((a1 (skip-ws src e)))
-            (let ((t1 (the u64 (if (= w 1818845542) 17 99))))
+            (let ((t1 (the u64 (if (or (= w 1818845542) (= w 7306371813782746227)) 17 99))))
               (let ((pe (if (= n 0)
                           a1
                           (let ((q (do (set! (. ks hint) t1) (borrow! ks ksq (g src ksq a1 nl)))))
                             (do
-                              (let ((ta (deref (. ks ty)))) (borrow! ks ksq (check ksq a1 ta t1)))
+                              (let ((ta (deref (. ks ty)))) (if (and (= w 7306371813782746227) (or (= ta 10) (= ta 11))) () (borrow! ks ksq (check ksq a1 ta t1))))
                               (if (= n 1)
                                 q
                                 (let ((a2 (skip-ws src q)))
@@ -23720,7 +23723,8 @@ r)))))))))))))))))
                 (do
                   (borrow! ks ksq (add-eff ksq 32))
                   (borrow! ks ksq (num ksq 0))
-                  (set! (. ks ty) (the u64 (if (or (= w 29793) (= w 1886351972) (= w 1852403562) (= w 125844474131297)) 99 (if (= w 7173486) 1 (if (= w 1818845542) 5 3)))))
+                  (set! (. ks ty) (the u64 (if (or (= w 29793) (= w 1886351972) (= w 1852403562) (= w 125844474131297) (= w 7306371813782746227)) 99 (if (= w 7173486) 1 (if (= w 1818845542) 5 (if (= w 8247343456434090612) 17 3))))))
+                  (when (= w 8247343456434090612) (set! (. ks rgn) 500000999))
                   (expect src pe))))))))))
 
 (publish (defn lit-head
@@ -23968,8 +23972,10 @@ q)
 (if ; unq, unq*: only in a template
 (or (= w 7433845) (= w 712076917))
 (do (borrow ks ksq (diag ksq 35 p 0 0)) e)
-(if ; at, drop, join, as-str, same, num, fail, is-word, is-name, is-list, in a function that declares expand and where no variable has the name
-(and (tree-word w) (!= (bit-and (get (. ks feff) (* 3 (deref (. ks curfn)))) 32) 0) (= (borrow! ks ksq (has-local src ksq nl p1 (- e p1))) 1000000000))
+(if ; a form over trees, in a function that declares expand and where no variable has the name; (drop x) and (at a i) of a variable that is no tree are the forms of memory
+(and (tree-word w) (not (and (= w 1886351972) (= (peek src (skip-ws src (skip-form src (skip-ws src e)))) 41)))
+  (not (and (= w 29793) (is-sym (peek src (skip-ws src e)))
+    (let ((av (skip-ws src e))) (let ((ai (borrow! ks ksq (has-local src ksq nl av (- (sym-end src av) av))))) (and (!= ai 1000000000) (!= (var-type (. ks vars) ai) 99)))))) (!= (bit-and (get (. ks feff) (* 3 (deref (. ks curfn)))) 32) 0) (= (borrow! ks ksq (has-local src ksq nl p1 (- e p1))) 1000000000))
 (borrow! ks ksq (gen-tree src ksq gen p e nl w))
 (if ; do
                                                 (= w 28516)
@@ -25916,37 +25922,24 @@ nf)
     :body
     (or (= w 43) (= w 45) (= w 42) (= w 47) (= w 6582125) (= w 60) (= w 15676) (= w 62) (= w 15678) (= w 61) (= w 15649)
         (= w 9515) (= w 9517) (= w 9514) (= w 28268861324552546) (= w 125821829540194) (= w 32210709294377314) (= w 7104627) (= w 7497843))))
-(publish (defn fn-bad
-    :doc "In a function computed at expansion (a macro, or a function it calls; fx: one that declares expand, as a macro does), is (w ...) with n children (the head among them) not of its language: unq or unq*; quasi, quote or len where expand is not declared (len of an array is not computed); or a form with the wrong number of children? (Where expand is not declared, at, drop, num, fail, is-word, is-name and is-list are names of functions: see mac-eval.)"
-    :in ((w u64) (n u64) (fx bool)) :out (r bool) :eff ()
-    :body
-    (or (= w 7433845) (= w 712076917)
-        (and (or (= w 452907332977) (= w 435745158513) (= w 7234924)) (or (not fx) (!= n 2)))
-        (and (or (= w 29793) (= w 1886351972) (= w 1852403562) (= w 1701667187) (= w 28273320737469289)) (!= n 3))
-        (and (or (= w 28549237875503977) (= w 32777993922114409) (= w 7173486) (= w 125844474131297)) (!= n 2))
-        (and (= w 1818845542) (> n 2))
-        (and (= w 26217) (!= n 4))
-        (and (or (= w 7628140) (= w 6645876) (bin-op w)) (!= n 3))
-        (and (= w 7630702) (!= n 2))
-        (and (= w 1886351212) (< n 3)))))
 (publish (defn def-at
-    :doc "Where the definition whose name is at nm in orig starts, the place of its open paren, if it is a defn; else 0."
+    :doc "Where the definition whose name is at nm in orig starts, the place of its open paren, if it is a defn; else 1000000000."
     :rgn (s) :in ((orig (& s (arr u8))) (nm u64)) :out (r u64) :eff (div)
     :body
     (let ((we (loop ((i nm)) (if (and (> i 0) (or (= (peek orig (- i 1)) 32) (= (peek orig (- i 1)) 10) (= (peek orig (- i 1)) 9) (= (peek orig (- i 1)) 13))) (recur (- i 1)) i))))
       (if (< we 5)
-        0
-        (if (and (= (word orig (- we 4) we) 1852204388) (= (peek orig (- we 5)) 40)) (- we 5) 0)))))
+        1000000000
+        (if (and (= (word orig (- we 4) we) 1852204388) (= (peek orig (- we 5)) 40)) (- we 5) 1000000000)))))
 (publish (defn head-at
     :doc "Where the form whose name (its second child) is at nm in orig opens."
     :rgn (s) :in ((orig (& s (arr u8))) (nm u64)) :out (r u64) :eff (div)
     :body
     (loop ((i nm)) (if (or (= i 0) (= (peek orig i) 40)) i (recur (- i 1))))))
 (publish (defn fn-find
-    :doc "Which function (defn) of the program is named by the word of src from p to e: where its definition starts in orig, or 0 if none (the names of the definitions are in mt from 1048640, see name-known)."
+    :doc "Which function (defn) of the program is named by the word of src from p to e: where its definition starts in orig, or 1000000000 if none (the names of the definitions are in mt from 1048640, see name-known)."
     :rgn (s o m) :in ((src (& s (arr u8))) (p u64) (e u64) (orig (& o (arr u8))) (mt (& m (arr u64)))) :out (r u64) :eff (div)
     :body
-    (let ((j (def-ix src p e orig mt))) (if (= j 0) 0 (def-at orig (get mt (+ 299999999 (* 2 j))))))))
+    (let ((j (def-ix src p e orig mt))) (if (= j 0) 1000000000 (def-at orig (get mt (+ 299999999 (* 2 j))))))))
 (publish (defn fn-fx
     :doc "Does the function (defn) at d in orig declare the effect expand? In it at, drop, num, fail, is-word, is-name and is-list are forms over trees. A macro does: it is a function over trees."
     :rgn (s) :in ((orig (& s (arr u8))) (d u64)) :out (r bool) :eff (div fs io heap)
@@ -25962,35 +25955,6 @@ nf)
             (if (= (word orig p (sym-end orig p)) 110425243940965)
               true
               (recur (skip-ws orig (skip-form orig p)))))))))))
-(publish (defn fn-bind
-    :doc "Bind the parameters of the function (defn) whose definition starts at fd in orig to the values on the stack of values from vs on (vk is vs + 536870912 ne: ne names are bound), as let binds names. Result: how many names are bound then, or an error (see mac-eval): + 6 if the values are not as many as the parameters, or the function has no :in of (x T) or no :body."
-    :rgn (s a) :in ((orig (& s (arr u8))) (fd u64) (ag (&! a (arr u64))) (vk u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((vs (mod vk 536870912)))
-      (let ((ne (/ vk 536870912)))
-        (let ((nv (- (get ag 136) vs)))
-          (let ((pi (fn-field orig fd 7235898)))
-            (if (or (= pi 0) (!= (peek orig pi) 40) (= (fn-field orig fd 521376064058) 0))
-              (+ 4611686018427387904 6)
-              (loop ((q (skip-ws orig (+ pi 1))) (j (the u64 0)))
-                (let ((c (peek orig q)))
-                  (if (or (= c 41) (= c 0))
-                    (if (= j nv) (+ ne j) (+ 4611686018427387904 6))
-                    (let ((nm (skip-ws orig (+ q 1))))
-                      (if (or (!= c 40) (>= j nv) (= (peek orig nm) 40) (= (peek orig nm) 41))
-                        (+ 4611686018427387904 6)
-                        (if (>= (+ ne j) 65535)
-                          (+ 4611686018427387904 5)
-                          (do
-                            (set-at ag (+ 1000000 (* 2 (+ ne j))) nm)
-                            (set-at ag (+ 1000001 (* 2 (+ ne j))) (get ag (+ vs j)))
-                            (recur (skip-ws orig (skip-form orig q)) (+ j 1))))))))))))))))
-(publish (defn is-op
-    :doc "Is w (a word as word packs it) a form of the language of macro bodies? A macro of such a name is not called from a body."
-    :in ((w u64)) :out (r bool) :eff ()
-    :body
-    (or (= w 452907332977) (= w 435745158513) (= w 7433845) (= w 712076917) (= w 26217) (= w 7628140) (= w 1818845542) (= w 7234924) (= w 29793) (= w 1886351972) (= w 1852403562) (= w 125844474131297) (= w 1701667187) (= w 28273320737469289) (= w 28549237875503977) (= w 32777993922114409) (= w 7173486) (= w 7630702) (= w 43) (= w 45) (= w 60) (= w 61) (= w 6581857) (= w 29295) (= w 6645876) (= w 1886351212) (= w 491595720050) (bin-op w))))
-
 (publish (defn tok-count
     :doc "How many times the word at w (wl bytes) is written as a word in the text from p to e: every time (only = 0), or only as what (unq w) and (unq* w) take (only = 1)."
     :rgn (s) :in ((orig (& s (arr u8))) (p u64) (e u64) (w u64) (wl u64) (only u64)) :out (r u64) :eff (div fs io heap)
@@ -26050,8 +26014,9 @@ nf)
                   (let ((c (peek orig q)))
                     (if (= c 41)
                       (if (or (= inp 0) (= outp 0) (= body 0)) (do (diag ks 26 d 0 0) (the u64 0)) (do (set-at mt 340590000 outp) (set-at mt 340590001 body) inp))
-                      (if (!= c 58)
-                        (do (diag ks 26 q 0 0) (the u64 0))
+                      (if (or (!= c 58) (= st 4))
+                        ; the forms of the body after its first
+                        (if (and (= st 4) (!= c 0) (!= c 58)) (recur (skip-ws orig (skip-form orig q)) st inp outp body) (do (diag ks 26 q 0 0) (the u64 0)))
                         (let ((ke (sym-end orig q)))
                           (let ((v (skip-ws orig ke)))
                             (if (or (= (peek orig v) 41) (= (peek orig v) 0) (= (peek orig v) 58))
@@ -26105,9 +26070,8 @@ nf)
                       (set-at mt (+ b 1) (- nme nm))
                       (set-at mt (+ b 2) np)
                       (set-at mt (+ b 3) body)
-                      (set-at mt (+ b 4) (skip-form orig body))
                       ; a name in (unq W) that nothing gives: unknown, as Rust says before any call of the macro
-                      (let ((un (do (shape-at orig ks body 0) (borrow mt mq (mac-unq-name orig body (skip-form orig body) mq b np))))) (if (or (= un 0) (borrow mt mq (name-known orig un (sym-end orig un) orig mq))) () (diag ks 17 un 0 0)))
+                      (let ((un (borrow mt mq (mac-unq-name orig body (- (skip-form orig d) 1) mq b np)))) (if (or (= un 0) (borrow mt mq (name-known orig un (sym-end orig un) orig mq))) () (diag ks 17 un 0 0)))
                       (mt-enter orig nm nme mt 340600000 (get mt 0))
                       (set-at mt 0 (+ (get mt 0) 1)))))))))))))
 
@@ -26184,12 +26148,6 @@ nf)
         (/ v 4)
         (if (and (= (mod v 4) 2) (= (peek src (mod (/ v 4) 536870912)) 40)) (mod (/ v 4) 536870912) (+ 4611686018427387904 1))))))
 
-(publish (defn mv-err
-    :doc "v if it is an error of a macro body (see mac-eval), else the error r."
-    :in ((v u64) (r u64)) :out (x u64) :eff ()
-    :body
-    (if (>= v 4611686018427387904) v (+ 4611686018427387904 r))))
-
 (publish (defn hex-dig
     :doc "The value of a digit of a number written to the base 16, 16 if c is none."
     :in ((c u64)) :out (r u64) :eff () :post (<= r 16)
@@ -26208,140 +26166,11 @@ nf)
     :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
     :body (loop ((i (hex-at src p e)) (v (the u64 0))) (if (>= i e) v (if (>= v 1152921504606846976) 18446744073709551615 (recur (+ i 1) (+% (*% v 16) (hex-dig (peek src i)))))))))
 
-(publish (defn mac-atom
-    :doc "The value (see mac-eval) of the word at x of a macro body or of a function computed at expansion, in orig: a number, true, false, a name that let, loop or a call binds (in ag from 1162; the names bound from fb to ne are seen) or a parameter of the macro whose entry starts at b in mt (key is b + 536870912 ne + 35184372088832 fb; b is 0 in a function, which has no other names). A word that is no number and no name bound is an error + 6, a number of 2 to the 40 or more + 7."
-    :rgn (s a m) :in ((orig (& s (arr u8))) (x u64) (ag (& a (arr u64))) (mt (& m (arr u64))) (key u64)) :out (r u64) :eff (div)
-    :body
-    (let ((b (mod key 536870912)))
-      (let ((fb (mod (/ key 35184372088832) 65536)))
-        (let ((xe (sym-end orig x)))
-          (let ((c0 (peek orig x)))
-            (if (and (>= c0 48) (<= c0 57))
-              (if (!= (hex-at orig x xe) 0) (let ((n (hex-num orig x xe))) (if (>= n 1099511627776) (+ 4611686018427387904 7) (* n 4)))
-              (loop ((i x) (n (the u64 0)))
-                (if (>= i xe)
-                  (* n 4)
-                  (let ((d (peek orig i)))
-                    (if (or (< d 48) (> d 57))
-                      (+ 4611686018427387904 6)
-                      (let ((n2 (+ (* n 10) (- d 48))))
-                        (if (>= n2 1099511627776) (+ 4611686018427387904 7) (recur (+ i 1) n2))))))))
-              (let ((w (word orig x xe)))
-                (if (= w 1702195828)
-                  5
-                  (if (= w 435728179558)
-                    1
-                    (loop ((j (mod (/ key 536870912) 65536)))
-                      (if (<= j fb)
-                        (if (= b 0)
-                          (+ 4611686018427387904 6)
-                          (let ((k (param-index orig x xe orig mt b)))
-                            (if (= k 1000000000)
-                              (+ 4611686018427387904 6)
-                            (if (>= (get mt (+ b (+ 7 (* 2 k)))) 3)
-                              (+ 3 (* 4 (+ (get ag 130) (* 536870912 (+ k 1)))))
-                              (+ 2 (* 4 (+ (get ag (+ 2000000 (* 2 k))) (* 536870912 (get ag (+ 2000001 (* 2 k)))))))))))
-                        (let ((y (get ag (+ 1000000 (* 2 (- j 1))))))
-                          (if (and (= (- xe x) (- (sym-end orig y) y)) (same-bytes orig x orig y (- xe x)))
-                            (get ag (+ 1000001 (* 2 (- j 1))))
-                            (recur (- j 1))))))))))))))))
-
-(publish (defn mac-op2
-    :doc "The value of (w v1 v2) in a macro body, w one of + - * / mod < <= > >= = != +% -% *% bit-and bit-or bit-xor shl shr (see mac-eval): numbers below 2 to the 40, and = and != of truth values too; +% -% *% are + - *, which are out of range where they would wrap; a shift is by its count mod 64. A number out of range (2 to the 40 or more, below 0, divided by 0) is the error + 7, a value of the wrong kind + 2."
-    :in ((w0 u64) (v1 u64) (v2 u64)) :out (r u64) :eff ()
-    :body
-    (let ((w (if (= w0 9515) (the u64 43) (if (= w0 9517) (the u64 45) (if (= w0 9514) (the u64 42) w0)))))
-    (if (and (or (= v1 1) (= v1 5)) (or (= v2 1) (= v2 5)) (or (= w 61) (= w 15649)))
-      (if (= w 61) (if (= v1 v2) 5 1) (if (!= v1 v2) 5 1))
-      (if (or (!= (mod v1 4) 0) (!= (mod v2 4) 0))
-        (+ 4611686018427387904 2)
-        (let ((a (/ v1 4)))
-          (let ((c (/ v2 4)))
-            (if (= w 61) (if (= a c) 5 1)
-              (if (= w 15649) (if (!= a c) 5 1)
-                (if (= w 60) (if (< a c) 5 1)
-                  (if (= w 15676) (if (<= a c) 5 1)
-                    (if (= w 62) (if (> a c) 5 1)
-                      (if (= w 15678) (if (>= a c) 5 1)
-                        (let ((r (if (= w 28268861324552546) (bit-and a c) (if (= w 125821829540194) (bit-or a c) (if (= w 32210709294377314) (bit-xor a c)
-                                 (if (= w 7104627) (let ((s (mod c 64))) (if (> a (shr 1099511627775 s)) 1099511627776 (shl a s)))
-                                 (if (= w 7497843) (shr a (mod c 64))
-                                 (if (= w 43)
-                                   (+ a c)
-                                   (if (= w 42)
-                                     (if (and (!= c 0) (> a (/ 1099511627775 c))) 1099511627776 (* a c))
-                                     (if (= w 45)
-                                       (if (>= a c) (- a c) 1099511627776)
-                                       (if (= c 0) 1099511627776 (if (= w 47) (/ a c) (mod a c)))))))))))))
-                          (if (>= r 1099511627776) (+ 4611686018427387904 7) (* r 4))))))))))))))))
-
-(publish (defn mac-op1
-    :doc "The value of (w v1) in a macro body, w one of len is-name is-list num not, or of (is-word v1 y), the word at y in orig (see mac-eval)."
-    :rgn (s t) :in ((orig (& s (arr u8))) (y u64) (src (& t (arr u8))) (w u64) (v1 u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((tag (mod v1 4)))
-      (let ((s0 (mod (/ v1 4) 536870912)))
-        (let ((e0 (/ v1 2147483648)))
-          (if (= w 7234924)
-            (let ((l (mv-list src v1))) (if (>= l 4611686018427387904) l (* 4 (- (kid-count src (mod l 536870912)) (/ l 536870912)))))
-            (if (= w 7630702)
-              (if (= v1 5) 1 (if (= v1 1) 5 (+ 4611686018427387904 2)))
-              (if (= w 32777993922114409)
-                (if (= tag 3) 5 (if (= tag 2) (if (= (peek src s0) 40) 5 1) (+ 4611686018427387904 2)))
-                (if (!= tag 2)
-                  (+ 4611686018427387904 2)
-                  (if (= w 28549237875503977)
-                    (if (or (= (peek src s0) 58) (bad-name src s0 e0)) 1 5)
-                    (if (= w 28273320737469289)
-                      (if (and (!= (peek src s0) 40) (= (- e0 s0) (- (sym-end orig y) y)) (same-bytes src s0 orig y (- e0 s0))) 5 1)
-                      ; num
-                      (if (or (< (peek src s0) 48) (> (peek src s0) 57))
-                        (+ 4611686018427387904 1)
-                        (if (!= (hex-at src s0 e0) 0) (let ((n (hex-num src s0 e0))) (if (>= n 1099511627776) (+ 4611686018427387904 1) (* n 4)))
-                        (loop ((i s0) (n (the u64 0)))
-                          (if (>= i e0)
-                            (* n 4)
-                            (let ((d (peek src i)))
-                              (if (or (< d 48) (> d 57))
-                                (+ 4611686018427387904 1)
-                                (let ((n2 (+ (* n 10) (- d 48))))
-                                  (if (>= n2 1099511627776) (+ 4611686018427387904 1) (recur (+ i 1) n2))))))))))))))))))))
-
-(publish (defn put-kids
-    :doc "Write the children of the list at fm in src from the k-th on (l is fm + 536870912 k) at q, a blank between each two. Result: where they end."
-    :rgn (o s) :in ((out (&! o (arr u8))) (q u64) (src (& s (arr u8))) (l u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((p0 (kid-at src (mod l 536870912) (/ l 536870912))))
-      (if (= p0 0)
-        q
-        (loop ((p p0) (z q))
-          (let ((c (peek src p)))
-            (if (or (= c 41) (= c 0))
-              z
-              (let ((pe (skip-form src p)))
-                (let ((z1 (if (> p p0) (borrow! out oq (put1 oq z 32)) z)))
-                  (recur (skip-ws src pe) (borrow! out oq (copy-into oq z1 src p pe))))))))))))
-
 (publish (defn put-word
     :doc "Write the word packed in w (as word packs it) at q. Result: where it ends."
     :rgn (o) :in ((out (&! o (arr u8))) (q u64) (w u64)) :out (r u64) :eff (div)
     :body
     (loop ((v w) (z q)) (if (= v 0) z (recur (/ v 256) (borrow! out oq (put1 oq z (mod v 256))))))))
-
-(publish (defn put-val
-    :doc "Write the value v of a macro body (see mac-eval) at q as text: a number in decimal, true or false, a tree as it is, a list in parentheses. Result: where it ends."
-    :rgn (o s) :in ((out (&! o (arr u8))) (q u64) (src (& s (arr u8))) (v u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((tag (mod v 4)))
-      (if (= tag 0)
-        (borrow! out oq (put-dec oq q (/ v 4)))
-        (if (= tag 1)
-          (borrow! out oq (put-word oq q (if (= v 5) 1702195828 435728179558)))
-          (if (= tag 2)
-            (borrow! out oq (copy-into oq q src (mod (/ v 4) 536870912) (/ v 2147483648)))
-            (let ((q1 (borrow! out oq (put1 oq q 40))))
-              (let ((q2 (borrow! out oq (put-kids oq q1 src (/ v 4)))))
-                (borrow! out oq (put1 oq q2 41))))))))))
 
 (publish (defn copy-within
     :doc "Copy the bytes of the arena xa from i to j to q, past them (the values of a macro body are made there, one after another). Result: where they end."
@@ -26363,21 +26192,6 @@ nf)
               (let ((pe (borrow xa xr (skip-form xr p))))
                 (let ((z1 (if (> p p0) (borrow! xa xq (put1 xq z 32)) z)))
                   (recur (borrow xa xr (skip-ws xr pe)) (borrow! xa xq (copy-within xq z1 p pe))))))))))))
-
-(publish (defn put-val-in
-    :doc "put-val, in the arena: the value v written at q, past the values. Result: where it ends."
-    :rgn (t) :in ((xa (&! t (arr u8))) (q u64) (v u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((tag (mod v 4)))
-      (if (= tag 0)
-        (borrow! xa xq (put-dec xq q (/ v 4)))
-        (if (= tag 1)
-          (borrow! xa xq (put-word xq q (if (= v 5) 1702195828 435728179558)))
-          (if (= tag 2)
-            (borrow! xa xq (copy-within xq q (mod (/ v 4) 536870912) (/ v 2147483648)))
-            (let ((q1 (borrow! xa xq (put1 xq q 40))))
-              (let ((q2 (borrow! xa xq (put-kids-in xq q1 (/ v 4)))))
-                (borrow! xa xq (put1 xq q2 41))))))))))
 
 (publish (defn syn-type
     :doc "Where T of the schema (syn expr T) at p in orig starts, or 0 if the schema at p is another one."
@@ -26404,88 +26218,15 @@ nf)
             (syn-type orig (skip-ws orig pe))
             (recur (skip-ws orig (skip-form orig p)))))))))
 
-(publish (defn arg-type
-    :doc "If the value v (see mac-eval) is an argument of the call being expanded, the tree as it is, given to a parameter (syn expr T): where T starts in orig; else 0. The entry in mt of the macro being expanded starts at the place kept in ag at 33932."
-    :rgn (s m a) :in ((orig (& s (arr u8))) (mt (& m (arr u64))) (ag (& a (arr u64))) (v u64)) :out (r u64) :eff (div)
-    :body
-    (let ((b (get ag 33932)))
-      (if (or (!= (mod v 4) 2) (= b 0))
-        (the u64 0)
-        (loop ((k (the u64 0)))
-          (if (or (>= k (get mt (+ b 2))) (>= k 1000) (>= k (get ag 132)))
-            (the u64 0)
-            (if (and (= (get mt (+ b (+ 7 (* 2 k)))) 0) (= v (+ 2 (* 4 (+ (get ag (+ 2000000 (* 2 k))) (* 536870912 (get ag (+ 2000001 (* 2 k)))))))))
-              (let ((x (get mt (+ b (+ 6 (* 2 k))))))
-                (syn-type orig (skip-ws orig (sym-end orig x))))
-              (recur (+ k 1)))))))))
-
-(publish (defn put-the
-    :doc "Write (the T and a blank at q, T the type at tp in orig. Result: where it ends."
-    :rgn (o s) :in ((out (&! o (arr u8))) (q u64) (orig (& s (arr u8))) (tp u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((q1 (borrow! out oq (put-word oq q 139140297768))))
-      (let ((q2 (borrow! out oq (copy-into oq q1 orig tp (skip-form orig tp)))))
-        (borrow! out oq (put1 oq q2 32))))))
-
-(publish (defn mac-tmpl
-    :doc "Build the tree of a quasi in the arena at q: copy the template from p to e (in orig; pe is p + 536870912 e), with each (unq x) replaced by the next value on the stack of values (the place of the next is in ag at 137) and each (unq* x) by the elements of the next, and each name that the template binds made its own: x becomes x%id (id in ag at 131). The field of (. x f) is left as it is. Result: where the tree ends."
-    :rgn (s t a m) :in ((orig (& s (arr u8))) (pe u64) (xa (&! t (arr u8))) (ag (&! a (arr u64))) (q u64) (mt (& m (arr u64)))) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((p (mod pe 536870912)))
-      (let ((e (/ pe 536870912)))
-        (loop ((i p) (at q))
-          (if (>= i e)
-            at
-            (let ((c (peek orig i)))
-              (if (= c 34)
-                (let ((j (str-end orig i))) (recur j (borrow! xa xq (copy-into xq at orig i j))))
-                (if (= c 59)
-                  (let ((j (skip-line orig i))) (recur j (borrow! xa xq (copy-into xq at orig i j))))
-                  (if (= c 40)
-                    (let ((j (skip-form orig i)))
-                      (let ((h (skip-ws orig (+ i 1))))
-                        (let ((he (sym-end orig h)))
-                          (let ((w (word orig h he)))
-                            (if (or (= w 7433845) (= w 712076917))
-                              (let ((v (get ag (get ag 137))))
-                                (do
-                                  (set-at ag 137 (+ (get ag 137) 1))
-                                  (if (= w 7433845)
-                                    ; an argument given to (syn expr T), put in as it is: (the T arg), for the types to check
-                                    (let ((tp (borrow ag ar (arg-type orig mt ar v))))
-                                      (if (= tp 0)
-                                        (recur j (borrow! xa xq (put-val-in xq at v)))
-                                        (let ((a1 (borrow! xa xq (put-the xq at orig tp))))
-                                          (let ((a2 (borrow! xa xq (put-val-in xq a1 v))))
-                                            (recur j (borrow! xa xq (put1 xq a2 41)))))))
-                                    (let ((l (borrow xa xr (mv-list xr v))))
-                                      (recur j (borrow! xa xq (put-kids-in xq at l)))))))
-                              (if (and (= (- he h) 1) (= (peek orig h) 46))
-                                ; (. x f): f is the name of a field, not of the template
-                                (let ((x (skip-ws orig he)))
-                                  (let ((xe (skip-form orig x)))
-                                    (let ((fe (sym-end orig (skip-ws orig xe))))
-                                      (let ((a1 (borrow! xa xq (copy-into xq at orig i x))))
-                                        (let ((a2 (borrow! xa xq (borrow! ag aq (mac-tmpl orig (+ x (* 536870912 xe)) xq aq a1 mt)))))
-                                          (let ((a3 (borrow! xa xq (copy-into xq a2 orig xe fe))))
-                                            (recur j (borrow! xa xq (borrow! ag aq (mac-tmpl orig (+ fe (* 536870912 j)) xq aq a3 mt))))))))))
-                                (let ((a1 (borrow! xa xq (put1 xq at 40))))
-                                  (recur j (borrow! xa xq (borrow! ag aq (mac-tmpl orig (+ (+ i 1) (* 536870912 j)) xq aq a1 mt)))))))))))
-                    (if (is-sym c)
-                      (let ((we (sym-end orig i)))
-                        (let ((a1 (borrow! xa xq (copy-into xq at orig i we))))
-                          (recur we (if (renamed orig i we mt) (let ((a2 (borrow! xa xq (put1 xq a1 37)))) (borrow! xa xq (put-dec xq a2 (get ag 131)))) a1))))
-                      (recur (+ i 1) (borrow! xa xq (put1 xq at c))))))))))))))
-
 (publish (defn type-at
-    :doc "Where the deftype named by the word of src from p to e starts in orig (the names of the definitions are in mt from 300000000), or 0 if no deftype has that name."
+    :doc "Where the deftype named by the word of src from p to e starts in orig (the names of the definitions are in mt from 300000000), or 1000000000 if no deftype has that name."
     :rgn (s o m) :in ((src (& s (arr u8))) (p u64) (e u64) (orig (& o (arr u8))) (mt (& m (arr u64)))) :out (r u64) :eff (div)
     :body
     (let ((j (def-ix src p e orig mt)))
-      (if (= j 0) 0
+      (if (= j 0) 1000000000
         (let ((h (head-at orig (get mt (+ 299999999 (* 2 j))))))
           (let ((hw (skip-ws orig (+ h 1))))
-            (if (= (word orig hw (sym-end orig hw)) 28552639593997668) h 0)))))))
+            (if (= (word orig hw (sym-end orig hw)) 28552639593997668) h 1000000000)))))))
 
 (publish (defn ctor-find
     :doc "Which constructor of a value the word of src from p to e names: a struct (point) or a constructor of an enum (option.some), as a deftype of the program defines them (see type-at). Result: where its name is in orig (for a struct, the name of the type) and one more than how many fields it takes, as c + 536870912 (k + 1); 0 if none."
@@ -26493,7 +26234,7 @@ nf)
     :body
     (let ((d (loop ((i p)) (if (or (>= i e) (= (peek src i) 46)) i (recur (+ i 1))))))
       (let ((h (type-at src p d orig mt)))
-        (let ((bd (if (= h 0) (the u64 0) (fn-field orig h 521376064058))))
+        (let ((bd (if (= h 1000000000) (the u64 0) (fn-field orig h 521376064058))))
           (if (or (= bd 0) (!= (peek orig bd) 40))
             0
             (let ((kw (let ((q (skip-ws orig (+ bd 1)))) (word orig q (sym-end orig q)))))
@@ -26512,567 +26253,1137 @@ nf)
                             (+ cn (* 536870912 (if (= (peek orig q) 40) (kid-count orig q) 1)))
                             (recur (skip-ws orig (skip-form orig q)))))))))))))))))
 
-(publish (defn rec-new
-    :doc "A value of a struct or of an enum (see mac-eval): its constructor c (where its name is in orig, see ctor-find) and its fields, the last k values on the stack of values, which are taken off. It is put on the heap of values (ag from 33933; where the next goes at 33930; at 33931 is the value of the last raise; at 33932 where the entry of the macro being expanded starts in mt): c, k, then the fields. Result: 1 + 4 h for the place h; the error + 5 if the heap is full."
-    :rgn (a) :in ((ag (&! a (arr u64))) (c u64) (k u64)) :out (r u64) :eff (div)
-    :body
-    (let ((h (get ag 33930)))
-      (if (or (< h 100000000) (> (+ h (+ k 2)) (len ag)) (> k (get ag 136)))
-        (+ 4611686018427387904 5)
-        (do
-          (set-at ag h c)
-          (set-at ag (+ h 1) k)
-          (loop ((j (the u64 0)))
-            (if (>= j k)
-              ()
-              (do
-                (set-at ag (+ h (+ 2 j)) (get ag (+ (- (get ag 136) k) j)))
-                (recur (+ j 1)))))
-          (set-at ag 136 (- (get ag 136) k))
-          (set-at ag 33930 (+ h (+ k 2)))
-          (+ 1 (* 4 h)))))))
-
-(publish (defn pat-bind
-    :doc "Does the value v (see mac-eval) match the pattern at p in orig: _, a name (bound to v), true, false, a number, a constructor that takes nothing (option.none), or (C p...) for a struct or a constructor C, each field matching its pattern? The names bound go after the ne already bound (in ag from 1162, as let binds them). Result: how many names are bound then; 4611686018427387903 if v does not match; an error: + 2 a value of the wrong kind, + 5 too many names, + 6 a pattern not of these."
-    :rgn (s a m) :in ((orig (& s (arr u8))) (p u64) (ag (&! a (arr u64))) (mt (& m (arr u64))) (v u64) (ne u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((rv (and (= (mod v 4) 1) (>= v 13))))
-      (if (= (peek orig p) 40)
-        (let ((h (skip-ws orig (+ p 1))))
-          (let ((c (ctor-find orig h (sym-end orig h) orig mt)))
-            (if (= c 0)
-              (+ 4611686018427387904 6)
-              (if (not rv)
-                (+ 4611686018427387904 2)
-                (let ((hp (/ v 4)))
-                  (if (!= (get ag hp) (mod c 536870912))
-                    4611686018427387903
-                    (loop ((q (skip-ws orig (sym-end orig h))) (j (the u64 0)) (n2 ne))
-                      (if (or (= (peek orig q) 41) (= (peek orig q) 0))
-                        (if (= j (get ag (+ hp 1))) n2 (+ 4611686018427387904 6))
-                        (if (>= j (get ag (+ hp 1)))
-                          (+ 4611686018427387904 6)
-                          (let ((fv (get ag (+ hp (+ 2 j)))))
-                            (let ((r (borrow! ag aq (pat-bind orig q aq mt fv n2))))
-                              (if (>= r 4611686018427387903) r (recur (skip-ws orig (skip-form orig q)) (+ j 1) r)))))))))))))
-        (let ((xe (sym-end orig p)))
-          (let ((w (word orig p xe)))
-            (let ((c0 (peek orig p)))
-              (if (= w 95)
-                ne
-                (if (or (= w 1702195828) (= w 435728179558))
-                  (if (and (!= v 1) (!= v 5)) (+ 4611686018427387904 2) (if (= (= v 5) (= w 1702195828)) ne 4611686018427387903))
-                  (if (and (= c0 45) (>= (peek orig (+ p 1)) 48) (<= (peek orig (+ p 1)) 57))
-                    ; numbers there are not below zero
-                    (+ 4611686018427387904 7)
-                  (if (and (>= c0 48) (<= c0 57))
-                    (let ((n (borrow ag aq (mac-atom orig p aq mt 0))))
-                      (if (>= n 4611686018427387904) n (if (!= (mod v 4) 0) (+ 4611686018427387904 2) (if (= v n) ne 4611686018427387903))))
-                    (if (< (loop ((i p)) (if (or (>= i xe) (= (peek orig i) 46)) i (recur (+ i 1)))) xe)
-                      ; a constructor that takes nothing
-                      (let ((c (ctor-find orig p xe orig mt)))
-                        (if (= c 0) (+ 4611686018427387904 6) (if (not rv) (+ 4611686018427387904 2) (if (= (get ag (/ v 4)) (mod c 536870912)) ne 4611686018427387903))))
-                      (if (>= ne 65535)
-                        (+ 4611686018427387904 5)
-                        (do
-                          (set-at ag (+ 1000000 (* 2 ne)) p)
-                          (set-at ag (+ 1000001 (* 2 ne)) v)
-                          (+ ne 1)))))))))))))))
-
 (publish (defn field-index
-    :doc "Which field of the struct whose name is at c in orig (where its deftype names it, see ctor-find) is named by the word of orig at f: its number, or 99."
+    :doc "Which field of the struct whose name is at c in orig (where its deftype names it, see ctor-find) is named by the word of orig at f: its number, or 4294967295."
     :rgn (s) :in ((orig (& s (arr u8))) (c u64) (f u64)) :out (r u64) :eff (div fs io heap)
     :body
     (let ((bd (fn-field orig (head-at orig c) 521376064058)))
       (let ((fe (sym-end orig f)))
         (if (or (= bd 0) (!= (peek orig bd) 40))
-          99
+          4294967295
           (loop ((q (kid-at orig bd 1)) (i (the u64 0)))
             (if (or (= q 0) (= (peek orig q) 41) (= (peek orig q) 0))
-              99
+              4294967295
               (let ((fn (skip-ws orig (+ q 1))))
                 (if (and (= (peek orig q) 40) (= (- (sym-end orig fn) fn) (- fe f)) (same-bytes orig fn orig f (- fe f)))
                   i
                   (recur (skip-ws orig (skip-form orig q)) (+ i 1)))))))))))
 
-(publish (defn rec-copy
-    :doc "The value v (see mac-eval) with each value of a struct or of an enum in it made anew on the heap of values (see rec-new): a reference writes only into a value of its own, so borrow!, deref and set! copy. Result: the copy, or v itself if it is no such value; the error + 5 if the heap is full."
-    :rgn (a) :in ((ag (&! a (arr u64))) (v u64)) :out (r u64) :eff (div)
-    :body
-    (if (not (and (= (mod v 4) 1) (>= v 13) (< v 137438953472)))
-      v
-      (let ((h (/ v 4)))
-        (let ((k (get ag (+ h 1))))
-          (let ((n (get ag 33930)))
-            (if (or (< n 100000000) (> (+ n (+ k 2)) (len ag)))
-              (+ 4611686018427387904 5)
-              (do
-                (set-at ag 33930 (+ n (+ k 2)))
-                (set-at ag n (get ag h))
-                (set-at ag (+ n 1) k)
-                (loop ((j (the u64 0)))
-                  (if (>= j k)
-                    (+ 1 (* 4 n))
-                    (let ((f0 (get ag (+ h (+ 2 j)))))
-                      (let ((f (borrow! ag aq (rec-copy aq f0))))
-                        (if (>= f 4611686018427387904)
-                          f
-                          (do
-                            (set-at ag (+ n (+ 2 j)) f)
-                            (recur (+ j 1))))))))))))))))
+; ---- what macros compute: Ki itself, evaluated while the text is expanded ----
+; A value v is one number. From 4611686018427387904 (2^62) on it is no value (mx-err): + 1 a shape that is not there, + 2 a value of the wrong kind,
+; + 4 too long, + 5 no room, + 6 a thing that is not computed while macros are expanded, + 7 a number out of range, + 9 a raise on its way
+; (the value in rv), + 10 a stop of the program (an index, a division, an overflow), + 8 k a recur of k values (on the stack), + 3 + 8 p the fail at p.
+; Else its low two bits say what the rest n is. 0, a number: the type at bit 56 of n (mx-numty: 1 to 4 u8 to u64, 5 to 8 i8 to i64, 9 f32, 10 f64; no type
+; said yet: 0 a whole number, 11 one below 0, by its size, 12 one with a point, the bits of the f64), then 55 bits, or with bit 55 the place in hp of the 64.
+; 1: at bit 36 of n the kind, below it a place: 0 false, true, () (n is 0, 1, 2); 1 a struct or a variant (in hp: where its name is in the
+; text, how many fields, the fields); 2 a reference to a place of hp; 3 an array (in hp: where its elements are, how many); 4 the function whose
+; definition is there in the text; 5 a closure (in hp: where it is written, 1 if words over trees are known in it, how many names it sees, the place and value of each); 6 an own, its value there; 7 a region.
+; 2: a tree, the text from n mod 2^29 to n / 2^29. 3: a list, the children from n / 2^29 on of the list at n mod 2^29.
+; The state: tx the text as written, after it (from base) what is made; st the stack of values; nm the names bound, two numbers each: where it is written, its value;
+; hp the heap; ex for the call of a macro in a function: where its expansion is (with the number of the expansion of the program, gen).
+; top, sp, hn, ne: where these end. fb: the first name the function at hand sees; fx: 1 if it declares expand; mb: the entry of the macro being expanded, np where its
+; arguments are on the stack; id, nid: the number that makes the names of its templates its own, and the next for one called inside; dep, cnt: calls open, calls and rounds
+; so far; rv: the value raised; want: where the type is written that the next expression is to have, 0 if nothing says; un: the next value a template takes.
+(publish (deftype mstate :body (struct (tx (arr u8)) (st (arr u64)) (nm (arr u64)) (hp (arr u64)) (ex (arr u64)) (base u64) (top u64) (sp u64) (hn u64) (ne u64) (fb u64) (fx u64) (mb u64) (np u64)
+  (id u64) (nid u64) (gen u64) (dep u64) (cnt u64) (rv u64) (want u64) (un u64))))
 
-(publish (defn cell-new
-    :doc "A reference (see mac-eval) to a new cell on the heap of values (see rec-new) that holds v: 1 + 4 (34359738368 + s) for the place s of the cell. The error + 5 if the heap is full."
-    :rgn (a) :in ((ag (&! a (arr u64))) (v u64)) :out (r u64) :eff (div)
-    :body
-    (let ((h (get ag 33930)))
-      (if (or (< h 100000000) (> (+ h 3) (len ag)))
-        (+ 4611686018427387904 5)
-        (do
-          (set-at ag h 0)
-          (set-at ag (+ h 1) 1)
-          (set-at ag (+ h 2) v)
-          (set-at ag 33930 (+ h 3))
-          (+ 1 (* 4 (+ 34359738368 (+ h 2)))))))))
+(publish (defn mx-err :doc "No value, for the reason n." :in ((n u64)) :out (r u64) :eff () :body (bit-or 4611686018427387904 n)))
 
-(publish (defn name-set
-    :doc "Make v the value of the name at x in orig, where let, loop or a call bound it last (in ag from 1162; key as mac-atom takes it: the names from fb to ne are seen). Result: false if no such name is bound (a parameter of a macro, say)."
-    :rgn (s a) :in ((orig (& s (arr u8))) (x u64) (ag (&! a (arr u64))) (key u64) (v u64)) :out (r bool) :eff (div)
-    :body
-    (let ((fb (mod (/ key 35184372088832) 65536)))
-      (let ((xe (sym-end orig x)))
-        (loop ((j (mod (/ key 536870912) 65536)))
-          (if (<= j fb)
-            false
-            (let ((y (get ag (+ 1000000 (* 2 (- j 1))))))
-              (if (and (= (- xe x) (- (sym-end orig y) y)) (same-bytes orig x orig y (- xe x)))
+(publish (defn mx-bad :doc "Is v no value?" :in ((v u64)) :out (r bool) :eff () :body (>= v 4611686018427387904)))
+
+(publish (defn mx-kind :doc "The kind of a value whose low bits are 1, else 0." :in ((v u64)) :out (r u64) :eff ()
+  :body (if (or (mx-bad v) (!= (bit-and v 3) 1)) 0 (shr v 38))))
+
+(publish (defn mx-at :doc "The place in a value of a kind." :in ((v u64)) :out (r u64) :eff () :body (bit-and (shr v 2) 68719476735)))
+
+(publish (defn mx-of :doc "The value of kind k with the place i." :in ((k u64) (i u64)) :out (r u64) :eff () :body (bit-or 1 (bit-or (shl k 38) (shl i 2)))))
+
+(publish (defn mx-tree :doc "The tree that is the text from s to e." :in ((s u64) (e u64)) :out (r u64) :eff () :body (bit-or 2 (bit-or (shl s 2) (shl e 31)))))
+
+(publish (defn mx-bool :doc "The value of a condition." :in ((c bool)) :out (r u64) :eff () :body (if c 5 1)))
+
+(publish (defn mx-hp :doc "What place i of the heap holds." :in ((m (& mstate)) (i u64)) :out (r u64) :body (get (. m hp) i)))
+
+(publish (defn mx-room :doc "n places of the heap: the first, or no value." :in ((m (&! mstate)) (n u64)) :out (r u64) :body
+  (let h (deref (. m hn)))
+  (if (or (> n (len (. m hp))) (> h (- (len (. m hp)) n))) (mx-err 5) (do (set! (. m hn) (+ h n)) h))))
+
+; ---- numbers ----
+
+(publish (defn mx-num :doc "The number of type t with the 64 bits x." :in ((m (&! mstate)) (t u64) (x u64)) :out (r u64) :body
+  (if (if (and (>= t 5) (<= t 8)) (< (+% x 18014398509481984) 36028797018963968) (< x 36028797018963968))
+    (shl (bit-or (shl t 56) (bit-and x 36028797018963967)) 2)
+    (let h (mx-room m 1))
+    (if (mx-bad h) h (do (set-at (. m hp) h x) (shl (bit-or (shl t 56) (bit-or 36028797018963968 h)) 2))))))
+
+(publish (defn mx-isnum :doc "Is v a number?" :in ((v u64)) :out (r bool) :eff () :body (and (not (mx-bad v)) (= (bit-and v 3) 0))))
+
+(publish (defn mx-ty :doc "The type of a number." :in ((v u64)) :out (r u64) :eff () :body (shr v 58)))
+
+(publish (defn mx-bits :doc "The 64 bits of a number." :in ((m (& mstate)) (v u64)) :out (r u64) :body
+  (let n (bit-and (shr v 2) 72057594037927935))
+  (let t (mx-ty v))
+  (cond ((>= n 36028797018963968) (get (. m hp) (- n 36028797018963968)))
+        ((and (>= t 5) (<= t 8) (>= n 18014398509481984)) (bit-or n 18410715276690587648))
+        (else n))))
+
+(publish (defn mx-u64 :doc "The number x, a u64." :in ((m (&! mstate)) (x u64)) :out (r u64) :body (mx-num m 4 x)))
+
+(publish (defn mx-width :doc "How many bits a whole number of type t has." :in ((t u64)) :out (r u64) :eff ()
+  :body (cond ((or (= t 1) (= t 5)) 8) ((or (= t 2) (= t 6)) 16) ((or (= t 3) (= t 7)) 32) (else 64))))
+
+(publish (defn mx-neg :doc "Is the number of type t with the bits x below 0?" :in ((t u64) (x u64)) :out (r bool) :eff ()
+  :body (or (= t 11) (and (>= t 5) (<= t 8) (>= x 9223372036854775808)))))
+
+(publish (defn mx-mag :doc "Its size without the sign." :in ((t u64) (x u64)) :out (r u64) :eff ()
+  :body (if (and (!= t 11) (mx-neg t x)) (-% 0 x) x)))
+
+(publish (defn mx-int :doc "The whole number of type t of size x, below 0 if neg; no value, for the reason why, if the type has none such." :in ((m (&! mstate)) (t u64) (neg bool) (x u64) (why u64)) :out (r u64) :body
+  (let w (mx-width t))
+  (cond ((= x 0) (mx-num m (if (= t 11) 0 t) 0))
+        ((or (= t 0) (= t 11)) (mx-num m (if neg 11 0) x))
+        ((<= t 4) (if (or neg (and (< w 64) (!= (shr x w) 0))) (mx-err why) (mx-num m t x)))
+        ((> x (if neg (shl (the u64 1) (- w 1)) (- (shl (the u64 1) (- w 1)) 1))) (mx-err why))
+        (else (mx-num m t (if neg (-% 0 x) x))))))
+
+(publish (defn mx-trunc :doc "The number of type t with the low bits of x." :in ((m (&! mstate)) (t u64) (x u64)) :out (r u64) :body
+  (let s (- 64 (mx-width t)))
+  (let y (shl x s))
+  (mx-num m t (if (>= t 5) (cast% u64 (shr (cast% i64 y) (cast i64 s))) (shr y s)))))
+
+(publish (defn mx-numty :doc "The type of numbers that is written at p (0: nowhere), 0 if it is none." :in ((m (& mstate)) (p u64)) :out (r u64) :body
+  (if (or (= p 0) (= (peek (. m tx) p) 40)) 0
+    (let w (word (. m tx) p (sym-end (. m tx) p)))
+    (cond ((= w 3421813) 4) ((= w 14453) 1) ((= w 3551605) 2) ((= w 3289973) 3) ((= w 3421801) 8) ((= w 14441) 5) ((= w 3551593) 6) ((= w 3289961) 7) ((= w 3421798) 10) ((= w 3289958) 9) (else 0)))))
+
+(publish (defn mx-f64 :doc "The bits, as a f64, of the number with a point of type t with the bits x." :in ((t u64) (x u64)) :out (r f64) :body
+  (if (= t 9) (cast f64 (bits-f32 (cast% u32 x))) (bits-f64 x))))
+
+(publish (defn mx-flt :doc "The number x as one of type t, f32 or f64." :in ((m (&! mstate)) (t u64) (x f64)) :out (r u64) :body
+  (mx-num m t (if (= t 9) (cast u64 (f32-bits (cast f32 x))) (f64-bits x)))))
+
+(publish (defn mx-as :doc "The value v where the type of numbers t is asked for: a number written with no type gets it." :in ((m (&! mstate)) (v u64) (t u64)) :out (r u64) :body
+  (if (or (= t 0) (not (mx-isnum v))) v
+    (let f (mx-ty v))
+    (cond ((and (>= f 1) (<= f 10)) v)
+          ((= f 12) (if (>= t 9) (mx-flt m t (bits-f64 (mx-bits m v))) (mx-err 2)))
+          ((>= t 9) (mx-err 2))
+          (else (mx-int m t (= f 11) (mx-bits m v) 7))))))
+
+(publish (defn mx-want :doc "The same, for the type written at p." :in ((m (&! mstate)) (v u64) (p u64)) :out (r u64) :body
+  (if (or (= p 0) (not (mx-isnum v))) v (do (let t (mx-numty m p)) (mx-as m v t)))))
+
+(publish (defn mx-like :doc "The same, for the type that the number o has." :in ((m (&! mstate)) (v u64) (o u64)) :out (r u64) :body
+  (if (or (not (mx-isnum o)) (not (mx-isnum v))) v
+    (let t (mx-ty o))
+    (if (and (>= t 1) (<= t 10)) (mx-as m v t) v))))
+
+(publish (defn mx-fop :doc "The value of (w a b) for two numbers with a point of type t." :in ((m (&! mstate)) (w u64) (t u64) (a u64) (b u64)) :out (r u64) :body
+  (let x (mx-f64 t a)) (let y (mx-f64 t b))
+  (cond ((= w 60) (mx-bool (< x y))) ((= w 15676) (mx-bool (<= x y))) ((= w 62) (mx-bool (> x y))) ((= w 15678) (mx-bool (>= x y))) ((= w 61) (mx-bool (= x y))) ((= w 15649) (mx-bool (!= x y)))
+        ((= t 12) (mx-err 6))
+        ; two f32 made f64, the result rounded to f64 and then to f32, is what one rounding gives, for these four
+        ((= w 43) (mx-flt m t (+ x y))) ((= w 45) (mx-flt m t (- x y))) ((= w 42) (mx-flt m t (* x y))) ((= w 47) (mx-flt m t (/ x y)))
+        (else (mx-err 2)))))
+
+(publish (defn mx-iop :doc "The value of (w a b) for two whole numbers of type t (0 and 11: written with no type, as tb says of b)." :in ((m (&! mstate)) (w u64) (t u64) (a u64) (tb u64) (b u64)) :out (r u64) :body
+  (let na (mx-neg t a)) (let nb (mx-neg tb b)) (let x (mx-mag t a)) (let y (mx-mag tb b))
+  (let less (cond ((and na (not nb)) true) ((and nb (not na)) false) (na (> x y)) (else (< x y))))
+  (let same (and (= na nb) (= x y)))
+  (let bare (or (= t 0) (= t 11)))
+  (cond ((= w 60) (mx-bool less)) ((= w 15676) (mx-bool (or less same))) ((= w 62) (mx-bool (not (or less same)))) ((= w 15678) (mx-bool (not less))) ((= w 61) (mx-bool same)) ((= w 15649) (mx-bool (not same)))
+        ((or (= w 43) (= w 45))
+          (let nc (if (= w 45) (not nb) nb))
+          (if (= na nc) (if (< (+% x y) x) (mx-err (if bare 7 10)) (mx-int m t na (+% x y) (if bare 7 10)))
+            (if (>= x y) (mx-int m t na (- x y) (if bare 7 10)) (mx-int m t nc (- y x) (if bare 7 10)))))
+        ((= w 42) (if (and (!= x 0) (> y (/ 18446744073709551615 x))) (mx-err (if bare 7 10)) (mx-int m t (!= na nb) (*% x y) (if bare 7 10))))
+        ((= w 47) (if (= y 0) (mx-err 10) (mx-int m t (!= na nb) (/ x y) 10)))
+        ((= w 6582125) (if (or (= y 0) (and nb (= y 1) na (not bare) (= x (shl (the u64 1) (- (mx-width t) 1))))) (mx-err 10) (mx-int m t na (mod x y) 10)))
+        ; what follows depends on how many bits the numbers have
+        (bare (mx-err 6))
+        ((= w 9515) (mx-trunc m t (+% a b))) ((= w 9517) (mx-trunc m t (-% a b))) ((= w 9514) (mx-trunc m t (*% a b)))
+        ((= w 28268861324552546) (mx-trunc m t (bit-and a b))) ((= w 125821829540194) (mx-trunc m t (bit-or a b))) ((= w 32210709294377314) (mx-trunc m t (bit-xor a b)))
+        ((= w 7104627) (mx-trunc m t (shl a (bit-and b (- (mx-width t) 1)))))
+        ((= w 7497843) (let s (bit-and b (- (mx-width t) 1))) (mx-num m t (if (>= t 5) (cast% u64 (shr (cast% i64 a) (cast i64 s))) (shr a s))))
+        (else (mx-err 6)))))
+
+(publish (defn mx-op2 :doc "The value of (w v1 v2), w an operation of two numbers (bin-op), or = and != of two truth values or two units." :in ((m (&! mstate)) (w u64) (v1 u64) (v2 u64)) :out (r u64) :body
+  (cond ((and (or (= v1 1) (= v1 5) (= v1 9)) (or (= v2 1) (= v2 5) (= v2 9)) (or (= w 61) (= w 15649))) (mx-bool (= (= v1 v2) (= w 61))))
+        ((not (and (mx-isnum v1) (mx-isnum v2))) (mx-err 2))
+        (else
+          (let a (mx-like m v1 v2)) (let b (mx-like m v2 v1))
+          (cond ((mx-bad a) a) ((mx-bad b) b)
+                (else
+                  (let t (mx-ty a)) (let x (mx-bits m a)) (let y (mx-bits m b))
+                  (cond ((and (>= t 9) (!= t 11)) (if (= t (mx-ty b)) (mx-fop m w t x y) (mx-err 2)))
+                        ((and (>= (mx-ty b) 9) (!= (mx-ty b) 11)) (mx-err 2))
+                        (else (mx-iop m w t x (mx-ty b) y)))))))))
+
+(publish (defn mx-cast :doc "The value of (cast T v), t the type T, or with wrap of (cast% T v)." :in ((m (&! mstate)) (t u64) (v u64) (wrap bool)) :out (r u64) :body
+  (cond ((= t 0) (mx-err 6)) ((not (mx-isnum v)) (mx-err 2))
+    (else
+      (let f (mx-ty v)) (let x (mx-bits m v)) (let point (and (>= f 9) (!= f 11)))
+      (cond
+        ((and point (>= t 9)) (mx-flt m t (mx-f64 f x)))
+        (point
+          ; toward 0; what is too large becomes the nearest number of the type
+          (let y (mx-f64 f x))
+          (if (<= t 4)
+            (do (let n (cast u64 y)) (let top (shr 18446744073709551615 (- 64 (mx-width t)))) (mx-num m t (if (> n top) top n)))
+            (do (let n (cast i64 y)) (let top (cast i64 (shr 9223372036854775807 (- 64 (mx-width t)))))
+              (mx-num m t (cast% u64 (cond ((> n top) top) ((< n (- (- 0 top) 1)) (- (- 0 top) 1)) (else n)))))))
+        ((>= t 9)
+          (let neg (mx-neg f x)) (let s (mx-mag f x))
+          (if (= t 9) (mx-num m t (cast u64 (f32-bits (if neg (- (the f32 -0.0) (cast f32 s)) (cast f32 s)))))
+            (mx-num m t (f64-bits (if neg (- (the f64 -0.0) (cast f64 s)) (cast f64 s))))))
+        (wrap (mx-trunc m t (if (= f 11) (-% 0 x) x)))
+        (else (mx-int m t (mx-neg f x) (mx-mag f x) 10)))))))
+
+; ---- the heap ----
+
+(publish (defn mx-rec :doc "The place of the struct or variant that v is, refers to or owns; 0 if none." :in ((m (& mstate)) (v u64)) :out (r u64) :body
+  (loop ((v v)) (let k (mx-kind v)) (cond ((= k 1) (mx-at v)) ((or (= k 2) (= k 6)) (recur (get (. m hp) (mx-at v)))) (else 0)))))
+
+(publish (defn mx-arr :doc "The place of the array that v is, or refers to; 0 if none." :in ((m (& mstate)) (v u64)) :out (r u64) :body
+  (loop ((v v)) (let k (mx-kind v)) (cond ((= k 3) (mx-at v)) ((or (= k 2) (= k 6)) (recur (get (. m hp) (mx-at v)))) (else 0)))))
+
+(publish (defn mx-slot :doc "The place that the reference v refers to, in an own if it holds one; 0 if v is none." :in ((m (& mstate)) (v u64)) :out (r u64) :body
+  (if (!= (mx-kind v) 2) 0
+    (loop ((i (mx-at v))) (let c (get (. m hp) i)) (if (= (mx-kind c) 6) (recur (mx-at c)) i)))))
+
+(publish (defn mx-copy :doc "A copy of v: a struct or variant is made anew, with those in it." :in ((m (&! mstate)) (v u64)) :out (r u64) :body
+  (if (!= (mx-kind v) 1) v
+    (let h (mx-at v)) (let k (get (. m hp) (+ h 1))) (let n (mx-room m (+ k 2)))
+    (if (mx-bad n) n
+      (do (set-at (. m hp) n (get (. m hp) h)) (set-at (. m hp) (+ n 1) k)
+      (loop ((j (the u64 0)))
+        (if (>= j k) (mx-of 1 n)
+          (let f0 (get (. m hp) (+ h (+ 2 j)))) (let f (mx-copy m f0))
+          (if (mx-bad f) f (do (set-at (. m hp) (+ n (+ 2 j)) f) (recur (+ j 1)))))))))))
+
+(publish (defn mx-cell :doc "A new place that holds v, as a value of kind k: 2 a reference, 6 an own." :in ((m (&! mstate)) (k u64) (v u64)) :out (r u64) :body
+  (let h (mx-room m 1))
+  (if (mx-bad h) h (do (set-at (. m hp) h v) (mx-of k h)))))
+
+(publish (defn mx-view :doc "The array of the n places of the heap from d on." :in ((m (&! mstate)) (d u64) (n u64)) :out (r u64) :body
+  (let h (mx-room m 2))
+  (if (mx-bad h) h (do (set-at (. m hp) h d) (set-at (. m hp) (+ h 1) n) (mx-of 3 h)))))
+
+(publish (defn mx-fill :doc "Places i to j of the heap hold copies of x: (), or no value." :in ((m (&! mstate)) (i u64) (j u64) (x u64)) :out (r u64) :body
+  (loop ((i i)) (if (>= i j) 9 (do (let c (mx-copy m x)) (if (mx-bad c) c (do (set-at (. m hp) i c) (recur (+ i 1)))))))))
+
+(publish (defn mx-new-arr :doc "A new array of n copies of x." :in ((m (&! mstate)) (n u64) (x u64)) :out (r u64) :body
+  (let d (mx-room m n))
+  (if (mx-bad d) d (do (let f (mx-fill m d (+ d n) x)) (if (mx-bad f) f (mx-view m d n))))))
+
+(publish (defn mx-made :doc "A struct or variant whose name is at c in the text, its fields the last k values of the stack, which are taken off." :in ((m (&! mstate)) (c u64) (k u64)) :out (r u64) :body
+  (let h (mx-room m (+ k 2)))
+  (if (mx-bad h) h
+    (do (set-at (. m hp) h c) (set-at (. m hp) (+ h 1) k)
+    (let s (- (deref (. m sp)) k))
+    (loop ((j (the u64 0))) (when (< j k) (set-at (. m hp) (+ h (+ 2 j)) (get (. m st) (+ s j))) (recur (+ j 1))))
+    (set! (. m sp) s)
+    (mx-of 1 h)))))
+
+; ---- the stack, the names, the text that is made ----
+
+(publish (defn mx-push :doc "v onto the stack; no value if v is none, or there is no room." :in ((m (&! mstate)) (v u64)) :out (r u64) :body
+  (let s (deref (. m sp)))
+  (cond ((mx-bad v) v) ((>= s (len (. m st))) (mx-err 5)) (else (set-at (. m st) s v) (set! (. m sp) (+ s 1)) 9))))
+
+(publish (defn mx-bind :doc "The name written at x is v from here on; no value if v is none, or there is no room." :in ((m (&! mstate)) (x u64) (v u64)) :out (r u64) :body
+  (let n (deref (. m ne)))
+  (cond ((mx-bad v) v) ((>= (+ (* 2 n) 1) (len (. m nm))) (mx-err 5)) (else (set-at (. m nm) (* 2 n) x) (set-at (. m nm) (+ (* 2 n) 1) v) (set! (. m ne) (+ n 1)) 9))))
+
+(publish (defn mx-name :doc "Which of the names the word from x to xe is, 1 more than its number; 0 if none that is seen." :in ((m (& mstate)) (x u64) (xe u64)) :out (r u64) :body
+  (let fb (deref (. m fb)))
+  (loop ((j (deref (. m ne))))
+    (if (<= j fb) 0
+      (let y (get (. m nm) (* 2 (- j 1))))
+      (if (and (= (- xe x) (- (sym-end (. m tx) y) y)) (same-bytes (. m tx) x (. m tx) y (- xe x))) j (recur (- j 1)))))))
+
+(publish (defn mx-ends :doc "The text from s to e, just made, is a tree: note where each of its lists ends (see forms-end); from e on the next is made. The tree." :in ((m (&! mstate)) (s u64) (e u64)) :out (r u64) :body
+  (if (>= (+ e 2) 536870912) (mx-err 5)
+    (do (set-at (. m tx) e 32)
+    (loop ((i s) (top (the u64 0)))
+      (when (< i e)
+        (let c (peek (. m tx) i))
+        (cond
+          ((= c 40) (u32-put (. m tx) (+% 536870912 (*% 4 i)) top) (recur (+ i 1) (+ i 1)))
+          ((and (= c 41) (!= top 0))
+            (let at (+% 536870912 (*% 4 (- top 1)))) (let up (u32-at (. m tx) at))
+            (u32-put (. m tx) at (+ i 1)) (recur (+ i 1) up))
+          ((= c 34) (let q (str-end (. m tx) i)) (recur (if (> q i) q (+ i 1)) top))
+          ((= c 59) (let q (skip-line (. m tx) i)) (recur (if (> q i) q (+ i 1)) top))
+          (else (recur (+ i 1) top)))))
+    (set! (. m top) (+ e 1))
+    (mx-tree s e)))))
+
+(publish (defn mx-utf8 :doc "Put the character cp on the heap, a byte in each place." :in ((m (&! mstate)) (cp u64)) :out (r unit) :body
+  (cond ((< cp 128) (mx-byte m cp))
+    ((< cp 2048) (mx-byte m (bit-or 192 (shr cp 6))) (mx-byte m (bit-or 128 (bit-and cp 63))))
+    ((< cp 65536) (mx-byte m (bit-or 224 (shr cp 12))) (mx-byte m (bit-or 128 (bit-and (shr cp 6) 63))) (mx-byte m (bit-or 128 (bit-and cp 63))))
+    (else (mx-byte m (bit-or 240 (shr cp 18))) (mx-byte m (bit-or 128 (bit-and (shr cp 12) 63))) (mx-byte m (bit-or 128 (bit-and (shr cp 6) 63))) (mx-byte m (bit-or 128 (bit-and cp 63)))))))
+
+(publish (defn mx-byte :doc "The next place of the heap holds the byte b." :in ((m (&! mstate)) (b u64)) :out (r unit) :body
+  (let h (mx-room m 1)) (when (not (mx-bad h)) (set-at (. m hp) h (shl (bit-or (shl (the u64 1) 56) b) 2)))))
+
+(publish (defn mx-str :doc "The array of bytes that the string written from s to e is; a word: its letters." :in ((m (&! mstate)) (s u64) (e u64)) :out (r u64) :body
+  (let d (deref (. m hn)))
+  (let quoted (= (peek (. m tx) s) 34)) (let z (if quoted (- e 1) e))
+  (let ok (loop ((i (if quoted (+ s 1) s)))
+    (if (>= i z) true
+      (let c (peek (. m tx) i)) (let c1 (peek (. m tx) (+ i 1)))
+      (cond
+        ((or (not quoted) (!= c 92)) (mx-byte m c) (recur (+ i 1)))
+        ((= c1 117)
+          (let cp (hex4 (. m tx) (+ i 2)))
+          (let two (and (>= cp 55296) (< cp 56320) (= (peek (. m tx) (+ i 6)) 92) (= (peek (. m tx) (+ i 7)) 117)))
+          (let lo (if two (hex4 (. m tx) (+ i 8)) 0))
+          (cond ((= cp 1000000000) false)
+                ((and two (>= lo 56320) (< lo 57344)) (mx-utf8 m (+ 65536 (+ (shl (- cp 55296) 10) (- lo 56320)))) (recur (+ i 12)))
+                ((and (>= cp 55296) (< cp 57344)) false)
+                (else (mx-utf8 m cp) (recur (+ i 6)))))
+        (else
+          (let b (cond ((or (= c1 34) (= c1 92) (= c1 47)) c1) ((= c1 98) 8) ((= c1 102) 12) ((= c1 110) 10) ((= c1 114) 13) ((= c1 116) 9) (else 256)))
+          (if (= b 256) false (do (mx-byte m b) (recur (+ i 2)))))))))
+  (let n (- (deref (. m hn)) d))
+  (cond ((not ok) (mx-err 1)) ((>= (+ (deref (. m hn)) 4) (len (. m hp))) (mx-err 5)) (else (mx-view m d n)))))
+
+(publish (defn mx-out :doc "Write the byte c at q of the text that is made: q + 1." :in ((m (&! mstate)) (q u64) (c u64)) :out (r u64) :body
+  (when (< q 536870910) (set-at (. m tx) q (cast% u8 c))) (+ q 1)))
+
+(publish (defn mx-digit :doc "Digit i, from the first on, of the number d, which has n." :in ((d u64) (n u64) (i u64)) :out (r u64) :body
+  (+ 48 (mod (loop ((d d) (k (- (- n 1) i))) (if (= k 0) d (recur (/ d 10) (- k 1)))) 10))))
+
+(publish (defn mx-digits :doc "The number m 2^(e - 2000) by n digits, to the nearest (to even), the first of them the ones of ten to the power x - 1000." :in ((ks (&! kstate)) (m u64) (e u64) (n u64) (x u64)) :out (r u64) :body
+  (big-set ks 0 m) (big-set ks 64 1)
+  (if (>= e 2000) (big-shl ks 0 (- e 2000)) (big-shl ks 64 (- 2000 e)))
+  (let s (+ n 999))
+  (loop ((k (the u64 0))) (when (< (+ k x) s) (big-mul-add ks 0 10 0) (recur (+ k 1))))
+  (loop ((k (the u64 0))) (when (< (+ k s) x) (big-mul-add ks 64 10 0) (recur (+ k 1))))
+  ; the quotient, below 2 to the 60, one bit at a time
+  (big-shl ks 64 60)
+  (let q (loop ((k (the u64 0)) (q (the u64 0)))
+    (if (>= k 60) q
+      (do (big-shr1 ks 64)
+      (if (>= (big-cmp ks 0 64) 1) (do (big-sub ks 0 64) (recur (+ k 1) (+ (* q 2) 1))) (recur (+ k 1) (* q 2)))))))
+  (big-shl ks 0 1)
+  (let c (big-cmp ks 0 64))
+  (if (or (= c 2) (and (= c 1) (= (bit-and q 1) 1))) (+ q 1) q)))
+
+(publish (defn mx-put-digits :doc "Write at q the number whose nd digits are d, the first of them the ones of ten to the power x - 1000, with a point: 1.5, 0.25, 2.0e30." :in ((m (&! mstate)) (q0 u64) (d0 u64) (nd0 u64) (x u64)) :out (r u64) :body
+  (let nz (loop ((d d0) (nd nd0)) (if (and (> nd 1) (= (mod d 10) 0)) (recur (/ d 10) (- nd 1)) nd)))
+  (let d (loop ((d d0) (k (- nd0 nz))) (if (= k 0) d (recur (/ d 10) (- k 1)))))
+  (cond
+    ((and (>= x 1000) (< x 1017))
+      (let whole (+ (- x 1000) 1))
+      (let q (loop ((i (the u64 0)) (q q0)) (if (>= i whole) q (recur (+ i 1) (mx-out m q (if (< i nz) (mx-digit d nz i) 48))))))
+      (let q (mx-out m q 46))
+      (if (>= whole nz) (mx-out m q 48)
+        (loop ((i whole) (q q)) (if (>= i nz) q (recur (+ i 1) (mx-out m q (mx-digit d nz i)))))))
+    ((and (< x 1000) (>= x 995))
+      (let q (mx-out m (mx-out m q0 48) 46))
+      (let q (loop ((i (the u64 1)) (q q)) (if (>= i (- 1000 x)) q (recur (+ i 1) (mx-out m q 48)))))
+      (loop ((i (the u64 0)) (q q)) (if (>= i nz) q (recur (+ i 1) (mx-out m q (mx-digit d nz i))))))
+    (else
+      (let q (mx-out m (mx-out m q0 (mx-digit d nz 0)) 46))
+      (let q (if (= nz 1) (mx-out m q 48) (loop ((i (the u64 1)) (q q)) (if (>= i nz) q (recur (+ i 1) (mx-out m q (mx-digit d nz i)))))))
+      (let q (mx-out m q 101))
+      (if (>= x 1000) (put-dec (. m tx) q (- x 1000)) (put-dec (. m tx) (mx-out m q 45) (- 1000 x)))))))
+
+(publish (defn mx-put-f64 :doc "Write the number with a point whose bits as a f64 are x, by as few digits (15 to 17) as give it back; no value if it is none that can be written." :in ((m (&! mstate)) (ks (&! kstate)) (q0 u64) (x u64)) :out (r u64) :body
+  (let neg (>= x 9223372036854775808))
+  (let ex (bit-and (shr x 52) 2047)) (let fr (bit-and x 4503599627370495))
+  (let q (if neg (mx-out m q0 45) q0))
+  (cond ((= ex 2047) (mx-err 7))
+        ((and (= ex 0) (= fr 0)) (mx-out m (mx-out m (mx-out m q 48) 46) 48))
+    (else
+      (let mt (if (= ex 0) fr (+ fr 4503599627370496)))
+      (let e (+ (if (= ex 0) 1 ex) 925))                               ; the number is mt 2^(e - 2000)
+      (let x0 (- (/ (* (+ (- (+ e (bit-len mt)) 2001) 40960) 1233) 4096) 11330))
+      (loop ((n (the u64 15)) (x1 x0))
+        (let ten (loop ((k (the u64 1)) (t (the u64 1))) (if (>= k n) t (recur (+ k 1) (* t 10)))))
+        (let d (mx-digits ks mt e n x1))
+        (cond ((< d ten) (recur n (- x1 1)))
+              ((>= d (* ten 10)) (recur n (+ x1 1)))
+              (else
+                (let z (mx-put-digits m q d n x1))
+                (if (or (= n 17) (>= z 536870900)) z
+                  (do (set-at (. m tx) z 32)
+                  (if (= (fparse (. m tx) ks q0 z) x) z (recur (+ n 1) x1)))))))))))
+
+(publish (defn mx-put :doc "Write the value v at q as text: a number, true, false, (), a string, a tree as it is, a list in parentheses. Where it ends; no value if v is none of these." :in ((m (&! mstate)) (ks (&! kstate)) (q u64) (v u64)) :out (r u64) :body
+  (let tag (bit-and v 3))
+  (cond
+    ((mx-bad v) v)
+    ((= tag 0)
+      (let t (mx-ty v)) (let x (mx-bits m v))
+      (cond ((= t 9) (mx-put-f64 m ks q (f64-bits (cast f64 (bits-f32 (cast% u32 x))))))
+            ((or (= t 10) (= t 12)) (mx-put-f64 m ks q x))
+            ((mx-neg t x) (put-dec (. m tx) (mx-out m q 45) (mx-mag t x)))
+            (else (put-dec (. m tx) q x))))
+    ((= tag 2) (copy-within (. m tx) q (bit-and (shr v 2) 536870911) (shr v 31)))
+    ((= tag 3) (mx-out m (put-kids-in (. m tx) (mx-out m q 40) (shr v 2)) 41))
+    ((<= v 9) (if (= v 9) (mx-out m (mx-out m q 40) 41) (put-word (. m tx) q (if (= v 5) 1702195828 435728179558))))
+    (else
+      (let a (mx-arr m v))
+      (if (= a 0) (mx-err 2)
+        (let d (get (. m hp) a)) (let n (get (. m hp) (+ a 1)))
+        (loop ((i (the u64 0)) (q (mx-out m q 34)))
+          (if (>= i n) (mx-out m q 34)
+            (let b (get (. m hp) (+ d i)))
+            (if (or (not (mx-isnum b)) (!= (mx-ty b) 1)) (mx-err 2)
+              (let c (mx-bits m b))
+              (cond ((or (= c 34) (= c 92)) (recur (+ i 1) (mx-out m (mx-out m q 92) c)))
+                    ((= c 10) (recur (+ i 1) (mx-out m (mx-out m q 92) 110)))
+                    ((= c 9) (recur (+ i 1) (mx-out m (mx-out m q 92) 116)))
+                    ((= c 13) (recur (+ i 1) (mx-out m (mx-out m q 92) 114)))
+                    ((< c 32)
+                      (let q1 (put-word (. m tx) q 808482140))
+                      (recur (+ i 1) (mx-out m (mx-out m q1 (+ 48 (shr c 4))) (+ (bit-and c 15) (if (< (bit-and c 15) 10) 48 87)))))
+                    (else (recur (+ i 1) (mx-out m q c))))))))))))
+
+(publish (defn mx-arg-type :doc "If the value v is the tree that the call being expanded gives to a parameter (syn expr T), as it is: where T is written; else 0." :in ((m (& mstate)) (mt (& (arr u64))) (v u64)) :out (r u64) :body
+  (let b (deref (. m mb)))
+  (if (or (!= (bit-and v 3) 2) (= b 0)) 0
+    (loop ((k (the u64 0)))
+      (cond ((>= k (get mt (+ b 2))) 0)
+            ((and (= (get mt (+ b (+ 7 (* 2 k)))) 0) (= v (get (. m st) (+ (deref (. m np)) k))))
+              (let x (get mt (+ b (+ 6 (* 2 k)))))
+              (syn-type (. m tx) (skip-ws (. m tx) (sym-end (. m tx) x))))
+            (else (recur (+ k 1))))))))
+
+(publish (defn mx-put-the :doc "Write (the T and a blank at q, T the type written at tp." :in ((m (&! mstate)) (q u64) (tp u64)) :out (r u64) :body
+  (let q1 (put-word (. m tx) q 139140297768))
+  (let e (skip-form (. m tx) tp))
+  (mx-out m (copy-within (. m tx) q1 tp e) 32)))
+
+(publish (defn mx-tmpl :doc "Write at q the template from p to e: (unq x) is the next of the values made for it (un: where on the stack it is), (unq* x) the elements of the next; a name that the template binds is made its own, x becoming x%N (id)." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (e u64) (q u64)) :out (r u64) :body
+  (loop ((i p) (at q))
+    (if (or (>= i e) (mx-bad at)) at
+      (let c (peek (. m tx) i))
+      (cond
+        ((= c 34) (let j (str-end (. m tx) i)) (recur j (copy-within (. m tx) at i j)))
+        ((= c 59) (let j (skip-line (. m tx) i)) (recur j (copy-within (. m tx) at i j)))
+        ((= c 40)
+          (let j (skip-form (. m tx) i)) (let h (skip-ws (. m tx) (+ i 1))) (let he (sym-end (. m tx) h)) (let w (word (. m tx) h he))
+          (cond
+            ((or (= w 7433845) (= w 712076917))
+              (let u (deref (. m un))) (let v (get (. m st) u))
+              (set! (. m un) (+ u 1))
+              (if (= w 712076917)
+                (recur j (put-kids-in (. m tx) at (mv-list (. m tx) v)))
                 (do
-                  (set-at ag (+ 1000001 (* 2 (- j 1))) v)
-                  true)
-                (recur (- j 1))))))))))
+                  ; an argument given to (syn expr T), put in as it is: (the T arg), for the types to check
+                  (let tp (mx-arg-type m mt v))
+                  (if (= tp 0) (recur j (mx-put m ks at v))
+                    (do (let a1 (mx-put-the m at tp)) (let a2 (mx-put m ks a1 v)) (recur j (if (mx-bad a2) a2 (mx-out m a2 41))))))))
+            ((and (= (- he h) 1) (= (peek (. m tx) h) 46))
+              ; (. x f): f is the name of a field, not of the template
+              (let x (skip-ws (. m tx) he)) (let xe (skip-form (. m tx) x)) (let fe (sym-end (. m tx) (skip-ws (. m tx) xe)))
+              (let a1 (copy-within (. m tx) at i x))
+              (let a2 (mx-tmpl m mt ks x xe a1))
+              (if (mx-bad a2) a2 (do (let a3 (copy-within (. m tx) a2 xe fe)) (recur j (mx-tmpl m mt ks fe j a3)))))
+            (else (let a1 (mx-out m at 40)) (recur j (mx-tmpl m mt ks (+ i 1) j a1)))))
+        ((is-sym c)
+          (let we (sym-end (. m tx) i))
+          (let a1 (copy-within (. m tx) at i we))
+          (recur we (if (renamed (. m tx) i we mt) (do (let n (deref (. m id))) (put-dec (. m tx) (mx-out m a1 37) n)) a1)))
+        (else (recur (+ i 1) (mx-out m at c))))))))
 
-(publish (defn catch-fits
-    :doc "Does a catch of the type at t in orig (a word, or a list headed by one) take the raised value v (see mac-eval)? A value of a struct or an enum if t names its deftype; a number if t is an integer type (u8 to i64), a truth value if bool, unit if unit, a tree if tree."
-    :rgn (s a m) :in ((orig (& s (arr u8))) (t u64) (ag (& a (arr u64))) (mt (& m (arr u64))) (v u64)) :out (r bool) :eff (div fs io heap)
-    :body
-    (let ((p (if (= (peek orig t) 40) (skip-ws orig (+ t 1)) t)))
-      (let ((pe (sym-end orig p)))
-        (let ((w (word orig p pe)))
-          (if (and (= (mod v 4) 1) (>= v 13) (< v 137438953472))
-            (let ((d (type-at orig p pe orig mt)))
-              (let ((c (get ag (/ v 4))))
-                (and (!= d 0) (> c d) (< c (skip-form orig d)))))
-            (if (= (mod v 4) 0)
-              (or (= w 14453) (= w 3551605) (= w 3289973) (= w 3421813) (= w 14441) (= w 3551593) (= w 3289961) (= w 3421801))
-              (if (or (= v 1) (= v 5))
-                (= w 1819242338)
-                (if (= v 9) (= w 1953066613) (and (>= (mod v 4) 2) (= w 1701147252)))))))))))
+; ---- the forms ----
 
-(publish (defn mac-cast
-    :doc "The value of (cast T v) or, ck false, (cast% T v) at expansion (see mac-eval), t the word T: an integer type, u8 to i64. The numbers there are not negative and below 2 to the 40: cast of one that does not fit T, and cast% whose low bits make a negative number, is out of range (+ 7); T no integer type is + 6, v no number + 2."
-    :in ((t u64) (v u64) (ck bool)) :out (r u64) :eff ()
-    :body
-    (let ((bits (if (or (= t 14453) (= t 14441)) (the u64 8) (if (or (= t 3551605) (= t 3551593)) (the u64 16) (if (or (= t 3289973) (= t 3289961)) (the u64 32) (if (or (= t 3421813) (= t 3421801)) (the u64 64) (the u64 0)))))))
-      (if (= bits 0)
-        (+ 4611686018427387904 6)
-        (if (!= (mod v 4) 0)
-          (+ 4611686018427387904 2)
-          (let ((x (/ v 4)))
-            (let ((r (if (or ck (>= bits 64)) x (bit-and x (- (shl (the u64 1) bits) 1)))))
-              (let ((top (if (or (= t 14441) (= t 3551593) (= t 3289961) (= t 3421801)) (- bits 1) bits)))
-                (if (and (< top 64) (!= (shr r top) 0)) (+ 4611686018427387904 7) (* r 4))))))))))
+(publish (defn mx-ev :doc "The value of the expression at x." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64)) :out (r u64) :body
+  (let w (deref (. m want))) (set! (. m want) 0)
+  (let c (peek (. m tx) x))
+  (cond
+    ((= c 40)
+      (let ne (deref (. m ne)))
+      (let v (mx-form m mt ks x w))
+      (set! (. m ne) ne)
+      v)
+    ((= c 34) (let e (str-end (. m tx) x)) (mx-str m x e))
+    (else (mx-atom m mt ks x w)))))
 
-(publish (defn mac-eval
-    :doc "The value of the expression at x of a macro body (in orig), or of a function (defn) it calls. The call being expanded is copied to the arena xa at 0, its arguments at the places in ag (see mac-pass), and the values that are trees lie there too; key is b + 536870912 ne + 35184372088832 fb: the entry of the macro in mt (0 in a function), how many names let, loop and calls have bound (in ag from 1162: the place of the name and its value each), and from which of them the names are seen (fb, the first of a function). A value is 4 n for a number n (below 2 to the 40), 1 or 5 for false or true, 9 for unit, 1 + 4 h for a value of a struct or of an enum on the heap of values at h (see rec-new), 1 + 4 (34359738368 + s) for a reference to the place s on that heap (borrow, borrow!: see cell-new), 2 + 4 (s + 536870912 e) for the tree of the arena from s to e, 3 + 4 (s + 536870912 k) for the children of the list at s from the k-th on. From 4611686018427387904 on it is an error: + 1 an argument has not the shape the macro takes apart, + 2 a value of the wrong kind, + 4 calls nested too deep or too many, + 5 a table of kic is full, + 6 a function uses what an expansion does not compute, + 7 a number out of range, + 9 a raise on its way to its try (the value at 33931 of ag), + 3 + 8 p a fail at p; + 8 c is a recur with c values (the last c on the stack of values), on its way to its loop. A quasi is built in two phases: the values of its unq, in order, on the stack of values (in ag from 138; the top at 136), then the tree (mac-tmpl). A call of a function, or of a macro (the function it is made into, see mac-pass), evaluates the arguments onto the stack, binds them (fn-bind) and gives the value of the body."
-    :rgn (s t a m) :in ((orig (& s (arr u8))) (x u64) (xa (&! t (arr u8))) (ag (&! a (arr u64))) (mt (& m (arr u64))) (key u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (if (!= (peek orig x) 40)
-      (let ((v (borrow ag aq (mac-atom orig x aq mt key))))
-        (if (!= v (+ 4611686018427387904 6))
-          v
-          ; a constructor of an enum that takes nothing: option.none
-          (let ((c (ctor-find orig x (sym-end orig x) orig mt)))
-            (if (or (< c 536870912) (>= c 1073741824)) v (borrow! ag aq (rec-new aq (mod c 536870912) 0))))))
-      (if (= (peek orig (skip-ws orig (+ x 1))) 41)
-        ; (): unit
-        9
-      (let ((h (skip-ws orig (+ x 1))))
-        (let ((he (sym-end orig h)))
-          (let ((w (let ((w0 (word orig h he))) (if (and (= (mod key 536870912) 0) (= (bit-and key 2305843009213693952) 0) (tree-word w0)) (the u64 0) w0))))
-            (let ((a1 (skip-ws orig he)))
-              (let ((a2 (skip-ws orig (skip-form orig a1))))
-                (let ((fm (= (mod key 536870912) 0)))
-                  (let ((ne (mod (/ key 536870912) 65536)))
-                    (if (fn-bad w (kid-count orig x) (or (not fm) (!= (bit-and key 2305843009213693952) 0)))
-                      (+ 4611686018427387904 6)
-                      (if (= w 1818845542)
-                        (+ 4611686018427387904 (+ 3 (* 8 x)))
-                        (if (= w 6645876)
-                          (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))
-                          (if (= w 28516)
-                            ; do: each in order, the value of the last
-                            (loop ((p a1))
-                              (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig p xq aq mt key)))))
-                                (let ((nx (skip-ws orig (skip-form orig p))))
-                                  (if (or (>= v 4611686018427387904) (= (peek orig nx) 41) (= (peek orig nx) 0)) v (recur nx)))))
-                          (if (= w 448345170285)
-                            ; match: the first (pattern body) whose pattern the value matches, its names bound for the body
-                            (let ((v1 (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= v1 4611686018427387904)
-                                v1
-                                (let ((k0 (- key (* 536870912 ne))))
-                                  (loop ((p a2))
-                                    (if (or (= (peek orig p) 41) (= (peek orig p) 0) (!= (peek orig p) 40))
-                                      (+ 4611686018427387904 1)
-                                      (let ((pt (skip-ws orig (+ p 1))))
-                                        (let ((n2 (borrow! ag aq (pat-bind orig pt aq mt v1 ne))))
-                                          (if (= n2 4611686018427387903)
-                                            (recur (skip-ws orig (skip-form orig p)))
-                                            (if (>= n2 4611686018427387904)
-                                              n2
-                                              (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (skip-form orig pt)) xq aq mt (+ k0 (* 536870912 n2))))))))))))))
-                          (if (or (= w 128034677158753) (= w 499984983137) (= w 110416888229493) (= w 6648693) (= w 478661602921) (= w 1953721961) (= w 32496501803739511))
-                            ; the steps of proofs do nothing when the program runs, nor here
-                            9
-                          (if (= w 121398885638767)
-                            ; obtain: its body
-                            (borrow! xa xq (borrow! ag aq (mac-eval orig (kid-at orig x 3) xq aq mt key)))
-                          (if (or (= w 1953718627) (= w 160867508579))
-                            (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-                              (if (>= v 4611686018427387904) v (mac-cast (word orig a1 (sym-end orig a1)) v (= w 1953718627))))
-                          (if (or (= w 131320545177442) (= w 9419994776629090))
-                            ; (borrow x b body): b a reference to a cell that holds the value of x (a copy, for borrow!),
-                            ; or the reference x is; a borrow! of a name writes the cell back into it when the body ends
-                            (let ((xv (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= xv 4611686018427387904)
-                                xv
-                                (let ((fresh (not (and (= (mod xv 4) 1) (>= xv 137438953472) (< xv 4611686018427387904)))))
-                                  (let ((c0 (if (and fresh (= w 9419994776629090)) (borrow! ag aq (rec-copy aq xv)) xv)))
-                                    (if (>= c0 4611686018427387904)
-                                      c0
-                                      (let ((rf (if fresh (borrow! ag aq (cell-new aq c0)) c0)))
-                                        (if (>= rf 4611686018427387904)
-                                          rf
-                                          (if (>= ne 16383)
-                                            (+ 4611686018427387904 5)
-                                            (do
-                                              (set-at ag (+ 1000000 (* 2 ne)) a2)
-                                              (set-at ag (+ 1000001 (* 2 ne)) rf)
-                                              (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (skip-form orig a2)) xq aq mt (+ key 536870912))))))
-                                                (if (or (>= v 4611686018427387904) (not fresh) (!= w 9419994776629090) (= (peek orig a1) 40))
-                                                  v
-                                                  (let ((nv (get ag (- (/ rf 4) 34359738368))))
-                                                    (if (borrow! ag aq (name-set orig a1 aq key nv)) v (+ 4611686018427387904 6))))))))))))))
-                          (if (= w 439788660068)
-                            ; deref: a copy of what the cell holds there
-                            (let ((r (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= r 4611686018427387904)
-                                r
-                                (if (not (and (= (mod r 4) 1) (>= r 137438953472) (< r 4611686018427387904)))
-                                  (+ 4611686018427387904 2)
-                                  (let ((cv (get ag (- (/ r 4) 34359738368))))
-                                    (borrow! ag aq (rec-copy aq cv))))))
-                          (if (= w 561276275)
-                            ; set!: a copy of the value into the cell
-                            (let ((r (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= r 4611686018427387904)
-                                r
-                                (if (not (and (= (mod r 4) 1) (>= r 137438953472) (< r 4611686018427387904)))
-                                  (+ 4611686018427387904 2)
-                                  (let ((v2 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-                                    (if (>= v2 4611686018427387904)
-                                      v2
-                                      (let ((c2 (borrow! ag aq (rec-copy aq v2))))
-                                        (if (>= c2 4611686018427387904)
-                                          c2
-                                          (do
-                                            (set-at ag (- (/ r 4) 34359738368) c2)
-                                            9))))))))
-                          (if (= w 46)
-                            ; (. r f): a reference to the field f of the struct r refers to
-                            (let ((r (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= r 4611686018427387904)
-                                r
-                                (if (not (and (= (mod r 4) 1) (>= r 137438953472) (< r 4611686018427387904)))
-                                  (+ 4611686018427387904 2)
-                                  (let ((cur (get ag (- (/ r 4) 34359738368))))
-                                    (if (not (and (= (mod cur 4) 1) (>= cur 13) (< cur 137438953472)))
-                                      (+ 4611686018427387904 2)
-                                      (let ((h2 (/ cur 4)))
-                                        (let ((i (field-index orig (get ag h2) a2)))
-                                          (if (or (= i 4194303) (>= i (get ag (+ h2 1))))
-                                            (+ 4611686018427387904 2)
-                                            (+ 1 (* 4 (+ 34359738368 (+ h2 (+ 2 i)))))))))))))
-                          (if (= w 435727982962)
-                            ; raise: the value kept at 33931, on its way to its try
-                            (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (>= v 4611686018427387904)
-                                v
-                                (do
-                                  (set-at ag 33931 v)
-                                  (+ 4611686018427387904 9))))
-                          (if (= w 7959156)
-                            ; try: a raise in it goes to the first (catch (e E) h) whose type takes the value
-                            (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                              (if (!= v (+ 4611686018427387904 9))
-                                v
-                                (let ((rv (get ag 33931)))
-                                  (loop ((p a2))
-                                    (if (or (= (peek orig p) 41) (= (peek orig p) 0))
-                                      (do
-                                        (set-at ag 33931 rv)
-                                        (+ 4611686018427387904 9))
-                                      (let ((xe (kid-at orig p 1)))
-                                        (if (or (= xe 0) (!= (peek orig xe) 40))
-                                          (+ 4611686018427387904 6)
-                                          (let ((xn (skip-ws orig (+ xe 1))))
-                                            (let ((te (skip-ws orig (skip-form orig xn))))
-                                              (if (borrow ag aq (catch-fits orig te aq mt rv))
-                                                (if (>= ne 16383)
-                                                  (+ 4611686018427387904 5)
-                                                  (do
-                                                    (set-at ag (+ 1000000 (* 2 ne)) xn)
-                                                    (set-at ag (+ 1000001 (* 2 ne)) rv)
-                                                    (borrow! xa xq (borrow! ag aq (mac-eval orig (kid-at orig p 2) xq aq mt (+ key 536870912))))))
-                                                (recur (skip-ws orig (skip-form orig p)))))))))))))
-                          (if (= w 1886351212)
-                            ; a loop: the first values onto the stack, bound; the body again for each recur that comes to it
-                            (if (!= (peek orig a1) 40)
-                              (+ 4611686018427387904 6)
-                              (let ((vs (get ag 136)))
-                                (let ((r1 (loop ((p (skip-ws orig (+ a1 1))))
-                                            (let ((c (peek orig p)))
-                                              (if (or (= c 41) (= c 0))
-                                                (the u64 0)
-                                                (let ((nm (skip-ws orig (+ p 1))))
-                                                  (if (or (!= c 40) (!= (kid-count orig p) 2) (= (peek orig nm) 40))
-                                                    (+ 4611686018427387904 6)
-                                                    (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (skip-form orig nm)) xq aq mt key)))))
-                                                      (if (>= v 4611686018427387904)
-                                                        v
-                                                        (if (>= (get ag 136) 100000000)
-                                                          (+ 4611686018427387904 5)
-                                                          (do
-                                                            (set-at ag (get ag 136) v)
-                                                            (set-at ag 136 (+ (get ag 136) 1))
-                                                            (recur (skip-ws orig (skip-form orig p))))))))))))))
-                                  (if (>= r1 4611686018427387904)
-                                    r1
-                                    (let ((k (- (get ag 136) vs)))
-                                      (if (>= (+ ne k) 65535)
-                                        (+ 4611686018427387904 5)
-                                        (let ((body (loop ((p a1)) (let ((q (skip-ws orig (skip-form orig p)))) (if (or (= (peek orig q) 41) (= (peek orig q) 0)) p (recur q))))))
-                                          (do
-                                            (loop ((j (the u64 0)) (p (skip-ws orig (+ a1 1))))
-                                              (if (>= j k)
-                                                ()
-                                                (do
-                                                  (set-at ag (+ 1000000 (* 2 (+ ne j))) (skip-ws orig (+ p 1)))
-                                                  (set-at ag (+ 1000001 (* 2 (+ ne j))) (get ag (+ vs j)))
-                                                  (recur (+ j 1) (skip-ws orig (skip-form orig p))))))
-                                            (set-at ag 136 vs)
-                                            (loop ((t (the u64 0)))
-                                              (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig body xq aq mt (+ key (* 536870912 k)))))))
-                                                (if (< v 4611686018427387904)
-                                                  v
-                                                  (if (!= (mod (- v 4611686018427387904) 8) 0)
-                                                    v
-                                                    (if (!= (/ (- v 4611686018427387904) 8) k)
-                                                      (+ 4611686018427387904 6)
-                                                      (if (or (>= (get ag 134) 100000) (>= (get ag 135) 1000000000000))
-                                                        (+ 4611686018427387904 4)
-                                                        (do
-                                                          (set-at ag 135 (+ (get ag 135) 1))
-                                                          (loop ((j (the u64 0)))
-                                                            (if (>= j k)
-                                                              ()
-                                                              (do
-                                                                (set-at ag (+ 1000001 (* 2 (+ ne j))) (get ag (+ (- (get ag 136) k) j)))
-                                                                (recur (+ j 1)))))
-                                                          (set-at ag 136 vs)
-                                                          (recur (+ t 1)))))))))))))))))
-                            (if (= w 7628140)
-                              ; let: each (x e) in order, x bound to the value of e for those after it and the body
-                              (if (!= (peek orig a1) 40)
-                                (+ 4611686018427387904 6)
-                                (let ((k0 (- key (* 536870912 ne))))
-                                  (let ((ne1 (loop ((p (skip-ws orig (+ a1 1))) (n2 ne))
-                                               (let ((c (peek orig p)))
-                                                 (if (or (= c 41) (= c 0))
-                                                   n2
-                                                   (let ((nm (skip-ws orig (+ p 1))))
-                                                     (if (or (!= c 40) (!= (kid-count orig p) 2) (= (peek orig nm) 40))
-                                                       (+ 4611686018427387904 6)
-                                                       (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (skip-form orig nm)) xq aq mt (+ k0 (* 536870912 n2)))))))
-                                                         (if (>= v 4611686018427387904)
-                                                           v
-                                                           (if (>= n2 65535)
-                                                             (+ 4611686018427387904 5)
-                                                             (do
-                                                               (set-at ag (+ 1000000 (* 2 n2)) nm)
-                                                               (set-at ag (+ 1000001 (* 2 n2)) v)
-                                                               (recur (skip-ws orig (skip-form orig p)) (+ n2 1)))))))))))))
-                                    (if (>= ne1 4611686018427387904) ne1 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt (+ k0 (* 536870912 ne1)))))))))
-                              (if (= w 435745158513)
-                                ; (quote T): T as written, copied to the top of the arena: no unq in it, and its names stay as they are
-                                (let ((st (get ag 133)))
-                                  (let ((en (borrow! xa xq (copy-into xq st orig a1 (skip-form orig a1)))))
-                                    (do
-                                      (set-at ag 133 en)
-                                      (if (>= (+ en 2) (len xa)) (+ 4611686018427387904 5) (+ 2 (* 4 (+ st (* 536870912 en))))))))
-                              (if (= w 452907332977)
-                                ; phase one: the values of the unq of the template, in order, on the stack of values
-                                (let ((vs (get ag 136)))
-                                  (let ((te (skip-form orig a1)))
-                                    (let ((r1 (loop ((i a1))
-                                                (if (>= i te)
-                                                  (the u64 0)
-                                                  (let ((c (peek orig i)))
-                                                    (if (= c 34)
-                                                      (recur (let ((q (str-end orig i))) (if (> q i) q (+ i 1))))
-                                                      (if (= c 59)
-                                                        (recur (skip-line orig i))
-                                                        (if (!= c 40)
-                                                          (recur (+ i 1))
-                                                          (let ((hh (skip-ws orig (+ i 1))))
-                                                            (let ((hw (word orig hh (sym-end orig hh))))
-                                                              (if (or (= hw 7433845) (= hw 712076917))
-                                                                (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (sym-end orig hh)) xq aq mt key)))))
-                                                                  (let ((v2 (if (and (< v 4611686018427387904) (= hw 712076917)) (let ((l (borrow xa xr (mv-list xr v)))) (if (>= l 4611686018427387904) l v)) v)))
-                                                                    (if (>= v2 4611686018427387904)
-                                                                      v2
-                                                                      (if (>= (get ag 136) 100000000)
-                                                                        (+ 4611686018427387904 5)
-                                                                        (do
-                                                                          (set-at ag (get ag 136) v2)
-                                                                          (set-at ag 136 (+ (get ag 136) 1))
-                                                                          (recur (skip-form orig i)))))))
-                                                                (recur (+ i 1)))))))))))))
-                                      (if (>= r1 4611686018427387904)
-                                        r1
-                                        ; phase two: the tree, at the top of the arena
-                                        (let ((st (get ag 133)))
-                                          (do
-                                            (set-at ag 137 vs)
-                                            (let ((en (borrow! xa xq (borrow! ag aq (mac-tmpl orig (+ a1 (* 536870912 te)) xq aq st mt)))))
-                                              (do
-                                                (set-at ag 136 vs)
-                                                (set-at ag 133 en)
-                                                (if (>= (+ en 2) (len xa)) (+ 4611686018427387904 5) (+ 2 (* 4 (+ st (* 536870912 en)))))))))))))
-                                (if (or (= w 6581857) (= w 29295))
-                                  ; and, or: as many as given, from the left, until one decides
-                                  (loop ((p a1))
-                                    (if (or (= (peek orig p) 41) (= (peek orig p) 0))
-                                      (if (= w 6581857) 5 1)
-                                      (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig p xq aq mt key)))))
-                                        (if (>= v 4611686018427387904)
-                                          v
-                                          (if (and (!= v 1) (!= v 5))
-                                            (+ 4611686018427387904 2)
-                                            (if (!= (= v 5) (= w 6581857))
-                                              (if (= w 6581857) 1 5)
-                                              (recur (skip-ws orig (skip-form orig p)))))))))
-                                  (if (or (= w 491595720050) (not (is-op w)))
-                                    ; recur, or a call of a macro (not from a function) or of a function: the arguments onto the stack of values first
-                                    ; a macro called is the function it is made into (see mac-pass): its definition starts before its name
-                                    (let ((fd (if (= w 491595720050) (the u64 0) (let ((m (mac-find orig h he orig mt))) (if (= m 0) (fn-find orig h he orig mt) (head-at orig (get mt (+ 1 (* 2048 (- m 1))))))))))
-                                      (let ((cf (if (or (= w 491595720050) (!= fd 0)) (the u64 0) (ctor-find orig h he orig mt))))
-                                        (if (and (!= w 491595720050) (= fd 0) (= cf 0))
-                                          (+ 4611686018427387904 6)
-                                          (let ((vs (get ag 136)))
-                                            (let ((r1 (loop ((p a1))
-                                                        (if (or (= (peek orig p) 41) (= (peek orig p) 0))
-                                                          (the u64 0)
-                                                          (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig p xq aq mt key)))))
-                                                            (if (>= v 4611686018427387904)
-                                                              v
-                                                              (if (>= (get ag 136) 100000000)
-                                                                (+ 4611686018427387904 5)
-                                                                (do
-                                                                  (set-at ag (get ag 136) v)
-                                                                  (set-at ag 136 (+ (get ag 136) 1))
-                                                                  (recur (skip-ws orig (skip-form orig p)))))))))))
-                                              (if (>= r1 4611686018427387904)
-                                                r1
-                                                (if (= w 491595720050)
-                                                  (+ 4611686018427387904 (* 8 (- (get ag 136) vs)))
-                                                  (if (!= cf 0)
-                                                    ; a value of a struct or of an enum: (point 1 2), (option.some x)
-                                                    (let ((k (- (get ag 136) vs))) (if (= k (- (/ cf 536870912) 1)) (borrow! ag aq (rec-new aq (mod cf 536870912) k)) (+ 4611686018427387904 6)))
-                                                  (if (or (>= (get ag 134) 100000) (>= (get ag 135) 1000000000000))
-                                                    (+ 4611686018427387904 4)
-                                                      (let ((ne2 (borrow! ag aq (fn-bind orig fd aq (+ vs (* 536870912 ne))))))
-                                                        (if (>= ne2 4611686018427387904)
-                                                          ne2
-                                                          (do
-                                                            (set-at ag 136 vs)
-                                                            (set-at ag 134 (+ (get ag 134) 1))
-                                                            (set-at ag 135 (+ (get ag 135) 1))
-                                                            (let ((v (borrow! xa xq (borrow! ag aq (mac-eval orig (fn-field orig fd 521376064058) xq aq mt (+ (+ (* 536870912 ne2) (* 35184372088832 ne)) (the u64 (if (fn-fx orig fd) 2305843009213693952 0))))))))
-                                                              (do
-                                                                (set-at ag 134 (- (get ag 134) 1))
-                                                                ; a recur that leaves the function has no loop to go to
-                                                                (if (and (>= v 4611686018427387904) (= (mod v 8) 0)) (+ 4611686018427387904 6) v)))))))))))))))
-                                    (let ((v1 (borrow! xa xq (borrow! ag aq (mac-eval orig a1 xq aq mt key)))))
-                                      (if (>= v1 4611686018427387904)
-                                        v1
-                                        (if (= w 26217)
-                                          (if (= v1 5)
-                                            (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))
-                                            (if (= v1 1) (borrow! xa xq (borrow! ag aq (mac-eval orig (skip-ws orig (skip-form orig a2)) xq aq mt key))) (+ 4611686018427387904 2)))
-                                          (if (or (= w 29793) (= w 1886351972))
-                                            (let ((l (borrow xa xr (mv-list xr v1))))
-                                              (if (>= l 4611686018427387904)
-                                                l
-                                                (let ((v2 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-                                                  (if (>= v2 4611686018427387904)
-                                                    v2
-                                                    (if (!= (mod v2 4) 0)
-                                                      (+ 4611686018427387904 2)
-                                                      (let ((fm2 (mod l 536870912)))
-                                                        (let ((i (+ (/ v2 4) (/ l 536870912))))
-                                                          (if (= w 29793)
-                                                            (let ((p (borrow xa xr (kid-at xr fm2 i)))) (if (= p 0) (+ 4611686018427387904 1) (+ 2 (* 4 (+ p (* 536870912 (borrow xa xr (skip-form xr p))))))))
-                                                            (if (> i (borrow xa xr (kid-count xr fm2))) (+ 4611686018427387904 1) (+ 3 (* 4 (+ fm2 (* 536870912 i)))))))))))))
-                                            (if (= w 125844474131297)
-  ; (as-str t): t as a string written out, one blank between two words
-  (if (!= (mod v1 4) 2) (+ 4611686018427387904 2)
-    (let ((s1 (mod (/ v1 4) 536870912)) (e1 (/ v1 2147483648)) (st (get ag 133)))
-      (if (>= (+ (+ st 4) e1) (len xa)) (+ 4611686018427387904 5)
-        (do (set-at xa st 34)
-          (let ((en (loop ((i s1) (o (+ st 1)))
-                 (if (>= i e1) o
-                   (let ((c (get xa i)))
-                     (if (= c 34) 0
-                       (if (or (<= c 32) (= c 59))
-                         (let ((j (borrow xa xr (skip-ws xr i)))) (if (or (>= j e1) (= (peek xa (- o 1)) 40) (= (peek xa j) 41)) (recur (if (> j i) j (+ i 1)) o) (do (set-at xa o 32) (recur (if (> j i) j (+ i 1)) (+ o 1)))))
-                         (do (set-at xa o c) (recur (+ i 1) (+ o 1))))))))))
-            (if (= en 0) (+ 4611686018427387904 2)
-              (do (set-at xa en 34) (set-at xa (+ en 1) 32) (set-at ag 133 (+ en 2)) (+ 2 (* 4 (+ st (* 536870912 (+ en 1)))))))))))) 
-(if (= w 1701667187)
-  ; (same a b): are both one word?
-  (let ((v2 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-    (if (>= v2 4611686018427387904) v2
-      (if (or (!= (mod v1 4) 2) (!= (mod v2 4) 2)) 1
-        (let ((s1 (mod (/ v1 4) 536870912)) (e1 (/ v1 2147483648)) (s2 (mod (/ v2 4) 536870912)) (e2 (/ v2 2147483648)))
-          (if (or (= (peek xa s1) 40) (!= (- e1 s1) (- e2 s2))) 1
-            (if (borrow xa xr (same-bytes xr s1 xr s2 (- e1 s1))) 5 1))))))
-(if (= w 1852403562)
-  ; (join a b): one word of two, written at the top of the arena
-  (let ((v2 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-    (if (>= v2 4611686018427387904) v2
-      (if (or (!= (mod v1 4) 2) (!= (mod v2 4) 2)) (+ 4611686018427387904 2)
-        (let ((s1 (mod (/ v1 4) 536870912)) (e1 (/ v1 2147483648)) (s2 (mod (/ v2 4) 536870912)) (e2 (/ v2 2147483648)) (st (get ag 133)))
-          (if (or (= (peek xa s1) 40) (= (peek xa s2) 40) (= (peek xa s1) 34) (= (peek xa s2) 34)) (+ 4611686018427387904 2)
-          (if (>= (+ (+ st 2) (+ e1 e2)) (len xa)) (+ 4611686018427387904 5)
-            (let ((k (loop ((i s1) (o st)) (if (>= i e1) o (do (set-at xa o (get xa i)) (recur (+ i 1) (+ o 1)))))))
-              (let ((en (loop ((i s2) (o k)) (if (>= i e2) o (do (set-at xa o (get xa i)) (recur (+ i 1) (+ o 1)))))))
-                (do (set-at xa en 32) (set-at ag 133 (+ en 1))
-                    (+ 2 (* 4 (+ st (* 536870912 en)))))))))))))
-(if (bin-op w)
-                                              (let ((v2 (borrow! xa xq (borrow! ag aq (mac-eval orig a2 xq aq mt key)))))
-                                                (if (>= v2 4611686018427387904) v2 (mac-op2 w v1 v2)))
-                                              (borrow xa xr (mac-op1 orig a2 xr w v1)))))))))))))))))))))))))))))))))))))))))
+(publish (defn mx-as-ev :doc "The value of the expression at x where the type written at t is asked for (0: none said)." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64) (t u64)) :out (r u64) :body
+  (set! (. m want) t)
+  (let v (mx-ev m mt ks x))
+  (mx-want m v t)))
+
+(publish (defn mx-atom :doc "The value of the word at x: a number, true, false, a name, a function, a variant with no fields." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64) (w u64)) :out (r u64) :body
+  (let xe (sym-end (. m tx) x)) (let c0 (peek (. m tx) x)) (let neg (= c0 45)) (let d (if neg (+ x 1) x)) (let c1 (peek (. m tx) d))
+  (if (and (>= c1 48) (<= c1 57))
+    (cond
+      ((is-flit (. m tx) x) (let b (fparse (. m tx) ks x xe)) (let v (mx-num m 12 b)) (mx-want m v w))
+      ((!= (hex-at (. m tx) x xe) 0)
+        (let n (hex-num (. m tx) x xe))
+        ; 2^64 - 1 is also what hex-num says of more
+        (if (and (= n 18446744073709551615) (!= (- xe (loop ((i (hex-at (. m tx) x xe))) (if (= (peek (. m tx) i) 48) (recur (+ i 1)) i))) 16)) (mx-err 7)
+          (do (let v (mx-int m (if neg 11 0) neg n 7)) (mx-want m v w))))
+      (else
+        (let v (loop ((i d) (n (the u64 0)))
+          (if (>= i xe) (mx-int m (if neg 11 0) neg n 7)
+            (let g (- (+ (peek (. m tx) i) 256) 48))
+            (cond ((or (< g 256) (> g 265)) (mx-err 6))
+                  ((or (> n 1844674407370955161) (and (= n 1844674407370955161) (> g 261))) (mx-err 7))
+                  (else (recur (+ i 1) (+ (* n 10) (- g 256))))))))
+        (mx-want m v w)))
+    (let y (word (. m tx) x xe))
+    (cond
+      ((= y 1702195828) 5) ((= y 435728179558) 1)
+      (else
+        (let j (mx-name m x xe))
+        (if (!= j 0) (get (. m nm) (- (* 2 j) 1))
+          (let f (fn-find (. m tx) x xe (. m tx) mt))
+          (if (!= f 1000000000) (mx-of 4 f)
+            (let c (ctor-find (. m tx) x xe (. m tx) mt))
+            (if (or (< c 536870912) (>= c 1073741824)) (mx-err 6) (mx-made m (bit-and c 536870911) 0)))))))))
+
+(publish (defn mx-body :doc "The value of the forms from p to the end of their list, done in order: (let x e) names a value for those after it. w: the type asked for." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p0 u64) (w u64)) :out (r u64) :body
+  (loop ((p p0) (v (the u64 9)))
+    (let c (peek (. m tx) p))
+    (if (or (= c 41) (= c 0)) v
+      (let nx (skip-ws (. m tx) (skip-form (. m tx) p)))
+      (let h (if (= c 40) (skip-ws (. m tx) (+ p 1)) p))
+      (if (and (= c 40) (= (word (. m tx) h (sym-end (. m tx) h)) 7628140) (is-sym (peek (. m tx) (kid-at (. m tx) p 1))) (= (kid-count (. m tx) p) 3))
+        (do
+          (let x (kid-at (. m tx) p 1)) (let e (kid-at (. m tx) p 2))
+          (let v (mx-ev m mt ks e))
+          (let b (mx-bind m x v))
+          (if (mx-bad b) b (recur nx 9)))
+        (if (= (peek (. m tx) nx) 41) (mx-as-ev m mt ks p w)
+          (let v (mx-ev m mt ks p))
+          (if (mx-bad v) v (recur nx v))))))))
+
+(publish (defn mx-elem :doc "Where the type of the elements is written of the array type at w (0: nowhere), behind a borrow or owned; 0 if it says none." :in ((m (& mstate)) (w u64)) :out (r u64) :body
+  (loop ((w w))
+    (if (or (= w 0) (!= (peek (. m tx) w) 40)) 0
+      (let h (skip-ws (. m tx) (+ w 1))) (let k (word (. m tx) h (sym-end (. m tx) h)))
+      (cond ((= k 7500385) (kid-at (. m tx) w 1))
+            ((or (= k 38) (= k 8486) (= k 7239535)) (recur (kid-at (. m tx) w (- (kid-count (. m tx) w) 1))))
+            (else 0))))))
+
+(publish (defn mx-args :doc "The values of the forms from p to the end of their list go onto the stack; no value if one is none. t: where the list is whose elements (x T) say their types, the first of them its child k (0: nothing says)." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p0 u64) (t u64) (k0 u64) (named bool)) :out (r u64) :body
+  (loop ((p p0) (k k0))
+    (if (or (= (peek (. m tx) p) 41) (= (peek (. m tx) p) 0)) 9
+      (let q (if (= t 0) 0 (kid-at (. m tx) t k)))
+      (let ty (if (or (= q 0) (not named)) q (kid-at (. m tx) q 1)))
+      (let v (mx-as-ev m mt ks p ty)) (let r (mx-push m v))
+      (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) p)) (+ k 1)))))))
+
+(publish (defn mx-enter :doc "Call the function defined at fd (a defn, or a macro, which is a function over trees) with the values of the stack from vs on, which are taken off." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (fd u64) (vs u64)) :out (r u64) :body
+  (let ins (fn-field (. m tx) fd 7235898)) (let bd (fn-field (. m tx) fd 521376064058)) (let o (fn-field (. m tx) fd 1953853242)) (let ot (if (or (= o 0) (!= (peek (. m tx) o) 40)) 0 (kid-at (. m tx) o 1)))
+  (let n (- (deref (. m sp)) vs))
+  (cond
+    ((or (= ins 0) (= bd 0) (!= (peek (. m tx) ins) 40) (!= n (kid-count (. m tx) ins))) (mx-err 6))
+    ((or (>= (deref (. m dep)) 1048576) (>= (deref (. m cnt)) 1000000000000)) (mx-err 4))
+    (else
+      (let ne (deref (. m ne))) (let fb (deref (. m fb))) (let fx (deref (. m fx)))
+      (let b (loop ((q (skip-ws (. m tx) (+ ins 1))) (i vs))
+        (if (>= i (+ vs n)) 9
+          (let x (skip-ws (. m tx) (+ q 1)))
+          (let v0 (get (. m st) i)) (let t (skip-ws (. m tx) (skip-form (. m tx) x)))
+          (let v (mx-want m v0 t)) (let r (mx-bind m x v))
+          (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) q)) (+ i 1))))))
+      (set! (. m sp) vs)
+      (if (mx-bad b) b
+        (do (set! (. m fb) ne) (set! (. m fx) (if (fn-fx (. m tx) fd) 1 0))
+        (set! (. m dep) (+ (deref (. m dep)) 1)) (set! (. m cnt) (+ (deref (. m cnt)) 1))
+        (let v (mx-body m mt ks bd ot))
+        (set! (. m dep) (- (deref (. m dep)) 1))
+        (set! (. m ne) ne) (set! (. m fb) fb) (set! (. m fx) fx)
+        ; a recur that leaves the function has no loop to go to
+        (if (and (mx-bad v) (= (bit-and v 7) 0)) (mx-err 6) v)))))))
+
+(publish (defn mx-apply :doc "Call the value f, a function or a closure, with the values of the stack from vs on, which are taken off." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (f0 u64) (vs u64)) :out (r u64) :body
+  (let f (loop ((f f0)) (if (= (mx-kind f) 2) (recur (get (. m hp) (mx-at f))) f)))
+  (cond
+    ((= (mx-kind f) 4) (mx-enter m mt ks (mx-at f) vs))
+    ((!= (mx-kind f) 5) (mx-err 6))
+    ((or (>= (deref (. m dep)) 1048576) (>= (deref (. m cnt)) 1000000000000)) (mx-err 4))
+    (else
+      (let c (mx-at f)) (let x (get (. m hp) c)) (let k (get (. m hp) (+ c 2)))
+      (let ps (kid-at (. m tx) x 1)) (let n (- (deref (. m sp)) vs))
+      (let ne (deref (. m ne))) (let fb (deref (. m fb))) (let fx (deref (. m fx)))
+      (if (or (= ps 0) (!= (peek (. m tx) ps) 40) (!= (kid-count (. m tx) ps) n)) (mx-err 6)
+        ; the names it sees, then its own
+        (let b0 (loop ((j (the u64 0)))
+          (if (>= j k) 9 (do (let y (get (. m hp) (+ c (+ 3 (* 2 j))))) (let v (get (. m hp) (+ c (+ 4 (* 2 j))))) (let r (mx-bind m y v)) (if (mx-bad r) r (recur (+ j 1)))))))
+        (let b (loop ((j (the u64 0)) (q (skip-ws (. m tx) (+ ps 1))))
+          (if (or (mx-bad b0) (>= j n)) b0
+            (let y (if (= (peek (. m tx) q) 40) (skip-ws (. m tx) (+ q 1)) q))
+            (let v0 (get (. m st) (+ vs j))) (let t (if (= q y) 0 (kid-at (. m tx) q 1)))
+            (let v (mx-want m v0 t)) (let r (mx-bind m y v))
+            (if (mx-bad r) r (recur (+ j 1) (skip-ws (. m tx) (skip-form (. m tx) q)))))))
+        (set! (. m sp) vs)
+        (if (mx-bad b) b
+          (do (set! (. m fb) ne) (set! (. m fx) (get (. m hp) (+ c 1)))
+          (set! (. m dep) (+ (deref (. m dep)) 1)) (set! (. m cnt) (+ (deref (. m cnt)) 1))
+          (let bd (kid-at (. m tx) x 2)) (let v (mx-body m mt ks bd 0))
+          (set! (. m dep) (- (deref (. m dep)) 1))
+          (set! (. m ne) ne) (set! (. m fb) fb) (set! (. m fx) fx)
+          (if (and (mx-bad v) (= (bit-and v 7) 0)) (mx-err 6) v))))))))
+
+(publish (defn mx-closure :doc "The closure written at x, (fn (y...) e...): the names it may see are kept with it." :in ((m (&! mstate)) (x u64)) :out (r u64) :body
+  (let fb (deref (. m fb))) (let k (- (deref (. m ne)) fb))
+  (let h (mx-room m (+ 3 (* 2 k))))
+  (if (mx-bad h) h
+    (do (set-at (. m hp) h x) (set-at (. m hp) (+ h 1) (deref (. m fx))) (set-at (. m hp) (+ h 2) k)
+    (loop ((j (the u64 0))) (when (< j (* 2 k)) (set-at (. m hp) (+ h (+ 3 j)) (get (. m nm) (+ (* 2 fb) j))) (recur (+ j 1))))
+    (mx-of 5 h)))))
+
+(publish (defn mx-call :doc "(f e...), f the function defined at fd, its arguments from p on: those before the last, as many as it has parameters, are names of regions." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (fd u64) (p u64)) :out (r u64) :body
+  (let ins (fn-field (. m tx) fd 7235898))
+  (if (or (= ins 0) (!= (peek (. m tx) ins) 40)) (mx-err 6)
+    (let n (loop ((q p) (n (the u64 0))) (if (or (= (peek (. m tx) q) 41) (= (peek (. m tx) q) 0)) n (recur (skip-ws (. m tx) (skip-form (. m tx) q)) (+ n 1)))))
+    (let k (kid-count (. m tx) ins))
+    (if (< n k) (mx-err 6)
+      (let p1 (loop ((q p) (i (- n k))) (if (= i 0) q (recur (skip-ws (. m tx) (skip-form (. m tx) q)) (- i 1)))))
+      (let vs (deref (. m sp)))
+      (let r (mx-args m mt ks p1 ins 0 true))
+      (if (mx-bad r) r (mx-enter m mt ks fd vs))))))
+
+(publish (defn mx-new :doc "(C e...), C the struct or variant whose name is at c (see ctor-find; nf its fields and one), dotted if it is a variant: a value of it." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (c u64) (nf u64) (dotted bool) (p u64)) :out (r u64) :body
+  (let vs (deref (. m sp)))
+  (let t (if dotted (head-at (. m tx) c) (fn-field (. m tx) (head-at (. m tx) c) 521376064058)))
+  (let r (mx-args m mt ks p t 1 (not dotted)))
+  (if (mx-bad r) r
+    (let k (- (deref (. m sp)) vs))
+    (if (!= (+ k 1) nf) (mx-err 6) (mx-made m c k)))))
+
+(publish (defn mx-pat :doc "Does v match the pattern at p? The names in it are bound: to the parts, or, if v is a reference, to references to them. true, false, or no value." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (v u64)) :out (r u64) :body
+  (let c0 (peek (. m tx) p)) (let h (if (= c0 40) (skip-ws (. m tx) (+ p 1)) p)) (let he (sym-end (. m tx) h)) (let w (word (. m tx) h he)) (let c1 (peek (. m tx) h))
+  (let digit (or (and (>= c1 48) (<= c1 57)) (and (= c1 45) (>= (peek (. m tx) (+ h 1)) 48) (<= (peek (. m tx) (+ h 1)) 57))))
+  (cond
+    ((and (!= c0 40) (= w 95)) 5)
+    ((and (!= c0 40) (or digit (= w 1702195828) (= w 435728179558)))
+      (let u (loop ((u v)) (if (or (= (mx-kind u) 2) (= (mx-kind u) 6)) (recur (get (. m hp) (mx-at u))) u)))
+      (let y (mx-atom m mt ks h 0))
+      (if (mx-bad y) y (mx-op2 m 61 u y)))
+    (else
+      (let c (ctor-find (. m tx) h he (. m tx) mt))
+      (cond
+        ((and (!= c0 40) (or (= c 0) (>= c 1073741824))) (let r (mx-bind m h v)) (if (mx-bad r) r 5))
+        ((= c 0) (mx-err 6))
+        (else
+          (let r (mx-rec m v))
+          (cond
+            ((= r 0) (mx-err 2))
+            ((!= (get (. m hp) r) (bit-and c 536870911)) 1)
+            ((!= c0 40) 5)
+            (else
+              (let whole (= (mx-kind v) 1)) (let k (get (. m hp) (+ r 1)))
+              (loop ((q (skip-ws (. m tx) he)) (j (the u64 0)))
+                (let last (or (= (peek (. m tx) q) 41) (= (peek (. m tx) q) 0)))
+                (cond ((and last (= j k)) 5)
+                      ((or last (>= j k)) (mx-err 6))
+                      (else
+                        (let f (if whole (get (. m hp) (+ r (+ 2 j))) (mx-of 2 (+ r (+ 2 j)))))
+                        (let g (mx-pat m mt ks q f))
+                        (if (!= g 5) g (recur (skip-ws (. m tx) (skip-form (. m tx) q)) (+ j 1))))))))))))))
+
+(publish (defn mx-match :doc "(match v (p e...)...), its arms from p on: the first whose pattern v matches." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (v u64) (p u64) (w u64)) :out (r u64) :body
+  (let ne (deref (. m ne)))
+  (loop ((p p))
+    (if (!= (peek (. m tx) p) 40) (mx-err 1)
+      (let pt (skip-ws (. m tx) (+ p 1)))
+      (let r (mx-pat m mt ks pt v))
+      (cond ((mx-bad r) r)
+            ((= r 5) (let b (skip-ws (. m tx) (skip-form (. m tx) pt))) (mx-body m mt ks b w))
+            (else (set! (. m ne) ne) (recur (skip-ws (. m tx) (skip-form (. m tx) p)))))))))
+
+(publish (defn mx-loop :doc "(loop ((x e)...) e...), its list of variables at p: the body again for each recur that comes to it." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (w u64)) :out (r u64) :body
+  (if (!= (peek (. m tx) p) 40) (mx-err 6)
+    (let vs (deref (. m sp))) (let ne (deref (. m ne)))
+    (let r (loop ((q (skip-ws (. m tx) (+ p 1))))
+      (if (!= (peek (. m tx) q) 40) 9
+        (let e (kid-at (. m tx) q 1)) (let v (mx-ev m mt ks e)) (let r (mx-push m v))
+        (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) q)))))))
+    (if (mx-bad r) r
+      (let k (- (deref (. m sp)) vs))
+      (let b (loop ((q (skip-ws (. m tx) (+ p 1))) (j (the u64 0)))
+        (if (>= j k) 9
+          (let x (skip-ws (. m tx) (+ q 1))) (let v (get (. m st) (+ vs j))) (let r (mx-bind m x v))
+          (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) q)) (+ j 1))))))
+      (set! (. m sp) vs)
+      ; :inv and :dec say something of the loop, and do nothing
+      (let bd (loop ((q (skip-ws (. m tx) (skip-form (. m tx) p)))) (if (= (peek (. m tx) q) 58) (recur (skip-ws (. m tx) (skip-form (. m tx) (skip-ws (. m tx) (sym-end (. m tx) q))))) q)))
+      (if (mx-bad b) b
+        (loop ()
+          (let v (mx-body m mt ks bd w))
+          (cond
+            ((or (not (mx-bad v)) (!= (bit-and v 7) 0)) v)
+            ((!= (/ (- v 4611686018427387904) 8) k) (mx-err 6))
+            ((>= (deref (. m cnt)) 1000000000000) (mx-err 4))
+            (else
+              (set! (. m cnt) (+ (deref (. m cnt)) 1))
+              (let s (- (deref (. m sp)) k))
+              (let r (loop ((j (the u64 0)))
+                (if (>= j k) 9
+                  (let at (+ (* 2 (+ ne j)) 1)) (let old (get (. m nm) at)) (let v0 (get (. m st) (+ s j))) (let nv (mx-like m v0 old))
+                  (if (mx-bad nv) nv (do (set-at (. m nm) at nv) (recur (+ j 1)))))))
+              (set! (. m sp) vs) (set! (. m ne) (+ ne k))
+              (if (mx-bad r) r (recur))))))))))
+
+(publish (defn mx-borrow :doc "(borrow x b e...), or borrow! with mut: b refers to what x refers to or owns, or to a place that holds the value of x; after borrow! of a name it has the value that is there." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64) (w u64) (mut bool)) :out (r u64) :body
+  (let v (mx-ev m mt ks x)) (let b (skip-ws (. m tx) (skip-form (. m tx) x))) (let bd (skip-ws (. m tx) (skip-form (. m tx) b)))
+  (let k (mx-kind v))
+  (cond
+    ((mx-bad v) v)
+    ((or (= k 2) (= k 3) (= k 6)) (let r (mx-bind m b (if (= k 6) (mx-of 2 (mx-at v)) v))) (if (mx-bad r) r (mx-body m mt ks bd w)))
+    (else
+      (let j (if (= (peek (. m tx) x) 40) 0 (mx-name m x (sym-end (. m tx) x))))
+      (let c (if mut (mx-copy m v) v))
+      (if (mx-bad c) c
+        (let rf (mx-cell m 2 c)) (let r (mx-bind m b rf))
+        (if (mx-bad r) r
+          (let y (mx-body m mt ks bd w))
+          (when (and mut (!= j 0)) (set-at (. m nm) (- (* 2 j) 1) (get (. m hp) (mx-at rf))))
+          y))))))
+
+(publish (defn mx-try :doc "(try e (catch (x E) h...)...), e at p: a raise in it goes to the first catch whose type takes the value." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (w u64)) :out (r u64) :body
+  (let sp (deref (. m sp))) (let ne (deref (. m ne)))
+  (let v (mx-as-ev m mt ks p w))
+  (if (!= v (mx-err 9)) v
+    (let rv (deref (. m rv)))
+    (set! (. m sp) sp) (set! (. m ne) ne)
+    (loop ((q (skip-ws (. m tx) (skip-form (. m tx) p))))
+      (if (!= (peek (. m tx) q) 40) (do (set! (. m rv) rv) (mx-err 9))
+        (let xe (kid-at (. m tx) q 1)) (let x (skip-ws (. m tx) (+ xe 1))) (let t (skip-ws (. m tx) (skip-form (. m tx) x)))
+        (if (mx-fits m mt t rv)
+          (do (let r (mx-bind m x rv)) (let h (kid-at (. m tx) q 2)) (if (or (mx-bad r) (= h 0)) r (mx-body m mt ks h w)))
+          (recur (skip-ws (. m tx) (skip-form (. m tx) q)))))))))
+
+(publish (defn mx-fits :doc "Is the raised value v of the type written at t?" :in ((m (& mstate)) (mt (& (arr u64))) (t u64) (v u64)) :out (r bool) :body
+  (let p (if (= (peek (. m tx) t) 40) (skip-ws (. m tx) (+ t 1)) t)) (let pe (sym-end (. m tx) p)) (let w (word (. m tx) p pe))
+  (cond
+    ((= (mx-kind v) 1)
+      (let d (type-at (. m tx) p pe (. m tx) mt)) (let c (get (. m hp) (mx-at v)))
+      (and (!= d 1000000000) (> c d) (< c (skip-form (. m tx) d))))
+    ((mx-isnum v) (let n (mx-numty m p)) (let f (mx-ty v)) (or (= n f) (and (!= n 0) (< n 9) (or (= f 0) (= f 11)))))
+    ((or (= v 1) (= v 5)) (= w 1819242338))
+    ((= v 9) (= w 1953066613))
+    (else false))))
+
+(publish (defn mx-size :doc "How many bytes a number of type t takes in memory." :in ((t u64)) :out (r u64) :eff () :body (cond ((= t 9) 4) ((= t 10) 8) (else (/ (mx-width t) 8)))))
+
+(publish (defn mx-slice :doc "(slice a off n b e...), its first operand at p; b is the n elements of a from off on. With t, (slice-as T a off n b e...): the n numbers of type t that lie in the bytes of a from off on, put back after." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (t u64) (w u64)) :out (r u64) :body
+  (let p2 (skip-ws (. m tx) (skip-form (. m tx) p))) (let p3 (skip-ws (. m tx) (skip-form (. m tx) p2))) (let b (skip-ws (. m tx) (skip-form (. m tx) p3))) (let bd (skip-ws (. m tx) (skip-form (. m tx) b)))
+  (let va (mx-ev m mt ks p)) (let vo (if (mx-bad va) va (mx-ev m mt ks p2))) (let vn (if (mx-bad vo) vo (mx-ev m mt ks p3)))
+  (cond
+    ((mx-bad vn) vn)
+    ((not (and (mx-isnum vo) (mx-isnum vn))) (mx-err 2))
+    (else
+      (let a (mx-arr m va)) (let off (mx-bits m vo)) (let n (mx-bits m vn)) (let z (if (= t 0) 1 (mx-size t)))
+      (if (= a 0) (mx-err 2)
+        (let d (get (. m hp) a)) (let l (get (. m hp) (+ a 1)))
+        (if (or (> off l) (> n (/ (- l off) z))) (mx-err 10)
+          (if (= t 0) (do (let s (mx-view m (+ d off) n)) (let r (mx-bind m b s)) (if (mx-bad r) r (mx-body m mt ks bd w)))
+            (let e (mx-room m n))
+            (if (mx-bad e) e
+              (do (loop ((i (the u64 0))) (when (< i n)
+                (let x (loop ((k (the u64 0)) (x (the u64 0))) (if (>= k z) x (do (let y (get (. m hp) (+ (+ d off) (+ (* i z) k)))) (recur (+ k 1) (bit-or x (shl (mx-bits m y) (* 8 k))))))))
+                (let v (if (>= t 9) (mx-num m t x) (mx-trunc m t x)))
+                (set-at (. m hp) (+ e i) v) (recur (+ i 1))))
+              (let s (mx-view m e n)) (let r (mx-bind m b s))
+              (if (mx-bad r) r
+                (let v (mx-body m mt ks bd w))
+                (loop ((i (the u64 0))) (when (< i n)
+                  (let y0 (get (. m hp) (+ e i))) (let y (mx-as m y0 t)) (let x (if (mx-bad y) 0 (mx-bits m y)))
+                  (loop ((k (the u64 0))) (when (< k z) (let c (mx-num m 1 (bit-and (shr x (* 8 k)) 255))) (set-at (. m hp) (+ (+ d off) (+ (* i z) k)) c) (recur (+ k 1))))
+                  (recur (+ i 1))))
+                v))))))))))
+
+(publish (defn mx-split :doc "(split a k l r e...), its first operand at p: l the first k elements of a, r the rest." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64) (w u64)) :out (r u64) :body
+  (let p2 (skip-ws (. m tx) (skip-form (. m tx) p))) (let l (skip-ws (. m tx) (skip-form (. m tx) p2))) (let q (skip-ws (. m tx) (skip-form (. m tx) l))) (let bd (skip-ws (. m tx) (skip-form (. m tx) q)))
+  (let va (mx-ev m mt ks p)) (let vk (if (mx-bad va) va (mx-ev m mt ks p2)))
+  (cond
+    ((mx-bad vk) vk)
+    ((not (mx-isnum vk)) (mx-err 2))
+    (else
+      (let a (mx-arr m va)) (let k (mx-bits m vk))
+      (if (= a 0) (mx-err 2)
+        (let d (get (. m hp) a)) (let n (get (. m hp) (+ a 1)))
+        (if (> k n) (mx-err 10)
+          (let v1 (mx-view m d k)) (let v2 (mx-view m (+ d k) (- n k)))
+          (let r1 (mx-bind m l v1)) (let r2 (if (mx-bad r1) r1 (mx-bind m q v2)))
+          (if (mx-bad r2) r2 (mx-body m mt ks bd w))))))))
+
+(publish (defn mx-dot :doc "(dot a b) and (dot a i b j n), the values of the operands on the stack from vs on: the sum of products, added in the order the language says." :in ((m (&! mstate)) (vs u64)) :out (r u64) :body
+  (let five (= (- (deref (. m sp)) vs) 5))
+  (if (and (not five) (!= (- (deref (. m sp)) vs) 2)) (mx-err 6)
+    (let a (mx-arr m (get (. m st) vs))) (let b (mx-arr m (get (. m st) (+ vs (if five 2 1)))))
+    (if (or (= a 0) (= b 0)) (mx-err 2)
+      (let la (get (. m hp) (+ a 1))) (let lb (get (. m hp) (+ b 1)))
+      (let i (if five (mx-bits m (get (. m st) (+ vs 1))) 0)) (let j (if five (mx-bits m (get (. m st) (+ vs 3))) 0)) (let n (if five (mx-bits m (get (. m st) (+ vs 4))) la))
+      (cond
+        ((or (and (not five) (!= la lb)) (> i la) (> j lb) (> n (- la i)) (> n (- lb j))) (mx-err 10))
+        ((= n 0) (mx-num m 12 0))
+        (else
+          (let da (+ (get (. m hp) a) i)) (let db (+ (get (. m hp) b) j)) (let t (mx-ty (get (. m hp) da)))
+          (cond
+            ((= t 5)
+              (let s (loop ((k (the u64 0)) (s (the i64 0))) (if (>= k n) s
+                (recur (+ k 1) (+ s (* (cast% i64 (mx-bits m (get (. m hp) (+ da k)))) (cast% i64 (mx-bits m (get (. m hp) (+ db k))))))))))
+              (let u (cast% u64 s)) (mx-int m 7 (mx-neg 8 u) (mx-mag 8 u) 10))
+            ((and (!= t 9) (!= t 10)) (mx-err 6))
+            (else
+              (let ln (the u64 (if (= t 9) 4 8))) (let z (- n (mod n ln))) (let s (mx-room m 8))
+              (if (mx-bad s) s
+                (do (loop ((k (the u64 0))) (when (< k 8) (set-at (. m hp) (+ s k) 0) (recur (+ k 1))))
+                (loop ((k (the u64 0))) (when (< k z)
+                  (let x (mx-near t (* (mx-f64 t (mx-bits m (get (. m hp) (+ da k)))) (mx-f64 t (mx-bits m (get (. m hp) (+ db k)))))))
+                  (let at (+ s (mod k ln)))
+                  (set-at (. m hp) at (f64-bits (mx-near t (+ (bits-f64 (get (. m hp) at)) x))))
+                  (recur (+ k 1))))
+                (let l (mx-lanes m s t))
+                (let r (loop ((k z) (r l)) (if (>= k n) r
+                  (do (let x (mx-near t (* (mx-f64 t (mx-bits m (get (. m hp) (+ da k)))) (mx-f64 t (mx-bits m (get (. m hp) (+ db k)))))))
+                    (recur (+ k 1) (mx-near t (+ r x)))))))
+                (mx-flt m t r)))))))))))
+
+(publish (defn mx-near :doc "x to the nearest that the type t (9 f32, else f64) has." :in ((t u64) (x f64)) :out (r f64) :body (if (= t 9) (cast f64 (cast f32 x)) x)))
+
+(publish (defn mx-lanes :doc "The sum of the lanes of dot at s: (s0 + s1) + (s2 + s3) for f32, ((s0 + s4) + (s2 + s6)) + ((s1 + s5) + (s3 + s7)) for f64." :in ((m (& mstate)) (s u64) (t u64)) :out (r f64) :body
+  (if (= t 9)
+    (mx-near t (+ (mx-near t (+ (mx-lane m s 0) (mx-lane m s 1))) (mx-near t (+ (mx-lane m s 2) (mx-lane m s 3)))))
+    (+ (+ (+ (mx-lane m s 0) (mx-lane m s 4)) (+ (mx-lane m s 2) (mx-lane m s 6))) (+ (+ (mx-lane m s 1) (mx-lane m s 5)) (+ (mx-lane m s 3) (mx-lane m s 7)))))))
+
+(publish (defn mx-lane :doc "Lane i of dot." :in ((m (& mstate)) (s u64) (i u64)) :out (r f64) :body (bits-f64 (get (. m hp) (+ s i)))))
+
+(publish (defn mx-float :doc "The value of the function w that the processor has for numbers with a point (f64-bits, f64-sqrt, ...), its arguments on the stack from vs on; no value (+ 6) if w is none." :in ((m (&! mstate)) (w u64) (vs u64)) :out (r u64) :body
+  (let n (- (deref (. m sp)) vs))
+  (let t (cond ((or (= w 8319390282046256742) (= w 8390893795238229606) (= w 27423358353421926)) 10) ((or (= w 8319390282046124902) (= w 8390893795238097766) (= w 27423358353290086)) 9) ((= w 3762306884111198562) 4) ((= w 3617347271105210722) 3) (else (the u64 0))))
+  (if (or (= t 0) (!= n (if (or (= w 27423358353421926) (= w 27423358353290086)) 3 1))) (mx-err 6)
+    (let r (loop ((i vs)) (if (>= i (+ vs n)) 9 (do (let v (mx-as m (get (. m st) i) t)) (if (or (mx-bad v) (not (mx-isnum v)) (!= (mx-ty v) t)) (mx-err 2) (do (set-at (. m st) i (mx-bits m v)) (recur (+ i 1))))))))
+    (let x (get (. m st) vs))
+    (cond ((mx-bad r) r)
+          ((or (= w 8319390282046256742) (= w 8319390282046124902)) (mx-num m (if (= t 10) 4 3) x))
+          ((= w 3762306884111198562) (mx-num m 10 x)) ((= w 3617347271105210722) (mx-num m 9 x))
+          ((= w 8390893795238229606) (mx-num m 10 (f64-bits (f64-sqrt (bits-f64 x)))))
+          ((= w 8390893795238097766) (mx-num m 9 (cast u64 (f32-bits (f32-sqrt (bits-f32 (cast% u32 x)))))))
+          (else
+            (let y (get (. m st) (+ vs 1))) (let z (get (. m st) (+ vs 2)))
+            (if (= t 10) (mx-num m 10 (f64-bits (f64-fma (bits-f64 x) (bits-f64 y) (bits-f64 z))))
+              (mx-num m 9 (cast u64 (f32-bits (f32-fma (bits-f32 (cast% u32 x)) (bits-f32 (cast% u32 y)) (bits-f32 (cast% u32 z))))))))))))
+
+(publish (defn mx-quasi :doc "(quasi T), T at p: the tree, a new one. The values of its (unq e) and (unq* e) first, in order, then the text." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (p u64)) :out (r u64) :body
+  (let vs (deref (. m sp))) (let te (skip-form (. m tx) p))
+  (let r (loop ((i p))
+    (if (>= i te) 9
+      (let c (peek (. m tx) i))
+      (cond
+        ((= c 34) (let q (str-end (. m tx) i)) (recur (if (> q i) q (+ i 1))))
+        ((= c 59) (recur (skip-line (. m tx) i)))
+        ((!= c 40) (recur (+ i 1)))
+        (else
+          (let h (skip-ws (. m tx) (+ i 1))) (let w (word (. m tx) h (sym-end (. m tx) h)))
+          (if (and (!= w 7433845) (!= w 712076917)) (recur (+ i 1))
+            (let e (skip-ws (. m tx) (sym-end (. m tx) h))) (let v (mx-ev m mt ks e))
+            (let l (if (or (mx-bad v) (= w 7433845)) 0 (mv-list (. m tx) v)))
+            (let r (mx-push m (if (mx-bad l) l v)))
+            (if (mx-bad r) r (recur (skip-form (. m tx) i)))))))))
+  (if (mx-bad r) r
+    (do (set! (. m un) vs)
+    (let s (deref (. m top))) (let e (mx-tmpl m mt ks p te s))
+    (set! (. m sp) vs)
+    (if (mx-bad e) e (mx-ends m s e))))))
+
+(publish (defn mx-expand :doc "The call at p of the macro whose entry starts at b in mt: its expansion, a new tree. id: the number that makes the names of its templates its own." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (b u64) (p u64) (id u64)) :out (r u64) :body
+  (let n (get mt (+ b 2))) (let many (and (> n 0) (>= (get mt (+ b (+ 7 (* 2 (- n 1))))) 3)))
+  (let given (- (kid-count (. m tx) p) 1))
+  (if (if many (< (+ given 1) n) (!= given n)) (mx-err 6)
+    (let mb0 (deref (. m mb))) (let np0 (deref (. m np))) (let id0 (deref (. m id))) (let vs (deref (. m sp)))
+    ; the arguments twice: those kept here say which trees are arguments (mx-arg-type)
+    (let r (loop ((k (the u64 0)))
+      (if (>= k (* 2 n)) 9
+        (let i (+ (mod k (if (= n 0) 1 n)) 1))
+        (let q (if (and many (= i n)) 0 (kid-at (. m tx) p i)))
+        (let r (mx-push m (if (= q 0) (bit-or 3 (shl (bit-or p (shl i 29)) 2)) (mx-tree q (skip-form (. m tx) q)))))
+        (if (mx-bad r) r (recur (+ k 1))))))
+    (set! (. m mb) b) (set! (. m np) vs) (set! (. m id) id)
+    (let fd (head-at (. m tx) (get mt b)))
+    (let v (if (mx-bad r) r (mx-enter m mt ks fd (+ vs n))))
+    (let t (if (mx-bad v) v
+      (do
+        (let s (deref (. m top)))
+        (let ot (out-type (. m tx) (get mt b))) (let at (mx-arg-type m mt v))
+        (let q1 (if (= ot 0) s (mx-put-the m s ot))) (let q2 (if (= at 0) q1 (mx-put-the m q1 at)))
+        (let q3 (mx-put m ks q2 v))
+        (if (mx-bad q3) q3
+          (let q4 (if (= at 0) q3 (mx-out m q3 41))) (let q5 (if (= ot 0) q4 (mx-out m q4 41)))
+          (mx-ends m s q5)))))
+    (set! (. m mb) mb0) (set! (. m np) np0) (set! (. m id) id0) (set! (. m sp) vs)
+    t)))
+
+(publish (defn mx-words :doc "(w e...), w a form over trees (tree-word), or len of a tree, in a function that declares expand: its value, v the value of its first operand, a the place of the second." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (w u64) (v u64) (a u64)) :out (r u64) :body
+  (let tag (bit-and v 3)) (let s (bit-and (shr v 2) 536870911)) (let e (shr v 31)) (let c (peek (. m tx) s))
+  (cond
+    ((= w 32777993922114409) (cond ((= tag 3) 5) ((= tag 2) (mx-bool (= c 40))) (else (mx-err 2))))
+    ((= w 7234924) (let l (mv-list (. m tx) v)) (if (mx-bad l) l (mx-u64 m (- (kid-count (. m tx) (bit-and l 536870911)) (shr l 29)))))
+    ((or (= w 29793) (= w 1886351972))
+      (let l (mv-list (. m tx) v)) (let i (if (mx-bad l) l (mx-ev m mt ks a)))
+      (cond
+        ((mx-bad i) i)
+        ((not (mx-isnum i)) (mx-err 2))
+        ((> (mx-bits m i) 536870911) (mx-err 1))
+        (else
+          (let f (bit-and l 536870911)) (let k (+ (mx-bits m i) (shr l 29)))
+          (if (= w 29793)
+            (do (let p (kid-at (. m tx) f k)) (if (= p 0) (mx-err 1) (mx-tree p (skip-form (. m tx) p))))
+            (if (> k (kid-count (. m tx) f)) (mx-err 1) (bit-or 3 (shl (bit-or f (shl k 29)) 2)))))))
+    ((= w 7306371813782746227)
+      ; the tree that a string holds: one form, and nothing after it
+      (let ar (mx-arr m v))
+      (if (= ar 0) (mx-err 2)
+        (let d (get (. m hp) ar)) (let n (get (. m hp) (+ ar 1))) (let s (deref (. m top)))
+        (if (>= (+ s n) 536870900) (mx-err 5)
+          (do (loop ((i (the u64 0))) (when (< i n) (let b (get (. m hp) (+ d i))) (set-at (. m tx) (+ s i) (cast% u8 (mx-bits m b))) (recur (+ i 1))))
+          (let z (+ s n)) (set-at (. m tx) z 32) (set-at (. m tx) (+ z 1) 0)
+          (let f (skip-ws (. m tx) s)) (let g (one-form (. m tx) f z))
+          (if (or (= g 0) (< (skip-ws (. m tx) g) z)) (mx-err 1) (mx-ends m f g))))))
+    ((!= tag 2) (mx-err 2))
+    ((= w 28549237875503977) (mx-bool (not (or (= c 58) (bad-name (. m tx) s e)))))
+    ((= w 28273320737469289) (mx-bool (and (!= c 40) (= (- e s) (- (sym-end (. m tx) a) a)) (same-bytes (. m tx) s (. m tx) a (- e s)))))
+    ((= w 7173486)
+      (if (or (< c 48) (> c 57)) (mx-err 1)
+        (let v (mx-atom m mt ks s 0))
+        (if (or (mx-bad v) (!= (mx-ty v) 0)) (mx-err 1) (mx-u64 m (mx-bits m v)))))
+    ((= w 8247343456434090612) (if (= c 34) (mx-str m s e) (mx-raw m s e)))
+    ((= w 125844474131297)
+      ; t as a string written out, one blank between two words
+      (let st (deref (. m top)))
+      (if (>= (+ st (- e s)) 536870900) (mx-err 5)
+        (do (set-at (. m tx) st 34)
+        (let en (loop ((i s) (o (+ st 1)))
+          (if (>= i e) o
+            (let c (peek (. m tx) i))
+            (cond
+              ((= c 34) 0)
+              ((or (<= c 32) (= c 59))
+                (let j (skip-ws (. m tx) i))
+                (if (or (>= j e) (= (peek (. m tx) (- o 1)) 40) (= (peek (. m tx) j) 41)) (recur (if (> j i) j (+ i 1)) o)
+                  (do (set-at (. m tx) o 32) (recur (if (> j i) j (+ i 1)) (+ o 1)))))
+              (else (set-at (. m tx) o (cast% u8 c)) (recur (+ i 1) (+ o 1)))))))
+        (if (= en 0) (mx-err 2) (do (set-at (. m tx) en 34) (mx-ends m st (+ en 1)))))))
+    ((or (= w 1701667187) (= w 1852403562))
+      (let u (mx-ev m mt ks a))
+      (let s2 (bit-and (shr u 2) 536870911)) (let e2 (shr u 31))
+      (cond
+        ((mx-bad u) u)
+        ((!= (bit-and u 3) 2) (mx-err 2))
+        ((= w 1701667187) (mx-bool (and (!= c 40) (= (- e s) (- e2 s2)) (same-bytes (. m tx) s (. m tx) s2 (- e s)))))
+        ; join: one word of two
+        ((or (= c 40) (= c 34) (= (peek (. m tx) s2) 40) (= (peek (. m tx) s2) 34)) (mx-err 2))
+        (else (let st (deref (. m top))) (let k (copy-within (. m tx) st s e)) (let en (copy-within (. m tx) k s2 e2)) (mx-ends m st en))))
+    (else (mx-err 6)))))
+
+(publish (defn mx-raw :doc "The array of the bytes of the text from s to e." :in ((m (&! mstate)) (s u64) (e u64)) :out (r u64) :body
+  (let d (deref (. m hn)))
+  (loop ((i s)) (when (< i e) (mx-byte m (peek (. m tx) i)) (recur (+ i 1))))
+  (if (>= (+ (deref (. m hn)) 4) (len (. m hp))) (mx-err 5) (mx-view m d (- e s)))))
+
+(publish (defn one-form :doc "Where the form at p of src ends, if it is one whose lists and strings all end before e; else 0." :in ((src (& (arr u8))) (p u64) (e u64)) :out (r u64) :body
+  (loop ((i p) (d (the u64 0)))
+    (if (>= i e) 0
+      (let c (peek src i))
+      (cond
+        ((= c 0) 0)
+        ((= c 40) (recur (+ i 1) (+ d 1)))
+        ((= c 41) (cond ((= d 0) 0) ((= d 1) (+ i 1)) (else (recur (+ i 1) (- d 1)))))
+        ((= c 34) (let q (str-end src i)) (cond ((or (> q e) (< q (+ i 2)) (!= (peek src (- q 1)) 34)) 0) ((= d 0) q) (else (recur q d))))
+        ((= c 59) (recur (skip-line src i) d))
+        ((is-sym c) (let q (sym-end src i)) (if (= d 0) q (recur q d)))
+        (else (recur (+ i 1) d)))))))
+
+(publish (defn mx-head :doc "((f ...) e...), the first at h: ((rgn f r...) e...) calls f, anything else is computed and called." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (h u64) (a u64)) :out (r u64) :body
+  (let q (skip-ws (. m tx) (+ h 1)))
+  (if (= (word (. m tx) q (sym-end (. m tx) q)) 7235442)
+    (do (let f (kid-at (. m tx) h 1)) (let fd (if (= f 0) (the u64 1000000000) (fn-find (. m tx) f (sym-end (. m tx) f) (. m tx) mt))) (if (= fd 1000000000) (mx-err 6) (mx-call m mt ks fd a)))
+    (do
+      (let f (mx-ev m mt ks h)) (let vs (deref (. m sp)))
+      (let r (if (mx-bad f) f (mx-args m mt ks a 0 0 false)))
+      (if (mx-bad r) r (mx-apply m mt ks f vs))))))
+
+(publish (defn mx-other :doc "(f e...), the word f from h to he no form of the language: a variable that holds a function, a function, a macro, a struct or a variant, a kind of closure; the arguments from a on." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64) (h u64) (he u64) (a u64) (w u64)) :out (r u64) :body
+  (let j (mx-name m h he))
+  (if (!= j 0)
+    (do
+      (let f (get (. m nm) (- (* 2 j) 1))) (let vs (deref (. m sp)))
+      (let t (loop ((f f)) (cond ((= (mx-kind f) 2) (recur (get (. m hp) (mx-at f)))) ((= (mx-kind f) 4) (fn-field (. m tx) (mx-at f) 7235898)) (else 0))))
+      (let r (mx-args m mt ks a t 0 true))
+      (if (mx-bad r) r (mx-apply m mt ks f vs)))
+    (let k (mac-find (. m tx) h he (. m tx) mt))
+    (cond
+      ((!= k 0)
+        (let b (+ 1 (* 2048 (- k 1))))
+        (if (= (deref (. m fx)) 1) (do (let fd (head-at (. m tx) (get mt b))) (mx-call m mt ks fd a))
+          (do
+            ; in an ordinary function a call of a macro stands for its expansion, made once
+            (let was (get (. m ex) x))
+            (let t (if (= (shr was 30) (deref (. m gen))) (bit-and was 1073741823)
+              (do
+                (let id (deref (. m nid))) (set! (. m nid) (+ id 1))
+                (let v (mx-expand m mt ks b x id))
+                (if (mx-bad v) v (do (let s (bit-and (shr v 2) 536870911)) (set-at (. m ex) x (bit-or s (shl (deref (. m gen)) 30))) s)))))
+            (if (mx-bad t) t (mx-as-ev m mt ks t w)))))
+      (else
+        (let fd (fn-find (. m tx) h he (. m tx) mt))
+        (if (!= fd 1000000000) (mx-call m mt ks fd a)
+          (let c (ctor-find (. m tx) h he (. m tx) mt))
+          (if (!= c 0) (mx-new m mt ks (bit-and c 536870911) (shr c 29) (loop ((i h)) (cond ((>= i he) false) ((= (peek (. m tx) i) 46) true) (else (recur (+ i 1))))) a)
+            ; a type of closures, or a function the processor has
+            (if (!= (type-at (. m tx) h he (. m tx) mt) 1000000000) (mx-ev m mt ks a)
+              (let vs (deref (. m sp))) (let r (mx-args m mt ks a 0 0 false))
+              (if (mx-bad r) r (do (let v (mx-float m (word (. m tx) h he) vs)) (set! (. m sp) vs) v))))))))))
+
+(publish (defn mx-form :doc "The value of the list at x, where the type written at w is asked for (0: none said)." :in ((m (&! mstate)) (mt (& (arr u64))) (ks (&! kstate)) (x u64) (w u64)) :out (r u64) :body
+  (let h (skip-ws (. m tx) (+ x 1))) (let he (sym-end (. m tx) h)) (let c (peek (. m tx) h)) (let k (word (. m tx) h he)) (let a (skip-ws (. m tx) (if (= c 40) (skip-form (. m tx) h) he)))
+  (let more (not (or (= (peek (. m tx) a) 41) (= (peek (. m tx) a) 0))))
+  (let b (if more (skip-ws (. m tx) (skip-form (. m tx) a)) a))
+  (cond
+    ((= c 41) 9)
+    ((= c 40) (mx-head m mt ks h a))
+    ((bin-op k)
+      ; the operands are of the type that is asked for, but those of a comparison
+      (let t (if (or (= k 60) (= k 15676) (= k 62) (= k 15678) (= k 61) (= k 15649)) 0 w))
+      (if (!= (kid-count (. m tx) x) 3) (mx-err 6)
+        (let u (mx-as-ev m mt ks a t))
+        (if (mx-bad u) u (do (let v (mx-as-ev m mt ks b t)) (if (mx-bad v) v (mx-op2 m k u v))))))
+    ((= k 26217) (let u (mx-ev m mt ks a)) (cond ((= u 5) (mx-as-ev m mt ks b w)) ((= u 1) (let e (skip-ws (. m tx) (skip-form (. m tx) b))) (mx-body m mt ks e w)) ((mx-bad u) u) (else (mx-err 2))))
+    ((= k 491595720050)
+      (let vs (deref (. m sp))) (let r (mx-args m mt ks a 0 0 false))
+      (if (mx-bad r) r (mx-err (* 8 (- (deref (. m sp)) vs)))))
+    ((= k 7628140)
+      (if (!= (peek (. m tx) a) 40)
+        (do (let v (mx-ev m mt ks b)) (let r (mx-bind m a v)) (if (mx-bad r) r (do (let bd (skip-ws (. m tx) (skip-form (. m tx) b))) (mx-body m mt ks bd w))))
+        (do
+          (let r (loop ((q (skip-ws (. m tx) (+ a 1))))
+            (if (!= (peek (. m tx) q) 40) 9
+              (let y (skip-ws (. m tx) (+ q 1))) (let e (skip-ws (. m tx) (skip-form (. m tx) y))) (let v (mx-ev m mt ks e)) (let r (mx-bind m y v))
+              (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) q)))))))
+          (if (mx-bad r) r (mx-body m mt ks b w)))))
+    ((= k 28516) (mx-body m mt ks a w))
+    ((= k 1886351212) (mx-loop m mt ks a w))
+    ((= k 1684959075)
+      (loop ((q a))
+        (if (!= (peek (. m tx) q) 40) 9
+          (let g (skip-ws (. m tx) (+ q 1))) (let bd (skip-ws (. m tx) (skip-form (. m tx) g)))
+          (let u (if (= (word (. m tx) g (sym-end (. m tx) g)) 1702063205) 5 (mx-ev m mt ks g)))
+          (cond ((mx-bad u) u) ((= u 5) (mx-body m mt ks bd w)) ((= u 1) (recur (skip-ws (. m tx) (skip-form (. m tx) q)))) (else (mx-err 2))))))
+    ((= k 1852139639) (let u (mx-ev m mt ks a)) (cond ((= u 5) (mx-body m mt ks b 0)) ((= u 1) 9) ((mx-bad u) u) (else (mx-err 2))))
+    ((or (= k 6581857) (= k 29295))
+      (loop ((q a))
+        (if (or (= (peek (. m tx) q) 41) (= (peek (. m tx) q) 0)) (mx-bool (= k 6581857))
+          (let u (mx-ev m mt ks q))
+          (cond ((mx-bad u) u) ((and (!= u 1) (!= u 5)) (mx-err 2)) ((!= (= u 5) (= k 6581857)) u) (else (recur (skip-ws (. m tx) (skip-form (. m tx) q))))))))
+    ((= k 7630702) (let u (mx-ev m mt ks a)) (cond ((mx-bad u) u) ((= u 5) 1) ((= u 1) 5) (else (mx-err 2))))
+    ((= k 6645876) (mx-as-ev m mt ks b a))
+    ((or (= k 1953718627) (= k 160867508579)) (let u (mx-ev m mt ks b)) (if (mx-bad u) u (do (let t (mx-numty m a)) (mx-cast m t u (= k 160867508579)))))
+    ((= k 7628135)
+      (let u (mx-ev m mt ks a)) (let i (if (mx-bad u) u (mx-ev m mt ks b))) (let ar (mx-arr m u))
+      (cond ((mx-bad i) i) ((or (= ar 0) (not (mx-isnum i))) (mx-err 2)) ((>= (mx-bits m i) (get (. m hp) (+ ar 1))) (mx-err 10))
+            (else (let v (get (. m hp) (+ (get (. m hp) ar) (mx-bits m i)))) (mx-copy m v))))
+    ((= k 127960723252595)
+      (let u (mx-ev m mt ks a)) (let i (if (mx-bad u) u (mx-ev m mt ks b))) (let e (skip-ws (. m tx) (skip-form (. m tx) b))) (let v (if (mx-bad i) i (mx-ev m mt ks e))) (let ar (mx-arr m u))
+      (cond ((mx-bad v) v) ((or (= ar 0) (not (mx-isnum i))) (mx-err 2)) ((>= (mx-bits m i) (get (. m hp) (+ ar 1))) (mx-err 10))
+            (else (let at (+ (get (. m hp) ar) (mx-bits m i))) (mx-store m at v))))
+    ((and (= k 7234924) more)
+      (let u (mx-ev m mt ks a))
+      (cond ((mx-bad u) u) ((>= (bit-and u 3) 2) (mx-words m mt ks k u b))
+            (else (let ar (mx-arr m u)) (if (= ar 0) (mx-err 2) (mx-u64 m (get (. m hp) (+ ar 1)))))))
+    ((= k 448345170285) (let u (mx-ev m mt ks a)) (if (mx-bad u) u (mx-match m mt ks u b w)))
+    ((= k 452907332977) (mx-quasi m mt ks a))
+    ((= k 435745158513)
+      ; T as written, copied: no unq in it, and its names stay as they are
+      (let s (deref (. m top))) (let e (skip-form (. m tx) a)) (let en (copy-within (. m tx) s a e)) (mx-ends m s en))
+    ((or (= k 131320545177442) (= k 9419994776629090)) (mx-borrow m mt ks a w (= k 9419994776629090)))
+    ((= k 439788660068)
+      (let u (mx-ev m mt ks a)) (let s (mx-slot m u))
+      (cond ((mx-bad u) u) ((!= s 0) (let v (get (. m hp) s)) (mx-copy m v)) ((= (mx-kind u) 3) u) (else (mx-err 2))))
+    ((= k 561276275)
+      (let u (mx-ev m mt ks a)) (let v (if (mx-bad u) u (mx-ev m mt ks b))) (let s (mx-slot m u))
+      (cond ((mx-bad v) v) ((= s 0) (mx-err 2)) (else (mx-store m (if (= (mx-kind v) 6) (mx-at u) s) v))))
+    ((= k 143619356531)
+      (let u (mx-ev m mt ks a)) (let v (if (mx-bad u) u (mx-ev m mt ks b))) (let s0 (mx-slot m u))
+      (cond ((mx-bad v) v) ((= s0 0) (mx-err 2))
+            (else (let s (if (= (mx-kind v) 6) (mx-at u) s0)) (let old (get (. m hp) s)) (let r (mx-store m s v)) (if (mx-bad r) r old))))
+    ((= k 46)
+      (let u (mx-ev m mt ks a)) (let r (mx-rec m u))
+      (cond ((mx-bad u) u) ((= r 0) (mx-err 2))
+            (else (let i (field-index (. m tx) (get (. m hp) r) b)) (if (>= i (get (. m hp) (+ r 1))) (mx-err 2) (mx-of 2 (+ r (+ 2 i)))))))
+    ((= k 121424788809074)
+      (let r (mx-bind m a (mx-of 7 0)))
+      (if (mx-bad r) r
+        (if (= (peek (. m tx) b) 58)
+          (do (let q (skip-ws (. m tx) (sym-end (. m tx) b))) (let bd (skip-ws (. m tx) (skip-form (. m tx) q))) (mx-body m mt ks bd w))
+          (mx-body m mt ks b w))))
+    ((= k 32213909045208430)
+      (let three (= (kid-count (. m tx) x) 4)) (let p1 (if three b a)) (let p2 (skip-ws (. m tx) (skip-form (. m tx) p1)))
+      (let n (mx-ev m mt ks p1)) (let v (if (mx-bad n) n (do (let t (mx-elem m w)) (mx-as-ev m mt ks p2 t))))
+      (cond ((mx-bad v) v) ((not (mx-isnum n)) (mx-err 2)) (else (mx-new-arr m (mx-bits m n) v))))
+    ((= k 7824750) (let v (mx-ev m mt ks b)) (let c (if (mx-bad v) v (mx-copy m v))) (if (mx-bad c) c (mx-cell m 2 c)))
+    ((= k 112627689878113)
+      (let vs (deref (. m sp)))
+      (let r (loop ((q b)) (if (or (= (peek (. m tx) q) 41) (= (peek (. m tx) q) 0)) 9
+        (do (let v (mx-as-ev m mt ks q a)) (let r (mx-push m v)) (if (mx-bad r) r (recur (skip-ws (. m tx) (skip-form (. m tx) q))))))))
+      (if (mx-bad r) r
+        (let n (- (deref (. m sp)) vs)) (let d (mx-room m n))
+        (if (mx-bad d) d
+          (do (loop ((i (the u64 0))) (when (< i n) (set-at (. m hp) (+ d i) (get (. m st) (+ vs i))) (recur (+ i 1))))
+          (set! (. m sp) vs)
+          (mx-view m d n)))))
+    ((= k 7892834)
+      (let whole (and (= (peek (. m tx) a) 40) (= (word (. m tx) (skip-ws (. m tx) (+ a 1)) (sym-end (. m tx) (skip-ws (. m tx) (+ a 1)))) 32213909045208430)))
+      (let t (if (and (!= w 0) (= (peek (. m tx) w) 40)) (kid-at (. m tx) w (- (kid-count (. m tx) w) 1)) 0))
+      (let v (mx-as-ev m mt ks a t))
+      (cond ((mx-bad v) v) (whole v) (else (mx-cell m 6 v))))
+    ((= k 517264797301) (let v (mx-ev m mt ks a)) (cond ((mx-bad v) v) ((= (mx-kind v) 6) (get (. m hp) (mx-at v))) ((= (mx-kind v) 3) 9) (else (mx-err 2))))
+    ((= k 143737713255)
+      (let e (skip-ws (. m tx) (skip-form (. m tx) b)))
+      (let u (mx-ev m mt ks a)) (let n (if (mx-bad u) u (mx-ev m mt ks b))) (let v (if (mx-bad n) n (mx-ev m mt ks e))) (let ar (mx-arr m u))
+      (cond ((mx-bad v) v) ((or (= ar 0) (not (mx-isnum n))) (mx-err 2))
+            (else
+              (let l (get (. m hp) (+ ar 1))) (let z (mx-bits m n)) (let back (if (= (mx-kind u) 3) u 9))
+              (if (<= z l) back
+                (let d0 (get (. m hp) ar)) (let v (if (= l 0) v (mx-like m v (get (. m hp) d0)))) (let d (if (mx-bad v) v (mx-room m z)))
+                (if (mx-bad d) d
+                  (do (loop ((i (the u64 0))) (when (< i l) (set-at (. m hp) (+ d i) (get (. m hp) (+ d0 i))) (recur (+ i 1))))
+                  (let f (mx-fill m (+ d l) (+ d z) v))
+                  (if (mx-bad f) f (do (set-at (. m hp) ar d) (set-at (. m hp) (+ ar 1) z) back))))))))
+    ((= k 435459550323) (mx-slice m mt ks a 0 w))
+    ((= k 8313976300585446515) (let t (mx-numty m a)) (if (= t 0) (mx-err 6) (mx-slice m mt ks b t w)))
+    ((= k 499984920691) (mx-split m mt ks a w))
+    ((= k 7496048) (let u (mx-ev m mt ks a)) (if (mx-bad u) u (mx-ev m mt ks b)))
+    ((= k 7630692) (let vs (deref (. m sp))) (let r (mx-args m mt ks a 0 0 false)) (if (mx-bad r) r (do (let v (mx-dot m vs)) (set! (. m sp) vs) v)))
+    ((= k 435727982962) (let v (mx-ev m mt ks a)) (if (mx-bad v) v (do (set! (. m rv) v) (mx-err 9))))
+    ((= k 7959156) (mx-try m mt ks a w))
+    ((= k 28262) (mx-closure m x))
+    ; the steps of proofs do nothing when the program runs, nor here
+    ((or (= k 128034677158753) (= k 499984983137) (= k 110416888229493) (= k 6648693) (= k 478661602921) (= k 1953721961) (= k 32496501803739511)) 9)
+    ((= k 121398885638767) (let q (kid-at (. m tx) x 3)) (mx-body m mt ks q w))
+    ((and (= k 1886351972) (= (kid-count (. m tx) x) 2)) (let v (mx-ev m mt ks a)) (if (mx-bad v) v 9))
+    ((and (= k 29793) (or (= (deref (. m fx)) 0) (= (mx-name m h he) 0)))
+      (let u (mx-ev m mt ks a))
+      (cond
+        ((mx-bad u) u)
+        ((>= (bit-and u 3) 2) (mx-words m mt ks k u b))
+        (else
+          (let i (mx-ev m mt ks b)) (let ar (mx-arr m u))
+          (cond ((mx-bad i) i) ((or (= ar 0) (not (mx-isnum i))) (mx-err 2)) ((>= (mx-bits m i) (get (. m hp) (+ ar 1))) (mx-err 10))
+                (else (mx-of 2 (+ (get (. m hp) ar) (mx-bits m i))))))))
+    ((and (= (deref (. m fx)) 1) (tree-word k) (= (mx-name m h he) 0))
+      (if (= k 1818845542) (mx-err (+ 3 (* 8 x)))
+        (let u (mx-ev m mt ks a))
+        (if (mx-bad u) u (mx-words m mt ks k u b))))
+    ; what works with a system, a device, or code that is not known here
+    ((or (= k 431415719271) (= k 111477645534564) (= k 7308332182885392749) (= k 1701605224) (= k 7433845) (= k 712076917)) (mx-err 6))
+    (else (mx-other m mt ks x h he a w)))))
+
+(publish (defn mx-store :doc "Place s of the heap holds a copy of v from here on: ()." :in ((m (&! mstate)) (s u64) (v u64)) :out (r u64) :body
+  (let v1 (mx-like m v (get (. m hp) s))) (let c (mx-copy m v1))
+  (if (mx-bad c) c (do (set-at (. m hp) s c) 9))))
 
 (publish (defn mac-args
     :doc "Note where each argument of a call starts and ends, the first at p or after, in ag. Result: how many; 9999 if there are more than ag holds."
@@ -27107,8 +27418,8 @@ nf)
                     (recur (+ j 1))))))))))))
 
 (publish (defn mac-head
-    :doc "Write at o the head of the function a macro is (its entry at b in mt, its words in orig): (defn name :in ((x tree)...) :out (out% tree) :eff (div expand) :body , the body to follow. Result: where it ends."
-    :rgn (o s m) :in ((out (&! o (arr u8))) (o0 u64) (orig (& s (arr u8))) (mt (& m (arr u64))) (b u64)) :out (r u64) :eff (div)
+    :doc "Write at o the head of the function a macro is (its entry at b in mt, its words in orig): (defn name :in ((x tree)...) :out (out% tree) :eff (div heap (err oom) expand) :body , the body to follow. Result: where it ends."
+    :rgn (o s m) :in ((out (&! o (arr u8))) (o0 u64) (orig (& s (arr u8))) (mt (& m (arr u64))) (b u64)) :out (r u64) :eff (div fs io heap)
     :body
     (let ((z1 (borrow! out oq (put-word oq o0 35658536412200))))
       (let ((z2 (borrow! out oq (copy-into oq z1 orig (get mt b) (+ (get mt b) (get mt (+ b 1)))))))
@@ -27120,10 +27431,7 @@ nf)
                          (let ((za (borrow! out oq (put1 oq z 40))))
                            (let ((zb (borrow! out oq (copy-into oq za orig x (sym-end orig x)))))
                              (recur (+ j 1) (borrow! out oq (put-word oq zb 45515470435360))))))))))
-            (loop ((k (the u64 0)) (z z4))
-              (if (>= k 6)
-                z
-                (recur (+ k 1) (borrow! out oq (put-word oq z (if (= k 0) 2891439008497934377 (if (= k 1) 7310032826591901039 (if (= k 2) 2334666041791097189 (if (= k 3) 8104338719553184808 (if (= k 4) 8026041395735457377 2128228))))))))))))))))
+            (borrow! out oq (put-str oq z4 ") :out (out% tree) :eff (div heap (err oom) expand) :body "))))))))
 (publish (defn top-form
     :doc "Where the form at the top of orig that holds the place c starts."
     :rgn (s) :in ((orig (& s (arr u8))) (c u64)) :out (r u64) :eff (div fs io heap)
@@ -27147,17 +27455,6 @@ nf)
             (set-at (. ks xdef) 2 c)
             (set-at (. ks xdef) 3 a)
             (set-at (. ks xdef) 4 b)))))))
-(publish (defn put-out
-    :doc "Write the value v of the body of a macro (see put-val; xa holds it) at q as its expansion: (the T v) if its :out is (syn expr T) (ot: where T is in orig, 0 if it is not), and an argument put in as it is also (the T arg) (see arg-type). Result: where it ends."
-    :rgn (o t s m a) :in ((out (&! o (arr u8))) (q u64) (xa (& t (arr u8))) (orig (& s (arr u8))) (mt (& m (arr u64))) (ag (& a (arr u64))) (v u64) (ot u64)) :out (r u64) :eff (div fs io heap)
-    :body
-    (let ((at (arg-type orig mt ag v)))
-      (let ((q1 (if (= ot 0) q (borrow! out oq (put-the oq q orig ot)))))
-        (let ((q2 (if (= at 0) q1 (borrow! out oq (put-the oq q1 orig at)))))
-          (let ((q3 (borrow! out oq (put-val oq q2 xa v))))
-            (let ((q4 (if (= at 0) q3 (borrow! out oq (put1 oq q3 41)))))
-              (if (= ot 0) q4 (borrow! out oq (put1 oq q4 41))))))))))
-
 (publish (defn mac-order
     :doc "A macro is called only after its definition, as in the Rust implementation: a call of one in the source as written (orig, up to end) before the place of its name in its definition is an unknown name. The definitions of macros and the functions with the effect expand are passed over: a call written in a template of theirs is data."
     :rgn (s m kz) :in ((orig (& s (arr u8))) (end u64) (mt (& m (arr u64))) (ks (& kz kstate))) :out (r unit) :eff (div fs io dev heap)
@@ -27190,8 +27487,8 @@ nf)
       ())))
 
 (publish (defn mac-pass
-    :doc "Pass k of expansion: the text src (up to n) is copied to out (a macro written as the function it is, by mac-head; a function with the effect expand, so that one too, copied as it is), each call of a macro in it replaced by the value of its body (mac-eval): the call is copied to the arena xa, and the places there of its arguments put in ag (each argument at 2 j and 2 j + 1; the call at 130, the number of the expansion at 131, how many arguments at 132, the top of the arena at 133, how deep calls of macros and functions are nested at 134 and how many calls and turns of loops there were at 135, the top of the stack of values at 136, the next value a template takes at 137, the stack from 138, the names that let, loop and calls bind from 1000000). Each expansion is noted in the map of the state (xmap: the count at 0, how many passes are done at 1, then five numbers each: the pass, where the call starts and ends, where its expansion starts and ends). Result: where out ends."
-    :rgn (s o m t a kz) :in ((src (& s (arr u8))) (n u64) (out (&! o (arr u8))) (mt (& m (arr u64))) (xa (&! t (arr u8))) (ag (&! a (arr u64))) (ks (&! kz kstate)) (k u64)) :out (r u64) :eff (div fs io dev heap)
+    :doc "Pass k of expansion: the text src (up to n) is copied to out (a macro written as the function it is, by mac-head; a function with the effect expand, so that one too, copied as it is), each call of a macro in it replaced by the value of its body: the call is copied to the end of the text of m, and expanded there (mx-expand). In ag are the places of the arguments (argument j from 2000000 + 2 j on: where it starts and ends). Each expansion is noted in the map of the state (xmap: the count at 0, how many passes are done at 1, then five numbers each: the pass, where the call starts and ends, where its expansion starts and ends). Result: where out ends."
+    :rgn (s o m t a kz) :in ((src (& s (arr u8))) (n u64) (out (&! o (arr u8))) (mt (& m (arr u64))) (xa (&! t mstate)) (ag (&! a (arr u64))) (ks (&! kz kstate)) (k u64)) :out (r u64) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
@@ -27239,23 +27536,16 @@ nf)
                                 ; the number of the expansion, as Rust counts them: from targs 1161 (kic hash ... expand N), targs 1162 the expansions so far
                                 (let ((id (let ((x (+ (get (. ks targs) 1161) (get (. ks targs) 1162)))) (do (set-at (. ks targs) 1162 (+ (get (. ks targs) 1162) 1)) x))))
                                   (let ((v (do
-                                             ; the call, copied to the arena: the values of the body are made there
-                                             (let ((cz (borrow! xa xq (copy-into xq 0 src i ce)))) ())
-                                             (loop ((j (the u64 0))) (if (or (>= j (* 2 na)) (>= j 2000000)) () (do (set-at ag (+ 2000000 j) (- (get ag (+ 2000000 j)) i)) (recur (+ j 1)))))
-                                             (set-at ag 130 (the u64 0))
-                                             (set-at ag 131 id)
-                                             (set-at ag 132 na)
-                                             (set-at ag 133 (- ce i))
-                                             (set-at ag 134 (the u64 0))
-                                             (set-at ag 135 (the u64 0))
-                                             (set-at ag 136 (the u64 10000000))
-                                             (set-at ag 33930 (the u64 100000000))
-                                             (set-at ag 33932 b)
-                                             (borrow! xa xq (borrow! ag aq (borrow ks kq (mac-eval (. kq orig) (get mt (+ b 3)) xq aq mt b)))))))
-                                  (let ((o2 (if (>= v 4611686018427387904) o (let ((ot (borrow ks kq (out-type (. kq orig) (get mt b))))) (let ((o3 (borrow xa xq (borrow! out oq (borrow ag ar (borrow ks kq (put-out oq o xq (. kq orig) mt ar v ot))))))) (do (borrow! out oq (mac-flat oq o o3)) o3))))))
+                                             (let q0 (deref (. xa base)))
+                                             (let q1 (copy-into (. xa tx) q0 src i ce))
+                                             (set! (. xa sp) 0) (set! (. xa hn) 8) (set! (. xa ne) 0) (set! (. xa fb) 0) (set! (. xa dep) 0) (set! (. xa cnt) 0) (set! (. xa want) 0) (set! (. xa nid) 1000000000)
+                                             (set! (. xa gen) (+ (deref (. xa gen)) 1))
+                                             (let c (mx-ends xa q0 q1))
+                                             (if (mx-bad c) c (mx-expand xa mt ks b q0 id)))))
+                                  (let ((o2 (if (mx-bad v) o (let ((o3 (copy-into out o (. xa tx) (bit-and (shr v 2) 536870911) (shr v 31)))) (do (mac-flat out o o3) o3)))))
                                     (let ((x (+ 2 (* 5 (get (. ks xmap) 0)))))
                                       (do
-                                        ; the body could not be computed: 1, 2 and 4 are the errors E-MACRO-EVAL says, 5 a full table, 3 + 8 p a fail at p
+                                        ; the body could not be computed: 1, 2, 4, 6, 7, 9 and 10 are the errors E-MACRO-EVAL says, 5 a full table, 3 + 8 p a fail at p
                                         ; (kept by mac-defer, to be reported unless an error comes before the form it is in)
                                         (if (>= v 4611686018427387904)
                                           (if (= (mod v 8) 3)
@@ -27284,14 +27574,17 @@ nf)
       end
       (region h
         (let ((mt (new-arr h 357400000 (the u64 0))))
-          (let ((xa (new-arr h 536870912 (the u8 0))))
-            (let ((ag (new-arr h 1000000000 (the u64 0))))
+          (let ((xa (new h (mstate (new-arr h 2684354560 (the u8 0)) (new-arr h 268435456 (the u64 0)) (new-arr h 268435456 (the u64 0)) (new-arr h 1073741824 (the u64 0)) (new-arr h 536870912 (the u64 0))
+              (+ end 2) (+ end 2) 0 8 0 0 0 0 0 0 0 0 0 0 0 0 0))))
+            (let ((ag (new-arr h 4000002 (the u64 0))))
               (let ((xb (new-arr h 536870912 (the u8 0))))
                 (do
                   ; the source as written: the templates are read from it, and it shows where an error is
                   (borrow text s (loop ((i (the u64 0))) (if (or (>= i end) (>= i (len (. ks orig)))) () (do (set-at (. ks orig) i (get s i)) (recur (+ i 1))))))
                   (borrow! text tq (borrow! mt mq (borrow ks kq (mac-collect (. kq orig) end tq mq kq))))
                   (borrow mt mq (borrow ks kq (mac-order (. kq orig) end mq kq)))
+                  (loop ((i (the u64 0))) (when (< i end) (set-at (. xa tx) i (get (. ks orig) i)) (recur (+ i 1))))
+                  (forms-end (. xa tx))
                   (let ((fin (loop ((k (the u64 1)) (n end)) :inv (ok-ks ks)
                                (let ((before (get (. ks xmap) 0)))
                                  (let ((n2 (if (= (mod k 2) 1)
