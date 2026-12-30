@@ -117,7 +117,8 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 - nothing is used after its region has ended, or after it was freed, and nothing is freed twice;
 - as long as a `&!` can be used, nothing else that can be used leads to its place (this is what the proof keeps from step to step); nothing is written through a `&`;
 - an `own` is given on, taken apart or freed at most once;
-- the branches of a `par` keep apart: each is checked, and proved safe, with what is the other's taken out of its reach, and what both use is only read by both;
+- the branches of a `par` keep apart: each has what is its own, and what both use is lent to both, to be read; and a branch that has run to its end has changed nothing that the other can reach, by whatever chain of pointers
+  (theorem `par_apart`, `Par.lean`, true of either branch; it takes for granted that the system writes only where a unique reference it is given leads);
 - a function ends with no error but those of its `:eff`, and does nothing to the world but what `:eff` says.
 
 It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
@@ -130,7 +131,7 @@ The effects `(alloc r)` and `(mmio r)` are looked at too, without a theorem: a f
 
 Not shown by it:
 
-- that two threads give what one after the other gives: in the core the branches of a `par` run in turn, and the theorem speaks of that; that they touch nothing in common that either changes is what makes the two the same;
+- that two threads give what one after the other gives. In the core the branches of a `par` run in turn, so no theorem speaks of steps of the two mixed. `par_apart` is the reason why the order does not show, but it looks at a branch when it is done, not at each step of it, and not at one that stops the program;
 - the effects `div` and `expand` of a function by itself: they are only passed on to those that call it (that a function without `div` ends is shown by `ki-check` with the list, above);
 - what stands in memory that comes from outside: `map-file`, `device`, and the numbers `slice-as` sees in the bytes (the array itself is lent as long as they are seen) are some values of their type. So are the results of `dot`,
   of arithmetic with a point and of calls of the system.

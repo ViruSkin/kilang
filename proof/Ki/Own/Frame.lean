@@ -3,7 +3,9 @@ import Ki.Own.Loans
 # The variables of a function, as the checker sees them and as they are
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog} {κ : Type} {K : κ → Option Sl} {m : Mem} {G : Gh} {d : Nat} {xs : List (T × V)} {θ : List Nat} {Γ Δ Γ' : Env} {ρ : List V}
+variable [Fz]
 
 /-! ### What the checker does to the variables -/
 

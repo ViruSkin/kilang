@@ -97,14 +97,15 @@ partial def Kept.go (K : Kept) (x : At) (keep : Nat) (Γ : Env) (q : List Bool) 
     | none => odd
   | .split i j b => match uses D keep Γ [i, j] with
     | some ([t, _], Γ) => inner keep [t, t] [false, false] Γ q b | _ => odd
-  | .par js ks _ a b => do
-    match ← K.go x keep (mask ks Γ) q a with
+  | .par js ks zs a b => do
+    let y := { x with n := x.n + 1 }
+    match ← K.go y keep (seen D x.n ks zs Γ) q a with
     | (_, none) => return (.unit, none)
     | (_, some (Δ, _)) =>
-      let Γ := mix ks Γ Δ
-      match ← K.go x keep (mask js Γ) q b with
+      let Γ := after D ks zs Γ Δ
+      match ← K.go y keep (seen D x.n js zs Γ) q b with
       | (_, none) => return (.unit, none)
-      | (_, some (Δ, _)) => return (.unit, some (mix js Γ Δ, q))
+      | (_, some (Δ, _)) => return (.unit, some (after D js zs Γ Δ, q))
 partial def Kept.arms (K : Kept) (x : At) (keep : Nat) (Γ : Env) (q : List Bool) (w : T → T) (d : E) : List (List T) → Arms → Except String Left
   | ts :: vs, .arm b r => do
     let ts := ts.map w

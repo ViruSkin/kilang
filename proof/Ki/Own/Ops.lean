@@ -5,7 +5,9 @@ import Ki.Own.Inv
 The operands of a step lie in slots of their own (`sl l`), beside all other variables (`R`); the step leaves its result in such slots.
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog} {ι : Type} {R : ι → Option Sl} {S : ι → Option Sl} {m m' : Mem} {G G' : Gh} {d : Nat} {xs : List (T × V)}
+variable [Fz]
 
 /-- Values, each in a slot. -/
 def sl (l : List (T × V)) (i : Nat) : Option Sl := (l[i]?).map fun x => ⟨x.2, x.1, none⟩
@@ -73,7 +75,7 @@ theorem Inv.build {f : Nat → List Step → Loc (Nat ⊕ ι)} {L : List (T × V
         exact .inl ⟨i, x, _, rfl, by simp [z], hx, b, c, e⟩
       | inr i => exact .inr ⟨by simp, .var (s := s) a b c e z⟩
     | cell a b c e => exact .inr ⟨by simp, .cell a b c e⟩
-  refine I.move (via f) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move (via f) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_ ?_ ?_
   · intro i s h
     cases i with
     | inl i => obtain ⟨x, hx, rfl⟩ := sl_some h; exact ty i x hx
@@ -109,6 +111,13 @@ theorem Inv.build {f : Nat → List Step → Loc (Nat ⊕ ι)} {L : List (T × V
     rcases key _ _ _ _ o with ⟨i, x, π, rfl, rfl, a, b, c, e⟩ | ⟨_, o⟩
     · exact I.here _ _ _ _ (h.occ i x π t p a b c e).1
     · exact I.here _ _ _ _ o
+  · exact fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩
+  · intro l p t k c1 π1 o u E z
+    rcases key _ _ _ _ o with ⟨i, x, π, rfl, rfl, a, b, c, e⟩ | ⟨n, o⟩
+    · have hz := (h.occ i x π t p a b c e).2
+      have E : f i π = .cell c1 π1 := E
+      simp [u, E, Mine] at hz
+    · rw [via_ne n] at E; exact E
 
 /-- Types of which no value holds an arrow. -/
 def T.flat : T → Bool | .num .. | .bool | .unit | .float _ | .fn _ => true | _ => false
@@ -196,7 +205,7 @@ theorem Inv.cell {f : Nat → List Step → Loc (Nat ⊕ ι)} {w : V} (I : Inv P
     have o := old _ _ _ _ o
     exact I.lt ((o.has I).tgt o.pt (o.upto I) hc).1
   refine ⟨I.move F ?_ ?_ (Nat.le_refl _) (fun l p t k o => ⟨p, t, old _ _ _ _ o, .refl, id, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩⟩) ?_ ?_
-      (fun l p t k o => (I.here _ _ _ _ (old _ _ _ _ o)).old (to _ _ _ _ o)), fun l p t' k o hc => Nat.lt_irrefl _ (to _ _ _ _ o _ hc)⟩
+      (fun l p t k o => (I.here _ _ _ _ (old _ _ _ _ o)).old (to _ _ _ _ o)) ?_ ?_, fun l p t' k o hc => Nat.lt_irrefl _ (to _ _ _ _ o _ hc)⟩
   · intro i s h
     cases i with
     | inl i => simp [sl] at h
@@ -231,6 +240,16 @@ theorem Inv.cell {f : Nat → List Step → Loc (Nat ⊕ ι)} {w : V} (I : Inv P
     by_cases e : c = m.length
     · simp [Gh.new, e] at h1
     · simp only [Gh.new, e, ite_false, false_or] at h1 h2; exact ⟨h1, h2⟩
+  · intro c π _ hl
+    have := I.lt hl
+    have e : c ≠ m.length := by omega
+    exact ⟨.inr hl, by simp [Gh.new, e], by simp [Gh.new, e], look_old this⟩
+  · intro l p t1 k c1 π1 o u1 E z
+    rcases key _ _ _ _ o with ⟨π, rfl, rfl, a, b, c⟩ | ⟨n, _, o⟩
+    · have hz := (h.occ 0 _ π t1 p rfl a b c).2
+      simp only [F, ite_true] at E
+      simp [u1, E, Mine] at hz
+    · rw [hF l n] at E; exact E
 
 /-- A place among l, seen with one more in front. -/
 def up : Loc (Nat ⊕ ι) → Loc (Nat ⊕ ι) | .var (.inl i) π => .var (.inl (i + 1)) π | l => l
@@ -258,7 +277,7 @@ theorem Occ.first {x : T × V} (a : x.1.way P.D π = some t) (b : x.2.at π = so
 
 /-- One more arrow, to where no other leads. -/
 theorem Inv.add {q : V} (I : Inv P d (Fr xs R) m G) (e : t.pt.isSome) (h : Has P G q t) (u : t.upto d = true)
-    (no : ∀ l' p t' k, Occ P (Fr xs R) m G l' p t' k → ¬ Meet p q) (nh : ∀ c π x, Cov q c π → G.hm c π ≠ some x) (hr : Here m q) :
+    (no : ∀ l' p t' k, Occ P (Fr xs R) m G l' p t' k → ¬ Meet p q) (nh : ∀ c π x, Cov q c π → G.hm c π ≠ some x) (nz : ∀ c π, Cov q c π → ¬ Fz.Z c π) (hr : Here m q) :
     Inv P d (Fr ((t, q) :: xs) R) m G where
   ty i s a := by
     cases i with
@@ -281,6 +300,14 @@ theorem Inv.add {q : V} (I : Inv P d (Fr xs R) m G) (e : t.pt.isSome) (h : Has P
     rcases occ_cons o with ⟨π', rfl, rfl, a, b, _⟩ | ⟨L, rfl, oo⟩
     · obtain ⟨rfl, _⟩ := atom e a; cases atom_at b; exact hr
     · exact I.here _ _ _ _ oo
+  dz := I.dz
+  fz := I.fz
+  away l1 p t1 k c π o w a z := by
+    rcases occ_cons o with ⟨π', rfl, rfl, a1, b, _⟩ | ⟨L, rfl, oo⟩
+    · obtain ⟨rfl, _⟩ := atom e a1; cases atom_at b; exact absurd z (nz _ _ a)
+    · rcases I.away _ _ _ _ _ _ oo w a z with ⟨c', π', rfl, z'⟩ | x
+      · exact .inl ⟨c', π', rfl, z'⟩
+      · exact .inr x
   lk l1 p t1 κ w o := by
     rcases occ_cons o with ⟨π', rfl, h, _⟩ | ⟨L, rfl, oo⟩
     · simp at h
@@ -291,7 +318,7 @@ theorem Inv.new {f : Nat → List Step → Loc (Nat ⊕ ι)} {w : V} (I : Inv P 
     (ty : Has P G w t) (u : t.upto d = true) (cl : t.cell = true) (hr : r ≤ d) (own : t' = .own t ∧ r = 0 ∨ t' = .ref b r t ∧ t.upto r = true) :
     ∃ G', Inv P d (Fr [(t', .ptr m.length [])] R) (m ++ [⟨some w, r, t⟩]) G' := by
   obtain ⟨J, no⟩ := I.cell h ty u cl hr
-  refine ⟨_, J.add ?_ ?_ ?_ (fun _ _ _ _ o M => ?_) ?_ ?_⟩
+  refine ⟨_, J.add ?_ ?_ ?_ (fun _ _ _ _ o M => ?_) ?_ ?_ ?_⟩
   · rcases own with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> rfl
   · rcases own with ⟨rfl, rfl⟩ | ⟨rfl, a⟩
     · exact .own (by simp [Gh.new]) (by simp [Gh.new]) (by simp [Gh.new])
@@ -299,6 +326,7 @@ theorem Inv.new {f : Nat → List Step → Loc (Nat ⊕ ι)} {w : V} (I : Inv P 
   · rcases own with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp [T.upto, u, hr]
   · obtain ⟨c, π, a, b⟩ := M; have := b.to; simp only [V.to] at this; subst this; exact no _ _ _ _ o a.to
   · intro c π x a; have := a.to; simp only [V.to] at this; subst this; simp [Gh.new]
+  · intro c π a z; have := a.to; simp only [V.to] at this; subst this; exact Nat.lt_irrefl _ (I.lt (I.fz _ _ z).1)
   · simp [Here, look, V.at]
 
 /-- An arrow becomes one to a part of what it leads to, for no shorter time (that it may be good for longer is said by its type). -/
@@ -316,7 +344,7 @@ theorem Inv.narrow {q q' : V} (I : Inv P d (Fr ((t, q) :: xs) R) m G) (e : t.pt.
         subst hx; obtain ⟨rfl, rfl⟩ := atom e' b; cases atom_at c; exact .inl ⟨rfl, by simp [z], rfl, rfl⟩
       | inr i => exact .inr ⟨by simp, .var (s := s) a b c e z⟩
     | cell a b c e => exact .inr ⟨by simp, .cell a b c e⟩
-  refine I.move id ?_ I.cel (Nat.le_refl _) ?_ (fun _ _ _ _ _ _ _ _ _ _ n _ _ => n) (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move id ?_ I.cel (Nat.le_refl _) ?_ (fun _ _ _ _ _ _ _ _ _ _ n _ _ => n) (fun _ _ _ a b => ⟨a, b⟩) ?_ ?_ ?_
   · intro i s a
     cases i with
     | inl i => obtain ⟨x, hx, rfl⟩ := sl_some a; cases i <;> simp at hx; subst hx; exact ⟨h, u⟩
@@ -329,6 +357,8 @@ theorem Inv.narrow {q q' : V} (I : Inv P d (Fr ((t, q) :: xs) R) m G) (e : t.pt.
     rcases key _ _ _ _ o with ⟨rfl, rfl, rfl, rfl⟩ | ⟨_, o⟩
     · exact hr
     · exact I.here _ _ _ _ o
+  · exact fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩
+  · exact fun _ _ _ _ _ _ _ _ e _ => e
 
 /-! ### Reading, writing, freeing -/
 
@@ -380,6 +410,27 @@ theorem Inv.load (hD : P.D.Fine) (I : Inv P d (Fr ((.ref b r t, .ptr c p) :: xs)
     cases i <;> simp at e1; subst e1
     simp [T.copy_uq (way_copy hD e2 cp)] at e3
   · intro i x' e; cases i <;> simp at e; subst e; exact ⟨hh, ut⟩
+
+/-- What is put at p changes nothing beside it. -/
+theorem put_apart : ∀ {p π : List Step} {v x w : V}, v.put p x = some w → ¬ p <+: π → ¬ π <+: p → w.at π = v.at π
+  | [], _, _, _, _, _, a, _ => absurd List.nil_prefix a
+  | _ :: _, [], _, _, _, _, _, b => absurd List.nil_prefix b
+  | s :: p, s' :: π, v, x, w, h, a, b => by
+    have step : ∀ (vs : List V) (i j : Nat) (v' w' : V), vs[i]? = some v' → v'.put p x = some w' → (i = j → s = s') → V.nth (vs.set i w') j π = V.nth vs j π := by
+      intro vs i j v' w' h1 h2 e
+      have hl := (List.getElem?_eq_some_iff.1 h1).1
+      by_cases c : i = j
+      · have e := e c; subst e; subst c
+        simp only [nth_eq, List.getElem?_set_self hl, h1, Option.bind_some]
+        exact put_apart h2 (fun h => a (by simpa using h)) (fun h => b (by simpa using h))
+      · simp only [nth_eq, List.getElem?_set_ne c]
+    cases v <;> cases s <;> simp only [V.put] at h <;> try simp at h
+    all_goals
+      split at h <;> simp at h
+      first
+        | obtain ⟨rfl, z, h2, rfl⟩ := h
+        | obtain ⟨z, h2, rfl⟩ := h
+      cases s' <;> simp only [V.at] <;> first | rfl | exact step _ _ _ _ _ (by assumption) h2 (by rintro rfl; rfl) | (split <;> first | rfl | (next e => exact step _ _ _ _ _ (by assumption) h2 (by rintro rfl; simp_all)))
 
 theorem at_prefix {w x : V} {p' q : List Step} (h : w.at (p' ++ q) = some x) : (w.at p').isSome := by
   rw [at_append] at h
@@ -502,7 +553,7 @@ theorem Inv.rewrite {f : Nat → List Step → Loc (Nat ⊕ ι)} {x w w' : V} {L
     · obtain ⟨j, h1, h2, _⟩ := hZ a; rw [h2]; exact (h.occ j y π u q h1 b c e).1
     · rw [hF l n]; exact o
   refine I.move F ?_ ?_ (Nat.le_refl _) (fun l q u k o => ⟨q, u, old _ _ _ _ o, .refl, id, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩⟩) ?_ (fun _ _ _ a b => ⟨a, b⟩)
-    (fun l q u k o => I.still o0 rfl hw put (old _ _ _ _ o))
+    (fun l q u k o => I.still o0 rfl hw put (old _ _ _ _ o)) ?_ ?_
   · intro i s a
     cases i with
     | inl i => obtain ⟨y, hy, rfl⟩ := sl_some a; exact ty i y hy
@@ -541,6 +592,23 @@ theorem Inv.rewrite {f : Nat → List Step → Loc (Nat ⊕ ι)} {x w w' : V} {L
       simp only [Bool.true_eq_false, or_false, ← E] at hz
       exact n1 hz
     · rw [hF l n1, hF l' n2]; exact n
+  · intro c' π z hl
+    refine ⟨hl, rfl, rfl, ?_⟩
+    by_cases e : c' = c
+    · subst e
+      rw [ls, lo]
+      exact put_apart put (fun h => I.clear o0 rfl ⟨rfl, h⟩ z) (fun ⟨ρ, h⟩ => I.clear o0 rfl ⟨rfl, List.prefix_rfl⟩ (h ▸ Fz.ext _ _ ρ z))
+    · exact ln _ e _
+  · intro l q u k c1 π1 o hu E z
+    rcases key _ _ _ _ o with ⟨i, y, π, a, rfl, b, c2, e⟩ | ⟨n, o⟩
+    · obtain ⟨j, h1, h2, _⟩ := hZ a
+      have hz := (h.occ j y π u q h1 b c2 e).2
+      rw [h2] at E
+      simp only [hu, Bool.true_eq_false, or_false, E, Mine, false_or] at hz
+      obtain ⟨π2, hz⟩ := hz
+      cases hz
+      exact absurd z (I.clear o0 rfl ⟨rfl, List.prefix_append _ _⟩)
+    · rw [hF l n] at E; exact E
 
 /-- Put x where the arrow leads, and have what was there. -/
 theorem Inv.swap {x : V} (I : Inv P d (Fr [(.ref true r t, .ptr c p), (t, x)] R) m G) :
@@ -693,7 +761,7 @@ theorem Inv.take (I : Inv P d (Fr ((.own t, .ptr c []) :: xs) R) m G) :
     rintro rfl
     obtain ⟨k, o, n⟩ := h2 π u' q a b e
     exact alone _ _ _ _ o n.symm to
-  refine I.move F ?_ ?_ (Nat.le_refl _) (fun l q u k o => ⟨q, u, old _ _ _ _ o, .refl, id, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩⟩) ?_ (fun _ _ _ a b => ⟨a, b.1⟩) ?_
+  refine I.move F ?_ ?_ (Nat.le_refl _) (fun l q u k o => ⟨q, u, old _ _ _ _ o, .refl, id, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩⟩) ?_ (fun _ _ _ a b => ⟨a, b.1⟩) ?_ ?_ ?_
   · intro i s a
     cases i with
     | inl i =>
@@ -731,4 +799,15 @@ theorem Inv.take (I : Inv P d (Fr ((.own t, .ptr c []) :: xs) R) m G) :
     cases q <;> simp only [Here] at hh ⊢
     · rw [ln _ (fun e => nc e)]; exact hh
     · intro hn; rw [ln _ (fun e => nc ⟨e, hn⟩)]; exact hh hn
+  · intro c' π z hl
+    have n : c' ≠ c := by rintro rfl; exact I.clear o0 rfl ⟨rfl, List.nil_prefix⟩ z
+    exact ⟨⟨hl, n⟩, rfl, rfl, ln _ n _⟩
+  · intro l q u k c1 π1 _ _ E z
+    cases l with
+    | var i π => cases i with
+      | inl i => cases i with
+        | zero => simp only [F, Loc.cell.injEq] at E; obtain ⟨rfl, rfl⟩ := E; exact absurd z (I.clear o0 rfl ⟨rfl, List.nil_prefix⟩)
+        | succ i => simp [F] at E
+      | inr i => simp [F] at E
+    | cell => simpa [F] using E
 end Ki.Own

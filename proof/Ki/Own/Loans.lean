@@ -3,7 +3,9 @@ import Ki.Own.Ops
 # Regions that end, references made for a while, and the world
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog} {ι : Type} {R : ι → Option Sl} {S : ι → Option Sl} {m m' : Mem} {G G' : Gh} {d : Nat} {xs : List (T × V)}
+variable [Fz]
 
 theorem pt_upto {t : T} (h : t.pt = some (b, r, t')) (u : t.upto d = true) : t'.upto d = true := by
   cases t <;> simp [T.pt] at h <;> simp [T.upto] at u
@@ -16,7 +18,7 @@ def Gh.leave (G : Gh) (d : Nat) : Gh := { G with
   lv := fun c => G.lv c ∧ G.H c ≤ d ∧ (G.M c).upto d = true
   hm := fun c π => (G.hm c π).filter fun x => decide (x.1 ≤ d) }
 
-theorem Inv.leave {S' : ι → Option Sl} (I : Inv P (d + 1) S m G)
+theorem Inv.leave {S' : ι → Option Sl} (I : Inv P (d + 1) S m G) (hz : Fz.d0 ≤ d)
     (h : ∀ i s', S' i = some s' → ∃ s, S i = some s ∧ s'.v = s.v ∧ s'.t = s.t ∧ s.t.upto d = true ∧
       (s'.m = s.m ∧ (∀ κ u, s.m = some (κ, u) → κ ≤ d) ∨ (∃ κ u, s.m = some (κ, u) ∧ d < κ) ∧ s'.m = none)) :
     Inv P d S' (m.map fun k => if k.home ≥ d + 1 then { k with v := none } else k) (G.leave d) := by
@@ -64,7 +66,7 @@ theorem Inv.leave {S' : ι → Option Sl} (I : Inv P (d + 1) S m G)
     rintro k k0 q t' q' ⟨κ, w, rfl, a, b⟩ u e
     have := T.life_le u
     exact ⟨κ, w, e (by intro κ' w' h; simp at h; omega), a, b⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, hz, ?_, ?_⟩
   · intro i s' a
     obtain ⟨s, h1, h2, h3, h4, _⟩ := h i s' a
     rw [h2, h3]; exact ⟨keep (I.ty i s h1).1 h4, h4⟩
@@ -95,6 +97,14 @@ theorem Inv.leave {S' : ι → Option Sl} (I : Inv P (d + 1) S m G)
     obtain ⟨k0, o1, _, _, e⟩ := old _ _ _ _ o
     obtain ⟨a, b⟩ := e _ rfl
     subst a; exact ⟨b, (I.lk _ _ _ _ _ o1).2⟩
+  · intro c π z
+    obtain ⟨a, b, c', e⟩ := I.fz c π z
+    exact ⟨⟨a, by omega, T.upto_mono c' hz⟩, b, c', by simp only [look, ln c a (by omega)]; exact e⟩
+  · intro l p t k c π o u h z
+    obtain ⟨k0, o1, _, e1, _⟩ := old _ _ _ _ o
+    rcases I.away _ _ _ _ _ _ o1 u h z with a | ⟨κ, w, rfl, a⟩
+    · exact .inl a
+    · exact .inr ⟨κ, w, e1 (by intro κ' w' h; simp at h; omega), a⟩
 
 /-- A region begins: nothing changes. -/
 theorem Inv.enter (I : Inv P d S m G) : Inv P (d + 1) S m G where
@@ -103,6 +113,9 @@ theorem Inv.enter (I : Inv P d S m G) : Inv P (d + 1) S m G where
   al := I.al
   cov := I.cov
   here := I.here
+  dz := by have := I.dz; omega
+  fz := I.fz
+  away := I.away
   lk l p t κ u o := by have := I.lk l p t κ u o; exact ⟨by omega, this.2⟩
 
 /-! ### References for a while -/
@@ -144,7 +157,7 @@ theorem Inv.borrow {S' : Option ι → Option Sl} {s : Sl} {u : Bool} (I : Inv P
           exact .inr (.inr ⟨.var j π, by simp [hj], .var a a1 c e z, rfl⟩)
     | @cell c π _ _ a a1 c1 e => exact .inr (.inr ⟨.cell c π, by simp, .cell a a1 c1 e, rfl⟩)
   have J := I.enter
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, J.dz, I.fz, ?_⟩
   · intro j s1 a
     cases j with
     | none => rw [h0] at a; cases a; exact ⟨(I.ty i s hs).1.asref hp ut (by omega), by
@@ -219,6 +232,20 @@ theorem Inv.borrow {S' : Option ι → Option Sl} {s : Sl} {u : Bool} (I : Inv P
       · simp at h; exact ⟨by omega, by rw [ub, hb]⟩
       · rw [← h] at o0; have := I.lk _ _ _ _ _ o0; exact ⟨by omega, this.2⟩
     · have := I.lk _ _ _ _ _ o1; exact ⟨by omega, this.2⟩
+  · intro l p t k c π o w a z
+    rcases key _ _ _ _ o with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨l0, n0, o1, rfl⟩
+    · simp [T.uq, T.pt] at w; subst w
+      rcases hm with ⟨rfl, hn, _⟩ | ⟨h, _⟩
+      · rw [hn] at o0; exact absurd z (I.clear o0 ub a)
+      · simp at h
+    · rcases hm with ⟨_, hn, _⟩ | ⟨_, rfl, _⟩
+      · rw [hn] at o0; exact absurd z (I.clear o0 w a)
+      · rcases I.away _ _ _ _ _ _ o0 w a z with ⟨_, _, e, _⟩ | e
+        · simp at e
+        · exact .inr e
+    · rcases I.away _ _ _ _ _ _ o1 w a z with ⟨c', π', rfl, e⟩ | e
+      · exact .inl ⟨c', π', rfl, e⟩
+      · exact .inr e
 
 /-- A reference to a pointer becomes one to what that leads to; the pointer is lent for as long. -/
 theorem Inv.through (I : Inv P d (Fr ((.ref b r t0, .ptr c p) :: xs) R) m G) (hp : t0.pt = some (true, r1, t)) :
@@ -269,7 +296,7 @@ theorem Inv.through (I : Inv P d (Fr ((.ref b r t0, .ptr c p) :: xs) R) m G) (hp
         exact .inr (.inl ⟨rfl, rfl, rfl, by simp [G']⟩)
       · rw [hG h]; exact .inr (.inr ⟨by simpa using h, by simp, .cell a b c1 e⟩)
   have uw : (T.ref w1 r t).uq = w1 := rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, I.dz, fun c' π z => I.fz c' π z, ?_⟩
   · intro i s a
     cases i with
     | inl i =>
@@ -360,6 +387,21 @@ theorem Inv.through (I : Inv P d (Fr ((.ref b r t0, .ptr c p) :: xs) R) m G) (hp
     · simp at h
     · simp at h; exact ⟨by omega, u0⟩
     · exact I.lk _ _ _ _ _ o1
+  · intro l p1 t1 k c' π o w a z
+    rcases key _ _ _ _ o with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩ | ⟨n1, n1', o1⟩
+    · rw [uw] at w; subst w
+      rcases old with ⟨hn, _⟩ | ⟨_, _, h, _⟩
+      · rcases I.away _ _ _ _ _ _ oc u0 a z with ⟨_, _, e, z'⟩ | ⟨_, _, e, _⟩
+        · cases e; exact absurd z' (I.clear o0 rfl ⟨rfl, List.prefix_rfl⟩)
+        · rw [hn] at e; simp at e
+      · simp at h
+    · rcases I.away _ _ _ _ _ _ oc u0 a z with e | ⟨κ, x, e, b1⟩
+      · exact .inl e
+      · refine .inr ⟨κ1, w1, rfl, ?_⟩
+        rcases old with ⟨hn, _⟩ | ⟨_, h, _, rfl⟩
+        · rw [hn] at e; simp at e
+        · rw [h] at e; simp at e; omega
+    · exact I.away _ _ _ _ _ _ o1 w a z
 
 /-! ### The world -/
 
@@ -370,7 +412,8 @@ def Tame (P : Prog) (k : Cell) (v' : Option V) : Prop := match k.v, v' with
   | none, none => True
   | _, _ => False
 
-theorem Inv.world {vs : List (Option V)} (I : Inv P d S m G) (hl : vs.length = m.length) (h : ∀ (c : Nat) k v, m[c]? = some k → vs[c]? = some v → Tame P k v) :
+theorem Inv.world {vs : List (Option V)} (I : Inv P d S m G) (hl : vs.length = m.length) (h : ∀ (c : Nat) k v, m[c]? = some k → vs[c]? = some v → Tame P k v)
+    (hz : ∀ c π, Fz.Z c π → look (List.zipWith (fun (k : Cell) v => { k with v }) m vs) c π = look m c π) :
     Inv P d S (List.zipWith (fun k v => { k with v }) m vs) G := by
   have cell : ∀ c, G.lv c → ∃ v w, m[c]? = some ⟨some v, G.H c, G.M c⟩ ∧ (List.zipWith (fun (k : Cell) v => { k with v }) m vs)[c]? = some ⟨some w, G.H c, G.M c⟩ ∧
       Tame P ⟨some v, G.H c, G.M c⟩ (some w) := by
@@ -381,7 +424,7 @@ theorem Inv.world {vs : List (Option V)} (I : Inv P d S m G) (hl : vs.length = m
     cases hv : vs[c] with
     | none => rw [hv] at t; simp [Tame] at t
     | some w => rw [hv] at t; exact ⟨v, w, e, by rw [List.getElem?_zipWith, e, List.getElem?_eq_getElem hc, hv], t⟩
-  refine I.move id I.ty ?_ (Nat.le_refl _) ?_ (fun _ _ _ _ _ _ _ _ _ _ n _ _ => n) (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move id I.ty ?_ (Nat.le_refl _) ?_ (fun _ _ _ _ _ _ _ _ _ _ n _ _ => n) (fun _ _ _ a b => ⟨a, b⟩) ?_ (fun c π z hl => ⟨hl, rfl, rfl, hz c π z⟩) (fun _ _ _ _ _ _ _ _ e _ => e)
   · intro c a
     obtain ⟨v, w, e, e', t⟩ := cell c a
     obtain ⟨v', e2, b, x⟩ := I.cel c a

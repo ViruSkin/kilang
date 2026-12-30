@@ -1,4 +1,4 @@
-import Ki.Own.Leaf
+import Ki.Own.Share
 /-!
 # A checked program never uses memory that is gone
 
@@ -7,22 +7,61 @@ never `gone` (a pointer that leads to memory that is there no more: after its re
 any number of steps, whatever a world answers that is `Good`; what it does to the world is among the effects it names.
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog} {ι κ : Type} {K : κ → Option Sl} {m : Mem} {G : Gh} {d : Nat} {xs : List (T × V)} {θ : List Nat} {Γ Δ Γ' : Env} {ρ : List V}
+variable [Fz]
 
 /-! ### What the checker leaves of the variables -/
 
-theorem mask_len : (mask js Γ).length = Γ.length := by simp [mask]
-theorem mask_get {i : Nat} : (mask js Γ)[i]? = (Γ[i]?).map fun x => (x.1, if js.contains i then .moved else x.2) := by simp [mask, List.getElem?_mapIdx]
-theorem mix_get {Γ Δ : Env} {i : Nat} : (mix js Γ Δ)[i]? = (Γ[i]?).map fun x => (x.1, if js.contains i then x.2 else ((Δ[i]?).map (·.2)).getD .moved) := by simp [mix, List.getElem?_mapIdx]
-theorem Same.mix {Γ Δ : Env} (a : Same D keep (mask js Γ) Δ) : Same D keep Γ (mix js Γ Δ) := by
-  refine ⟨by simp [Ki.Own.mix], fun i t m h => ?_⟩
-  rw [mix_get, h]
+theorem seen_len : (seen D n js zs Γ).length = Γ.length := by simp [seen]
+theorem kept_len : (kept D n js zs Γ).length = Γ.length := by simp [kept]
+theorem after_len : (after D js zs Γ Δ).length = Γ.length := by simp [after]
+theorem after_get {Γ Δ : Env} {i : Nat} : (after D js zs Γ Δ)[i]? = (Γ[i]?).map fun x => (x.1, if held D js zs i x.1 then x.2 else ((Δ[i]?).map (·.2)).getD .moved) := by
+  simp [after, List.getElem?_mapIdx]
+/-- What a branch has of its own is as it was. -/
+theorem seen_own {Γ : Env} {m : Mark} (h : Γ[i]? = some (t, m)) (e : held D js zs i t = false) : (seen D n js zs Γ)[i]? = some (t, m) := by
+  simp only [held, Bool.or_eq_false_iff] at e
+  simp only [seen, List.getElem?_mapIdx, h, Option.map_some, e.1, e.2]; rfl
+theorem seen_held {Γ : Env} {m : Mark} (h : Γ[i]? = some (t, m)) (e : held D js zs i t = true) :
+    (∃ t', (seen D n js zs Γ)[i]? = some (t', .moved)) ∨
+    ∃ b r u, js.contains i = false ∧ t.copy D = false ∧ t.pt = some (b, r, u) ∧ (m = .free ∨ ∃ κ, m = .lent κ false) ∧ (seen D n js zs Γ)[i]? = some (.ref false (n + 1) u, .free) := by
+  simp only [seen, List.getElem?_mapIdx, h, Option.map_some]
   cases hj : js.contains i with
-  | true => exact ⟨m, by simp only [Option.map_some, ite_true], .inl rfl⟩
+  | true => exact .inl ⟨t, by simp⟩
   | false =>
-    obtain ⟨m', h1, h2⟩ := a.2 i t m (by rw [mask_get, h]; simp only [Option.map_some, hj]; rfl)
-    rw [mask_len] at h2
-    exact ⟨m', by rw [h1]; simp, h2⟩
+    have e2 : (zs.contains i && !t.copy D) = true := by simp only [held, hj, Bool.false_or] at e; exact e
+    simp only [Bool.false_eq_true, ite_false, e2, ite_true]
+    split
+    · next hp => exact .inr ⟨_, _, _, by simp, by simp at e2; exact e2.2, hp, .inl rfl, rfl⟩
+    · next hp => exact .inr ⟨_, _, _, by simp, by simp at e2; exact e2.2, hp, .inr ⟨_, rfl⟩, rfl⟩
+    · exact .inl ⟨_, rfl⟩
+theorem kept_get {Γ : Env} {m : Mark} (h : Γ[i]? = some (t, m)) : ∃ m', (kept D n js zs Γ)[i]? = some (t, m') ∧
+    (held D js zs i t = true ∧ (m' = m ∨ m = .free ∧ js.contains i = false ∧ t.copy D = false ∧ t.pt.isSome = true ∧ m' = .lent (n + 1) false) ∨ held D js zs i t = false ∧ m' = .moved) ∧
+    (js.contains i = false → m = .free → t.pt.isSome = true → m' ≠ .free) := by
+  simp only [kept, List.getElem?_mapIdx, h, Option.map_some, held]
+  cases hj : js.contains i with
+  | true => exact ⟨m, by simp, .inl ⟨by simp, .inl rfl⟩, by simp⟩
+  | false =>
+    cases e2 : (zs.contains i && !t.copy D) with
+    | false => exact ⟨.moved, by simp, .inr ⟨by simp, rfl⟩, by simp⟩
+    | true =>
+      simp only [Bool.false_eq_true, ite_false, ite_true]
+      split
+      · next hp => exact ⟨_, rfl, .inl ⟨by simp, .inr ⟨rfl, by simp, by simp at e2; exact e2.2, by simp [hp], rfl⟩⟩, by simp⟩
+      · next hp => exact ⟨_, rfl, .inl ⟨by simp, .inl rfl⟩, by
+          intros
+          cases hq : t.pt with
+          | none => simp_all
+          | some x => intro e; exact hp x hq e⟩
+theorem Same.after {Γ Δ : Env} (a : Same D keep (seen D n js zs Γ) Δ) : Same D keep Γ (after D js zs Γ Δ) := by
+  refine ⟨after_len, fun i t m h => ?_⟩
+  rw [after_get, h]
+  cases hj : held D js zs i t with
+  | true => exact ⟨m, by simp [hj], .inl rfl⟩
+  | false =>
+    obtain ⟨m', h1, h2⟩ := a.2 i t m (seen_own h hj)
+    rw [seen_len] at h2
+    exact ⟨m', by simp [hj, h1], h2⟩
 
 theorem inferLeaf_same (h : inferLeaf P x keep Γ l = some (t, Γ')) : Same P.D keep Γ Γ' := by
   cases l <;> simp only [inferLeaf] at h
@@ -195,12 +234,11 @@ theorem infer_same {x : At} {keep : Nat} {Γ Γ' : Env} {L : Option (List T)} {R
     split at h
     · split at h
       · next h1 =>
-        dsimp only at h
         split at h
         · next h2 =>
           simp only [Option.some.injEq, Prod.mk.injEq] at h; rw [← h.2]
-          have s1 := (infer_same a h1 (by rw [mask_len]; exact k)).mix
-          exact s1.trans (infer_same b h2 (by rw [mask_len, s1.1]; exact k)).mix
+          have s1 := (infer_same a h1 (by rw [seen_len]; exact k)).after
+          exact s1.trans (infer_same b h2 (by rw [seen_len, s1.1]; exact k)).after
         · simp at h
       · simp at h
     · simp at h
@@ -336,7 +374,7 @@ theorem Inv.split {R : ι → Option Sl} (I : Inv P d (Fr ((.ref b r (.data k rs
     | cell a a1 c1 e => exact .inr ⟨by simp, .cell a a1 c1 e⟩
   have hway : ∀ {i : Nat} {t : T}, ts[i]? = some t → (G.M c).way P.D (p ++ [.part g i]) = some t := by
     intro i t h; rw [way_append _ way]; simp [T.way, hp, h]
-  refine I.move (via fun _ _ => .var (.inl 0) []) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move (via fun _ _ => .var (.inl 0) []) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_ (fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩) ?_
   · rintro (i | i) s a
     · obtain ⟨x, hx, rfl⟩ := sl_some a
       obtain ⟨t, h1, rfl⟩ := get hx
@@ -361,6 +399,10 @@ theorem Inv.split {R : ι → Option Sl} (I : Inv P d (Fr ((.ref b r (.data k rs
     · have hi : i < vs.length := by rw [hl]; exact (List.getElem?_eq_some_iff.1 h1).1
       simp [Here, y, at_append, hv, V.at, nth_eq, hi]
     · exact I.here _ _ _ _ o
+  · intro l q u k' c1 π1 o _ E _
+    rcases key _ _ _ _ o with ⟨i, t, rfl, h1, rfl, rfl, rfl⟩ | ⟨n, o⟩
+    · simp [via] at E
+    · rw [via_ne n] at E; exact E
 
 /-- No variables of a function yet. -/
 theorem Inv.empty (hD : P.D.Fine) (I : Inv P d (Fr xs K) m G) : Inv P d (Fr xs (Fm θ [] [] K)) m G := by
@@ -381,73 +423,6 @@ theorem Marks.fm (h : Marks d K) (hθ : ∀ r ∈ θ, r ≤ d) : Marks d (Fm θ 
   · obtain ⟨t, m, v, _, _, c⟩ := fr_some e
     cases m <;> simp [slot] at c <;> subst c <;> simp at e'
     rw [← e'.1]; exact rg_le hθ _
-  · exact h i s κ u e e'
-
-/-- What the variables js are, for as long as something runs that may not touch them. -/
-def Rest (js : List Nat) (θ : List Nat) (Γ : Env) (ρ : List V) (K : κ → Option Sl) : Nat ⊕ κ → Option Sl :=
-  Sum.elim (fun i => if js.contains i then fr θ Γ ρ i else none) K
-
-/-- Some variables are put aside: whatever runs now does so in a state in which they are still all right, and leaves one. By `Inv.sole` nothing it
-can write is a place that these lead to. -/
-theorem Inv.aside (hD : P.D.Fine) (I : Inv P d (Fm θ Γ ρ K) m G) (js : List Nat) : Inv P d (Fm θ (mask js Γ) ρ (Rest js θ Γ ρ K)) m G := by
-  have look : ∀ {i : Nat} {s}, fr θ (mask js Γ) ρ i = some s → js.contains i = false ∧ fr θ Γ ρ i = some s := by
-    intro i s e
-    obtain ⟨t, m1, v, a, b, c⟩ := fr_some e
-    rw [mask_get, Option.map_eq_some_iff] at a
-    obtain ⟨⟨t', m'⟩, a, a'⟩ := a
-    simp only [Prod.mk.injEq] at a'
-    obtain ⟨rfl, rfl⟩ := a'
-    cases hj : js.contains i with
-    | true => simp only [hj, ite_true, slot] at c; exact absurd c (by simp)
-    | false => simp only [hj] at c; exact ⟨rfl, by rw [fr_get a b]; simpa using c⟩
-  have rest : ∀ {i : Nat} {s}, Rest js θ Γ ρ K (.inl i) = some s → js.contains i = true ∧ fr θ Γ ρ i = some s := by
-    intro i s e
-    simp only [Rest, Sum.elim_inl] at e
-    split at e
-    · next h => exact ⟨h, e⟩
-    · simp at e
-  refine I.pull hD (fun | .inl i => .inl i | .inr (.inl i) => .inl i | .inr (.inr k) => .inr k) ?_ ?_
-  · rintro (i | i | i) s e
-    · exact (look e).2
-    · exact (rest e).2
-    · exact e
-  · rintro (i | i | i) s (j | j | j) s' e e' x <;> simp at x <;> subst x
-    · exact .inl rfl
-    · have := (look e).1; rw [(rest e').1] at this; simp at this
-    · have := (look e').1; rw [(rest e).1] at this; simp at this
-    · exact .inl rfl
-    · exact .inl rfl
-
-/-- ... and taken up again. -/
-theorem Inv.back (hD : P.D.Fine) {js : List Nat} (I : Inv P d (Fm θ Δ ρ (Rest js θ Γ ρ K)) m G) (hs : Same P.D keep (mask js Γ) Δ) : Inv P d (Fm θ (mix js Γ Δ) ρ K) m G := by
-  refine I.pull hD (fun | .inl i => if js.contains i then .inr (.inl i) else .inl i | .inr k => .inr (.inr k)) ?_ ?_
-  · rintro (i | i) s e
-    · obtain ⟨t, m1, v, a, b, c⟩ := fr_some e
-      rw [mix_get, Option.map_eq_some_iff] at a
-      obtain ⟨⟨t', m0⟩, a, a'⟩ := a
-      simp only [Prod.mk.injEq] at a'
-      obtain ⟨rfl, a'⟩ := a'
-      simp only
-      split
-      · next h => rw [if_pos h] at a'; subst a'; simp only [Sum.elim_inr, Rest, Sum.elim_inl, h, ite_true]; rw [fr_get a b]; exact c
-      · next h =>
-        rw [if_neg h] at a'
-        obtain ⟨m', h1, _⟩ := hs.2 i t' m0 (by rw [mask_get, a]; simp only [Option.map_some]; rw [if_neg h])
-        rw [h1] at a'; simp only [Option.map_some, Option.getD_some] at a'; subst a'
-        simp only [Sum.elim_inl]; rw [fr_get h1 b]; exact c
-    · exact e
-  · rintro (i | i) s (j | j) s' _ _ x
-    · left; simp only at x; split at x <;> split at x <;> simp at x <;> rw [x]
-    · simp only at x; split at x <;> simp at x
-    · simp only at x; split at x <;> simp at x
-    · simp at x; exact .inl (by rw [x])
-
-theorem Marks.rest (h : Marks d K) (hθ : ∀ r ∈ θ, r ≤ d) : Marks d (Rest js θ Γ ρ K) := by
-  rintro (i | i) s κ u e e'
-  · simp only [Rest, Sum.elim_inl] at e
-    split at e
-    · exact h.fm hθ (.inl i) s κ u e e'
-    · simp at e
   · exact h i s κ u e e'
 
 /-- Everything in Γ is of the first n regions. -/
@@ -489,9 +464,9 @@ theorem Back.fresh {A : List T} (h : Back n Γ Δ) (a : ∀ t ∈ A, t.upto n = 
     · rw [fresh_get, Option.map_eq_some_iff] at e; obtain ⟨t', e, e'⟩ := e; cases e'; exact .inl ⟨rfl, by simp⟩
   · rw [List.getElem?_append_right (by rw [fresh_len]; omega)] at e ⊢; exact h _ t mb e n
 
-theorem Inv.leaveFm (hK : Marks d K) (tK : ∀ i s, K i = some s → s.t.upto d = true) (hθ : ∀ r ∈ θ, r ≤ d) (I : Inv P (d + 1) (Fm (θ ++ [d + 1]) Γ ρ K) m G)
+theorem Inv.leaveFm (hK : Marks d K) (tK : ∀ i s, K i = some s → s.t.upto d = true) (hθ : ∀ r ∈ θ, r ≤ d) (hz : Fz.d0 ≤ d) (I : Inv P (d + 1) (Fm (θ ++ [d + 1]) Γ ρ K) m G)
     (h : Back θ.length Γ Δ) : Inv P d (Fm θ Δ ρ K) (m.map fun k => if k.home ≥ d + 1 then { k with v := none } else k) (G.leave d) := by
-  refine I.leave ?_
+  refine I.leave hz ?_
   rintro (i | i) s e
   · obtain ⟨t, mb, v, a, b, c⟩ := fr_some e
     obtain ⟨ma, h1, h2, h3⟩ := h i t mb a (by rintro rfl; simp [slot] at c)
@@ -526,6 +501,150 @@ theorem Rel.deeper {x : At} (h : Rel x θ d) : Rel { x with n := x.n + 1 } (θ +
     refine ⟨by simp; omega, by simp; omega, ?_⟩
     rw [rg_app (by rw [h.len]; omega), rg_app (by rw [h.len]; omega)]; exact h3
 
+/-! ### The two sides of a `par` -/
+
+/-- Is variable i of Γ kept from the branch? -/
+def heldAt (D : Decls) (js zs : List Nat) (Γ : Env) (i : Nat) : Bool := match Γ[i]? with | some (t, _) => held D js zs i t | none => false
+theorem heldAt_get {Γ : Env} {m : Mark} (h : Γ[i]? = some (t, m)) : heldAt D js zs Γ i = held D js zs i t := by simp [heldAt, h]
+
+/-- What is kept while a branch runs. -/
+abbrev Aside (D : Decls) (d : Nat) (js zs : List Nat) (θ : List Nat) (Γ : Env) (ρ : List V) (K : κ → Option Sl) : Nat ⊕ κ → Option Sl :=
+  Sum.elim (fr (θ ++ [d + 1]) (kept D θ.length js zs Γ) ρ) K
+
+theorem slot_app {m : Mark} (h : t.upto θ.length = true) (h' : ∀ k u, m = .lent k u → k ≤ θ.length) : slot (θ ++ [κ']) t v m = slot θ t v m := by
+  cases m <;> simp only [slot, T.sub_app h]
+  rw [rg_app (h' _ _ rfl)]
+
+/-- Into a branch: it has what is its own, and what both read lent to it for as long as it runs. -/
+theorem Inv.part (I : Inv P d (Fm θ Γ ρ K) m G) (w : Within θ.length Γ) (js zs : List Nat) :
+    Inv P (d + 1) (Fm (θ ++ [d + 1]) (seen P.D θ.length js zs Γ) ρ (Aside P.D d js zs θ Γ ρ K)) m G := by
+  have back : ∀ {i : Nat} {x : T × Mark}, i < Γ.length → ∃ t m1, Γ[i]? = some (t, m1) := fun h => ⟨_, _, List.getElem?_eq_getElem h⟩
+  refine I.share (S := Fm θ Γ ρ K) (fun i => heldAt P.D js zs Γ i = true) ?_ ?_ ?_
+  · intro i s' e
+    obtain ⟨t1, m1, v, a, b, c⟩ := fr_some e
+    have hi : i < Γ.length := by have := (List.getElem?_eq_some_iff.1 a).1; rwa [seen_len] at this
+    obtain ⟨⟨t0, m0⟩, h0⟩ : ∃ x, Γ[i]? = some x := ⟨_, List.getElem?_eq_getElem hi⟩
+    simp only [Sum.elim_inl, fr_get h0 b, heldAt_get h0]
+    cases hh : held P.D js zs i t0 with
+    | false =>
+      rw [seen_own h0 hh] at a; cases a
+      rw [slot_app (w i _ _ h0).1 (w i _ _ h0).2] at c
+      exact ⟨s', c, .inl ⟨by simp, rfl⟩⟩
+    | true =>
+      rcases seen_held (n := θ.length) h0 hh with ⟨t', h1⟩ | ⟨b1, r, u, _, _, h3, h4, h5⟩
+      · rw [h1] at a; cases a; simp [slot] at c
+      · rw [h5] at a; cases a
+        simp only [slot, Option.some.injEq] at c; subst c
+        have hu : u.upto θ.length = true := pt_upto h3 (w i _ _ h0).1
+        rcases h4 with rfl | ⟨κ1, rfl⟩
+        · exact ⟨_, rfl, .inr ⟨rfl, b1, _, _, pt_sub h3, .inl rfl, by simp only [T.sub, rg_last, T.sub_app hu]⟩⟩
+        · exact ⟨_, rfl, .inr ⟨rfl, b1, _, _, pt_sub h3, .inr ⟨_, rfl⟩, by simp only [T.sub, rg_last, T.sub_app hu]⟩⟩
+  · intro i s' e
+    obtain ⟨t1, m1, v, a, b, c⟩ := fr_some e
+    have hi : i < Γ.length := by have := (List.getElem?_eq_some_iff.1 a).1; rwa [kept_len] at this
+    obtain ⟨⟨t0, m0⟩, h0⟩ : ∃ x, Γ[i]? = some x := ⟨_, List.getElem?_eq_getElem hi⟩
+    simp only [Sum.elim_inl, fr_get h0 b, heldAt_get h0]
+    obtain ⟨m', h1, h2, _⟩ := kept_get (D := P.D) (n := θ.length) (js := js) (zs := zs) h0
+    rw [h1] at a; cases a
+    rcases h2 with ⟨hh, rfl | ⟨rfl, _, hc, hp, rfl⟩⟩ | ⟨_, rfl⟩
+    · rw [slot_app (w i _ _ h0).1 (w i _ _ h0).2] at c
+      exact ⟨s', c, hh, .inl rfl⟩
+    · simp only [slot, Option.some.injEq, T.sub_app (w i _ _ h0).1, rg_last] at c; subst c
+      obtain ⟨⟨b1, r, u⟩, hp⟩ := Option.isSome_iff_exists.1 hp
+      refine ⟨_, rfl, hh, .inr ⟨rfl, ?_, by simp [pt_sub hp], rfl⟩⟩
+      cases t1 <;> simp_all [T.uq, T.pt, T.copy, T.sub]
+    · simp [slot] at c
+  · intro i s1 s2 e1 e2
+    obtain ⟨t1, m1, v, a, b, c⟩ := fr_some e1
+    obtain ⟨t2, m2, v', a', b', c'⟩ := fr_some e2
+    have hi : i < Γ.length := by have := (List.getElem?_eq_some_iff.1 a).1; rwa [seen_len] at this
+    obtain ⟨⟨t0, m0⟩, h0⟩ : ∃ x, Γ[i]? = some x := ⟨_, List.getElem?_eq_getElem hi⟩
+    obtain ⟨m', h1, h2, h3⟩ := kept_get (D := P.D) (n := θ.length) (js := js) (zs := zs) h0
+    rw [h1] at a'; cases a'
+    cases m2 with
+    | moved => simp [slot] at c'
+    | lent => simp only [slot, Option.some.injEq] at c'; subst c'; simp
+    | free =>
+      exfalso
+      rcases h2 with ⟨hh, h2⟩ | ⟨_, h2⟩
+      · rcases seen_held (n := θ.length) h0 hh with ⟨t', h4⟩ | ⟨b1, r, u, h4, _, h5, h6, _⟩
+        · rw [h4] at a; cases a; simp [slot] at c
+        · rcases h2 with rfl | ⟨_, _, _, _, h2⟩
+          · exact h3 h4 rfl (by simp [h5]) rfl
+          · simp at h2
+      · simp at h2
+
+/-- ... and out of it: all is again as it was, but for what the branch took of its own. -/
+theorem Inv.join (hD : P.D.Fine) (I : Inv P (d + 1) (Fm (θ ++ [d + 1]) Δ ρ (Aside P.D d js zs θ Γ ρ K)) m G) (hz : Fz.d0 ≤ d) (w : Within θ.length Γ)
+    (hs : Same P.D keep (seen P.D θ.length js zs Γ) Δ) (hθ : ∀ r ∈ θ, r ≤ d) (hK : Marks d K) (tK : ∀ i s, K i = some s → s.t.upto d = true) :
+    Inv P d (Fm θ (after P.D js zs Γ Δ) ρ K) (m.map fun k => if k.home ≥ d + 1 then { k with v := none } else k) (G.leave d) := by
+  have J : Inv P d (Sum.elim (fun i => if heldAt P.D js zs Γ i then none else fr θ (after P.D js zs Γ Δ) ρ i)
+      (Sum.elim (fun i => if heldAt P.D js zs Γ i then fr θ (after P.D js zs Γ Δ) ρ i else none) K))
+      (m.map fun k => if k.home ≥ d + 1 then { k with v := none } else k) (G.leave d) := by
+    refine I.leave hz ?_
+    have get : ∀ {i : Nat} {s}, fr θ (after P.D js zs Γ Δ) ρ i = some s → ∃ t m0 m1 v, Γ[i]? = some (t, m0) ∧ ρ[i]? = some v ∧
+        m1 = (if held P.D js zs i t then m0 else ((Δ[i]?).map (·.2)).getD .moved) ∧ slot θ t v m1 = some s := by
+      intro i s e
+      obtain ⟨t, m1, v, a, b, c⟩ := fr_some e
+      rw [after_get, Option.map_eq_some_iff] at a
+      obtain ⟨⟨t0, m0⟩, a, a'⟩ := a
+      simp only [Prod.mk.injEq] at a'
+      obtain ⟨rfl, rfl⟩ := a'
+      exact ⟨_, _, _, _, a, b, rfl, c⟩
+    have same : ∀ {t : T} {m1 : Mark} {v s'}, t.upto θ.length = true → (∀ k u, m1 = .lent k u → k ≤ θ.length) → slot θ t v m1 = some s' →
+        ∃ s, slot (θ ++ [d + 1]) t v m1 = some s ∧ s'.v = s.v ∧ s'.t = s.t ∧ s.t.upto d = true ∧
+          (s'.m = s.m ∧ (∀ κ u, s.m = some (κ, u) → κ ≤ d) ∨ (∃ κ u, s.m = some (κ, u) ∧ d < κ) ∧ s'.m = none) := by
+      intro t m1 v s' a b c
+      rw [slot_app a b]
+      refine ⟨s', c, rfl, rfl, ?_, .inl ⟨rfl, ?_⟩⟩
+      · cases m1 <;> simp [slot] at c <;> subst c <;> exact T.sub_upto hθ _
+      · intro κ u e
+        cases m1 <;> simp [slot] at c <;> subst c <;> simp at e
+        rw [← e.1]; exact rg_le hθ _
+    rintro (i | i | i) s' e
+    · simp only [Sum.elim_inl] at e
+      split at e
+      · simp at e
+      · next hh =>
+        obtain ⟨t, m0, m1, v, a, b, e1, c⟩ := get e
+        rw [heldAt_get a] at hh
+        obtain ⟨m2, h1, h2⟩ := hs.2 i t m0 (seen_own a (by simpa using hh))
+        rw [if_neg hh, h1] at e1; simp only [Option.map_some, Option.getD_some] at e1; subst e1
+        simp only [Sum.elim_inl, fr_get h1 b]
+        refine same (w i _ _ a).1 ?_ c
+        rintro k u rfl
+        rcases h2 with h2 | ⟨_, _, h2, _⟩
+        · exact (w i _ _ a).2 k u h2.symm
+        · exact Mark.noConfusion h2
+    · simp only [Sum.elim_inr, Sum.elim_inl] at e
+      split at e
+      · next hh =>
+        obtain ⟨t, m0, m1, v, a, b, e1, c⟩ := get e
+        rw [heldAt_get a] at hh
+        rw [if_pos hh] at e1; subst e1
+        obtain ⟨m', h1, h2, _⟩ := kept_get (D := P.D) (n := θ.length) (js := js) (zs := zs) a
+        simp only [Sum.elim_inr, Sum.elim_inl, fr_get h1 b]
+        rcases h2 with ⟨_, rfl | ⟨rfl, _, _, _, rfl⟩⟩ | ⟨h2, _⟩
+        · exact same (w i _ _ a).1 (w i _ _ a).2 c
+        · simp only [slot, Option.some.injEq] at c; subst c
+          simp only [slot, T.sub_app (w i _ _ a).1, rg_last]
+          exact ⟨_, rfl, rfl, rfl, T.sub_upto hθ _, .inr ⟨⟨_, _, rfl, by omega⟩, by simp⟩⟩
+        · rw [h2] at hh; simp at hh
+      · simp at e
+    · exact ⟨s', e, rfl, rfl, tK i s' e, .inl ⟨rfl, fun κ u e' => hK i s' κ u e e'⟩⟩
+  refine J.pull hD (fun | .inl i => if heldAt P.D js zs Γ i then .inr (.inl i) else .inl i | .inr k => .inr (.inr k)) ?_ ?_
+  · rintro (i | i) s e
+    · simp only
+      split
+      · next h => simpa [h] using e
+      · next h => simpa [h] using e
+    · exact e
+  · rintro (i | i) s (j | j) s' _ _ x
+    · left; simp only at x; split at x <;> split at x <;> simp at x <;> rw [x]
+    · simp only at x; split at x <;> simp at x
+    · simp only at x; split at x <;> simp at x
+    · simp at x; exact .inl (by rw [x])
+
 /-! ### What a program comes to -/
 
 /-- The result is what the checker says, and so is what is left. -/
@@ -556,14 +675,14 @@ theorem Good.cut (hD : P.D.Fine) {vs : List V} {Γi : Env} {did : List String} {
   obtain ⟨h1, G, h2⟩ := h
   exact ⟨fun x hx => (h1 x hx).elim (e x) .inr, G, h2.cut hD a b hL⟩
 
-theorem Fit.leave (hK : Marks d K) (tK : ∀ i s, K i = some s → s.t.upto d = true) (hθ : ∀ r ∈ θ, r ≤ d) {Γi : Env}
+theorem Fit.leave (hK : Marks d K) (tK : ∀ i s, K i = some s → s.t.upto d = true) (hθ : ∀ r ∈ θ, r ≤ d) (hz : Fz.d0 ≤ d) {Γi : Env}
     (h : Fit P (d + 1) (θ ++ [d + 1]) ρ K keep Γi L R t Δ r m G) (ht : t.upto θ.length = true) (hL : ∀ ts, L = some ts → ∀ t ∈ ts, t.upto θ.length = true)
     (a : Back θ.length Δ Γ') (b : Back θ.length (hide keep Γi) (hide keep Γ)) :
     Fit P d θ ρ K keep Γ L R t Γ' r (m.map fun k => if k.home ≥ d + 1 then { k with v := none } else k) (G.leave d) := by
   cases r with
-  | ok v => exact Inv.leaveFm hK tK hθ h (a.fresh (by simpa using ht))
-  | err u v => exact ⟨h.1, h.2.1, Inv.leaveFm hK tK hθ h.2.2 (b.fresh (by simpa using T.upto_mono h.2.1 (Nat.zero_le _)))⟩
-  | again us => obtain ⟨ts, h1, h2, h3⟩ := h; exact ⟨ts, h1, h2, Inv.leaveFm hK tK hθ h3 (b.fresh (hL ts h1))⟩
+  | ok v => exact Inv.leaveFm hK tK hθ hz h (a.fresh (by simpa using ht))
+  | err u v => exact ⟨h.1, h.2.1, Inv.leaveFm hK tK hθ hz h.2.2 (b.fresh (by simpa using T.upto_mono h.2.1 (Nat.zero_le _)))⟩
+  | again us => obtain ⟨ts, h1, h2, h3⟩ := h; exact ⟨ts, h1, h2, Inv.leaveFm hK tK hθ hz h3 (b.fresh (hL ts h1))⟩
   | stop | out => trivial
   | gone | stuck => exact h
 
@@ -615,7 +734,7 @@ theorem Called.good (hD : P.D.Fine) {did : List String} {r : Res × St} {g : Sig
   | gone | stuck | again => intro h; exact h.elim
 
 set_option maxHeartbeats 3200000 in
-theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
+theorem all_ok {W : World} (hW : W.Good P) (hc : W.Calm P) (hP : P.check = true) : ∀ n,
     (∀ {κ : Type} (K : κ → Option Sl) x θ d ρ s e keep Γ L R F t Γ' G, infer P x keep Γ L R F e = some (t, Γ') → Rel x θ d → keep ≤ Γ.length → ρ.length = Γ.length →
       Marks d K → Inv P d (Fm θ Γ ρ K) s.mem G → Good P d θ ρ K keep Γ L R F t Γ' s.did (eval P W n d θ ρ s e)) ∧
     (∀ {κ : Type} (K : κ → Option Sl) x θ d ρ s b Γ ts vs R F t Γ' G, infer P x Γ.length (fresh ts ++ Γ) (some ts) R F b = some (t, Γ') → Rel x θ d → ρ.length = Γ.length →
@@ -646,7 +765,7 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
         rw [infer] at h; rw [eval]
         split at h
         · next hf =>
-          have := leaf_ok (s := { s with did := l.effs ++ s.did }) (n := n) hW hD hx I hl h
+          have := leaf_ok (s := { s with did := l.effs ++ s.did }) (n := n) hW hc hD hx I hl h
           obtain ⟨h1, G', h2⟩ := this
           simp only [List.all_eq_true, List.contains_iff_mem] at hf
           refine ⟨fun e he => ?_, G', ?_⟩
@@ -928,7 +1047,7 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
               have s1 := infer_same b h1 hk
               have J : Inv P (d + 1) (Fm (θ ++ [d + 1]) Γ ρ K) s.mem G := by simp only [Fm, fr_app w1]; exact I.enter
               obtain ⟨g1, G1, g2⟩ := ev K _ _ (d + 1) ρ s b keep Γ L R F t1 Γ1 G h1 hx.deeper hk hl (fun i s κ u a b => by have := hK i s κ u a b; omega) J
-              exact ⟨g1, _, g2.leave hK (fun i s e => (I.ty (.inr i) s e).2) hx.le ut w2 (w1.le s1.le).back (w1.le hide_le).back⟩
+              exact ⟨g1, _, g2.leave hK (fun i s e => (I.ty (.inr i) s e).2) hx.le I.dz ut w2 (w1.le s1.le).back (w1.le hide_le).back⟩
           · simp at h
         · simp at h
       | borrow u i b =>
@@ -1005,7 +1124,7 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
                     have := hide_drop (keep := keep) (Γ := Γ.set i (t0, m')) (A := [(.ref u (x.n + 1) t', .free)])
                     simp only [List.singleton_append, List.length_singleton] at this
                     rw [List.length_singleton, this]; exact .refl) (fun _ h => h)
-                  refine ⟨g1, _, g2.leave hK (fun i s e => (I.ty (.inr i) s e).2) hx.le ut w2 ?_ ?_⟩
+                  refine ⟨g1, _, g2.leave hK (fun i s e => (I.ty (.inr i) s e).2) hx.le I.dz ut w2 ?_ ?_⟩
                   · intro j t2 mb e n
                     have hj1 : j < Γ.length := by have := (List.getElem?_eq_some_iff.1 e).1; have := s2.1; simp at *; omega
                     by_cases hj : i = j
@@ -1083,52 +1202,63 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
       | par js ks us a b =>
         rw [infer] at h; rw [eval]
         split at h
-        · -- (one branch: what is the other's is put aside, and as it was after)
-          have one : ∀ {zs : List Nat} {e : E} {Γ1 Δ : Env} {s : St} {G : Gh}, infer P x keep (mask zs Γ1) none [] F e = some (.unit, Δ) → Γ1.length = Γ.length → Inv P d (Fm θ Γ1 ρ K) s.mem G →
-              Good P d θ ρ K keep Γ L R F .unit (mix zs Γ1 Δ) s.did (eval P W n d θ ρ s e) := by
-            intro zs e Γ1 Δ s G h1 e1 I
-            have l := infer_same e h1 (by rw [mask_len, e1]; exact hk)
-            obtain ⟨g1, G1, g2⟩ := ev (Rest zs θ Γ1 ρ K) x θ d ρ s e keep _ none [] F .unit Δ G h1 hx (by rw [mask_len, e1]; exact hk) (by rw [mask_len, hl, e1]) (hK.rest hx.le) (I.aside hD zs)
-            refine ⟨g1, G1, ?_⟩
-            revert g2
-            cases (eval P W n d θ ρ s e).1 with
+        · next st =>
+          rw [Bool.and_eq_true] at st
+          have w0 := (stay_within st.1).1
+          rw [← hx.len] at w0
+          -- (one branch: what is the other's is kept, what both read is lent to it, and all is as it was after)
+          have one : ∀ {js zs : List Nat} {e : E} {Γ1 Δ : Env} {s : St} {G : Gh}, infer P { x with n := x.n + 1 } keep (seen P.D x.n js zs Γ1) none [] F e = some (.unit, Δ) →
+              Within θ.length Γ1 → Γ1.length = Γ.length → Inv P d (Fm θ Γ1 ρ K) s.mem G →
+              Good P d θ ρ K keep Γ L R F .unit (after P.D js zs Γ1 Δ) s.did (match eval P W n (d + 1) (θ ++ [d + 1]) ρ s e with | (r, s) => (r, s.leave (d + 1))) := by
+            intro js zs e Γ1 Δ s G h1 w1 e1 I
+            have I2 := I.part w1 js zs
+            rw [hx.len] at I2
+            have l := infer_same e h1 (by rw [seen_len, e1]; exact hk)
+            have hK1 : Marks (d + 1) (Aside P.D d js zs θ Γ1 ρ K) :=
+              Marks.fm (fun i s κ u a b => by have := hK i s κ u a b; omega) hx.deeper.le
+            obtain ⟨g1, G1, g2⟩ := ev (Aside P.D d js zs θ Γ1 ρ K) _ _ (d + 1) ρ s e keep _ none [] F .unit Δ G h1 hx.deeper (by rw [seen_len, e1]; exact hk)
+              (by rw [seen_len, hl, e1]) hK1 I2
+            revert g1 g2
+            generalize eval P W n (d + 1) (θ ++ [d + 1]) ρ s e = r0
+            obtain ⟨r, s2⟩ := r0
+            intro g1 g2
+            refine ⟨g1, G1.leave d, ?_⟩
+            cases r with
             | ok v =>
-              intro g2
               have hv := (g2.ty (.inl 0) ⟨v, .unit, none⟩ rfl).1
-              have J0 : Inv P d (Fm θ Δ ρ (Rest zs θ Γ1 ρ K)) (eval P W n d θ ρ s e).2.mem G1 :=
+              have J0 : Inv P (d + 1) (Fm (θ ++ [d + 1]) Δ ρ (Aside P.D d js zs θ Γ1 ρ K)) s2.mem G1 :=
                 Inv.cutv (A := []) (us := []) (vs := [v]) (Δ := fresh [.unit] ++ _) (ρ := ρ) hD g2 rfl .refl
-              have B : Inv P d (Fr [(T.unit, v)] (Fm θ (mix zs Γ1 Δ) ρ K)) (eval P W n d θ ρ s e).2.mem G1 := (Inv.back hD J0 l).ops.plain (flat_bare rfl) hv rfl
-              exact Inv.push (ts := [.unit]) (vs := [v]) hD B rfl
-            | err u v => intro g2; have := g2.1; simp at this
-            | again vs => rintro ⟨_, h, _⟩; simp at h
-            | stop | out => intro _; trivial
-            | gone | stuck => intro g2; exact g2.elim
+              have J1 := Inv.join hD J0 I.dz w1 (by rw [hx.len]; exact l) hx.le hK (fun i s e => (I.ty (.inr i) s e).2)
+              have hv' : Has P (G1.leave d) v .unit := by cases hv; constructor
+              exact Inv.push (ts := [.unit]) (vs := [v]) hD (J1.ops.plain (flat_bare rfl) hv' rfl) rfl
+            | err u v => have := g2.1; simp at this
+            | again vs => obtain ⟨_, h, _⟩ := g2; simp at h
+            | stop | out => trivial
+            | gone | stuck => exact g2.elim
           split at h
-          · next h1 =>
-            dsimp only at h
+          · next Δ h1 =>
             split at h
-            · next h2 =>
+            · next Δ' h2 =>
               simp only [Option.some.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, rfl⟩ := h
-              have l1 := (infer_same a h1 (by rw [mask_len]; exact hk)).mix.1
-              obtain ⟨g1, G1, g2⟩ := one h1 rfl I
+              have l1 := (infer_same a h1 (by rw [seen_len]; exact hk)).after
+              obtain ⟨g1, G1, g2⟩ := one h1 w0 rfl I
               split
               · next v s' e =>
                 rw [e] at g1 g2
                 have J := Inv.cutv (A := []) (us := []) (vs := [v]) (ρ := ρ) (Δ := fresh [.unit] ++ _) hD g2 rfl .refl
-                obtain ⟨g3, G2, g4⟩ := one h2 l1 J
+                obtain ⟨g3, G2, g4⟩ := one h2 (w0.le l1.le) l1.1 J
                 exact ⟨fun e he => (g3 e he).elim (g1 e) .inr, G2, g4⟩
-              · next r hr =>
+              · next r s' hr e =>
+                rw [e] at g1 g2
                 refine ⟨g1, G1, ?_⟩
-                revert g2 hr
-                generalize eval P W n d θ ρ s a = r0
-                obtain ⟨r1, s1⟩ := r0
-                cases r1 with
-                | ok v => intro _ hr; exact (hr v s1 rfl).elim
-                | err u v => intro g2 _; exact g2
-                | again vs => intro g2 _; exact g2
-                | stop | out => intro _ _; trivial
-                | gone | stuck => intro g2 _; exact g2.elim
+                revert g2
+                cases r with
+                | ok v => exact (hr v rfl).elim
+                | err u v => intro g2; exact g2
+                | again vs => intro g2; exact g2
+                | stop | out => intro _; trivial
+                | gone | stuck => intro g2; exact g2.elim
             · simp at h
           · simp at h
         · simp at h
@@ -1186,12 +1316,14 @@ theorem all_ok {W : World} (hW : W.Good P) (hP : P.check = true) : ∀ n,
           | gone | stuck => intro g2; exact g2.elim
       · simp at h3
 
+omit [Fz] in
 /-- See the head of this file. The call is given numbers (and other values with no arrows in them) in an empty memory: so a program begins. -/
 theorem checked_safe {W : World} (hP : P.check = true) (hW : W.Good P) (n : Nat) (f : Nat) (g : Fn) (vs : List V)
     (hf : P.fns[f]? = some g) (hr : g.sig.rn = 0) (hl : vs.length = g.sig.ps.length) (ho : ∀ a b, (a, b) ∈ g.sig.outl → a = b)
     (hv : ∀ (i : Nat) t v, g.sig.ps[i]? = some t → vs[i]? = some v → t.flat = true ∧ ∀ G, Has P G v t) :
     (run P W n 0 ⟨[], 0, []⟩ f [] vs).1 ≠ .stuck ∧ (run P W n 0 ⟨[], 0, []⟩ f [] vs).1 ≠ .gone ∧
     ∀ e ∈ (run P W n 0 ⟨[], 0, []⟩ f [] vs).2.did, e ∈ g.sig.effs := by
+  let _ : Fz := Fz.none
   let G : Gh := ⟨fun _ => .unit, fun _ => False, fun _ => 0, fun _ _ => none⟩
   let K : Empty → Option Sl := fun _ => none
   have fl : ∀ {t : T}, t.flat = true → t.sub [] = t := by intro t h; cases t <;> first | rfl | simp [T.flat] at h
@@ -1221,12 +1353,16 @@ theorem checked_safe {W : World} (hP : P.check = true) (hW : W.Good P) (n : Nat)
     al := fun _ _ _ _ _ _ _ _ o => (no _ _ _ _ o).elim
     cov := fun _ _ _ _ _ _ _ _ _ h => h.elim
     here := fun _ _ _ _ o => (no _ _ _ _ o).elim
-    lk := fun _ _ _ _ _ o => (no _ _ _ _ o).elim }
-  obtain ⟨h1, _, h2⟩ := (all_ok hW hP n).2.2 K 0 ⟨[], 0, []⟩ f [] vs g G hf (by simp [hr]) (by simp) (fun a b e => by rw [ho a b e]; exact Nat.le_refl _) hl
+    lk := fun _ _ _ _ _ o => (no _ _ _ _ o).elim
+    dz := Nat.le_refl _
+    fz := fun _ _ h => False.elim h
+    away := fun _ _ _ _ _ _ o => (no _ _ _ _ o).elim }
+  obtain ⟨h1, _, h2⟩ := (all_ok hW (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ h => False.elim h) hP n).2.2 K 0 ⟨[], 0, []⟩ f [] vs g G hf (by simp [hr]) (by simp) (fun a b e => by rw [ho a b e]; exact Nat.le_refl _) hl
     (fun i => i.elim) I
   refine ⟨fun e => by rw [e] at h2; exact h2, fun e => by rw [e] at h2; exact h2, fun e he => ?_⟩
   simpa using h1 e he
 
+omit [Fz] in
 /-- There is a world that is good: one that always ends the program. So the theorem speaks of something. -/
 theorem world_there : ∃ W : World, W.Good P := ⟨fun _ _ _ _ _ => none, by intro _ _ _ _ _ _ _ _ _ _ h; simp at h⟩
 end Ki.Own

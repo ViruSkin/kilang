@@ -6,6 +6,7 @@ import Ki.Ends
 import Ki.Examples
 import Ki.Tune
 import Ki.Own.Sound
+import Ki.Own.Par
 import Ki.Own.Once
 import Ki.Own.Read
 import Ki.Code.Checked

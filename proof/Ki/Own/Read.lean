@@ -829,8 +829,12 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       let (e, t) ← ex c.lone e want
       return (.ite (c.ix l) (.bind (.leaf (.lit 64 false 1)) (.raise 0 u64 (t.getD .unit))) e, t)
   | "par", [a, b] => do
-    let (ea, _) ← ex c a (some .unit)
-    let (eb, _) ← ex c b (some .unit)
+    -- (each branch is a region of its own, for which what both read is lent to it)
+    let deep := { c with d := c.d + 1 }
+    let _ ← openR (c.d + 1)
+    let (ea, _) ← ex deep a (some .unit)
+    let _ ← openR (c.d + 1)
+    let (eb, _) ← ex deep b (some .unit)
     -- whose a variable is: that of the branch that names it
     let who := c.vars.map fun (w, v) => (c.ix v.l, a.words.contains w, b.words.contains w)
     let any := fun i => who.any fun (j, x, _) => i = j && x
@@ -1629,12 +1633,16 @@ partial def why (P : Prog) (st : St) (x : At) (keep : Nat) (Γ : Env) (L : Optio
   | .split i j b => match uses P.D keep Γ [i, j] with
     | some ([t, _], Γ) => why P st x keep (fresh [t, t] ++ Γ) L R F b | _ => s!"split {ts [i, j]}"
   | .par js ks zs a b =>
-    if !Ki.Own.apart P.D Γ js ks zs then "par: a variable of neither"
-    else match infer P x keep (mask ks Γ) none [] F a with
-      | none => "par, first: " ++ why P st x keep (mask ks Γ) none [] F a
-      | some (t, Δ) => match infer P x keep (mask js (mix ks Γ Δ)) none [] F b with
-        | none => "par, second: " ++ why P st x keep (mask js (mix ks Γ Δ)) none [] F b
-        | some (u, _) => s!"par: {t.show st} / {u.show st}, or something is changed that both use"
+    let y := { x with n := x.n + 1 }
+    if !stay x.n Γ none then s!"par: stay{env}"
+    else if !Ki.Own.apart P.D Γ js ks zs then "par: a variable of neither"
+    else match infer P y keep (seen P.D x.n ks zs Γ) none [] F a with
+      | none => "par, first: " ++ why P st y keep (seen P.D x.n ks zs Γ) none [] F a
+      | some (t, Δ) =>
+        let Γ' := seen P.D x.n js zs (after P.D ks zs Γ Δ)
+        match infer P y keep Γ' none [] F b with
+        | none => "par, second: " ++ why P st y keep Γ' none [] F b
+        | some (u, _) => s!"par: {t.show st} / {u.show st}"
   | .leaf l => s!"{(reprStr l).take 300} with {ts ((List.range 4))}{env} keep {keep} of {Γ.length}"
   | .halt _ => "halt"
 where

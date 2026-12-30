@@ -3,7 +3,9 @@ import Ki.Own.Frame
 # A step with nothing inside does what the checker says
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog} {ι κ : Type} {R : ι → Option Sl} {K : κ → Option Sl} {m : Mem} {G : Gh} {d : Nat} {xs : List (T × V)} {θ : List Nat} {Γ Δ Γ' : Env} {ρ : List V}
+variable [Fz]
 
 theorem wrap_in (w : Nat) (s : Bool) (n : Int) : inRange w s (wrap w s n) = true := by
   have h1 : (0 : Int) < 2 ^ w := Int.pow_pos (by decide)
@@ -37,6 +39,18 @@ def Plain (P : Prog) (v : V) (t : T) : Prop := ∀ G θ, Has P G v (t.sub θ) �
 def World.Good (P : Prog) (W : World) : Prop := ∀ n k vs ts t m v m', primOk P k ts t = true → vs.length = ts.length → W n k vs t m = some (v, m') →
   m'.length = m.length ∧ (∀ (c : Nat) k v, m[c]? = some k → m'[c]? = some v → Tame P k v) ∧ Plain P v (match t.fresh with | some (_, u) => u | none => t)
 
+/-- What can be written with the values vs of the types ts: where a unique pointer in one of them leads, and one that is found there, and so on. -/
+inductive Write (P : Prog) (m : Mem) (ts : List T) (vs : List V) : Nat → List Step → Prop where
+  | var {i : Nat} : ts[i]? = some t → vs[i]? = some v → t.way P.D π0 = some u → u.uq = true → v.at π0 = some p → Cov p c π → Write P m ts vs c π
+  | cell {c' : Nat} {k : Cell} : Write P m ts vs c' π' → m[c']? = some k → k.ty.way P.D π' = some u → u.uq = true → look m c' π' = some p → Cov p c π → Write P m ts vs c π
+
+/-- What the world leaves in memory: the types and the regions of the cells stay. -/
+abbrev left (m : Mem) (vs : List (Option V)) : Mem := List.zipWith (fun (k : Cell) v => { k with v }) m vs
+
+/-- The world leaves what is to stay as it is, if nothing it is given can write there. -/
+def World.Calm (P : Prog) (W : World) : Prop := ∀ n k vs ts t m v m', primOk P k ts t = true → vs.length = ts.length → W n k vs t m = some (v, m') →
+  (∀ c π, Write P m ts vs c π → ¬ Fz.Z c π) → ∀ c π, Fz.Z c π → look (left m m') c π = look m c π
+
 /-! ### Where a function is -/
 
 /-- The regions of the text, and those they are. -/
@@ -68,7 +82,7 @@ theorem pt_sub {t : T} (h : t.pt = some (b, r, t')) : (t.sub θ).pt = some (b, r
 
 /-- No operands yet. -/
 theorem Inv.ops (I : Inv P d R m G) : Inv P d (Fr [] R) m G := by
-  refine I.move (fun | .var (.inr i) π => .var i π | .cell c π => .cell c π | .var (.inl _) π => .cell 0 π) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move (fun | .var (.inr i) π => .var i π | .cell c π => .cell c π | .var (.inl _) π => .cell 0 π) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_ (fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩) ?_
   · rintro (i | i) s e
     · simp [sl] at e
     · exact I.ty i s e
@@ -99,6 +113,12 @@ theorem Inv.ops (I : Inv P d R m G) : Inv P d (Fr [] R) m G := by
       | inl i => simp [sl] at a
       | inr i => exact I.here _ _ _ _ (.var (s := s) a b c e z)
     | cell a b c e => exact I.here _ _ _ _ (.cell a b c e)
+  · intro l p t k c1 π1 o _ E _
+    cases o with
+    | @var i π t p k s a b c e z => cases i with
+      | inl i => simp [sl] at a
+      | inr i => simp at E
+    | cell => simpa using E
 
 /-! ### Operands -/
 
@@ -207,7 +227,7 @@ theorem Inv.fan {q : V} {L : List (T × V)} (I : Inv P d (Fr ((t, q) :: xs) R) m
         exact .inl ⟨i, x, rfl, hx, rfl, rfl, by simp [z]⟩
       | inr i => exact .inr ⟨by simp, .var (s := s) a a1 c1 e z⟩
     | cell a a1 c1 e => exact .inr ⟨by simp, .cell a a1 c1 e⟩
-  refine I.move (via fun _ _ => .var (.inl 0) []) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move (via fun _ _ => .var (.inl 0) []) ?_ I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_ (fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩) ?_
   · rintro (i | i) s a
     · obtain ⟨x, hx, rfl⟩ := sl_some a; exact (h i x hx).1
     · exact I.ty (.inr i) s a
@@ -225,6 +245,10 @@ theorem Inv.fan {q : V} {L : List (T × V)} (I : Inv P d (Fr ((t, q) :: xs) R) m
     rcases key _ _ _ _ o with ⟨i, x, rfl, hx, rfl, rfl, rfl⟩ | ⟨_, o⟩
     · exact (h i x hx).2.2.2.2.2
     · exact I.here _ _ _ _ o
+  · intro l p u k c1 π1 o _ E _
+    rcases key _ _ _ _ o with ⟨i, x, rfl, hx, rfl, rfl, rfl⟩ | ⟨n, o⟩
+    · simp [via] at E
+    · rw [via_ne n] at E; exact E
 
 /-- An array in two parts. -/
 theorem Inv.halves (hD : P.D.Fine) {a : V} {s : St} (I : Inv P d (Fr ((.ref b r (.arr t), a) :: xs) R) s.mem G) : ∃ c o n, a.span s = some (some (c, o, n)) ∧
@@ -385,7 +409,32 @@ theorem fill_ok (hD : P.D.Fine) {x : At} (hx : Rel x θ d) (I : Inv P d (Fr xs (
       · obtain ⟨q, b⟩ := Option.isSome_iff_exists.1 b; exact (none π u q a b e).elim
 
 set_option maxHeartbeats 1600000 in
-theorem leaf_ok {W : World} (hW : W.Good P) (hD : P.D.Fine) {x : At} (hx : Rel x θ d) (I : Inv P d (Fm θ Γ ρ K) s.mem G) (hl : ρ.length = Γ.length)
+/-- What can be written with operands is nothing that is to stay as it is. -/
+theorem Inv.write {ts : List T} {vs : List V} (I : Inv P d (Fr ((ts.map (T.sub θ)).zip vs) R) m G) (h : Write P m ts vs c π) : ¬ Fz.Z c π := by
+  have uq_sub : ∀ {u : T}, (u.sub θ).uq = u.uq := by intro u; cases u <;> rfl
+  have : ∃ l p t, Occ P (Fr ((ts.map (T.sub θ)).zip vs) R) m G l p t none ∧ t.uq = true ∧ Cov p c π ∧ ¬ Fz.Z c π := by
+    induction h with
+    | @var t v π0 u p c π i a b w e f g =>
+      have o : Occ P (Fr ((ts.map (T.sub θ)).zip vs) R) m G (.var (.inl i) π0) p (u.sub θ) none := by
+        refine .var (s := ⟨v, t.sub θ, none⟩) ?_ (way_sub w) f ?_ (by simp)
+        · have : ((ts.map (T.sub θ)).zip vs)[i]? = some (t.sub θ, v) := List.getElem?_zip_eq_some.2 ⟨by simp [a], b⟩
+          simp only [Sum.elim_inl, sl, this]; rfl
+        · cases u <;> simp_all [T.uq, T.pt, T.sub]
+      exact ⟨_, _, _, o, uq_sub.trans e, g, I.clear o (uq_sub.trans e) g⟩
+    | @cell π' u p c π c' k _ a w e f g ih =>
+      obtain ⟨l, q, t, o, h1, h2, h3⟩ := ih
+      have lv := ((o.has I).tgt o.pt (o.upto I) h2.to).1
+      obtain ⟨v, b, _⟩ := I.cel _ lv
+      rw [a] at b; cases b
+      have o' := Occ.cell (P := P) (S := Fr ((ts.map (T.sub θ)).zip vs) R) lv w f (by cases u <;> simp_all [T.uq, T.pt])
+      rw [I.unlent o h1 h2] at o'
+      refine ⟨_, _, _, o', e, g, fun z => ?_⟩
+      rcases I.away _ _ _ _ _ _ o' e g z with ⟨_, _, e1, z'⟩ | ⟨_, _, e1, _⟩
+      · cases e1; exact h3 z'
+      · simp at e1
+  obtain ⟨_, _, _, _, _, _, h⟩ := this; exact h
+
+theorem leaf_ok {W : World} (hW : W.Good P) (hc : W.Calm P) (hD : P.D.Fine) {x : At} (hx : Rel x θ d) (I : Inv P d (Fm θ Γ ρ K) s.mem G) (hl : ρ.length = Γ.length)
     {l : Leaf} (h : inferLeaf P x keep Γ l = some (t, Γ')) : Did P d θ ρ K s t Γ' (leaf P W θ n ρ s l) := by
   have I0 := I.ops
   have sub1 : ∀ {j t Δ}, use P.D keep Γ j = some (t, Δ) → ∃ v, ρ[j]? = some v ∧ Inv P d (Fr [(t.sub θ, v)] (Fm θ Δ ρ K)) s.mem G := fun h => use_ok hD I0 hl h
@@ -469,7 +518,7 @@ theorem leaf_ok {W : World} (hW : W.Good P) (hD : P.D.Fine) {x : At} (hx : Rel x
       split
       · next v m' e =>
         obtain ⟨g1, g2, g3⟩ := hW _ _ _ _ _ _ _ _ h2 hl' e
-        have J := J.world g1 g2
+        have J := J.world g1 g2 (hc _ _ _ _ _ _ _ _ h2 hl' e fun c π z => J.write z)
         split
         · next r u hf =>
           obtain ⟨b, rfl⟩ : ∃ b, t' = .ref b r u := by

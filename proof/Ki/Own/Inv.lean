@@ -8,6 +8,7 @@ Every pointer, be it in a variable or in a cell, is an arrow to a place. `Inv` s
 - an arrow that lies in a place, and is lent, can be reached only through arrows that are lent for as long (`cov`).
 -/
 namespace Ki.Own
+set_option linter.unusedSectionVars false
 variable {P : Prog}
 
 /-! ### Regions -/
@@ -98,6 +99,19 @@ theorem way_append (D : Decls) : ∀ {p t u q}, T.way D t p = some u → t.way D
     · exact way_append D h
     · split at h
       · next h1 => exact way_append D h
+      · simp at h
+
+theorem way_sub {D : Decls} {θ : List Nat} : ∀ {p t u}, T.way D t p = some u → (t.sub θ).way D p = some (u.sub θ)
+  | [], t, u, h => by simp [T.way] at h ⊢; rw [h]
+  | s :: p, t, u, h => by
+    cases t <;> cases s <;> simp only [T.way, T.sub] at h ⊢ <;> try (simp at h; done)
+    · exact way_sub h
+    · split at h
+      · next t' h1 =>
+        obtain ⟨ts, h2, h3⟩ := Option.bind_eq_some_iff.1 h1
+        rw [parts_sub, h2]
+        simp only [Option.map_some, Option.bind_some, List.getElem?_map, h3]
+        exact way_sub h
       · simp at h
 
 theorem way_split (D : Decls) : ∀ {p t u q}, T.way D t (p ++ q) = some u → ∃ w, t.way D p = some w ∧ w.way D q = some u
@@ -493,6 +507,17 @@ def Here (m : Mem) : V → Prop
   | .cut c o n => 0 < n → ∃ vs, look m c [] = some (.arr vs) ∧ o + n ≤ vs.length
   | _ => True
 
+/-- Places that are to stay as they are (Z), what stands there, and how many regions there were when that was asked for. This is a frame around a run: a proof picks it, no program knows of it.
+Where Z is empty it says nothing. -/
+class Fz where
+  Z : Nat → List Step → Prop
+  M0 : Nat → List Step → Option V
+  d0 : Nat
+  ext : ∀ c π π', Z c π → Z c (π ++ π')
+/-- Nothing is asked to stay. -/
+abbrev Fz.none : Fz := ⟨fun _ _ => False, fun _ _ => Option.none, 0, fun _ _ _ h => h⟩
+variable [Fz]
+
 structure Inv (P : Prog) (d : Nat) (S : ι → Option Sl) (m : Mem) (G : Gh) : Prop where
   ty : ∀ i s, S i = some s → Has P G s.v s.t ∧ s.t.upto d = true
   cel : ∀ c, G.lv c → ∃ v, m[c]? = some ⟨some v, G.H c, G.M c⟩ ∧ Has P G v (G.M c) ∧ (G.M c).upto d = true ∧ (G.M c).cell = true ∧ G.H c ≤ d
@@ -501,8 +526,16 @@ structure Inv (P : Prog) (d : Nat) (S : ι → Option Sl) (m : Mem) (G : Gh) : P
     (t.uq = true ∧ ∃ κ' u', k = some (κ', u') ∧ κ' ≤ κ ∧ (u = true → u' = true)) ∨ (t.uq = false ∧ u = false)
   here : ∀ l p t k, Occ P S m G l p t k → Here m p
   lk : ∀ l p t κ u, Occ P S m G l p t (some (κ, u)) → κ ≤ d ∧ t.uq = true
+  dz : Fz.d0 ≤ d
+  fz : ∀ c π, Fz.Z c π → G.lv c ∧ G.H c ≤ Fz.d0 ∧ (G.M c).upto Fz.d0 = true ∧ look m c π = Fz.M0 c π
+  /-- a unique arrow that leads there starts there too, or is lent for longer than all this lasts -/
+  away : ∀ l p t k c π, Occ P S m G l p t k → t.uq = true → Cov p c π → Fz.Z c π → (∃ c' π', l = .cell c' π' ∧ Fz.Z c' π') ∨ ∃ κ u, k = some (κ, u) ∧ κ ≤ Fz.d0
 
 variable {ι ι' : Type} {S : ι → Option Sl} {S' : ι' → Option Sl} {m m' : Mem} {G G' : Gh} {d d' : Nat}
+
+theorem Inv.clear (I : Inv P d S m G) (o : Occ P S m G (.var i π0) p t none) (u : t.uq = true) (h : Cov p c π) : ¬ Fz.Z c π := by
+  intro z
+  rcases I.away _ _ _ _ _ _ o u h z with ⟨_, _, e, _⟩ | ⟨_, _, e, _⟩ <;> simp at e
 
 theorem Occ.upto (I : Inv P d S m G) (h : Occ P S m G l p t k) : t.upto d = true := by
   cases h with
@@ -527,7 +560,21 @@ theorem Inv.move (I : Inv P d S m G) (f : Loc ι' → Loc ι)
     (occ : ∀ l p t k, Occ P S' m' G' l p t k → ∃ p0 t0, Occ P S m G (f l) p0 t0 k ∧ Sb p p0 ∧ (t.uq = true → t0.uq = true) ∧ t0.life ≤ t.life ∧ (k ≠ none → p = p0 ∧ t = t0))
     (inj : ∀ l p t k l' p' t' k', Occ P S' m' G' l p t k → Occ P S' m' G' l' p' t' k' → l ≠ l' → t.uq = true → Meet p p' → f l ≠ f l')
     (hm : ∀ c π x, G'.hm c π = some x → G'.lv c → G.hm c π = some x ∧ G.lv c)
-    (here : ∀ l p t k, Occ P S' m' G' l p t k → Here m' p) : Inv P d' S' m' G' where
+    (here : ∀ l p t k, Occ P S' m' G' l p t k → Here m' p)
+    (fz : ∀ c π, Fz.Z c π → G.lv c → G'.lv c ∧ G'.H c = G.H c ∧ G'.M c = G.M c ∧ look m' c π = look m c π)
+    (fl : ∀ l p t k c π, Occ P S' m' G' l p t k → t.uq = true → f l = .cell c π → Fz.Z c π → l = .cell c π) : Inv P d' S' m' G' where
+  dz := Nat.le_trans I.dz dd
+  fz := by
+    intro c π z
+    obtain ⟨a, b, c', e⟩ := I.fz c π z
+    obtain ⟨a', b', c1, e'⟩ := fz c π z a
+    exact ⟨a', by rw [b']; exact b, by rw [c1]; exact c', by rw [e', e]⟩
+  away := by
+    intro l p t k c π o u h z
+    obtain ⟨q, s, a, b, c', _⟩ := occ _ _ _ _ o
+    rcases I.away _ _ _ _ _ _ a (c' u) (b _ _ h) z with ⟨c1, π1, e, z'⟩ | e
+    · exact .inl ⟨c1, π1, fl _ _ _ _ _ _ o u e z', z'⟩
+    · exact .inr e
   ty := ty
   cel := cel
   here := here
@@ -561,7 +608,7 @@ theorem Inv.move (I : Inv P d S m G) (f : Loc ι' → Loc ι)
 /-- The same variables under other names; one may be there twice if it can be copied. -/
 theorem Inv.pull (hD : P.D.Fine) (I : Inv P d S m G) (g : ι' → ι) (h : ∀ i s, S' i = some s → S (g i) = some s)
     (inj : ∀ i s j s', S' i = some s → S' j = some s' → g i = g j → i = j ∨ s.t.copy P.D = true) : Inv P d S' m G := by
-  refine I.move (fun | .var i π => .var (g i) π | .cell c π => .cell c π) (fun i s e => I.ty _ _ (h i s e)) I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_
+  refine I.move (fun | .var i π => .var (g i) π | .cell c π => .cell c π) (fun i s e => I.ty _ _ (h i s e)) I.cel (Nat.le_refl _) ?_ ?_ (fun _ _ _ a b => ⟨a, b⟩) ?_ ?_ ?_
   · intro l p t k o
     refine ⟨p, t, ?_, .refl, id, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩⟩
     cases o with
@@ -586,4 +633,6 @@ theorem Inv.pull (hD : P.D.Fine) (I : Inv P d S m G) (g : ι' → ι) (h : ∀ i
     cases o with
     | var a b c e z => exact .var (h _ _ a) b c e z
     | cell a b c e => exact .cell a b c e
+  · exact fun _ _ _ h => ⟨h, rfl, rfl, rfl⟩
+  · intro l p t k c π _ _ e _; cases l <;> simp at e; simpa using e
 end Ki.Own
