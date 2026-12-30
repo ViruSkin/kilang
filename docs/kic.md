@@ -113,8 +113,12 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   A new board or system is a new file, in `lib/` beside the program too; `kic` stays as it is. In such a file `(from FILE)` says where the pieces are that it does
   not give, and `(fn NAME "types" "x86-64" "arm64" "riscv64")` is a function that a program may declare `extern`: a name of up to 8 letters, the types first of the
   result, then of the parameters (`n` a u64, `u` unit, `a` a `(&! (arr u64))`), its code with the arguments in x0.. / a0.. / rax, rbx, rsi, the result in the first; its
-  effect is `dev`. A `!` before the types: the program must have the function `interrupt`. All `hw-*` are such functions. A system that has a piece
-  `base` (the address the program lies at) is one with no operating system; `skip`, `int-at`, `head` and `limit` are described in `bare-start.ki` and `rpi4-start.ki`.
+  effect is `dev`. A `!` before the types: the program must have the function `interrupt`. All `hw-*` are such functions. `(num NAME x86-64 arm64 riscv64)` is a number,
+  and where everything lies in memory is said by numbers: for a machine with no operating system `arrays`, `cells`, `values`, `val-end`, `stack` ... in `virt-start.ki`, for
+  Linux `base`, `mem`, `mem-end`, `slots`, `live-end` in `linux-start.ki`. In a hex text `{NAME}` is the code of a piece read before and `{4=arrays}` the instructions that put
+  the number into register 4. What is read first counts, so a machine with 512 MiB of memory is a file with `(from virt-start)` and other numbers, nothing else.
+  A system that has the number `skip` is one with no operating system. On arm64 and riscv64 the program lies below 2 GiB (Linux) or 4 GiB; on x86-64 it also
+  writes the 4 bytes before 0x800000.
   Modules are looked for in `lib/` of the directory of the program and those above it, in the directories of `KI_LIB`, and beside `kic` itself (`../lib/ki`, `../../lib`, `lib`).
 - **`os-call` is all that is known of a system:** the call and its six numbers go into the registers where the processor's convention wants them
   (examples/call.s). `os-open` and the others are functions of `lib/linux.ki`, which `kic.ki` and `kis.ki` import too; that they stay within the
@@ -126,7 +130,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **No operating system:** `kic1 riscv64-virt prog.ki out` and `kic1 arm64-virt prog.ki out` make a program for the
   machine `virt` of qemu, run with `qemu-system-riscv64 -M virt -bios none -m 2G -nographic -kernel out` or
   `qemu-system-aarch64 -M virt -cpu cortex-a72 -m 2G -nographic -semihosting -kernel out`. The memory is laid out
-  as on Linux, moved to where the RAM is (from 0x80000000 / 0x40200000; 2 GiB of RAM are needed). The start-up
+  as on Linux, moved to where the RAM is (from 0x80000000 / 0x40200000; 2 GiB of RAM are needed, or a file with other numbers, above). The start-up
   code (the piece `start` of `lib/virt-start.ki`) sets the stack (argc 1, an empty argv[0]), turns on the FPU (and on AArch64 the MMU with the
   identity map, so that memory is normal memory), and takes the system calls of the program in a handler of its
   own: exit ends qemu with the code (the test device of RISC-V, semihosting on AArch64), write puts the bytes on

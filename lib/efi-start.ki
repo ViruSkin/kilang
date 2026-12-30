@@ -2,7 +2,8 @@
 ; (examples/x86/boot.s).
 ; Forms: (piece NAME "x86-64" "arm64" "riscv64"), hex text; (fn NAME "types" ...) the same, and a program may declare it (extern NAME ...), a name of up
 ; to 8 letters: the first letter is what it gives, then what it takes (n u64, u unit, a (&! (arr u64)); ! first: it needs the function interrupt);
-; (from FILE) what is not here is there.
+; (from FILE) what is not here is there; (num NAME x86-64 arm64 riscv64) a number. In a hex text {NAME} is the code of a piece that stands before it, {R=NUM} the instructions that
+; put the number into register R, a multiple of 65536 on arm64 (one instruction), of 8192 on riscv64 (two), below 4 GiB.
 (from linux-start)
 
 (fn hw-wait "u" "b900100000565741524889f24989fa4889de4889c789c80f05415a5f5e"
