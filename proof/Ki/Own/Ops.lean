@@ -411,6 +411,7 @@ theorem Inv.load (hD : P.D.Fine) (I : Inv P d (Fr ((.ref b r t, .ptr c p) :: xs)
     simp [T.copy_uq (way_copy hD e2 cp)] at e3
   · intro i x' e; cases i <;> simp at e; subst e; exact ⟨hh, ut⟩
 
+omit [Fz] in
 /-- What is put at p changes nothing beside it. -/
 theorem put_apart : ∀ {p π : List Step} {v x w : V}, v.put p x = some w → ¬ p <+: π → ¬ π <+: p → w.at π = v.at π
   | [], _, _, _, _, _, a, _ => absurd List.nil_prefix a

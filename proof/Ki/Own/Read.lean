@@ -332,7 +332,7 @@ partial def endAs (t : T) : E → E
   | .raise i u _ => .raise i u t | .recur js _ => .recur js t | .halt _ => .halt t
   | .bind a b => .bind a (endAs t b) | .ite i a b => .ite i (endAs t a) (endAs t b)
   | .loop js b => .loop js (endAs t b) | .try u a b => .try u (endAs t a) (endAs t b)
-  | .sw r i as d _ => .sw r i (arms as) (endAs t d) t
+  | .sw r k i as d _ => .sw r k i (arms as) (endAs t d) t
   | .region b => .region (endAs t b) | .split i j b => .split i j (endAs t b) | .borrow u i b => .borrow u i (endAs t b)
   | e => e
 where arms : Arms → Arms | .nil => .nil | .arm b r => .arm (endAs t b) (arms r) | .skip r => .skip (arms r)
@@ -587,7 +587,7 @@ partial def split (s : S) (c : C) (l : Nat) (t : T) (items : List (Nat × List S
         | (j, g) :: r => split s c (c'.n - 1 - j) (ts.getD j default) g got fun c got => go c got r
       let (e, te) ← go c' got groups
       let u' := te.getD .unit
-      return (.sw true (c.ix l) (.arm (endAs u' e) .nil) (.halt u') u', te)
+      return (.sw true d (c.ix l) (.arm (endAs u' e) .nil) (.halt u') u', te)
   | _ => fail s "lent twice"
 
 /-- The arguments as variables, what is lent for as long as k takes. -/
@@ -1218,7 +1218,7 @@ partial def aside (s : S) (c : C) (e : S) (cs : List S) (want : Option T) : M X 
       let b := S.nth h 2
       let (e, _) ← newVar c.up x c.n t' b fun c => ex c b (some t)
       return e
-    return (.sw false (c.ix l) (.arm ok (hs.foldr .arm .nil)) (.halt t) t, some t)
+    return (.sw false k (c.ix l) (.arm ok (hs.foldr .arm .nil)) (.halt t) t, some t)
 
 /-- `match` on what l refers to. -/
 partial def behind (s : S) (c : C) (l : Nat) (t : T) (rs : List (List S × List (String × Nat × T) × S)) (want : Option T) : M X :=
@@ -1294,7 +1294,7 @@ partial def rows (s : S) (c : C) (vs : List (Nat × T)) (rs : List (List S × Li
         -- arms that never give a value take the type of the others
         let u := got.getD .unit
         let arms' := arms.foldr (fun a r => match a with | some e => Arms.arm (endAs u e) r | none => .skip r) Arms.nil
-        return (.sw byRef (c.ix l) arms' (endAs u d) u, got)
+        return (.sw byRef k (c.ix l) arms' (endAs u d) u, got)
       | none =>
         let p := ps.getD j default
         let same := fun (q : S) => q.word = p.word
@@ -1496,7 +1496,7 @@ partial def E.map (fns : Array Raw) (h : Nat → Nat) : E → E
   | .bind a b => .bind (go a) (go b) | .ite i a b => .ite i (go a) (go b) | .loop js b => .loop js (go b) | .recur js t => .recur js (T.map h t)
   | .call f rs js => .call f ((fns[f]!.reps).map fun s => h (rs.getD (s - 1) 0)) js
   | .callv i rs js => .callv i (rs.map h) js
-  | .sw r i as d t => .sw r i (arms as) (go d) (T.map h t) | .raise i u t => .raise i u (T.map h t) | .try t a b => .try t (go a) (go b) | .halt t => .halt (T.map h t)
+  | .sw r k i as d t => .sw r k i (arms as) (go d) (T.map h t) | .raise i u t => .raise i u (T.map h t) | .try t a b => .try t (go a) (go b) | .halt t => .halt (T.map h t)
   | .region b => .region (go b) | .borrow u i b => .borrow u i (go b) | .split i j b => .split i j (go b) | .par js ks zs a b => .par js ks zs (go a) (go b)
 where
   go (e : E) : E := E.map fns h e
@@ -1611,7 +1611,7 @@ partial def why (P : Prog) (st : St) (x : At) (keep : Nat) (Γ : Env) (L : Optio
   | .call f rs js => match P.fns[f]? with
     | some g => s!"call {f} {rs} of {g.sig.ps.map fun t => (t.sub rs).show st} outl {g.sig.outl.map fun (a, b) => (rg rs a, rg rs b)} errs {g.sig.errs.map (T.show st)} in {R.map (T.show st)} effs {g.sig.effs} in {F} with {ts js}{env}" | none => "call"
   | .callv i rs js => s!"callv {rs} {ts (i :: js)}"
-  | .sw r i arms d t => match use P.D keep Γ i with
+  | .sw r _ i arms d t => match use P.D keep Γ i with
     | some (.data k rs, Γ) => go Γ (T.sub rs) t d ((P.D.datas.getD k #[]).toList) arms
     | some (.ref u a (.data k rs), Γ) => go Γ (fun t => .ref u a (t.sub rs)) t d ((P.D.datas.getD k #[]).toList) arms
     | _ => s!"match {r} {ts [i]} keep {keep} of {Γ.length} at {i}"

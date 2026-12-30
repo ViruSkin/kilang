@@ -119,6 +119,8 @@ is never `stuck` and never `gone`, after any number of steps and whatever the sy
 - an `own` is given on, taken apart or freed at most once;
 - the branches of a `par` keep apart: each has what is its own, and what both use is lent to both, to be read; and a branch that has run to its end has changed nothing that the other can reach, by whatever chain of pointers
   (theorem `par_apart`, `Par.lean`, true of either branch; it takes for granted that the system writes only where a unique reference it is given leads);
+- the order in which the branches of a `par` run does not show: let them take their steps one after another in any order whatever; when both have come to their end, each has given what it gives where `a` runs before `b`,
+  the memory is the same, cell for cell, and the effects of `a` with those of `b` after them are the effects of that run (theorem `par_mix`, `Mix.lean`; what it takes for granted stands below);
 - a function ends with no error but those of its `:eff`, and does nothing to the world but what `:eff` says.
 
 It confirms `kic` (1429 functions) and `kis` (269), and each build asks it. A function with type parameters is looked at once for each list of types that the program uses it with, and not at all if it is not used.
@@ -131,7 +133,10 @@ The effects `(alloc r)` and `(mmio r)` are looked at too, without a theorem: a f
 
 Not shown by it:
 
-- that two threads give what one after the other gives. In the core the branches of a `par` run in turn, so no theorem speaks of steps of the two mixed. `par_apart` is the reason why the order does not show, but it looks at a branch when it is done, not at each step of it, and not at one that stops the program;
+- of threads, what `par_mix` leaves out. Where `a` before `b` stops the program, or never ends, it says nothing. How the effects of one branch fall among those of the other is not told. A step is one step of the core: a load, a store,
+  a call of the system (for the steps of machine code there is `par_any`, below, and the two are not joined into one theorem); a `par` inside a branch runs in turn there. Taken for granted: that what the system answers depends
+  only on what that branch has asked it before and on what the values it is given lead to, and that it changes nothing else (so of two branches that read one file, or the clock, it says nothing); and each branch makes its cells
+  in a place of its own. That the state in which the `par` begins is a right one is what the proof of `checked_safe` keeps from step to step;
 - the effects `div` and `expand` of a function by itself: they are only passed on to those that call it (that a function without `div` ends is shown by `ki-check` with the list, above);
 - what stands in memory that comes from outside: `map-file`, `device`, and the numbers `slice-as` sees in the bytes (the array itself is lent as long as they are seen) are some values of their type. So are the results of `dot`,
   of arithmetic with a point and of calls of the system.

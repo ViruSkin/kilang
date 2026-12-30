@@ -78,7 +78,7 @@ partial def Kept.go (K : Kept) (x : At) (keep : Nat) (Γ : Env) (q : List Bool) 
   | .callv i rs js => match Γ[i]?, uses D keep Γ js with
     | some (.fn k, _), some (_, Γ) => match D.fns[k]? with | some g => return (g.out.sub rs, some (Γ, q)) | none => odd
     | _, _ => odd
-  | .sw _ i as d t => match use D keep Γ i with
+  | .sw _ _ i as d t => match use D keep Γ i with
     | some (.data k rs, Γ) => return (t, ← K.arms x keep Γ q (T.sub rs) d (D.datas.getD k #[]).toList as)
     | some (.ref u a (.data k rs), Γ) => return (t, ← K.arms x keep Γ q (fun t => .ref u a (t.sub rs)) d (D.datas.getD k #[]).toList as)
     | _ => odd

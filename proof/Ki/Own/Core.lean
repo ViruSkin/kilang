@@ -177,7 +177,7 @@ inductive E where
   | recur (js : List Nat) (t : T)
   | call (f : Nat) (rs js : List Nat) | callv (i : Nat) (rs js : List Nat)
   /-- take a value apart (`r`: behind a reference); d: what the arms left out do; t: what all of it gives -/
-  | sw (r : Bool) (i : Nat) (arms : Arms) (d : E) (t : T)
+  | sw (r : Bool) (k : Nat) (i : Nat) (arms : Arms) (d : E) (t : T)
   /-- raise the variable, of type u, where a t is wanted -/
   | raise (i : Nat) (u t : T)
   | try (t : T) (e h : E)
@@ -198,6 +198,10 @@ def Arms.get : Arms → Nat → Option (Option E)
   | .nil, _ => none
   | .arm b _, 0 => some (some b) | .skip _, 0 => some none
   | .arm _ r, n + 1 | .skip r, n + 1 => r.get n
+
+/-- What is done with a value of kind k that is variant g with n parts, if it can have that many. -/
+def Decls.arm (D : Decls) (k : Nat) (arms : Arms) (g n : Nat) : Option (Option E) :=
+  if ((D.datas[k]?).bind (·[g]?)).map List.length = some n then arms.get g else none
 
 structure Fn where
   sig : Sig
@@ -237,12 +241,15 @@ structure Cell where
   home : Nat
   ty : T
 
+/-- What happened: an effect, or a state the run came through. No program knows of the second, only proofs look at it. -/
+inductive Ev where | eff (e : String) | was (m : List Cell)
+
 structure St where
   mem : List Cell
   /-- how many questions were asked of the world -/
   asked : Nat := 0
-  /-- the effects so far -/
-  did : List String := []
+  /-- what happened so far, the last first -/
+  did : List Ev := []
 
 inductive Res where
   | ok (v : V) | err (t : T) (v : V) | again (vs : List V)
@@ -256,6 +263,8 @@ inductive Res where
 /-- The world: what it answers to a question, and what is in the cells then; `none`: the program ends there. -/
 abbrev World := Nat → Prim → List V → T → List Cell → Option (V × List (Option V))
 
+/-- Take down the state. -/
+def St.note (s : St) : St := { s with did := .was s.mem :: s.did }
 def St.at (s : St) (c : Nat) (p : List Step) : Option V := ((s.mem[c]?).bind (·.v)).bind (·.at p)
 def St.put (s : St) (c : Nat) (p : List Step) (x : V) : Option St :=
   (s.mem[c]?).bind fun k => k.v.bind fun v => (v.put p x).map fun w => { s with mem := s.mem.set c { k with v := some w } }
@@ -363,56 +372,56 @@ mutual
 /-- What the program comes to within n steps; d: how many regions are open, θ: what the regions of the text are, ρ: the variables (the last one first). -/
 def eval (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St → E → Res × St
   | 0, _, _, _, s, _ => (.out, s)
-  | n + 1, d, θ, ρ, s, e => match e with
-    | .leaf l => leaf P W θ n ρ { s with did := l.effs ++ s.did } l
-    | .bind a b => match eval P W n d θ ρ s a with
+  | n + 1, d, θ, ρ, s, e => match e, s.note with
+    | .leaf l, s => leaf P W θ n ρ { s with did := l.effs.map .eff ++ s.did } l
+    | .bind a b, s => match eval P W n d θ ρ s a with
       | (.ok v, s) => eval P W n d θ (v :: ρ) s b
       | r => r
-    | .ite i a b => match ρ[i]? with
+    | .ite i a b, s => match ρ[i]? with
       | some (.bit true) => eval P W n d θ ρ s a | some (.bit false) => eval P W n d θ ρ s b | _ => (.stuck, s)
-    | .loop js b => match pick ρ js with | some vs => rounds P W n d θ ρ s vs b | none => (.stuck, s)
-    | .recur js _ => match pick ρ js with | some vs => (.again vs, s) | none => (.stuck, s)
-    | .call f rs js => match pick ρ js with | some vs => run P W n d s f (rs.map (rg θ)) vs | none => (.stuck, s)
-    | .callv i rs js => match ρ[i]?, pick ρ js with | some (.fn f), some vs => run P W n d s f (rs.map (rg θ)) vs | _, _ => (.stuck, s)
-    | .sw false i arms e _ => match ρ[i]? with
-      | some (.data g vs) => match arms.get g with
+    | .loop js b, s => match pick ρ js with | some vs => rounds P W n d θ ρ s vs b | none => (.stuck, s)
+    | .recur js _, s => match pick ρ js with | some vs => (.again vs, s) | none => (.stuck, s)
+    | .call f rs js, s => match pick ρ js with | some vs => run P W n d s f (rs.map (rg θ)) vs | none => (.stuck, s)
+    | .callv i rs js, s => match ρ[i]?, pick ρ js with | some (.fn f), some vs => run P W n d s f (rs.map (rg θ)) vs | _, _ => (.stuck, s)
+    | .sw false k i arms e _, s => match ρ[i]? with
+      | some (.data g vs) => match P.D.arm k arms g vs.length with
         | some (some b) => eval P W n d θ (vs ++ ρ) s b | some none => eval P W n d θ ρ s e | none => (.stuck, s)
       | _ => (.stuck, s)
-    | .sw true i arms e _ => match ρ[i]? with
+    | .sw true k i arms e _, s => match ρ[i]? with
       | some (.ptr c p) => match s.at c p with
-        | some (.data g vs) => match arms.get g with
+        | some (.data g vs) => match P.D.arm k arms g vs.length with
           | some (some b) => eval P W n d θ ((List.range vs.length).map (fun i => .ptr c (p ++ [.part g i])) ++ ρ) s b
           | some none => eval P W n d θ ρ s e | none => (.stuck, s)
         | some _ => (.stuck, s) | none => (.gone, s)
       | _ => (.stuck, s)
-    | .raise i t _ => match ρ[i]? with | some v => (.err t v, s) | none => (.stuck, s)
-    | .try t e h => match eval P W n d θ ρ s e with
+    | .raise i t _, s => match ρ[i]? with | some v => (.err t v, s) | none => (.stuck, s)
+    | .try t e h, s => match eval P W n d θ ρ s e with
       | (.err u v, s) => if u = t then eval P W n d θ (v :: ρ) s h else (.err u v, s)
       | r => r
-    | .halt _ => (.stop, s)
-    | .region b => match eval P W n (d + 1) (θ ++ [d + 1]) ρ s b with | (r, s) => (r, s.leave (d + 1))
-    | .borrow _ i b => match ρ[i]? with
+    | .halt _, s => (.stop, s)
+    | .region b, s => match eval P W n (d + 1) (θ ++ [d + 1]) ρ s b with | (r, s) => (r, s.leave (d + 1))
+    | .borrow _ i b, s => match ρ[i]? with
       | some v => match eval P W n (d + 1) (θ ++ [d + 1]) (v :: ρ) s b with | (r, s) => (r, s.leave (d + 1))
       | none => (.stuck, s)
-    | .split i j b => match ρ[i]?, ρ[j]? with
+    | .split i j b, s => match ρ[i]?, ρ[j]? with
       | some a, some (.int x) => match a.span s with
         | some (some (c, o, m)) => if x.toNat ≤ m then eval P W n d θ ([.cut c o x.toNat, .cut c (o + x.toNat) (m - x.toNat)] ++ ρ) s b else (.stop, s)
         | some none => (.gone, s) | none => (.stuck, s)
       | _, _ => (.stuck, s)
-    | .par _ _ _ a b => match eval P W n (d + 1) (θ ++ [d + 1]) ρ s a with
+    | .par _ _ _ a b, s => match eval P W n (d + 1) (θ ++ [d + 1]) ρ s a with
       | (.ok _, s) => match eval P W n (d + 1) (θ ++ [d + 1]) ρ (s.leave (d + 1)) b with | (r, s) => (r, s.leave (d + 1))
       | (r, s) => (r, s.leave (d + 1))
 /-- The rounds of a loop, the next one with the variables vs. -/
 def rounds (P : Prog) (W : World) : Nat → Nat → List Nat → List V → St → List V → E → Res × St
   | 0, _, _, _, s, _, _ => (.out, s)
   | n + 1, d, θ, ρ, s, vs, b => match eval P W n d θ (vs ++ ρ) s b with
-    | (.again us, s) => rounds P W n d θ ρ s us b
+    | (.again us, s) => if us.length = vs.length then rounds P W n d θ ρ s us b else (.stuck, s)
     | r => r
 /-- A call of function f, given regions and values. -/
 def run (P : Prog) (W : World) : Nat → Nat → St → Nat → List Nat → List V → Res × St
   | 0, _, s, _, _, _ => (.out, s)
   | n + 1, d, s, f, rs, vs => match P.fns[f]? with
-    | some g => match eval P W n d rs vs s g.body with | (.again _, s) => (.stuck, s) | r => r
+    | some g => if vs.length = g.sig.ps.length then match eval P W n d rs vs s g.body with | (.again _, s) => (.stuck, s) | r => r else (.stuck, s)
     | none => (.stuck, s)
 end
 
@@ -603,11 +612,11 @@ def infer (P : Prog) (x : At) (keep : Nat) (Γ : Env) (L : Option (List T)) (R :
     | some (.fn k, .free), some (ts, Γ) => match P.D.fns[k]? with
       | some g => if callOk x R F g rs ts then some (g.out.sub rs, Γ) else none | none => none
     | _, _ => none
-  | .sw r i arms d t => match use P.D keep Γ i with
-    | some (.data k rs, Γ) => if r then none else match P.D.datas[k]? with
+  | .sw r k' i arms d t => match use P.D keep Γ i with
+    | some (.data k rs, Γ) => if r || k != k' then none else match P.D.datas[k]? with
       | some vs => match inferArms P x keep Γ L R F (T.sub rs) t (infer P x keep Γ L R F d) vs.toList arms with | some Γ => some (t, Γ) | none => none
       | none => none
-    | some (.ref u a (.data k rs), Γ) => if r then match P.D.datas[k]? with
+    | some (.ref u a (.data k rs), Γ) => if r && k == k' then match P.D.datas[k]? with
       | some vs => match inferArms P x keep Γ L R F (fun t => .ref u a (t.sub rs)) t (infer P x keep Γ L R F d) vs.toList arms with | some Γ => some (t, Γ) | none => none
       | none => none
       else none

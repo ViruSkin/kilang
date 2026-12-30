@@ -3,8 +3,7 @@ import Ki.Own.Sound
 # The branches of a `par` keep apart
 
 `par_apart`: from any state a checked program can be in, either branch of a `par`, run to its end, leaves all that the other can reach as it was.
-Where the branches run at the same time this is why the order of their steps does not show; that last step is not proved here, as the model runs
-one after the other.
+Where the branches run at the same time this is why the order of their steps does not show: `par_mix` in `Mix.lean`.
 -/
 namespace Ki.Own
 set_option linter.unusedSectionVars false
@@ -206,14 +205,15 @@ theorem Inv.apart (hD : P.D.Fine) (I : Inv P d (Fm θ Γ ρ K) m G) (w : Within 
           · rw [h2 u] at e; exact (hk _ e).elim }
 
 /-- **The branches keep apart.** In a checked program, from a state that is all right (`Inv`: by `all_ok` every state a run comes to is), a branch e that has
-the variables ks for its own, run to its end, leaves every place that the other branch (js) can reach as it was. Said of either branch: js and ks may change places.
+the variables ks for its own, run to its end, leaves every place that the other branch (js) can reach as it was, and so it was in every state on the way. Said of either branch: js and ks may change places.
 A branch that stops the program (`stop`) or that the steps n are too few for (`out`) is not spoken of. -/
 theorem par_apart {W : World} (hW : W.Good P) (hP : P.check = true) (n : Nat) {x : At} {s : St} {e : E} {keep : Nat} {F : List String} {t : T} {Δ : Env} {js ks zs : List Nat}
     (hn : W.Near P) (hx : Rel x θ d) (hk : keep ≤ Γ.length) (hl : ρ.length = Γ.length)
     (I : Inv P d (Fm θ Γ ρ K) s.mem G) (hs : stay x.n Γ none = true) (ha : apart P.D Γ js ks zs = true)
     (he : infer P { x with n := x.n + 1 } keep (seen P.D x.n ks zs Γ) none [] F e = some (t, Δ))
     (hr : (eval P W n (d + 1) (θ ++ [d + 1]) ρ s e).1 = .ok v) :
-    ∀ c π, Reach s.mem (Uses (seen P.D x.n js zs Γ) ρ) c π → look (eval P W n (d + 1) (θ ++ [d + 1]) ρ s e).2.mem c π = look s.mem c π := by
+    ∀ c π, Reach s.mem (Uses (seen P.D x.n js zs Γ) ρ) c π → look (eval P W n (d + 1) (θ ++ [d + 1]) ρ s e).2.mem c π = look s.mem c π ∧
+      ∀ m, .was m ∈ (eval P W n (d + 1) (θ ++ [d + 1]) ρ s e).2.did → .was m ∈ s.did ∨ look m c π = look s.mem c π := by
   have hD : P.D.Fine := by
     have h := hP
     simp only [Prog.check, Bool.and_eq_true] at h
@@ -227,9 +227,9 @@ theorem par_apart {W : World} (hW : W.Good P) (hP : P.check = true) (n : Nat) {x
     refine Classical.byContradiction fun h => ?_
     obtain ⟨π', h5⟩ := hn _ _ _ _ _ _ _ _ h1 h2 h3 c π h
     exact h4 _ _ h5 (Fz.ext _ _ π' z)
-  obtain ⟨_, G1, g⟩ := (all_ok hW hw hP n).1 (fun (_ : Empty) => none) _ _ (d + 1) ρ s e keep _ none [] F t Δ G (hx.len ▸ he) hx.deeper (by rw [seen_len]; exact hk)
+  obtain ⟨g0, G1, g⟩ := (all_ok hW hw hP n).1 (fun (_ : Empty) => none) _ _ (d + 1) ρ s e keep _ none [] F t Δ G (hx.len ▸ he) hx.deeper (by rw [seen_len]; exact hk)
     (by rw [seen_len]; exact hl) (fun i => i.elim) J
   rw [hr] at g
   intro c π z
-  exact (g.fz c π z).2.2.2
+  exact ⟨(g.fz c π z).2.2.2, fun m h => (g0 _ h).imp id fun h => h c π z⟩
 end Ki.Own

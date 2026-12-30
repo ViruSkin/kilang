@@ -215,7 +215,7 @@ theorem step_world (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) 
       simp only [e, ld_in]; rfl
     | load | pop | ret | absload | fsload => dsimp only; rw [ite_in]; simp only [Out.in, State.in, ld_in]; rfl
     | store | push | call | callr => dsimp only; rw [ite_in]; rfl
-    | _ => first | rfl | (dsimp only; rw [ite_in]; rfl) | sorry
+    | _ => first | rfl | (dsimp only; rw [ite_in]; rfl)
 
 /-- After a step the program knows no more than before of what the world is, and at most one thing more went on. -/
 theorem step_did {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} (h : step code k s = .next t) : t.mem.io = s.mem.io ∨ ∃ e, t.mem.io = (s.mem.told e).io := by
