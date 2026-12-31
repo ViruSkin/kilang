@@ -433,7 +433,11 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   others their low 4 bits are the low and the high half of `z[p + 4]` and their high 2 bits the top bits of `z[p - 4]` and of
   `z[p]`; then, in Q5_K only, 32 bytes `h`; then 128 bytes of halves: weight `t` of part `p` is the low half (`p` even) or the
   high half (`p` odd) of byte `32 (p / 2) + t`, in Q5_K with 16 added if bit `p` of `h[t]` is set. `s` is `c` times the exact
-  sum of the 32 `q * b`, `u` is `- l` times the sum of the 32 `b`.
+  sum of the 32 `q * b`, `u` is `- l` times the sum of the 32 `b`. Type 14, Q6_K (since 0.82, on x86-64 only), has blocks of
+  210 bytes: 128 bytes of halves, 64 bytes `h` with the high 2 bits, 16 scales `c` of `i8`, one for each 16 weights, then `d`:
+  with `g = p / 4` and `r = p mod 4`, the low 4 bits of weight `t` of part `p` are the low half (`r < 2`) or the high half of
+  byte `64 g + 32 (r mod 2) + t`, its high 2 bits those of `h[32 g + t]` from bit `2 r`, and `q` is this number less 32. There
+  is no least value: `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `c * q * b`.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,

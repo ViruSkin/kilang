@@ -166,7 +166,7 @@ leave) are in `SPEC.md` section 6.
 - `kic` keeps every variable on the stack and checks every index it cannot prove. For hot loops, prove the
   bounds (above), and prefer the built-in vector forms: `(dot a b)` over `f32` or `i8`, `(dot a i b j n)` over
   parts, and `(dot a i sa si b j sb sj n)` for Q8_0 (`a` of `i8`) and Q4_0 (`a` of `u8`) blocks of 32 with scales,
-  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K).
+  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K).
 - Threads: `(par a b)` runs both branches together (each `unit`, no memory taken, no errors raised). To give the
   two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied.
 - Code that may be wrong or never end: `(try (guard steps mem e) (catch (why u64) …))`: `why` is 1 a stop (index, overflow, …), 2 memory,

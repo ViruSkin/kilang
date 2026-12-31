@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.81.0 — an early draft: the language and both implementations work, but much is
+Version 0.82.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.81.0/ki-0.81.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.81.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.81.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.82.0/ki-0.82.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.82.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.82.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
 ~~~
@@ -236,7 +236,7 @@ whose rules are proved in Lean, confirms the machine code of each of their funct
 
 - Proofs: only partial correctness; of products, quotients and divisibility `kic` shows what follows from the facts, their products and squares, and the lemmas of `lib/math.ki` (the Rust implementation less); struct fields and distinctness of constructors are opaque; values behind `&!` and floating-point numbers are unknown; certificates are not saved; the status `verified` is not written to the store.
 - Mutual recursion (groups), effect row variables.
-- Threads: `(par a b)` only (an array goes to both branches in two parts with `split`), its branches take memory in regions of their own only and raise no errors; `kic` keeps up to 64 worker threads, on Linux only. `dot` (over `f32`, `f64` and `i8`, over `i8` in blocks of 32 with a scale each, as Q8_0 weights are, over two 4-bit weights in a byte, as Q4_0, and over the blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K and Q5_K) is the one vector operation; its `f32` sum is fixed to the bit, so x86-64 does it four at a time with SSE, not with AVX2/FMA; the others, whose sums within a block are exact, use AVX2 on x86-64 if the processor has it, with the same results. An abort in a program of `kic` writes `ki: stopped (exit 3) at line N` to the error stream (the line of the form, in the source as written) and exits with 3; with no operating system it says nothing.
+- Threads: `(par a b)` only (an array goes to both branches in two parts with `split`), its branches take memory in regions of their own only and raise no errors; `kic` keeps up to 64 worker threads, on Linux only. `dot` (over `f32`, `f64` and `i8`, over `i8` in blocks of 32 with a scale each, as Q8_0 weights are, over two 4-bit weights in a byte, as Q4_0, and over the blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K and Q6_K) is the one vector operation; its `f32` sum is fixed to the bit, so x86-64 does it four at a time with SSE, not with AVX2/FMA; the others, whose sums within a block are exact, use AVX2 on x86-64 if the processor has it, with the same results. An abort in a program of `kic` writes `ki: stopped (exit 3) at line N` to the error stream (the line of the form, in the source as written) and exits with 3; with no operating system it says nothing.
 - Modules have no name spaces of their own (a name says its module: `buf-put`); `import` works for files, not for operations on a store.
 - Rust compiler: `(region r :buf …)`; one target — the machine it runs on (tested on x86-64 Linux). An abort in `run` ends the whole `ki` process. Bare metal is not built yet.
 - The "outlives" relation between regions beyond the check on leaving the scope; aliases when taking a field through `&!` are not tracked.

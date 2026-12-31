@@ -263,4 +263,24 @@ theorem dotk5_congr (E : Env) (cvt mulr) {h : W} {m m' : W → BitVec 8} {a b sb
   · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
   · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
 
+/-! The same for blocks of Q6_K. -/
+theorem k6val_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {c : Nat} (hc : c < 8) (h : ∀ i < 210, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 32, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 4, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    k6val E cvt mulr m' a b sb c = k6val E cvt mulr m a b sb c := by
+  have two : ld m' (a + 208) 2 = ld m (a + 208) 2 := ld_congr fun i hi => by
+    rw [show (208 : W) = BitVec.ofNat 64 208 from rfl, BitVec.add_assoc, ← BitVec.ofNat_add]; exact h _ (by omega)
+  unfold k6val
+  rw [ld_congr h2, two, isum_congr (n := 32) (f := fun t => (m' (a + BitVec.ofNat 64 (192 + (2 * c + t / 16)))).signExtend 32 * (((k6q m' a c t).setWidth 32 - 32#32) * w8 m' b t))
+    (g := fun t => (m (a + BitVec.ofNat 64 (192 + (2 * c + t / 16)))).signExtend 32 * (((k6q m a c t).setWidth 32 - 32#32) * w8 m b t)) fun t ht => by
+      simp only [k6q, w8]; rw [h _ (by omega), h _ (by omega), h _ (by omega), h1 t ht]]
+theorem dotk6_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {n : Nat} (h : ∀ i < 210 * n, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 256 * n, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 32 * n, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    dotk6 E cvt mulr m' a b sb n = dotk6 E cvt mulr m a b sb n := blocks_congr fun k hk => by
+  have off : ∀ (x : W) (q i s : Nat), x + BitVec.ofNat 64 q * BitVec.ofNat 64 s + BitVec.ofNat 64 i = x + BitVec.ofNat 64 (q * s + i) := fun x q i s => by
+    rw [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+  refine k6val_congr E cvt mulr (Nat.mod_lt _ (by decide)) (fun i hi => ?_) (fun i hi => ?_) fun i hi => ?_
+  · rw [show (210 : W) = BitVec.ofNat 64 210 from rfl, off]; exact h _ (by omega)
+  · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
+  · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
+
 end Ki.Vec

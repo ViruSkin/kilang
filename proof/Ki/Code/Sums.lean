@@ -131,6 +131,16 @@ def k5val (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec
 def dotk5 (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (h : W) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
   blocks E.add32 0 (fun k => k5val E cvt mulr h m (a + BitVec.ofNat 64 (k / 8) * (h + 144)) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
 
+/-! Blocks of Q6_K, 210 bytes: 128 bytes with the low halves of 256 numbers, 64 with their high 2 bits, 16 scales of 8 bits with a sign, one for each 16 numbers, and a number of 16
+bits; 8 parts of 32. -/
+/-- Number t of part c, 0 to 63: it stands for itself less 32. -/
+def k6q (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 8 :=
+  ((m (a + BitVec.ofNat 64 (64 * (c / 4) + 32 * (c % 2) + t)) >>> (4 * (c % 4 / 2))) &&& 15#8) ||| (((m (a + BitVec.ofNat 64 (128 + 32 * (c / 4) + t)) >>> (2 * (c % 4))) <<< 4) &&& 48#8)
+def k6val (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (c : Nat) : BitVec 32 :=
+  mulr (ld m sb 4) (mulr (cvt (ld m (a + 208) 2)) (E.itof (isum (fun t => (m (a + BitVec.ofNat 64 (192 + (2 * c + t / 16)))).signExtend 32 * (((k6q m a c t).setWidth 32 - 32#32) * w8 m b t)) 32)))
+def dotk6 (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => k6val E cvt mulr m (a + BitVec.ofNat 64 (k / 8) * 210) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
+
 /-- The digits of n, as the characters 0 to 9. -/
 def digits (n : Nat) : List (BitVec 8) := if n < 10 then [BitVec.ofNat 8 (48 + n)] else digits (n / 10) ++ [BitVec.ofNat 8 (48 + n % 10)]
 /-- The line for a number: minus if it is below 0, its digits, the end of the line. -/

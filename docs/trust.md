@@ -245,9 +245,9 @@ What a confirmed function still takes on trust:
   the same operands, and uses their answers as the source says;
 - the instructions for ciphers (`aes-mid`, `aes-end`, `clmul`, `clmul-hi`, `cpu-aes`): the same is so of them;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
-  shown that these lie within the arrays, as the source says. What the loops come to is proved, for each of the six and on the three machines, and for Q2_K, Q4_K and Q5_K on x86-64 (`dot_i8_x86`,
-  `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86`, `dot_q2k_x86`, `dot_q45k_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in
-  32 bits; over `f32` and `f64` with the products added in the order that `SPEC.md` gives; over weights in blocks (`q8`, `q4`, and the types 2, 3, 8, 10, 12 and 13 of GGUF) with the
+  shown that these lie within the arrays, as the source says. What the loops come to is proved, for each of the six and on the three machines, and for Q2_K, Q4_K, Q5_K and Q6_K on x86-64 (`dot_i8_x86`,
+  `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86`, `dot_q2k_x86`, `dot_q45k_x86`, `dot_q6k_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in
+  32 bits; over `f32` and `f64` with the products added in the order that `SPEC.md` gives; over weights in blocks (`q8`, `q4`, and the types 2, 3, 8, 10, 12, 13 and 14 of GGUF) with the
   exact sum of each block, its scales and the order of `SPEC.md`. On x86-64 that is so whichever of its two ways the processor takes. It holds whatever the additions,
   multiplications and conversions themselves give (the two operands of some stand the other way round, which can only change which NaN comes of two). The scales of 16 bits of
   a GGUF file are made 32 bits by an instruction or, on RISC-V and without AVX2, by a multiplication (`soft` in `Vec.lean`); that the two give the same number is not proved.
