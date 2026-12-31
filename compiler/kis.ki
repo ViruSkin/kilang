@@ -1883,12 +1883,12 @@
                     (op-rename st op id t wk marks path fbuf))))))))))))))))))))
 
 (publish (defn b-result-tx
-  :doc "(result :hash #h :status S :was #old [:bound (names)] [:not-rebound-draft (names)] :diags (D...)): the names noted in wk for old are bound to id, or kept if it does not check (unless same: only names changed)."
-  :rgn (r g) :in ((st (&! r kis)) (id u64) (old u64) (same bool) (wk (& g (arr u64)))) :out (n u64) :eff (div)
-  :body (let ((ok (or same (= (get (. st cs) id) 1))) (nn (loop ((k (the u64 0)) (c (the u64 0))) (if (>= k (get wk 512)) c (recur (+ k 1) (if (= (get wk (+ 513 (* 2 k))) old) (+ c 1) c))))))
+  :doc "(result :hash #h :status S :was #old [:bound (names)] [:not-rebound-draft (names)] :diags (D...)): the names noted in wk for old are bound to id if all, or as they were, for something of the transaction does not check; no :was for a new one."
+  :rgn (r g) :in ((st (&! r kis)) (id u64) (old u64) (all bool) (wk (& g (arr u64)))) :out (n u64) :eff (div)
+  :body (let ((ok all) (nn (loop ((k (the u64 0)) (c (the u64 0))) (if (>= k (get wk 512)) c (recur (+ k 1) (if (= (get wk (+ 513 (* 2 k))) old) (+ c 1) c))))))
     (let ((o (b-open st)))
-      (do (let ((a (b-sym st "result")) (b (b-kw st ":hash")) (c (b-ref st id 0)) (d (b-kw st ":status")) (e (b-sym st (if (= (get (. st cs) id) 1) "checked" "draft")))
-                (f (b-kw st ":was")) (g (b-ref st old 0))) ())
+      (do (let ((a (b-sym st "result")) (b (b-kw st ":hash")) (c (b-ref st id 0)) (d (b-kw st ":status")) (e (b-sym st (if (= (get (. st cs) id) 1) "checked" "draft")))) ())
+          (if (tx-new st old) () (let ((f (b-kw st ":was")) (g (b-ref st old 0))) ()))
           (if (= nn 0) ()
             (let ((z (b-kw st (if ok ":bound" ":not-rebound-draft"))) (l (b-open st)))
               (do (loop ((k (the u64 0))) (if (>= k (get wk 512)) () (do (if (= (get wk (+ 513 (* 2 k))) old) (let ((y (b-copy st (get wk (+ 514 (* 2 k)))))) ()) ()) (recur (+ k 1)))))
@@ -1903,34 +1903,92 @@
   :rgn (r) :in ((st (& r kis)) (i u64)) :out (b bool) :eff (div)
   :body (or (head-is st i "replace") (head-is st i "insert") (head-is st i "delete") (head-is st i "wrap") (head-is st i "unwrap") (head-is st i "swap") (head-is st i "move") (head-is st i "set-field") (head-is st i "rename"))))
 
-(publish (defn tx-finish
-  :doc "After the edits: each tree in wk that changed is checked and kept, its names bound to it if it checks; the result (unchanged, one result, or (results ...)), or an error result."
+(publish (defn tx-new
+  :doc "Is id the place of a definition that the transaction makes anew (op-tx-def), not one of the store?"
+  :rgn (r) :in ((st (& r kis)) (id u64)) :out (b bool) :eff ()
+  :body (and (>= id (deref (. st nid))) (< id (len (. st ho))) (> (+ id 300) (len (. st ho))))))
+
+(publish (defn tx-needs
+  :doc "Does the k-th tree of the transaction use the m-th definition of it, by its hash or by a name noted for it (note-name)?"
+  :rgn (r w) :in ((st (& r kis)) (wk (& w (arr u64))) (k u64) (m u64)) :out (b bool) :eff (div)
+  :body (let ((root (get wk (+ 1024 k))) (id (get wk (+ 1 (* 2 m)))))
+    (loop ((j root))
+      (if (>= j (skip st root)) false
+        (let ((x (nk (node st j))))
+          (if (if (= x 6) (= (ref-id st j) id)
+                (if (= x 1) (loop ((q (the u64 0))) (if (>= q (get wk 512)) false (if (and (= (get wk (+ 513 (* 2 q))) id) (same-text st (get wk (+ 514 (* 2 q))) j)) true (recur (+ q 1))))) false))
+            true (recur (+ j 1)))))))))
+
+(publish (defn tx-put
+  :doc "Each tree in wk that changed is checked and kept, those it uses first, with what the transaction made of these in their place, and its names are bound to it if it checks. In wk from 1280: what became of the k-th, + 2: its id; 0 not changed; 1 not looked at, for one that it uses does not check. 0, 1 if one does not check, or an error result."
   :rgn (r g w) :in ((st (&! r kis)) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body (let ((n (get wk 0)))
-    (let ((e (loop ((k (the u64 0)) (nr (the u64 0)))
-               (if (>= k n) (bit-or 4611686018427387904 nr)
-                 (let ((id (get wk (+ 1 (* 2 k)))) (cur (get wk (+ 1024 k))))
-                   (if (same-tree st cur (get (. st ho) id)) (recur (+ k 1) nr)
-                     (let ((nw (put-tree st cur id true marks path fbuf)))
-                       (if (is-err nw) nw
-                         (let ((same (= nw id)))
-                           (do (if (or same (= (get (. st cs) nw) 1))
-                                 (do (loop ((q (the u64 0))) (if (>= q (get wk 512)) () (do (if (= (get wk (+ 513 (* 2 q))) id) (let ((z (bind-name st (get wk (+ 514 (* 2 q))) nw))) ()) ()) (recur (+ q 1)))))
-                                     (save-names st path fbuf))
-                                 ())
-                               (set-at wk (+ 1536 nr) (b-result-tx st nw id same wk))
-                               (recur (+ k 1) (+ nr 1))))))))))))
-      (if (is-err e) e
-        (let ((nr (bit-and e 1023)))
-          (if (= nr 0) (let ((o (b-open st))) (let ((z (b-sym st "unchanged"))) (b-close st o)))
-            (if (= nr 1) (get wk 1536)
-              (let ((o (b-open st)))
-                (do (let ((z (b-sym st "results"))) ())
-                    (loop ((k (the u64 0))) (if (>= k nr) () (let ((z (b-copy st (get wk (+ 1536 k))))) (recur (+ k 1)))))
-                    (b-close st o)))))))))))
+    (region m
+      (let ((mp (new-arr m (len (. st ho)) (the u64 9223372036854775808))) (done (new-arr m 256 (the u64 0))))
+        (loop ((left n) (bad (the u64 0)))
+          (if (= left 0) bad
+            ; the first one all of whose needs are done, or the first of what is left (they use each other)
+            (let ((k (loop ((k (the u64 0)) (f n))
+                       (if (>= k n) f
+                         (if (!= (get done k) 0) (recur (+ k 1) f)
+                           (if (loop ((q (the u64 0))) (if (>= q n) false (if (and (!= q k) (= (get done q) 0) (tx-needs st wk k q)) true (recur (+ q 1)))))
+                             (recur (+ k 1) (if (= f n) k f)) k))))))
+              (let ((id (get wk (+ 1 (* 2 k)))) (fresh (tx-new st (get wk (+ 1 (* 2 k)))))
+                    (lost (loop ((q (the u64 0))) (if (>= q n) false (if (and (= (get done q) 2) (tx-needs st wk k q)) true (recur (+ q 1)))))))
+                (if lost (do (set-at done k 2) (set-at wk (+ 1280 k) 1) (recur (- left 1) 1))
+                  (let ((cur (borrow mp mq (b-retarget st (get wk (+ 1024 k)) mq))))
+                    (if (if fresh false (same-tree st cur (get (. st ho) id))) (do (set-at done k 1) (set-at wk (+ 1280 k) 0) (recur (- left 1) bad))
+                      (let ((nw (put-tree st cur (if fresh (deref (. st nid)) id) (not fresh) marks path fbuf)))
+                        (if (is-err nw) nw
+                          (let ((ok (or (= nw id) (= (get (. st cs) nw) 1))))
+                            (do (if (and (head-is st cur "defmacro") (< nw (len (. st ms)))) (set-at (. st ms) nw cur) ())
+                                (if (< id (len mp)) (set-at mp id nw) ())
+                                (if ok (loop ((q (the u64 0))) (if (>= q (get wk 512)) () (do (if (= (get wk (+ 513 (* 2 q))) id) (let ((z (bind-name st (get wk (+ 514 (* 2 q))) nw))) ()) ()) (recur (+ q 1))))) ())
+                                (set-at done k (if ok 1 2))
+                                (set-at wk (+ 1280 k) (+ nw 2))
+                                (recur (- left 1) (if ok bad 1))))))))))))))))))
+
+(publish (defn tx-finish
+  :doc "After the edits: what changed is checked and kept (tx-put); if all of it checks, the names stay bound to it, else no name changes. The result: unchanged, one result, or (results ...), or an error result."
+  :rgn (r g w) :in ((st (&! r kis)) (wk (&! w (arr u64))) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
+  :body (region b
+    (let ((n (get wk 0)) (n0 (deref (. st nnm))) (nm0 (new-arr b (+ (* 2 (deref (. st nnm))) 1) (the u64 0))))
+      (do (loop ((k (the u64 0))) (if (>= k (* 2 n0)) () (do (set-at nm0 k (get (. st nm) k)) (recur (+ k 1)))))
+        (let ((e (borrow! wk wq (tx-put st wq marks path fbuf))))
+          (do (if (= e 0) (save-names st path fbuf)
+                (do (loop ((k (the u64 0))) (if (>= k (* 2 n0)) () (do (set-at (. st nm) k (get nm0 k)) (recur (+ k 1))))) (set! (. st nnm) n0)))
+            (if (is-err e) e
+              (let ((nr (loop ((k (the u64 0)) (nr (the u64 0)))
+                          (if (>= k n) nr
+                            (let ((w (get wk (+ 1280 k))))
+                              (if (< w 2) (recur (+ k 1) nr)
+                                (do (set-at wk (+ 1536 nr) (b-result-tx st (- w 2) (get wk (+ 1 (* 2 k))) (= e 0) wk)) (recur (+ k 1) (+ nr 1)))))))))
+                (if (= nr 0) (let ((o (b-open st))) (let ((z (b-sym st "unchanged"))) (b-close st o)))
+                  (if (= nr 1) (get wk 1536)
+                    (let ((o (b-open st)))
+                      (do (let ((z (b-sym st "results"))) ())
+                          (loop ((k (the u64 0))) (if (>= k nr) () (let ((z (b-copy st (get wk (+ 1536 k))))) (recur (+ k 1)))))
+                          (b-close st o))))))))))))))
+
+(publish (defn op-tx-def
+  :doc "(publish X) in a transaction: X in place of what its name is bound to, or a new definition (tx-new)."
+  :rgn (r g) :in ((st (&! r kis)) (op u64) (wk (&! g (arr u64)))) :out (v u64) :eff (div)
+  :body
+  (if (or (!= (kids st op) 2) (!= (nk (node st (+ op 2))) 7)) (err-res st "E-OP-ARGS" "usage: (publish tree)" 0 0)
+    (if (or (< (kids st (+ op 2)) 2) (and (head-is st (+ op 2) "defmacro") (not (macro-shape st (+ op 2))))) (err-res st "E-OP-ARGS" "a definition has a name, and a macro its fields: (defn name ...)" 0 0)
+      (let ((x (resolve-refs st (+ op 2))))
+        (if (is-err x) x
+          (let ((nn (kid st x 1)) (k (name-find st (kid st x 1))))
+            ; the name: one of the store, one this transaction has made, or a new one
+            (let ((id (loop ((q (the u64 0)) (c (the u64 1)))
+                        (if (>= q (get wk 512)) (if (< k (deref (. st nnm))) (get (. st nm) (+ (* 2 k) 1)) (- (len (. st ho)) c))
+                          (if (same-text st (get wk (+ 514 (* 2 q))) nn) (get wk (+ 513 (* 2 q)))
+                            (recur (+ q 1) (if (tx-new st (get wk (+ 513 (* 2 q)))) (+ c 1) c)))))))
+              (if (or (>= (get wk 0) 255) (and (>= k (deref (. st nnm))) (not (tx-new st id)))) (err-res st "E-OP-ARGS" "too many definitions in one tx" 0 0)
+                (do (note-name st nn id wk) (work-set st id x wk) 0))))))))))
 
 (publish (defn op-tx
-  :doc "(tx [:base a] edit...), or an edit alone (single): the edits one after another, then what changed is kept (tx-finish)."
+  :doc "(tx [:base a] edit...), or an edit alone (single): the edits one after another ((publish X) is one in tx: op-tx-def), then what changed is kept (tx-finish), all of it or nothing."
   :rgn (r g) :in ((st (&! r kis)) (op u64) (single bool) (marks (&! g (arr u64))) (path (&! g (arr u8))) (fbuf (&! g (arr u8)))) :out (v u64) :eff (div fs io heap (err oom) dev)
   :body
   (region w
@@ -1940,17 +1998,17 @@
                    (loop ((c (the u64 1)) (j (kid st op 1)))
                      (if (>= c (kids st op)) 0
                        (if (and (= (nk (node st j)) 2) (< (+ c 1) (kids st op))) (recur (+ c 2) (skip st (skip st j)))
-                         (if (is-edit st j) (recur (+ c 1) (skip st j)) j)))))))
+                         (if (or (is-edit st j) (head-is st j "publish")) (recur (+ c 1) (skip st j)) j)))))))
         (if (> bad 0)
           (let ((ex (let ((o (b-open st)))
                       (do (let ((a (b-sym st "delete")) (b (b-sym st "insert")) (c (b-sym st "move")) (d (b-sym st "rename")) (e (b-sym st "replace")) (f (b-sym st "set-field")) (g (b-sym st "swap")) (h (b-sym st "unwrap")) (i (b-sym st "wrap"))) ())
                           (b-close st o)))))
-            (err-res st "E-OP-ARGS" "tx may contain only edit operations" ex bad))
+            (err-res st "E-OP-ARGS" "tx may contain only edit operations and publish" ex bad))
           (let ((e (if single (borrow! wk wq (borrow! ed eq (op-edit st op wq eq marks path fbuf)))
                      (loop ((c (the u64 1)) (j (kid st op 1)))
                        (if (>= c (kids st op)) 0
                          (if (and (= (nk (node st j)) 2) (< (+ c 1) (kids st op))) (recur (+ c 2) (skip st (skip st j)))
-                           (let ((v (borrow! wk wq (borrow! ed eq (op-edit st j wq eq marks path fbuf))))) (if (> v 0) v (recur (+ c 1) (skip st j))))))))))
+                           (let ((v (if (head-is st j "publish") (borrow! wk wq (op-tx-def st j wq)) (borrow! wk wq (borrow! ed eq (op-edit st j wq eq marks path fbuf)))))) (if (> v 0) v (recur (+ c 1) (skip st j))))))))))
             ; the trees as they were go back into ho; the changed ones are kept in wk from 1024
             (do (loop ((k (the u64 0))) (if (>= k (get wk 0)) () (let ((id (get wk (+ 1 (* 2 k))))) (do (set-at wk (+ 1024 k) (get (. st ho) id)) (set-at (. st ho) id (get wk (+ 2 (* 2 k)))) (recur (+ k 1))))))
               (if (> e 0) e

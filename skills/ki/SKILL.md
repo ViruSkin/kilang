@@ -108,6 +108,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 - **Standard input** is descriptor 0: `(os-read 0 buf at n)` into a `(&! g (arr u8))`, in a loop until it
   returns 0 (the end) or a value above `i64::MAX` (an error). `lib/vec.ki` has `bvec-read` for a whole file, and
   `lib/buf.ki` an output buffer for many small writes.
+- **A struct that holds arrays** is made only in place, `(new r (state a b 0))`; a field may be such a struct too, its constructor written right there: `(new r (model 1 (map ks 0 vs 0)))`; `(. m voc)` lends it.
 - **Several results**: return a struct, `(deftype pair :body (struct (a u64) (b u64)))`, built `(pair x y)` and
   taken apart with `(match p ((pair x y) ...))`; or let the function fill an `&!` array of counters.
 
@@ -166,7 +167,7 @@ leave) are in `SPEC.md` section 6.
 - `kic` keeps every variable on the stack and checks every index it cannot prove. For hot loops, prove the
   bounds (above), and prefer the built-in vector forms: `(dot a b)` over `f32` or `i8`, `(dot a i b j n)` over
   parts, and `(dot a i sa si b j sb sj n)` for Q8_0 (`a` of `i8`) and Q4_0 (`a` of `u8`) blocks of 32 with scales,
-  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K, 41 one bit).
+  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K, 41 one bit, 42 Q2_0).
 - Threads: `(par a b)` runs both branches together (each `unit`, no memory taken, no errors raised). To give the
   two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied where the system can move pages. `(slice2 a i n x j m y (par ...))` never copies: `x` is `n`
   elements from `i`, `y` is `m` from `j`; lay the array out so that 8 bytes or more lie between the two (2 elements of `f32`).

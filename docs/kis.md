@@ -23,7 +23,8 @@ hashes, the first 10 letters of a hash that has no name); the exit code is 1 if 
   makes of it (as Rust keeps it, result `(macro NAME)`), and a definition that uses a macro is kept expanded.
 - `(type-of ADDR)`, `(ctx ADDR)` (`kic check SOURCE LINE COL`), `(prove ADDR)` (`kic check SOURCE prove`).
 - The edits `replace`, `insert`, `delete`, `wrap`, `unwrap`, `swap`, `move`, `set-field`, `rename`, alone or in
-  `(tx [:base A] EDIT...)`, and `(retarget OLD NEW)`.
+  `(tx [:base A] EDIT...)`, where `(publish X)` may stand among them, and `(retarget OLD NEW)`. A `tx` checks what each
+  definition uses before it, and binds the names of all or of none.
 - Text that cannot be read is E-SYNTAX with its line and column; an unknown operation E-OP-UNKNOWN.
 
 Every diag `kic check` gives is kept, with `:related` and `:fixes` as Rust makes them. Integers are printed as Rust

@@ -1430,7 +1430,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       inside o (← push (.arith .wmul u64 .kept k z)) (← push (.load u64 a))
       floatOp "dot-gguf" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k, z, t] s.pos
     if (← read).arm then return { x := ← old, ty := f32 }
-    -- the K-quants and the weights of one bit: blocks of 2^lg numbers in `size` bytes, a scale of b for each 32
+    -- the K-quants, the weights of one bit and Q2_0: blocks of 2^lg numbers in `size` bytes, a scale of b for each 32
+    let c42 ← push (.cmp .eq u64 t (lit 42))
     let c41 ← push (.cmp .eq u64 t (lit 41))
     let c14 ← push (.cmp .eq u64 t (lit 14))
     let c13 ← push (.cmp .eq u64 t (lit 13))
@@ -1446,7 +1447,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
         return (← floatOp name ([← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k] ++ more) s.pos, ())
       return x
     let (y, _) ← closed do return (← old, ())
-    return { x := .ite c41 (← ks "dot-q1k" 18 [] 7) (.ite c14 (← ks "dot-q6k" 210 []) (.ite c12 (← ks "dot-q45k" 144 [lit 0]) (.ite c13 (← ks "dot-q45k" 176 [lit 32]) (.ite c10 (← ks "dot-q2k" 84 []) y)))), ty := f32 }
+    return { x := .ite c42 (← ks "dot-q20" 18 [] 6) (.ite c41 (← ks "dot-q1k" 18 [] 7) (.ite c14 (← ks "dot-q6k" 210 []) (.ite c12 (← ks "dot-q45k" 144 [lit 0]) (.ite c13 (← ks "dot-q45k" 176 [lit 32]) (.ite c10 (← ks "dot-q2k" 84 []) y))))), ty := f32 }
   | "dot", [a, i, sa, si, b, j, sb, sj, n] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)

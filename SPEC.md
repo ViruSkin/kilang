@@ -307,7 +307,9 @@ stands directly in the loop, not in a `region`, `try` or call inside it.
 
 Names can be shadowed: a loop variable or a pattern variable may have the same name as a parameter or the result.
 Two functions of one name in a program are an error in `kic` (`E-NAME-TWICE`, at the second); a function of a library
-compiled before (`with LIB`) may be defined anew.
+compiled before (`with LIB`) may be defined anew, and so may a macro, a type or a `defspec` (since 0.86). What the library has
+compiled goes on as it was: its functions call the old one, and a type or a `defspec` named in its text is the old one, so a value of the new type is refused
+by an old function (`E-TYPE-MISMATCH`). Two `defspec` of one name in a program are `E-NAME-TWICE` too.
 
 ### Structs and enums
 
@@ -445,7 +447,9 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   is no least value: `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `c * q * b`. Type 41, weights of one bit (Q1_0;
   since 0.83, on x86-64 only), has blocks of 18 bytes for 128 weights, 4 parts of 32, so `n` is a multiple of 128: `d`, then
   16 bytes of bits, the lowest of a byte first; a bit 1 is the weight 1, a bit 0 the weight -1, and
-  `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `q * b`.
+  `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `q * b`. Type 42, Q2_0
+  (since 0.86, on x86-64 only), has blocks of 18 bytes for 64 weights, 2 parts of 32, so `n` is a multiple of 64: `d`, then 16
+  bytes with 2 bits a weight: weight `j` is in byte `j / 4`, from bit `2 (j mod 4)`, less 1 (so -1, 0 or 1); summed as type 41.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
@@ -457,10 +461,10 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   of outside (`(alloc r)`), and it cannot raise errors (`E-PAR`; catch them in it with `try`, `oom` too, or use `par-raise`, see Errors), and `recur`
   cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
-  `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
+  `a`, then `b` (one of the ways they may run); `kic` keeps its worker threads (Linux `clone`, each with a stack
   of its own, 512 GiB for its regions and the parts `r` of `split`, and 256 GiB for `box`; on RISC-V 128 GiB and 32 GiB; pages given as they are touched): `a` goes to one that is free, which
-  waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all 64 busy a
-  thread is made for that `par` only; if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
+  waits for the next `par` when it is done (`futex`), so that a `par` costs a few microseconds; with all of them busy
+  one more is made and kept, without an end to how many (since 0.86); if the system gives no thread, `a` runs in the thread at hand, then `b`, with the
   same result (so a branch must not wait for the other). Not with no operating system (it stops with 3). In `kic` a `par` written
   inside a branch of another in the same function is beyond its limits (`E-LIMIT`): put it in a function.
 - One array in two parts: `(split a k l r body)` — `a : (&! g (arr T))`, and while `body` runs, `l : (&! ρ1 (arr T))` is
@@ -1058,6 +1062,10 @@ replaced as a whole (`set!`) or taken apart by `match`. From `c : (&! q state)` 
 `(&! q (arr u64))`, and from a shared borrow — `(& q (arr u64))`; `(get (. c mem) i)`, `(set-at (. c mem) i e)`,
 `(len (. c mem))`, `(deref (. c n))`, `(set! (. c n) e)` work with the field in place and do not consume `c`. This way
 the state of a program — several tables and counters — is passed as one parameter.
+A field may be such a struct itself (since 0.86), so a model holds its tokenizer: `(deftype model :body (struct (n u64) (voc map)))`. It
+lies within the outer one and is made in place, its constructor standing right there as the argument:
+`(new r (model 1 (map ks 0 vs 0)))`; anywhere else (in an `if` or a `let`, or what a function gives) it is `E-TYPE-UNSIZED`. `(. m voc)` is
+a reference to it, given to the functions of `map` as any other; `(. (. m voc) f)` is a field of it.
 
 **Replacing an array field.** `(set! (. c f) a)`, where `c : (&! r S)` and `f` is an array field of `S`, puts the
 array `a : (&! r (arr T))` of the same region `r` in the field (`a` is consumed); the old array stays in the region,
@@ -1345,7 +1353,7 @@ Modifying (each returns a new root hash and a list of diagnostics):
 | `(define tree)` | store a new definition, return its hash |
 | `(bind name hash)`, `(unbind name)` | change the namespace |
 | `(retarget old new)` | redirect dependents (section 2) |
-| `(tx :base? h op…)` | an atomic group of edits; intermediate states are not checked |
+| `(tx :base? h op…)` | an atomic group of edits, and of `(publish tree)`; intermediate states are not checked |
 
 Reading: `(get addr :depth n)`, `(sig root)`, `(check root)`, `(names)`, `(type-of addr)`, `(ctx addr)` (variables in scope
 with their types and ownership state), `(goals root)`, `(deps h)`, `(dependents h)`,
@@ -1357,6 +1365,7 @@ Guarantees:
 - A child index counts all list elements in a row, keys included: in `(loop ((i 0)) :inv p :dec (d) body)` the body is child 6. The easiest way to get the exact address of a node is the `:at` of a diagnostic.
 - The root of an address is a name or a hash. An edit **by name**, after a successful check, redirects the name to the new version; if the result is a draft (errors or holes), the name stays on the previous version, and the draft is available by its hash. An edit **by hash** does not touch names; to publish the result, use `(bind name #hash)`. A draft cannot be published.
 - `:base` is the hash of the version the agent worked from. If the name already points to another hash, the group is not applied and returns both hashes: optimistic locking without lost work.
+- In a `tx` functions and what calls them change their signatures together, in any order: a use of one that the group changes is a use of its new version. All of the group checks, or no name changes: what does not check is kept as a draft and reported, and what uses it is not looked at. Definitions outside the group keep the versions they had (`retarget`).
 - States of a definition: `draft` (has errors or holes), `checked` (types, effects, linearity, regions), `verified` (plus all proof obligations closed). In the implementation, only the separate operation `(prove root)` gives `verified`; `define`, edits, `check` and `names` show at most `checked`.
 - An edit never breaks anything for others: it creates a new definition, and the old one stays alive.
 

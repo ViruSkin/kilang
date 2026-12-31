@@ -6,6 +6,8 @@
 # an end stops there), its state in the last bytes; T/2 for arrays (the first MiB: a stack for the signal that says that its own is used up; the last 64 KiB
 # for the records of guard.s and box.s); T/4 for the memory of (box e) (box.s). Its base is 16 MiB before the memory for arrays, and the end of the
 # arrays (0xfffff8 of the worker) is 0xff0000 + T/2 from its base: this says T.
+# The pool of workers that are kept: 63 places of 16 bytes from 0x800010 on (a word that says taken, the base of the worker), and in the second half of the 64th where 255 more
+# lie, in a page of their own that is mapped when all before it are taken, and so on without an end. A page once there stays. Without a page for the place a worker is made and not kept.
 # The code that kic emits for (par a b) (par-go, par-end, par-wait in kic.ki), for the three targets.
 # Assembled with llvm-mc -triple=aarch64 / -triple=riscv64 -mattr=+a,-c,-relax, and GNU as for x86-64;
 # On x86-64 the state of a worker is 0 done, 1 to run, 2 done and the worker sleeps, 3 to run and who waits for it sleeps: each
@@ -23,7 +25,7 @@
 P:  mov x15, x2
     movz x1, #0x80, lsl #16
     add  x1, x1, #16
-    mov  x6, #64
+    mov  x6, #63
     mov  w4, #1
 1:  ldaxr w2, [x1]
     cbnz w2, 2f
@@ -33,7 +35,33 @@ P:  mov x15, x2
 2:  add x1, x1, #16
     subs x6, x6, #1
     b.ne 1b
+    add x10, x1, #8
+    ldr x9, [x10]
+    cbnz x9, 7f
+    mov x0, #0
+    mov x1, #4096
+    mov x2, #3
+    mov x3, #0x22
+    movn x4, #0
+    mov x5, #0
+    mov x8, #222
+    svc #0
     mov x1, #0
+    cmp x0, #0
+    b.lt 3f
+5:  ldaxr x9, [x10]
+    cbnz x9, 6f
+    stlxr w3, x0, [x10]
+    cbnz w3, 5b
+    mov x9, x0
+    b 7f
+6:  mov x1, #4096
+    mov x8, #215
+    svc #0
+7:  mov x1, x9
+    mov x6, #255
+    mov w4, #1
+    b 1b
 3:  mov x9, x1
     cbz x9, 4f
     ldr x7, [x9, #8]
@@ -296,14 +324,41 @@ JB: .skip 4
 P:  mv t0, a2
     lui a1, 0x800
     addi a1, a1, 16
-    li a6, 64
+    li a6, 63
     li a4, 1
-1:  amoswap.w.aq a2, a4, (a1)
+1:  lw a2, 0(a1)
+    bnez a2, 2f
+    amoswap.w.aq a2, a4, (a1)
     beqz a2, 3f
-    addi a1, a1, 16
+2:  addi a1, a1, 16
     addi a6, a6, -1
     bnez a6, 1b
+    addi t4, a1, 8
+    ld t3, 0(t4)
+    bnez t3, 7f
+    li a0, 0
+    lui a1, 1
+    li a2, 3
+    li a3, 0x22
+    li a4, -1
+    li a5, 0
+    li a7, 222
+    ecall
     li a1, 0
+    bltz a0, 3f
+5:  lr.d.aq t3, (t4)
+    bnez t3, 6f
+    sc.d.rl a2, a0, (t4)
+    bnez a2, 5b
+    mv t3, a0
+    j 7f
+6:  lui a1, 1
+    li a7, 215
+    ecall
+7:  mv a1, t3
+    li a6, 255
+    li a4, 1
+    j 1b
 3:  mv t3, a1
     beqz t3, 4f
     ld t2, 8(t3)
@@ -597,15 +652,40 @@ JB: .skip 8
 P:  # edx: the bytes of the frame
     mov [rsp-8], rdx
     mov ebx, 0x800010
-    mov r9d, 64
-1:  mov ecx, 1
+    mov r9d, 63
+1:  cmp dword ptr [rbx], 0
+    jne 2f
+    mov ecx, 1
     xchg [rbx], ecx
     test ecx, ecx
     jz 3f
-    add rbx, 16
+2:  add rbx, 16
     dec r9d
     jnz 1b
-    xor ebx, ebx
+    mov r12, [rbx+8]
+    test r12, r12
+    jnz 7f
+    xor edi, edi
+    mov esi, 4096
+    mov edx, 3
+    mov r10d, 0x22
+    mov r8, -1
+    mov eax, 9
+    syscall
+    test rax, rax
+    js 5f
+    mov r12, rax
+    xor eax, eax
+    lock cmpxchg [rbx+8], r12
+    jz 7f
+    mov rdi, r12
+    mov r12, rax
+    mov eax, 11
+    syscall
+7:  mov rbx, r12
+    mov r9d, 255
+    jmp 1b
+5:  xor ebx, ebx
 3:  test rbx, rbx
     jz 4f
     mov r12, [rbx+8]

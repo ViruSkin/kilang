@@ -277,7 +277,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   linked), the table of `LIB` and then the functions of `SOURCE`, the heads of `LIB` and then those of `SOURCE`. So
   definitions are added one at a time, each compiled once, and a program is compiled against the last library. A
   function of `SOURCE` of a name `LIB` has takes its place in the table: programs compiled against the new library
-  call it, while the code of `LIB` keeps calling what it called (a later definition hides an earlier one). A macro of
+  call it, while the code of `LIB` keeps calling what it called (a later definition hides an earlier one: `kl-hide` leaves the head
+  of the earlier one out; the same for macros). A type or a `defspec` may be defined anew too: a line of `;` and byte 2 between the heads tells which
+  library each is of, and a name in the text of a library never means a later one (`later-unit`). A macro of
   `SOURCE` cannot call a function of `LIB` that the heads hold only up to `:body` (a library with no macro). A session
   can be kept so: each definition is compiled once onto the library of all before it.
 - **Code for a program that runs.** `kic TARGET SOURCE OUT code ADDR with LIB` compiles a function that a program made `with LIB` takes in with `load-fn`
@@ -417,6 +419,6 @@ Both refuse the same programs with the same code, except:
   a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
   check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K, Q6_K and weights of one bit, in four loops of their own, `dot-q2k`, `dot-q45k`, `dot-q6k` and `dot-q1k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`), `(slice2 a i n x j m y body)`, `(oom)`. The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K, Q6_K, Q2_0 and weights of one bit, in five loops of their own, `dot-q2k`, `dot-q45k`, `dot-q6k`, `dot-q20` and `dot-q1k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`), `(slice2 a i n x j m y body)`, `(oom)`. The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call
   means the last one before it.
