@@ -410,6 +410,6 @@ Both refuse the same programs with the same code, except:
   a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
   check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0), `(split a k l r body)` (`E-SPLIT`). The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and Q2_K on x86-64, where it is a loop of its own, `dot-q2k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call
   means the last one before it.

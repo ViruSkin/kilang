@@ -16,6 +16,7 @@ import Ki.Code.DotQ4Arm
 import Ki.Code.DotQ4Rv
 import Ki.Code.DotGguf
 import Ki.Code.DotGgufArm
+import Ki.Code.DotQ2k
 import Ki.Code.DotGgufRv
 /-! The loops of `dot`, instruction by instruction, come to what `step` says of their pieces. -/
 set_option linter.unusedVariables false
@@ -30,6 +31,7 @@ def loopOf (E : Vec.Env) : Mach → Job → Option (Vec.Code × Nat)
   | .x86, .q8 => some (Vec.q8x E, 457)
   | .x86, .q4 => some (Vec.q4x E, 575)
   | .x86, .gguf => some (Vec.ggx E, 1109)
+  | .x86, .q2k => some (Vec.qkx E, 648)
   | .arm, .i8 => some (Vec.i8a, 92)
   | .arm, .f32 => some (Vec.f32a E, 208)
   | .arm, .f64 => some (Vec.f64a E, 140)
@@ -48,6 +50,7 @@ def loopOf (E : Vec.Env) : Mach → Job → Option (Vec.Code × Nat)
 def argsOf : Mach → Job → List Nat
   | .x86, .q8 | .x86, .q4 => [7, 12, 2, 10, 6]
   | .x86, .gguf => [7, 12, 10, 6, 1, 2]
+  | .x86, .q2k => [7, 12, 10, 6]
   | .x86, .str | .x86, .u64 | .x86, .i64 => [0]
   | .x86, _ => [6, 7, 8]
   | .arm, .q8 | .arm, .q4 => [2, 3, 14, 10, 5]
@@ -60,7 +63,7 @@ def argsOf : Mach → Job → List Nat
   | .rv, _ => [12, 13, 14]
 def Job.top : Job → Nat × Bool
   | .i8 => (31, true)
-  | .f32 | .q8 | .q4 | .gguf => (31, false)
+  | .f32 | .q8 | .q4 | .gguf | .q2k => (31, false)
   | _ => (63, false)
 
 /-- What the tables of `X86.lean` say of the pieces for `dot` and for printing: their registers, the type of their answer; and that they are none of `wilds`. -/
@@ -221,6 +224,13 @@ theorem sums_gguf_x86 (g : Good k .x86 .gguf true u) : Sums E k .x86 .gguf true 
   rcases hc with hc | hc <;> subst hc
   · exact ⟨v, false, a, b, kept .x86 e (by decide), by rw [show v.r Mach.x86.ret = _ from c]; rfl, fun x hx _ => d x (far_cell hx)⟩
   · exact ⟨v, true, a, b, kept .x86 e (by decide), by rw [show v.r Mach.x86.ret = _ from c]; rfl, fun x hx _ => d x (far_cell hx)⟩
+theorem sums_q2k_x86 (g : Good k .x86 .q2k true u) : Sums E k .x86 .q2k true (Vec.qkx E) 648 u := by
+  have r := g.reads
+  simp only [Job.reads, argsOf, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at r
+  obtain ⟨v, cvt, hc, a, b, c, d, e⟩ := Vec.dot_q2k_x86 E u g.pc (fun i hi => far_cell ((r.1 i hi).2 trivial)) (fun i hi => far_cell ((r.2.1 i hi).2 trivial)) fun i hi => far_cell ((r.2.2 i hi).2 trivial)
+  rcases hc with hc | hc <;> subst hc
+  · exact ⟨v, false, a, b, kept .x86 e (by decide), by rw [show v.r Mach.x86.ret = _ from c]; rfl, fun x hx _ => d x (far_cell hx)⟩
+  · exact ⟨v, true, a, b, kept .x86 e (by decide), by rw [show v.r Mach.x86.ret = _ from c]; rfl, fun x hx _ => d x (far_cell hx)⟩
 theorem sums_gguf_arm (g : Good k .arm .gguf false u) : Sums E k .arm .gguf false (Vec.gga E) 208 u := by
   obtain ⟨t1, t2, t3⟩ := gguf_type g.takes
   obtain ⟨v, a, b, c, d, e⟩ := Vec.dot_gguf_arm E (u.r 13).toNat t1 u g.pc t2 t3
@@ -232,7 +242,7 @@ theorem sums_gguf_rv (g : Good k .rv .gguf false u) : Sums E k .rv .gguf false (
 
 /-- Whether a loop uses `cell`. -/
 def cellsOf : Mach → Job → Bool
-  | .x86, .i8 | .x86, .q8 | .x86, .q4 | .x86, .gguf => true
+  | .x86, .i8 | .x86, .q8 | .x86, .q4 | .x86, .gguf | .x86, .q2k => true
   | _, _ => false
 theorem cells_of {i : Nat} {M : Mach} {j : Job} (h : jobOf i = some (M, j)) : cells i = cellsOf M j := by
   unfold cells; rw [h]; cases M <;> cases j <;> rfl
@@ -245,6 +255,7 @@ theorem loop_sums {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} (h : loopOf E M 
   · exact sums_q8_x86 g
   · exact sums_q4_x86 g
   · exact sums_gguf_x86 g
+  · exact sums_q2k_x86 g
   · exact sums_i8_arm g
   · exact sums_f32_arm g
   · exact sums_f64_arm g

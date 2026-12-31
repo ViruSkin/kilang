@@ -100,6 +100,21 @@ def gval (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 
 def dotg (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (t : Nat) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
   blocks E.add32 0 (fun k => gval E cvt mulr t m (a + BitVec.ofNat 64 k * gsize t) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4)) n
 
+/-! The blocks of Q2_K, the type 10 of GGUF: 256 numbers in 84 bytes, 8 parts of 32. 16 bytes from the first on: of half h of part c the byte 2 c + h, below its scale, above its
+least value; then the numbers, 2 bits each; at 80 and at 82 the scale d and the scale of the least values, 16 bits each. -/
+
+/-- Number t of part c. -/
+def kq (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 32 := ((m (a + BitVec.ofNat 64 (16 + 32 * (c / 4) + t)) >>> (2 * (c % 4))) &&& 3#8).setWidth 32
+/-- The scale of the half where it lies, and its least value. -/
+def kscale (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 32 := (m (a + BitVec.ofNat 64 (2 * c + t / 16)) &&& 15#8).setWidth 32
+def kleast (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 32 := (m (a + BitVec.ofNat 64 (2 * c + t / 16)) >>> 4).setWidth 32
+/-- What part c adds, as SPEC.md has it: scale · (d · s + m · u). -/
+def kval (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (c : Nat) : BitVec 32 :=
+  mulr (ld m sb 4) (E.add32 (mulr (cvt (ld m (a + 80) 2)) (E.itof (isum (fun t => kscale m a c t * kq m a c t * w8 m b t) 32)))
+    (mulr (cvt (ld m (a + 82) 2)) (E.itof (isum (fun t => - (kleast m a c t * w8 m b t)) 32))))
+def dotk (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => kval E cvt mulr m (a + BitVec.ofNat 64 (k / 8) * 84) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
+
 /-- The digits of n, as the characters 0 to 9. -/
 def digits (n : Nat) : List (BitVec 8) := if n < 10 then [BitVec.ofNat 8 (48 + n)] else digits (n / 10) ++ [BitVec.ofNat 8 (48 + n % 10)]
 /-- The line for a number: minus if it is below 0, its digits, the end of the line. -/

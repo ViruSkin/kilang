@@ -211,4 +211,26 @@ theorem back (g : Nat → BitVec 32) : isum (fun j => g (31 - j)) 32 = isum g 32
   simp only [isum, Nat.reduceSub, BitVec.zero_add, show (0 : BitVec 32) = 0#32 from rfl]
   ac_rfl
 
+/-! Two memories that are the same where the blocks of Q2_K, the numbers of b and their scales lie give the same sum. -/
+theorem kval_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {c : Nat} (hc : c < 8) (h : ∀ i < 84, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 32, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 4, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    kval E cvt mulr m' a b sb c = kval E cvt mulr m a b sb c := by
+  have two : ∀ o, o + 2 ≤ 84 → ld m' (a + BitVec.ofNat 64 o) 2 = ld m (a + BitVec.ofNat 64 o) 2 := fun o ho => ld_congr fun i hi => by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact h _ (by omega)
+  unfold kval
+  rw [ld_congr h2, show ld m' (a + 80) 2 = ld m (a + 80) 2 from two 80 (by omega), show ld m' (a + 82) 2 = ld m (a + 82) 2 from two 82 (by omega),
+    isum_congr (n := 32) (f := fun t => kscale m' a c t * kq m' a c t * w8 m' b t) (g := fun t => kscale m a c t * kq m a c t * w8 m b t) fun t ht => by
+      simp only [kscale, kq, w8]; rw [h _ (by omega), h _ (by omega), h1 t ht],
+    isum_congr (n := 32) (f := fun t => - (kleast m' a c t * w8 m' b t)) (g := fun t => - (kleast m a c t * w8 m b t)) fun t ht => by
+      simp only [kleast, w8]; rw [h _ (by omega), h1 t ht]]
+theorem dotk_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {n : Nat} (h : ∀ i < 84 * n, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 256 * n, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 32 * n, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    dotk E cvt mulr m' a b sb n = dotk E cvt mulr m a b sb n := blocks_congr fun k hk => by
+  have off : ∀ (x : W) (q i s : Nat), x + BitVec.ofNat 64 q * BitVec.ofNat 64 s + BitVec.ofNat 64 i = x + BitVec.ofNat 64 (q * s + i) := fun x q i s => by
+    rw [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+  refine kval_congr E cvt mulr (Nat.mod_lt _ (by decide)) (fun i hi => ?_) (fun i hi => ?_) fun i hi => ?_
+  · rw [show (84 : W) = BitVec.ofNat 64 84 from rfl, off]; exact h _ (by omega)
+  · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
+  · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
+
 end Ki.Vec

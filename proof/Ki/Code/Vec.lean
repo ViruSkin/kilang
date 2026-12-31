@@ -72,6 +72,10 @@ def madd (n : Nat) (x y : BitVec 256) : BitVec 256 := mk 32 n fun i =>
   (lane 16 x (2 * i)).signExtend 32 * (lane 16 y (2 * i)).signExtend 32 + (lane 16 x (2 * i + 1)).signExtend 32 * (lane 16 y (2 * i + 1)).signExtend 32
 def addd (n : Nat) (x y : BitVec 256) : BitVec 256 := mk 32 n fun i => lane 32 x i + lane 32 y i
 
+/-- `vphaddd` over h halves of 128 bits: in each the sums of neighbours in x, two, then those in y. -/
+def hadd (h : Nat) (x y : BitVec 256) : BitVec 256 := mk 32 (4 * h) fun i =>
+  let z := if i % 4 < 2 then x else y
+  lane 32 z (i / 4 * 4 + i % 2 * 2) + lane 32 z (i / 4 * 4 + i % 2 * 2 + 1)
 /-- `vpmaddubsw`: x without a sign times y with one, two by two, cut to what 16 bits hold. -/
 def maddub (x y : BitVec 256) : BitVec 256 := mk 16 16 fun i =>
   let z : Int := (lane 8 x (2 * i)).toNat * (lane 8 y (2 * i)).toInt + (lane 8 x (2 * i + 1)).toNat * (lane 8 y (2 * i + 1)).toInt

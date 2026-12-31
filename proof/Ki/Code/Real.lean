@@ -24,11 +24,11 @@ def printOf : Mach → Job → Option (Vec.Code × Vec.Os × Nat × Nat)
 /-! ### The bytes -/
 
 def nameOf : Mach → Job → String
-  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf"
+  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf" | .x86, .q2k => "dot-q2k"
   | .x86, .str => "print-str" | .x86, .u64 => "print-u64" | .x86, .i64 => "print-i64"
-  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf"
+  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf" | .arm, .q2k => "arm dot-q2k"
   | .arm, .str => "arm print-str" | .arm, .u64 => "arm print-u64" | .arm, .i64 => "arm print-i64"
-  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf"
+  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf" | .rv, .q2k => "rv dot-q2k"
   | .rv, .str => "rv print-str" | .rv, .u64 => "rv print-u64" | .rv, .i64 => "rv print-i64"
 theorem ops_names : (ops.all fun f => match jobs.lookup f.name with
     | some (M, j) => ((ops.find? (·.name = nameOf M j)).map (·.code)) == some f.code
@@ -55,6 +55,7 @@ theorem loop_bytes {E : Vec.Env} {i : Nat} {M : Mach} {j : Job} (h : jobOf i = s
   · exact Vec.q8x_bytes E
   · exact Vec.q4x_bytes E
   · exact Vec.ggx_bytes E
+  · exact Vec.qkx_bytes E
   · exact Vec.i8a_bytes
   · exact Vec.f32a_bytes E
   · exact Vec.f64a_bytes E

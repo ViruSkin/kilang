@@ -422,6 +422,12 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   elements of `b`; each `*` and `+` rounded to `f32`, `d` and `m` made `f32` exactly. Q4_0 and Q8_0 so give the bits that nine
   operands give with the scales unpacked. Another `t`, `n` no multiple of 32, or a block, an element or a scale outside its
   array is an abort. A row of a matrix: `(dot f (+ o (* i row)) t xq 0 xs 0 n)`, `row` its bytes, `n / 32` times 18, 20 or 34.
+  Type 10, Q2_K (since 0.80, on x86-64 only: elsewhere it is an abort as any other `t`), has blocks of 84 bytes for 256
+  weights, 8 parts of 32: bytes 0-15 one for each 16 weights, its low half their scale `c` and its high half their least value
+  `l`; bytes 16-79 the weights `q`, 2 bits each: weight `t` of part `p` is in byte `16 + 32 (p / 4) + t`, from bit
+  `2 (p mod 4)`; then `d` and `m`, two `f16`. `n` must be a multiple of 256; `sb` has a scale for each 32 elements of `b`, as
+  above. From `acc = 0`, for each part in order, `acc = acc + sb[..] * (d * s + m * u)`, `s` the exact sum of the 32 `c * q * b`,
+  `u` that of the 32 `- l * b`. `row` is `n / 256` times 84.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,
