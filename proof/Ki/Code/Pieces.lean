@@ -3,7 +3,7 @@ import Ki.Code.Arm
 import Ki.Code.Rv
 /-!
 What a run of a piece must be for `step` to tell it (`piece_goes`): the registers that it must keep it keeps, it changes no memory but below the stack pointer (or, if it is one of `wilds`,
-outside of the stack), and its answer is the sum that `Job.sum` says, if it has one. And the way from the registers of a machine, as `Vec.lean` counts them, to those of `X86.lean`.
+outside of the stack; or as `Mem.made` says, for `axpby`), and its answer is the sum that `Job.sum` says, if it has one. And the way from the registers of a machine, as `Vec.lean` counts them, to those of `X86.lean`.
 -/
 set_option linter.unusedVariables false
 set_option linter.unusedSimpArgs false
@@ -16,9 +16,20 @@ def State.words (s : State) (i : Nat) : List W := (pieceRegs i).map s.r
 def Right (i : Nat) (m : Mem) (as : List W) (b : Bool) (v : W) : Prop :=
   match (jobOf i).bind fun j => j.2.sum m.io.fp b m j.1 as with | some w => v = pieceOut i w | none => ∃ w, v = pieceOut i w
 
+theorem no_made {i : Nat} (h : jobOf i = none) (m : Mem) (as : List W) : m.made i as = m.byte := by unfold Mem.made; rw [h]
+/-- The loops that use `cell` change nothing that is told. -/
+theorem cells_made {i : Nat} (h : cells i = true) (m : Mem) (as : List W) : m.made i as = m.byte := by
+  unfold cells at h; unfold Mem.made
+  cases e : jobOf i with
+  | none => rfl
+  | some p =>
+    obtain ⟨M, j⟩ := p
+    rw [e] at h
+    cases j <;> first | rfl | (cases M <;> cases h)
+
 theorem piece_goes {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} {i nx : Nat} {b : Bool} (hc : code s.pc = some (.piece i, nx)) (low : guard ≤ k.lim)
     (hpc : t.pc = nx) (hfl : t.fl = none) (hr : ∀ x, held x = true → t.r x = s.r x) (hv : Right i s.mem (s.words i) b (t.r 0)) (hw : wild i = true → (jobOf i) = none)
-    (hm : ∀ x : W, ¬ (k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat) → (wild i = true → k.lim ≤ x.toNat ∧ x.toNat < k.top) → t.mem x = s.mem x)
+    (hm : ∀ x : W, ¬ (k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat) → (wild i = true → k.lim ≤ x.toNat ∧ x.toNat < k.top) → t.mem x = s.mem.made i (s.words i) x)
     (hio : t.mem.io = (s.mem.asked i (s.words i)).io) : Follows code k s t := by
   by_cases h1 : (s.r 4).toNat < k.lim + 256
   · right; intro w u h
@@ -76,7 +87,7 @@ theorem piece_goes {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State
     · rw [ite_eq_left hwi]
       show (if _ then _ else _) = mem x
       by_cases hs : k.lim ≤ x.toNat ∧ x.toNat < k.top
-      · rw [ite_eq_left hs]; exact (hm x hx fun _ => hs).symm
+      · rw [ite_eq_left hs]; exact ((hm x hx fun _ => hs).trans (congrFun (no_made (hw hwi) s.mem (s.words i)) x)).symm
       · rw [ite_eq_right hs]
         show (if wild i then mem (BitVec.ofNat 64 x.toNat) else _) = mem x
         rw [ite_eq_left hwi]; simp
@@ -118,7 +129,7 @@ structure Leave (M : Mach) (c : Bool) (e nx : Nat) (u : Vec.State) (s t : State)
 structure Fine (M : Mach) (i : Nat) (k : Stack) (m : Mem) (as : List W) (u v : Vec.State) : Prop where
   held : ∀ q, M.has q = true → held (M.reg q) = true → v.r q = u.r q
   ans : ∃ b, Right i m as b (v.r M.ret)
-  mem : ∀ x : W, (cells i && cell x) = false → ¬ (k.lim ≤ x.toNat ∧ x.toNat < (u.r M.sp).toNat) → (wild i = true → k.lim ≤ x.toNat ∧ x.toNat < k.top) → v.mem x = u.mem x
+  mem : ∀ x : W, (cells i && cell x) = false → ¬ (k.lim ≤ x.toNat ∧ x.toNat < (u.r M.sp).toNat) → (wild i = true → k.lim ≤ x.toNat ∧ x.toNat < k.top) → v.mem x = m.made i as x
 
 theorem Mach.facts (M : Mach) : M.has M.sp = true ∧ M.has M.ret = true ∧ M.reg M.sp = 4 ∧ M.reg M.ret = 0 := by cases M <;> decide
 
@@ -133,7 +144,7 @@ theorem piece_real {code : Nat → Option (Ins × Nat)} {k : Stack} {M : Mach} {
       rw [z.regs q h1, f.held q h1 hx, a.regs q h1]
     · exact z.none x hx fun q h1 h2 => h ⟨q, h1, h2⟩
   · cases hx : (cells i && Ki.Code.cell x)
-    · rw [z.mem x hx, f.mem x hx (by rw [a.regs _ f1, f3]; exact h1) h2, a.mem x hx]
-    · exact z.cell x hx
+    · rw [z.mem x hx, f.mem x hx (by rw [a.regs _ f1, f3]; exact h1) h2]
+    · rw [cells_made (by simp only [Bool.and_eq_true] at hx; exact hx.1)]; exact z.cell x hx
 
 end Ki.Code

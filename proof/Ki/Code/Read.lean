@@ -1660,6 +1660,19 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     must (← push (.cmp .ge u64 l i))
     must (← push (.arith .shr u64 .kept (← push (.arith .wsub u64 .kept l i)) (lit 3)))
     return { x := .load u64 (← push (.arith .wadd u64 .kept i (← plus a 8))), ty := .int u64 }
+  | "f32-axpby", [y, i, a, x, j, b, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let a ← number env a f32
+    let (x, _) ← elem env x
+    let j ← number env j (.int u64)
+    let b ← number env b f32
+    let n ← number env n (.int u64)
+    inside i n (← push (.load u64 y))
+    inside j n (← push (.load u64 x))
+    let at' (a o : Atom) : M Atom := do if (← read).arm then from' a o 2 else from1 a (← op .wmul o (lit 4))
+    let _ ← push (← floatOp "axpby" [← at' y i, ← at' x j, n, a, b] s.pos)
+    return { x := .ret [], ty := .unit }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
   | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }

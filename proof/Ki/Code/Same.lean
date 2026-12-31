@@ -38,6 +38,27 @@ theorem dot32_congr (add mul mulr : BitVec 32 → BitVec 32 → BitVec 32) {a b 
   rw [l 0 (by omega), l 1 (by omega), l 2 (by omega), l 3 (by omega)]
   exact rest_congr fun j hj => by rw [(h j (by omega)).1, (h j (by omega)).2]
 
+/-! ### `axpby` changes the bytes of its first array and no others -/
+theorem st4_out {m : W → BitVec 8} {a q : W} {x : BitVec 32} (h : ∀ i < 4, q ≠ a + BitVec.ofNat 64 i) : Vec.st4 m a x q = m q := by
+  unfold Vec.st4
+  split
+  · rename_i g; exact absurd (by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]; bv_omega) (h _ g)
+  · rfl
+theorem four_on (y : W) (i : Nat) : y + 4 + BitVec.ofNat 64 i = y + BitVec.ofNat 64 (i + 4) := by
+  rw [BitVec.ofNat_add, BitVec.add_assoc, BitVec.add_comm (BitVec.ofNat 64 i)]; rfl
+theorem axpby_out (E : Vec.Env) {a b : BitVec 32} {q : W} : ∀ {n : Nat} {m : W → BitVec 8} {y x : W}, (∀ i < 4 * n, q ≠ y + BitVec.ofNat 64 i) → Vec.axpby E m y x a b n q = m q
+  | 0, _, _, _, _ => rfl
+  | n + 1, m, y, x, h => by
+    rw [Vec.axpby, axpby_out E fun i hi => by rw [four_on]; exact h _ (by omega)]
+    exact st4_out fun i hi => h i (by omega)
+theorem axpby_congr (E : Vec.Env) {a b : BitVec 32} : ∀ {n : Nat} {m m' : W → BitVec 8} {y x : W}, (∀ i < 4 * n, m' (y + BitVec.ofNat 64 i) = m (y + BitVec.ofNat 64 i)) →
+    (∀ i < 4 * n, m' (x + BitVec.ofNat 64 i) = m (x + BitVec.ofNat 64 i)) → ∀ {q : W}, m' q = m q → Vec.axpby E m' y x a b n q = Vec.axpby E m y x a b n q
+  | 0, _, _, _, _, _, _, _, h => h
+  | n + 1, m, m', y, x, h1, h2, q, h => by
+    have s : ∀ (v : BitVec 32) {z : W}, m' z = m z → Vec.st4 m' y v z = Vec.st4 m y v z := fun v z hz => by simp only [Vec.st4, hz]
+    rw [Vec.axpby, Vec.axpby, Vec.ld_congr (a := y) (n := 4) fun i hi => h1 i (by omega), Vec.ld_congr (a := x) (n := 4) fun i hi => h2 i (by omega)]
+    exact axpby_congr E (fun i hi => s _ (by rw [four_on]; exact h1 _ (by omega))) (fun i hi => s _ (by rw [four_on]; exact h2 _ (by omega))) (s _ h)
+
 /-- The bytes that piece job j looks at are the same in m and m'. -/
 def Alike (j : Job) (m m' : W → BitVec 8) (as : List W) : Prop := ∀ p ∈ j.reads m as, ∀ n < p.2, m' (p.1 + BitVec.ofNat 64 n) = m (p.1 + BitVec.ofNat 64 n)
 
@@ -118,6 +139,21 @@ theorem sum_same (E : Vec.Env) (b : Bool) {j : Job} {M : Mach} {as : List W} (h 
     rw [gguf_same _ _ _ h.1 h.2.1 h.2.2]
   · rfl
 
+theorem writes_reads {j : Job} {as : List W} : ∀ p ∈ j.writes as, p ∈ j.reads m as := by
+  unfold Job.writes; split
+  · intro p hp; rw [List.mem_singleton] at hp; subst hp; simp [Job.reads]
+  · intro p hp; cases hp
+theorem makes_out (E : Vec.Env) {j : Job} {as : List W} {x : W} (h : ∀ p ∈ j.writes as, ∀ n < p.2, x ≠ p.1 + BitVec.ofNat 64 n) : j.makes E m as x = m x := by
+  unfold Job.makes; split
+  · exact axpby_out E (h (_, _) (List.mem_singleton.2 rfl))
+  · rfl
+theorem makes_same (E : Vec.Env) {j : Job} {as : List W} (h : Alike j m m' as) {x : W} (e : m' x = m x) : j.makes E m' as x = j.makes E m as x := by
+  unfold Alike at h
+  unfold Job.makes; split
+  · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
+    exact axpby_congr E h.1 h.2 e
+  · exact e
+
 /-- The same for a piece, whatever it is for. -/
 def Seen (k : Nat) (m m' : W → BitVec 8) (as : List W) : Prop := ∀ j, jobOf k = some j → Alike j.2 m m' as
 
@@ -152,7 +188,25 @@ theorem calm_sees {k : Stack} {i : Nat} {as : List W} (c : k.calm i m as = true)
   simp only [Bool.and_eq_true, decide_eq_true_eq] at c
   exact h _ fun g => (c.2 p hp).1 ⟨n, hn, by omega, g.2⟩
 
-theorem after_io (m : Mem) (k lo hi : Nat) : (m.after k lo hi).io = m.io := by
+theorem made_out {m : Mem} {i : Nat} {as : List W} {x : W} (h : ∀ j, jobOf i = some j → ∀ p ∈ j.2.writes as, ∀ n < p.2, x ≠ p.1 + BitVec.ofNat 64 n) : m.made i as x = m x := by
+  unfold Mem.made
+  cases e : jobOf i with
+  | none => rfl
+  | some j => exact makes_out _ (h _ e)
+theorem made_same {m m' : Mem} {i : Nat} {as : List W} (h : Seen i m m' as) (hio : m'.io = m.io) {x : W} (e : m' x = m x) : m'.made i as x = m.made i as x := by
+  unfold Mem.made
+  cases g : jobOf i with
+  | none => exact e
+  | some j => simp only [hio]; exact makes_same _ (h _ g) e
+/-- What a piece makes of the stack: nothing, if it may be run. -/
+theorem calm_made {k : Stack} {i : Nat} {as : List W} {m : Mem} (c : k.calm i m as = true) {x : W} (h : k.lim ≤ x.toNat ∧ x.toNat < k.top) : m.made i as x = m x :=
+  made_out fun j e p hp n hn g => by
+    unfold Stack.calm at c
+    rw [e] at c
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at c
+    exact (c.2 p (writes_reads p hp)).1 ⟨n, hn, by rw [← g]; have := h.1; omega, by rw [← g]; exact h.2⟩
+
+theorem after_io (m : Mem) (k lo hi : Nat) (as : List W) : (m.after k lo hi as).io = m.io := by
   unfold Mem.after; split <;> rfl
 
 end Ki.Code

@@ -113,6 +113,7 @@ processor that calls the system, and three small functions that go with it (`kic
 (extern os-start :in () :out (a u64) :eff ())                            ; the address of what the system put there at the start (the arguments)
 (extern os-cpu :in () :out (c u64) :eff ())                              ; the processor: 0 AArch64, 1 RISC-V, 2 x86-64
 (extern get-u64 :in ((b (& (arr u8))) (p u64)) :out (n u64) :eff ())    ; the number whose 8 bytes lie in b from p on, the low one first (module bytes)
+(extern f32-axpby :in ((y (&! (arr f32))) (i u64) (a f32) (x (& (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ())    ; y = y a + x b over n elements (module mat)
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
@@ -386,6 +387,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - Bytes seen as numbers, without a copy: `(slice-as f32 b off n r body)` — `b : (&! g (arr u8))`, `off` in bytes, and `r : (&! ρ (arr f32))`
   is the `n` numbers that lie there (little-endian, as the machine lays them out; `off` need not be aligned). `T` is an integer or a
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
+- A part of an array times a number plus a part of another times a number: `(f32-axpby y i a x j b n)` (0.84; `(import mat)`): `y[i + k] = y[i + k] * a + x[j + k] * b` for each `k` below `n`, each product and
+  the sum rounded to `f32`: the same numbers as a loop over the elements gives. The parts must lie within the arrays (else a stop). `y` is a unique borrow, so `x` cannot be the same array; two parts of one are had with `split`.
 - One number out of bytes that others read too: `(get-u64 b p)` (`(import bytes)`): the 8 bytes of `b` from `p` on, the low one first, with one check that they lie in `b` (else a
   stop). `b` is a shared borrow, so the branches of a `par` may read one file of weights so; `p` need not be aligned. A smaller number is a part of it (`shr`, `bit-and`), an `f64` its
   bits (`bits-f64`).

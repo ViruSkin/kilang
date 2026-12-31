@@ -92,6 +92,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - `get-u64 b p` (`prim`): two checks, that `p` is at most the length and that 8 bytes are left, then one load. It is told in `ki-check code` step by step, not known by its bytes.
+- `f32-axpby y i a x j b n` (`prim`, word 5: a name of 9 letters, known where it is declared `extern`, `call-word`): the checks, then a loop known by its bytes (`axpby` in `X86.lean`), four elements at a time with SSE2 and NEON, one at a time on RISC-V.
+  AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
   not saved on the stack, as those of a call.
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`

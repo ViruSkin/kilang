@@ -180,6 +180,7 @@ theorem heap_follows {M : Mach} {h : Cells} {u v : Vec.State} (hc : code s.pc = 
     exact ⟨_, (full_out _ i j3).symm⟩
   · have h2 := h2 j2
     have c1 := C.cells; have c2 := C.record
+    rw [no_made j1, ← mu]
     exact far x (by omega) (by omega) fun e => by have := r.place e; omega
 
 /-! ### The whole machine -/
@@ -194,13 +195,16 @@ inductive Runs (code : Nat → Option (Ins × Nat)) (k : Stack) (T R : W) (lo hi
   | one : Follows code k s t → Tidy T R lo hi used s t → used' = used → Runs code k T R lo hi used used' s t
   | dot {M : Mach} {i nx : Nat} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : Nat} : code s.pc = some (.piece i, nx) → jobOf i = some (M, j) → loopOf s.mem.io.fp M j = some (l, e) →
       Enter M (cells i) s u → Vec.Go l u v → v.pc = e → Leave M (cells i) e nx v s t (s.mem.asked i (s.words i)).io → used' = used → Runs code k T R lo hi used used' s t
+  /-- What `axpby` changes is an array of the program: it lies in none of the places of `Tidy`. -/
+  | axpby {M : Mach} {i nx : Nat} {u v : Vec.State} : code s.pc = some (.piece i, nx) → jobOf i = some (M, .axpby) → Enter M (cells i) s u → Vec.Go (axOf s.mem.io.fp M).1 u v →
+      v.pc = (axOf s.mem.io.fp M).2 → Leave M (cells i) (axOf s.mem.io.fp M).2 nx v s t (s.mem.asked i (s.words i)).io → Tidy T R lo hi used s t → used' = used → Runs code k T R lo hi used used' s t
   | print {M : Mach} {i nx : Nat} {j : Job} {u v : Vec.State} {l : Vec.Code} {o : Vec.Os} {e n N : Nat} {out : List (BitVec 8)} {b : Bool} : code s.pc = some (.piece i, nx) → jobOf i = some (M, j) →
       printOf M j = some (l, o, e, n) → Enter M (cells i) s u → Vec.Talks l o e N u out b v → Leave M (cells i) e nx v s t (s.mem.asked i (s.words i)).io → used' = used → Runs code k T R lo hi used used' s t
   | heap {M : Mach} {i nx : Nat} {h : Cells} {u v : Vec.State} : code s.pc = some (.piece i, nx) → heapAt i M h → Enter M (cells i) s u → Holds k T R lo hi M h used used' u v → Vec.Go (heapOf T M h).1 u v →
       v.pc = (heapOf T M h).2 → Leave M (cells i) (heapOf T M h).2 nx v s t (s.mem.asked i (s.words i)).io → Runs code k T R lo hi used used' s t
 
-/-- A piece that is none of `wilds` writes only in the stack that is not in use. -/
-theorem piece_tidy {j} (hc : code s.pc = some (.piece i, nx)) (hj : jobOf i = some j) (hw : wild i = false) (C : Clear k T R lo hi) (h : Follows code k s t) : Tidy T R lo hi used s t ∨ Ends code k s := by
+/-- A piece that is none of `wilds`, nor `axpby`, writes only in the stack that is not in use. -/
+theorem piece_tidy {j} (hc : code s.pc = some (.piece i, nx)) (hj : jobOf i = some j) (hw : wild i = false) (hn : ∀ m : Mem, ∀ as, m.made i as = m.byte) (C : Clear k T R lo hi) (h : Follows code k s t) : Tidy T R lo hi used s t ∨ Ends code k s := by
   rcases h with ⟨w, h⟩ | h
   · left
     intro x _ hx
@@ -218,7 +222,7 @@ theorem piece_tidy {j} (hc : code s.pc = some (.piece i, nx)) (hj : jobOf i = so
     replace e := (ite_eq_right n1).symm.trans e
     unfold Mem.after at e
     rw [ite_eq_right (show ¬ wild i = true by simp [hw])] at e
-    exact e.symm
+    exact (e.symm.trans (congrFun (hn _ _) x))
   · exact .inr h
 
 theorem Runs.follows (low : guard ≤ k.lim) (C : Clear k T R lo hi) (P : Vec.Heap T R s.mem lo hi free used) (h : Runs code k T R lo hi used used' s t) :
@@ -228,11 +232,12 @@ theorem Runs.follows (low : guard ≤ k.lim) (C : Clear k T R lo hi) (P : Vec.He
   | dot hc hj hl a g hv z e =>
     subst e
     have h := dot_follows hc low hj hl a g hv z
-    exact ⟨h, (piece_tidy hc hj (job_facts hj).2.2.2 C h).imp (fun d => ⟨_, P.write d⟩) id⟩
+    exact ⟨h, (piece_tidy hc hj (job_facts hj).2.2.2 (fun _ _ => loop_made hj hl _ _) C h).imp (fun d => ⟨_, P.write d⟩) id⟩
+  | axpby hc hj a g hv z d e => subst e; exact ⟨ax_follows hc low hj a g hv z, .inl ⟨_, P.write d⟩⟩
   | print hc hj hl a D z e =>
     subst e
     have h : Follows code k s t := by rcases print_follows hc low hj hl a D z with h | h; exact .inr h; exact h.1
-    exact ⟨h, (piece_tidy hc hj (job_facts hj).2.2.2 C h).imp (fun d => ⟨_, P.write d⟩) id⟩
+    exact ⟨h, (piece_tidy hc hj (job_facts hj).2.2.2 (fun _ _ => print_made hj hl _ _) C h).imp (fun d => ⟨_, P.write d⟩) id⟩
   | heap hc H a r g hv z => have h := heap_follows hc low H C P a r g hv z; exact ⟨h.1, .inl h.2⟩
 end
 

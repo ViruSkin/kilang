@@ -30,9 +30,6 @@ def pick : List Nat → Nat → Nat
   | a :: _, 0 => a
   | _ :: l, i + 1 => pick l i
 
-/-- The memory with the 4 bytes of x from a on. -/
-def st4 (m : W → BitVec 8) (a : W) (x : BitVec 32) : W → BitVec 8 := fun q => if (q - a).toNat < 4 then (x >>> (8 * (q - a).toNat)).setWidth 8 else m q
-
 /-- The same with 8 bytes. -/
 def st8 (m : W → BitVec 8) (a : W) (x : W) : W → BitVec 8 := fun q => if (q - a).toNat < 8 then (x >>> (8 * (q - a).toNat)).setWidth 8 else m q
 

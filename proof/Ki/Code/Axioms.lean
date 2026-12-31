@@ -57,6 +57,9 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.dot_q45k_x86
 #print axioms Ki.Vec.dot_q6k_x86
 #print axioms Ki.Vec.dot_q1k_x86
+#print axioms Ki.Vec.axpby_x86
+#print axioms Ki.Vec.axpby_arm
+#print axioms Ki.Vec.axpby_rv
 #print axioms Ki.Vec.new_array
 #print axioms Ki.Vec.free_array
 #print axioms Ki.Vec.grow_array

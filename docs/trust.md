@@ -254,6 +254,9 @@ What a confirmed function still takes on trust:
   No memory is written but a few bytes of the loop's own: 4 at 0x7ffffc (`i8` and the blocks, x86-64), 16 under the stack pointer (`f32`). What is taken for granted there: the
   list of its instructions (what each does stands beside its bytes, in the words of `Vec.lean`), and that no array lies on those bytes: the source's meaning says nothing of a `dot` over the stack or
   over those 4 bytes. They are a part of `real_right` (`dot_follows`);
+- the loop of `f32-axpby`, known by its bytes: that it makes of the memory what the source says (`Vec.axpby` in `Sums.lean`: the first element, then the next), and changes nothing else. Proved for the three machines
+  (`axpby_x86`, `axpby_arm`, `axpby_rv` in `proof/Ki/Code/Axpby.lean`) and a part of `real_right` (`ax_follows`). It works on four elements at a time, so it holds where the two parts lie apart; that they do is
+  not shown there (`Job.takes`), it is what the types say: nobody else holds an array lent with `&!`;
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That two threads at once come to the same is a theorem of its own (`par_any` in
   `proof/Ki/Code/Threads.lean`): if neither writes a byte that the other reads or writes, then in whatever order their steps come, both end as they do when `a` runs before `b`, and so does

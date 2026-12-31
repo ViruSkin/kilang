@@ -13,6 +13,9 @@
 (publish (deftype mat :doc "rows times cols numbers, row after row" :body (struct (data (arr f64)) (rows u64) (cols u64))))
 (publish (deftype mat-fail :doc "why = 1: the sizes do not fit; 2: singular, there is no one answer" :body (struct (why u64))))
 
+(publish (extern f32-axpby :doc "y[i + k] = y[i + k] a + x[j + k] b for each k below n, over f32. The program stops unless those n numbers lie in both."
+  :rgn (r s) :in ((y (&! r (arr f32))) (i u64) (a f32) (x (& s (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ()))
+
 (publish (defn mat-new :doc "A matrix of zeros." :rgn (r) :in ((rows u64) (cols u64)) :out (m (&! r mat)) :eff ((alloc r) (err oom))
   :body (let d (new-arr r (* rows cols) (the f64 0.0))) (new r (mat d rows cols))))
 

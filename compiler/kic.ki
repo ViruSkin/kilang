@@ -6078,7 +6078,7 @@ h))))))
     :in ((w u64)) :out (r u64) :eff ()
     :body
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) 1 3)
-    (if (= w 30518463016301423) 8 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
+    (if (or (= w 30518463016301423) (= w 5)) 8 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
     ; the numbers: f64-bits, bits-f64, f32-bits, bits-f32, f64-sqrt, f32-sqrt take one, f64-fma and f32-fma three; os-clock none
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766)) 2 (if (or (= w 27423358353421926) (= w 27423358353290086)) 4 (if (or (= w 1) (= w 2) (= w 3))
                 2
@@ -6090,6 +6090,8 @@ h))))))
     :body
     ; f64-bits: f64 to u64, bits-f64 back, f32-bits: f32 to u32, bits-f32 back; f64-sqrt, f64-fma (a b c: a b + c, rounded once) of f64, f32-sqrt, f32-fma of f32; os-clock: a u64
     ; os-map, os-save: four numbers, os-unmap: two
+    ; f32-axpby (5): y a (&! (arr f32)), i, a an f32, x a (& (arr f32)), j, b, n
+    (if (= w 5) (if (= i 0) 4 (if (= i 1) 50000019 (if (= i 4) 40000019 (if (or (= i 3) (= i 6)) 19 (if (<= i 7) 1 0)))))
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) (if (= i 0) 3 0) (if (<= i 2) 1 0))
     (if (= w 30518463016301423) (if (<= i 7) 1 0) (if (or (= w 129125560709999) (= w 8390876208521114479)) (if (= i 0) 1 0) (if (or (= w 7305790138891465583) (= w 14696575690630503)) (if (= i 1) 10 (if (<= i 2) 1 0))
     (if (= w 8319390282046256742) (if (= i 0) 1 (if (= i 1) 18 0))
@@ -6101,7 +6103,7 @@ h))))))
     (if (= w 27423358353421926) (if (<= i 3) 18 0)
     (if (= w 27423358353290086) (if (<= i 3) 19 0)
     (if (and (>= w 1) (<= w 3)) (if (= i 0) 4 (if (= i 1) (the u64 (if (= w 1) 17 (if (= w 2) 1 7))) 0))
-                    0)))))))))))))))
+                    0))))))))))))))))
 
 (publish (defn prim-eff
     :doc "The effect of the extern w: fs (4), io (2, os-clock and os-time too) or none (the numbers, f64-sqrt and the like). The sockets (os-sock, os-serve, os-take, os-dial, os-limit) are fs, like the files; hw-wait, hw-time, hw-freq, hw-alarm, hw-user, hw-pmp, hw-start, hw-hart, hw-call, hw-irq, hw-get, hw-swap and hw-add are dev (128)."
@@ -6109,7 +6111,7 @@ h))))))
     :body
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
-    (if (or (= w 7305790138891465583) (= w 14696575690630503) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
+    (if (or (= w 5) (= w 7305790138891465583) (= w 14696575690630503) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -6137,6 +6139,16 @@ h))))))
         (if (!= (deref (. ks target)) 1)
           (do (borrow! ks ksq (emit4 ksq 2432704512)) (borrow! ks ksq (emit4 ksq 2332098560)))
           (do (borrow! ks ksq (emit4 ksq 8717587)) (borrow! ks ksq (emit4 ksq 11863347)))))
+    (if ; f32-axpby y i a x j b n (5): y[i + k] = y[i + k] a + x[j + k] b for k below n; the program stops unless the n numbers lie in both. y in x2, i in x6, a in x0, x in x3, j in x5, b in x1, n in x4; then x2 and x3 are the addresses of y[i] and x[j]
+      (= w 5)
+      (do
+        (borrow! ks ksq (pop-arg ksq 4)) (borrow! ks ksq (pop-arg ksq 1)) (borrow! ks ksq (pop-arg ksq 5)) (borrow! ks ksq (pop-arg ksq 3)) (borrow! ks ksq (pop-arg ksq 0)) (borrow! ks ksq (pop-arg ksq 6)) (borrow! ks ksq (pop-arg ksq 2))
+        (let ((tg (deref (. ks target))))
+          (do
+            (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+            (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0e4939c877184c29c14939ca7710488b0f4939c877084c29c14939c9760cbf03000000b8e70000000f054a8d7496084a8d7c8f08" (if (= tg 0) "470040f99f0007eb48010054e70004cbdf0007ebe8000054670040f99f0007eb88000054e70004cbbf0007eb89000054600080d2c80b80d2010000d442200091632000914208068b6308058b" "8338060063eee800b388e84063ea080183b8060063e6e800b388e84063f8f800130530009308e005730000001306860093868600131828003306060193972700b386f600"))))
+            (borrow! ks ksq (emit-hex ksq (if (= tg 2) "660f6ed0660f6edb660f70d200660f70db004983f80472200f10060f59c20f100f0f59cb0f58c10f11064883c6104883c7104983e804ebda4d85c0742c8b06660f6ec08b07660f6ec8f30f59c2f30f59cbf30f58c1660f7ec089064883c6044883c7044983e801ebcf"
+              (if (= tg 0) "020c044e230c044e9f1000f1630100544000c03d6100c03d00dc226e21dc236e00d4214e4000803d4240009163400091841000d1f5ffff17c40100b4470040b9e000271e670040b9e100271e0008221e2108231e0028211e0700261e470000b94210009163100091840400d1f3ffff17" "530105f0d38105f0630607020720060087a0060053702010d3f03010537010002720060013064600938646001307f7ff6ff09ffd")))))))
     (if ; get-u64 b p: the 8 bytes of b from p on, the low one first; the program stops if they do not lie in b, that is unless p <= (len b) and ((len b) - p) >> 3 is not 0.
       ; x1 = b, x0 = p: ldr x2, [x1]; cmp x2, x0; b.hs ok; stop; sub x2, x2, x0; lsr x2, x2, #3; cbnz x2, ok; stop; add x1, x1, #8; add x0, x0, x1; ldr x0, [x0]
       (= w 14696575690630503)
@@ -6201,7 +6213,7 @@ h))))))
                           (loop ((i (borrow ks ksq (sys-arity ksq w)))) :inv (and (ok-st ks) (ok-ks ks)) (when (and (> i 0) (< i 9)) (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1))))
                           (when (= (bit-and ty 255) 33) (set-at (. ks rgns) 300002 1))
                           (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 1)) ())
-                          (borrow! ks ksq (emit-piece ksq w)))))))))))))))))
+                          (borrow! ks ksq (emit-piece ksq w))))))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -7701,13 +7713,13 @@ h))))))
 
 
 (publish (defn call-word
-    :doc "The word of the head of a call from p to e (word); for print-str, print-u64 and print-i64, longer than 8 bytes, 1, 2 and 3 where the source declares them extern (as the Rust implementation has them), so that a function of the program of that name stays its own."
+    :doc "The word of the head of a call from p to e (word); for print-str, print-u64, print-i64 and f32-axpby, longer than 8 bytes, 1, 2, 3 and 5 where the source declares them extern (as the Rust implementation has them), so that a function of the program of that name stays its own."
     :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
     :body
     (let ((w (word src p e)))
       (if (or (!= w 0) (!= (- e p) 9)) w
         (let ((h (word src p (+ p 8))) (c (peek src (+ p 8))))
-          (let ((k (the u64 (if (and (= h 8391100508813226608) (= c 114)) 1 (if (and (= h 3924092628415115888) (= c 52)) 2 (if (and (= h 3920714928694588016) (= c 52)) 3 0))))))
+          (let ((k (the u64 (if (and (= h 8391100508813226608) (= c 114)) 1 (if (and (= h 3924092628415115888) (= c 52)) 2 (if (and (= h 3920714928694588016) (= c 52)) 3 (if (and (= h 7093301771873956710) (= c 121)) 5 0)))))))
             (if (and (!= k 0) (extern-named src (len src) p 9)) k 0)))))))
 
 (publish (defn is-ind

@@ -177,6 +177,7 @@ leave) are in `SPEC.md` section 6.
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
   `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).
+- `(f32-axpby y i a x j b n)` (`(import mat)`) is `y[i + k] = y[i + k] a + x[j + k] b` for `k` below `n`: several times quicker than the loop.
 - `(get-u64 bytes p)` (`(import bytes)`) is the 8 bytes from `p` on as a number, of shared bytes too; `bytes-copy`, `bytes-move` copy 8 at a time.
 
 ## Where to look

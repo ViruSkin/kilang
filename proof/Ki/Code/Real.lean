@@ -1,5 +1,6 @@
 import Ki.Code.Loops
 import Ki.Code.Talks
+import Ki.Code.Axpby
 /-!
 The pieces for `dot` and for printing are run instruction by instruction, and what comes of it is what `step` says of them (`dot_follows`, `print_follows`): so `run_right` holds for a machine that runs
 their instructions. Their bytes are those of `ops` (`loop_bytes`, `prints_bytes`).
@@ -24,11 +25,11 @@ def printOf : Mach → Job → Option (Vec.Code × Vec.Os × Nat × Nat)
 /-! ### The bytes -/
 
 def nameOf : Mach → Job → String
-  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf" | .x86, .q2k => "dot-q2k" | .x86, .q45k => "dot-q45k" | .x86, .q6k => "dot-q6k" | .x86, .q1k => "dot-q1k"
+  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf" | .x86, .q2k => "dot-q2k" | .x86, .q45k => "dot-q45k" | .x86, .q6k => "dot-q6k" | .x86, .q1k => "dot-q1k" | .x86, .axpby => "axpby"
   | .x86, .str => "print-str" | .x86, .u64 => "print-u64" | .x86, .i64 => "print-i64"
-  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf" | .arm, .q2k => "arm dot-q2k" | .arm, .q45k => "arm dot-q45k" | .arm, .q6k => "arm dot-q6k" | .arm, .q1k => "arm dot-q1k"
+  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf" | .arm, .q2k => "arm dot-q2k" | .arm, .q45k => "arm dot-q45k" | .arm, .q6k => "arm dot-q6k" | .arm, .q1k => "arm dot-q1k" | .arm, .axpby => "arm axpby"
   | .arm, .str => "arm print-str" | .arm, .u64 => "arm print-u64" | .arm, .i64 => "arm print-i64"
-  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf" | .rv, .q2k => "rv dot-q2k" | .rv, .q45k => "rv dot-q45k" | .rv, .q6k => "rv dot-q6k" | .rv, .q1k => "rv dot-q1k"
+  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf" | .rv, .q2k => "rv dot-q2k" | .rv, .q45k => "rv dot-q45k" | .rv, .q6k => "rv dot-q6k" | .rv, .q1k => "rv dot-q1k" | .rv, .axpby => "rv axpby"
   | .rv, .str => "rv print-str" | .rv, .u64 => "rv print-u64" | .rv, .i64 => "rv print-i64"
 theorem ops_names : (ops.all fun f => match jobs.lookup f.name with
     | some (M, j) => ((ops.find? (·.name = nameOf M j)).map (·.code)) == some f.code
@@ -140,6 +141,13 @@ theorem go_one {c : Vec.Code} {s u v : Vec.State} (g : Vec.Go c s u) (h : Vec.Go
   · obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le l
     rw [Vec.run_add, h, Vec.run_none hv] at g; exact g.symm
 
+theorem loop_made {E : Vec.Env} {M : Mach} {j : Job} {x} (hj : jobOf i = some (M, j)) (h : loopOf E M j = some x) (m : Mem) (as : List W) : m.made i as = m.byte := by
+  unfold Mem.made; rw [hj]
+  cases j <;> first | rfl | (cases M <;> cases h)
+theorem print_made {M : Mach} {j : Job} {x} (hj : jobOf i = some (M, j)) (h : printOf M j = some x) (m : Mem) (as : List W) : m.made i as = m.byte := by
+  unfold Mem.made; rw [hj]
+  cases j <;> first | rfl | (cases M <;> cases h)
+
 /-- The machine is before a loop of `dot` (s, u), runs its instructions up to its end (v, t): that is what `step` says of the piece, in some world. -/
 theorem dot_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : Nat} (hc : code s.pc = some (.piece i, nx)) (low : guard ≤ k.lim) (hj : jobOf i = some (M, j))
     (hl : loopOf s.mem.io.fp M j = some (l, e)) (a : Enter M (cells i) s u) (g : Vec.Go l u v) (hv : v.pc = e) (z : Leave M (cells i) e nx v s t (s.mem.asked i (s.words i)).io) : Follows code k s t := by
@@ -152,10 +160,50 @@ theorem dot_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : N
   obtain ⟨v', b, g', pv, h1, h2, h3⟩ := loop_sums hl G
   obtain rfl := go_one g g' (by rw [hv]; exact loop_ends hl) (by rw [pv]; exact loop_ends hl)
   rw [← words_of hj a, sum_same _ _ al] at h2
-  refine piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨b, ?_⟩, fun x hx h _ => h3 x (by rw [← cells_of hj]; exact hx) h⟩
+  refine piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨b, ?_⟩, fun x hx h _ => ((h3 x (by rw [← cells_of hj]; exact hx) h).trans (a.mem x hx)).trans (congrFun (loop_made hj hl _ _) x).symm⟩
   unfold Right
   simp only [hj, Option.bind_some, h2]
   exact (sum_out hj h2).symm
+
+/-! ### `axpby` -/
+
+/-- Its instructions, and how many bytes they are. -/
+def axOf (E : Vec.Env) : Mach → Vec.Code × Nat | .x86 => (Vec.axx E, 105) | .arm => (Vec.axa E, 112) | .rv => (Vec.axr E, 52)
+theorem ax_bytes {E : Vec.Env} {M : Mach} (h : jobOf i = some (M, .axpby)) : (axOf E M).1.fits 0 (axOf E M).2 = true ∧ ∃ f, ops[i - 4]? = some f ∧ f.code = (axOf E M).1.bytes := by
+  obtain ⟨f, h1, h2⟩ := job_bytes h
+  suffices H : (axOf E M).1.fits 0 (axOf E M).2 = true ∧ ((ops.find? (·.name = nameOf M .axpby)).map (·.code)) = some (axOf E M).1.bytes from ⟨H.1, f, h1, Option.some.inj (h2.symm.trans H.2)⟩
+  cases M
+  · exact Vec.axx_bytes E
+  · exact Vec.axa_bytes E
+  · exact Vec.axr_bytes E
+theorem ax_ends {E : Vec.Env} {M : Mach} : (axOf E M).1.at (axOf E M).2 = none := by cases M <;> rfl
+theorem ax_runs {E : Vec.Env} {M : Mach} {u : Vec.State} (g : Good k M .axpby false u) : ∃ v, Vec.Go (axOf E M).1 u v ∧ v.pc = (axOf E M).2 ∧
+    (∀ q, M.has q = true → held (M.reg q) = true → v.r q = u.r q) ∧ v.mem = Job.makes E u.mem .axpby ((argsOf M .axpby).map u.r) := by
+  have t := g.takes
+  cases M <;> simp only [argsOf, List.map_cons, List.map_nil, Job.takes, Bool.and_eq_true, decide_eq_true_eq] at t
+  · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_x86 E u g.pc t.1 t.2; exact ⟨v, a, b, kept .x86 d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_arm E u g.pc t.1 t.2; exact ⟨v, a, b, kept .arm d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_rv E u g.pc; exact ⟨v, a, b, kept .rv d (by decide), c⟩
+
+/-- The machine is before the loop of `axpby` and runs its instructions up to its end: that is what `step` says of the piece. The elements have changed as `Vec.axpby` says, and nothing else. -/
+theorem ax_follows {M : Mach} {u v : Vec.State} (hc : code s.pc = some (.piece i, nx)) (low : guard ≤ k.lim) (hj : jobOf i = some (M, .axpby))
+    (a : Enter M (cells i) s u) (g : Vec.Go (axOf s.mem.io.fp M).1 u v) (hv : v.pc = (axOf s.mem.io.fp M).2)
+    (z : Leave M (cells i) (axOf s.mem.io.fp M).2 nx v s t (s.mem.asked i (s.words i)).io) : Follows code k s t := by
+  rcases may_run hc with r | r
+  · exact .inr r
+  have ⟨al, G⟩ := good_of hj a r
+  have hw := (job_facts hj).2.2.2
+  have hcell : cells i = false := (cells_of hj).trans (by cases M <;> rfl)
+  have mu : u.mem = s.mem.byte := funext fun x => a.mem x (by rw [hcell]; rfl)
+  rw [hcell] at G
+  obtain ⟨v', g', pv, h1, h2⟩ := ax_runs (E := s.mem.io.fp) G
+  obtain rfl := go_one g g' (by rw [hv]; exact ax_ends) (by rw [pv]; exact ax_ends)
+  rw [← words_of hj a, mu] at h2
+  refine piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨false, ?_⟩, fun x _ _ _ => ?_⟩
+  · unfold Right
+    simp only [hj, Option.bind_some, show ∀ (m : W → BitVec 8) (as : List W), Job.sum s.mem.io.fp false m M .axpby as = none from fun m as => by cases M <;> simp [Job.sum]]
+    exact ⟨_, (full_out _ i (job_facts hj).2.2.1).symm⟩
+  · rw [h2]; unfold Mem.made; rw [hj]
 
 /-! ### Printing -/
 
@@ -234,7 +282,7 @@ theorem print_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {o :
     exact ⟨_, (full_out _ i (by
       rw [(job_facts hj).2.2.1]
       cases M <;> cases j <;> simp only [printOf, reduceCtorEq] at hl <;> rfl)).symm⟩
-  · exact P.mem x (by rw [hsp]; exact far_under hn G.sp.1 h)
+  · rw [print_made hj hl, P.mem x (by rw [hsp]; exact far_under hn G.sp.1 h)]; exact a.mem x (by rw [hcell]; rfl)
   · rw [z.io]
     unfold Mem.asked
     simp only [hj, Option.bind_some, ht]

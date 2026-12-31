@@ -174,7 +174,7 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .recur args => .recur (args.map (Atom.eval env)) m
     | .piece n as =>
       let ws := as.map (Atom.eval env)
-      if k.calm n m ws = false then .wrong else let m := m.asked n ws; .val [pieceOut n (m.gives n ws)] (m.after n k.lim k.top)
+      if k.calm n m ws = false then .wrong else let m := m.asked n ws; .val [pieceOut n (m.gives n ws)] (m.after n k.lim k.top ws)
     | .sys nr a b c d =>
       -- the bytes that `write` gives, those that `read` and `getdents64` take, those of `fstat`, the pages that `mmap` makes, those that `mremap` moves, the name of a file
       if (nr = 0 ∨ nr = 1 ∨ nr = 217) ∧ k.owns (b.eval env) (c.eval env).toNat ∨ (nr = 9 ∨ nr = 521) ∧ k.owns (a.eval env) (pages (b.eval env)) ∨ nr = 5 ∧ k.owns (b.eval env) 144 ∨

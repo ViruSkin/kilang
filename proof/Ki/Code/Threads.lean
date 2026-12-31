@@ -206,13 +206,14 @@ def Ins.reads (t : Thread) (m : W → BitVec 8) : Ins → W → Prop
   | .svc => match words (view true t.r) with | some (nr, a, b, c, d) => sysReads nr a b c d | none => fun _ => False
   | _ => fun _ => False
 
-/-- The bytes that it may change. A piece: the stack below what is in use; one of `wilds`: all that is not the stack. -/
+/-- The bytes that it may change. A piece: the stack below what is in use, and the elements that `axpby` changes; one of `wilds`: all that is not the stack. -/
 def Ins.writes (k : Stack) (t : Thread) : Ins → W → Prop
   | .store w a _ => span (a.at t.r) w
   | .push _ | .call _ | .callr _ => span (t.r 4 - 8) 8
   | .slot n _ => fun x => n ≠ 0 ∧ span (t.r 4 - BitVec.ofNat 64 n) 8 x
   | .movs => span (t.r 7) (t.r 1).toNat
-  | .piece i => fun x => k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat ∨ wild i = true ∧ ¬ (k.lim ≤ x.toNat ∧ x.toNat < k.top)
+  | .piece i => fun x => k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat ∨ wild i = true ∧ ¬ (k.lim ≤ x.toNat ∧ x.toNat < k.top) ∨
+      wild i = false ∧ ∃ j, jobOf i = some j ∧ ∃ p ∈ j.2.writes ((pieceRegs i).map t.r), ∃ n < p.2, x = p.1 + BitVec.ofNat 64 n
   | .sys => match words t.r with | some (nr, a, b, c, d) => sysWrites nr a b c d | none => fun _ => False
   | .svc => match words (view true t.r) with | some (nr, a, b, c, d) => sysWrites nr a b c d | none => fun _ => False
   | _ => fun _ => False
@@ -462,8 +463,9 @@ noncomputable def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Run
           split
           · rename_i hw
             show (if _ then _ else _) = m x
-            rw [ite_eq_left (Classical.byContradiction fun hn => h (.inr ⟨hw, hn⟩))]; rfl
-          · rfl
+            rw [ite_eq_left (Classical.byContradiction fun hn => h (.inr (.inl ⟨hw, hn⟩)))]; rfl
+          · rename_i hw
+            exact made_out (m := (t.with m).mem.asked i _) fun j e p hp a ha g => h (.inr (.inr ⟨by simpa using hw, j, e, p, hp, a, ha, g⟩))
       | sys =>
         simp only [Thread.with, Ins.writes] at h ⊢
         cases hw : words t.r with
@@ -570,8 +572,11 @@ noncomputable def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Run
               left
               show (if _ then _ else _) = (if _ then _ else _)
               rw [ite_eq_right h1, ite_eq_right h1]
-              simp only [Mem.after, h2.1, ite_true]
-              rw [ite_eq_right h2.2, ite_eq_right h2.2, hans]
+              rcases h2 with h2 | ⟨hw, j, e, p, hp, a, ha, g⟩
+              · simp only [Mem.after, h2.1, ite_true]
+                rw [ite_eq_right h2.2, ite_eq_right h2.2, hans]
+              · simp only [Mem.after, hw, Bool.false_eq_true, ite_false]
+                exact (made_same (m := (t.with m).mem.asked i _) (m' := (t.with n).mem.asked i _) hs' hio (h x ⟨j, e, p, writes_reads p hp, a, ha, g⟩).symm).symm
       | sys =>
         simp only [Thread.with, Ins.reads, Ins.writes] at h ⊢
         cases hw : words t.r with

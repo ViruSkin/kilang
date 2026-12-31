@@ -24,7 +24,15 @@ def ld (m : W → BitVec 8) (a : W) : (n : Nat) → BitVec (8 * n)
   | n + 1 => ((m (a + BitVec.ofNat 64 n)) ++ ld m a n).cast (by omega)
 def wide (x : BitVec 32) : W := x.setWidth 64
 
+/-- The memory with the 4 bytes of x from a on. -/
+def st4 (m : W → BitVec 8) (a : W) (x : BitVec 32) : W → BitVec 8 := fun q => if (q - a).toNat < 4 then (x >>> (8 * (q - a).toNat)).setWidth 8 else m q
+
 /-! What the loops are for. -/
+
+/-- `axpby` over f32, as SPEC.md has it: the first of n elements from y on becomes itself times a plus that at x times b, each product and the sum rounded; then the next. -/
+def axpby (E : Env) (m : W → BitVec 8) (y x : W) (a b : BitVec 32) : Nat → W → BitVec 8
+  | 0 => m
+  | n + 1 => axpby E (st4 m y (E.add32 (E.mul32 (ld m y 4) a) (E.mul32 (ld m x 4) b))) (y + 4) (x + 4) a b n
 
 /-- The product of the elements j of a and b, in 32 bits. -/
 def term (m : W → BitVec 8) (a b : W) (j : Nat) : BitVec 32 := (m (a + BitVec.ofNat 64 j)).signExtend 32 * (m (b + BitVec.ofNat 64 j)).signExtend 32
