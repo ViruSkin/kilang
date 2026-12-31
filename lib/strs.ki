@@ -68,7 +68,7 @@
 
 (publish (defn strs-join
   :doc "The strings of l one after another with sep between them, a new string in the region r."
-  :rgn (r q o a) :in ((l (& q (list (& o str)))) (sep (& a str))) :out (s (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r q o a) :in ((l (& q (list (& o str)))) (sep (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (do

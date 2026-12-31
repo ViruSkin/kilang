@@ -67,7 +67,7 @@
 
 (publish (defn os-asked
   :doc "The call n with the numbers a, x, y, z, where x (as place 1), y (2) or z (3) may be the address of the 32 bytes that hold v, w: the one that at names. Result: what the call gives."
-  :in ((n u64) (at u64) (a u64) (x u64) (y u64) (z u64) (v u64) (w u64)) :out (r u64) :eff (fs heap)
+  :in ((n u64) (at u64) (a u64) (x u64) (y u64) (z u64) (v u64) (w u64)) :out (r u64) :eff (fs)
   :body
   (try (region g
       (let b (new-arr g 32 (the u8 0)))
@@ -78,7 +78,7 @@
 
 (publish (defn os-told
   :doc "The call n with a and a place of 160 bytes that it fills: the number at the byte i of them times m, and the one after it added; 2^64 - 1 if the call fails."
-  :in ((n u64) (a u64) (i u64) (m u64)) :out (r u64) :eff (fs heap)
+  :in ((n u64) (a u64) (i u64) (m u64)) :out (r u64) :eff (fs)
   :body
   (try (region g
       (let b (new-arr g 160 (the u8 0)))
@@ -87,19 +87,19 @@
         (if (= m 0) (os-word-at b i) (+% (*% m (os-word-at b i)) (os-word-at b (if (<= i 100) (+ i 8) 0))))))
     (catch (e oom) 18446744073709551615))))
 
-(publish (defn os-size :doc "The size of an open file." :in ((fd u64)) :out (n u64) :eff (fs heap) :body (os-told (os-nr 5 80) fd 48 0)))
-(publish (defn os-clock :doc "A clock that only goes forward, in nanoseconds." :in () :out (ns u64) :eff (fs heap) :body (os-told (os-nr 228 113) 1 0 1000000000)))
-(publish (defn os-time :doc "The time of the day: nanoseconds since 1970, UTC." :in () :out (ns u64) :eff (fs heap) :body (os-told (os-nr 228 113) 0 0 1000000000)))
+(publish (defn os-size :doc "The size of an open file." :in ((fd u64)) :out (n u64) :eff (fs) :body (os-told (os-nr 5 80) fd 48 0)))
+(publish (defn os-clock :doc "A clock that only goes forward, in nanoseconds." :in () :out (ns u64) :eff (fs) :body (os-told (os-nr 228 113) 1 0 1000000000)))
+(publish (defn os-time :doc "The time of the day: nanoseconds since 1970, UTC." :in () :out (ns u64) :eff (fs) :body (os-told (os-nr 228 113) 0 0 1000000000)))
 
 (publish (defn os-nap
   :doc "Sleep for s seconds and ns nanoseconds."
-  :in ((s u64) (ns u64)) :out (r u64) :eff (fs heap)
+  :in ((s u64) (ns u64)) :out (r u64) :eff (fs)
   ; clock_nanosleep(1, 0, [s, ns], 0)
   :body (os-asked (os-nr 230 115) 2 1 0 0 0 s ns)))
 
 (publish (defn os-hold
   :doc "A write to a connection that the other side has closed is an error from now on and does not end the program (SIGPIPE)."
-  :in () :out (r u64) :eff (fs heap)
+  :in () :out (r u64) :eff (fs)
   :body
   (try (region g
       (let b (new-arr g 32 (the u8 0)))
@@ -109,7 +109,7 @@
 
 (publish (defn os-sock
   :doc "A TCP socket (IPv4), whose address may be taken again at once (SO_REUSEADDR)."
-  :in () :out (fd u64) :eff (fs heap)
+  :in () :out (fd u64) :eff (fs)
   :body
   (do
     (let fd (os-call (os-nr 41 198) 2 1 0 0 0 0))
@@ -118,7 +118,7 @@
 
 (publish (defn os-serve
   :doc "Take connections at the address whose first 8 bytes (sockaddr_in) are sa: bind and listen."
-  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs heap)
+  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)
   :body
   (do
     (let h (os-hold))
@@ -127,12 +127,12 @@
 
 (publish (defn os-dial
   :doc "Connect to the address whose first 8 bytes (sockaddr_in) are sa."
-  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs heap)
+  :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)
   :body (do (let h (os-hold)) (os-asked (os-nr 42 203) 1 fd 0 16 0 sa 0))))
 
 (publish (defn os-limit
   :doc "No wait on this socket is longer than s seconds, to connect, read or write; 0: no limit."
-  :in ((fd u64) (s u64)) :out (r u64) :eff (fs heap)
+  :in ((fd u64) (s u64)) :out (r u64) :eff (fs)
   :body
   (do
     (let r (os-asked (os-nr 54 208) 3 fd 1 20 0 s 0))
@@ -166,7 +166,7 @@
 
 (publish (defn os-exec
   :doc "Become the program in the open file fd, with the arguments of this one from number from - 1 on. It comes back only if that fails."
-  :in ((fd u64) (from u64)) :out (r u64) :eff (fs dev heap)
+  :in ((fd u64) (from u64)) :out (r u64) :eff (fs dev)
   ; execveat(fd, "", the arguments, the environment, AT_EMPTY_PATH)
   :body
   (try (region g
@@ -176,7 +176,7 @@
 
 (publish (defn os-spawn
   :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end; its two outputs go to the open file out, if that is less than 2^32. Result: its exit code, 128 and the signal, or 255."
-  :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs dev heap div)
+  :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs dev div)
   :body
   (try (region g
       ; how many texts there are, and is there an empty one at the end?

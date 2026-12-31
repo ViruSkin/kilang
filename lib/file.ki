@@ -21,7 +21,7 @@
 
 (publish (defn file-open
   :doc "Open the file s with the flags of Linux: 0 to read, 577 to write it anew, 1089 to add at its end. Close it with os-close."
-  :rgn (a) :in ((s (& a str)) (flags u64)) :out (fd u64) :eff (fs div heap (err oom) (err file-fail))
+  :rgn (a) :in ((s (& a str)) (flags u64)) :out (fd u64) :eff (fs div (err oom) (err file-fail))
   :body
   (region g
     (let z (file-path g s))
@@ -30,7 +30,7 @@
 
 (publish (defn file-read
   :doc "All of the file, a string in the region r."
-  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail))
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail))
   :body
   (let fd (file-open s 0))
   (let size (os-size fd))
@@ -74,7 +74,7 @@
 
 (publish (defn file-write
   :doc "Make d what the file holds: it is made if there is none, and what it held is lost."
-  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div heap (err oom) (err file-fail))
+  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div (err oom) (err file-fail))
   :body
   (let fd (file-open s 577))
   (file-put fd d)
@@ -82,7 +82,7 @@
 
 (publish (defn file-append
   :doc "Add d at the end of the file, which is made if there is none."
-  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div heap (err oom) (err file-fail))
+  :rgn (a b) :in ((s (& a str)) (d (& b str))) :out (u unit) :eff (fs div (err oom) (err file-fail))
   :body
   (let fd (file-open s 1089))
   (file-put fd d)
@@ -90,17 +90,17 @@
 
 (publish (defn file-exists
   :doc "Is there a file s that can be read?"
-  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
+  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div (err oom))
   :body (region g (let z (file-path g s)) (let fd (os-open z 0 0)) (cond ((> fd 9223372036854775807) false) (else (os-close fd) true)))))
 
 (publish (defn file-size
   :doc "How many bytes the file s holds."
-  :rgn (a) :in ((s (& a str))) :out (n u64) :eff (fs div heap (err oom) (err file-fail))
+  :rgn (a) :in ((s (& a str))) :out (n u64) :eff (fs div (err oom) (err file-fail))
   :body (let fd (file-open s 0)) (let n (os-size fd)) (os-close fd) n))
 
 (publish (defn file-same
   :doc "Do the files a and b hold the same bytes? They are read piece by piece, to the first difference."
-  :rgn (a b) :in ((a (& a str)) (b (& b str))) :out (r bool) :eff (fs div heap (err oom) (err file-fail))
+  :rgn (a b) :in ((a (& a str)) (b (& b str))) :out (r bool) :eff (fs div (err oom) (err file-fail))
   :body
   (region g
     (let x (new-arr g 1048576 (the u8 0)))
@@ -121,7 +121,7 @@
 
 (publish (defn file-remove
   :doc "Remove the file s. Result: was it there, and is it gone?"
-  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div heap (err oom))
+  :rgn (a) :in ((s (& a str))) :out (r bool) :eff (fs div (err oom))
   :body (region g (let z (file-path g s)) (= (os-rm z) 0))))
 
 (publish (defn file-args :doc "How many arguments the program was given (its own name not counted)." :in () :out (n u64) :eff (dev) :body (let n (os-argc)) (if (= n 0) 0 (- n 1))))

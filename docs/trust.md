@@ -193,7 +193,7 @@ the cells of the program say, and the cells and the arguments are such as their 
 
 It speaks of functions that take and give whole numbers, `bool`, `unit` and references (to arrays, structs with one variant, and `own` fields in them), and in which there are arithmetic, comparisons, `if`, `loop`, regions, borrows, reading,
 writing, `len`, strings in the text, and calls of such functions. It does not speak yet of new memory, structs and enums as values, `match`, errors, functions as values, numbers with a point, calls of the system
-and `par`; a function that calls one with any of these is left out too. So of `kic` it is 786 functions of 2283, of `kis` 171 of 269 (a function with `:pre` counts twice); for the others the two theorems stand side by side, and that both readings mean the
+and `par`; a function that calls one with any of these is left out too. So of `kic` it is 786 functions of 2283, of `kis` 170 of 269 (a function with `:pre` counts twice); for the others the two theorems stand side by side, and that both readings mean the
 same is on trust. Of threads there are two separate theorems, `par_mix` for cells and `par_any` for the processor.
 
 Most of the longer pieces that `kic` writes ready-made (`dot`, printing, the memory of `box`) are known to the checker by their bytes. The theorem `real_right` (`proof/Ki/Code/Heaps.lean`) says the same as `code_right` of a machine that runs the

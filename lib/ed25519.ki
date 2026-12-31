@@ -333,7 +333,7 @@
 
 (publish (defn ed25519-digest
   :doc "SHA-512 of a, b and s one after another, modulo the order, into the 64 words at o."
-  :rgn (r a b c) :in ((w (&! r (arr i64))) (o u64) (x (& a str)) (y (& b str)) (s (& c str))) :out (u unit) :eff (div heap (err oom))
+  :rgn (r a b c) :in ((w (&! r (arr i64))) (o u64) (x (& a str)) (y (& b str)) (s (& c str))) :out (u unit) :eff (div (err oom))
   :body
   (region g
     (let n (+ (len x) (len y)))
@@ -360,7 +360,7 @@
 
 ; ---- what is for others
 
-(publish (defn ed25519-seed :doc "32 new secret bytes from /dev/urandom." :rgn (r) :in () :out (s (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail))
+(publish (defn ed25519-seed :doc "32 new secret bytes from /dev/urandom." :rgn (r) :in () :out (s (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail))
   :body
   (let d (new-arr r 32 (the u8 0)))
   (let fd (file-open "/dev/urandom" 0))
@@ -371,7 +371,7 @@
 
 (publish (defn ed25519-public
   :doc "The public key of the seed (32 bytes, else the program stops), 32 bytes."
-  :rgn (r a) :in ((seed (& a str))) :out (key (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a) :in ((seed (& a str))) :out (key (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let w (ed25519-room g))
@@ -384,7 +384,7 @@
 
 (publish (defn ed25519-sign
   :doc "The signature of the message s by the seed, 64 bytes. The same message has always the same."
-  :rgn (r a b) :in ((seed (& a str)) (s (& b str))) :out (sig (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a b) :in ((seed (& a str)) (s (& b str))) :out (sig (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let key (ed25519-public g seed))
@@ -412,7 +412,7 @@
 
 (publish (defn ed25519-check
   :doc "Is sig the signature of the message s by who has the seed of the public key?"
-  :rgn (k a b) :in ((key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div heap (err oom))
+  :rgn (k a b) :in ((key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div (err oom))
   :body
   (region g
     (if (or (!= (len key) 32) (!= (len sig) 64)) false

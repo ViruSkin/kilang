@@ -91,18 +91,18 @@
             (set-at h 4 (bit-and (+% (get h 4) e) mask)) (set-at h 5 (bit-and (+% (get h 5) f) mask)) (set-at h 6 (bit-and (+% (get h 6) g) mask)) (set-at h 7 (bit-and (+% (get h 7) z) mask)))))
       (recur (+ b 1))))))
 
-(publish (defn sha-256 :doc "The SHA-256 digest of s, 32 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn sha-256 :doc "The SHA-256 digest of s, 32 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv) 4 h w) (sha-out r h 8 4))))
 
-(publish (defn sha-512 :doc "The SHA-512 digest of s, 64 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn sha-512 :doc "The SHA-512 digest of s, 64 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv) 8 h w) (sha-out r h 8 8))))
 
-(publish (defn sha-384 :doc "The SHA-384 digest of s, 48 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn sha-384 :doc "The SHA-384 digest of s, 48 bytes." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (let h (new-arr g 8 (the u64 0))) (let w (new-arr g 80 (the u64 0))) (sha-2 s (sha-iv-384) 8 h w) (sha-out r h 6 8))))
 
 (publish (defn sha-1
   :doc "The SHA-1 digest of s, 20 bytes. It protects nothing any more."
-  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let w (new-arr g 80 (the u64 0)))
@@ -140,7 +140,7 @@
 
 (publish (defn sha-hmac
   :doc "HMAC of the message s with the key, over SHA-256 (big false: 32 bytes) or SHA-512 (64 bytes)."
-  :rgn (r k a) :in ((key (& k str)) (s (& a str)) (big bool)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r k a) :in ((key (& k str)) (s (& a str)) (big bool)) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let block (the u64 (if big 128 64)))
@@ -153,12 +153,12 @@
     (loop ((i (the u64 0))) (when (< i size) (set-at out (+ block i) (get d i)) (recur (+ i 1))))
     (if big (sha-512 r out) (sha-256 r out)))))
 
-(publish (defn sha-hmac-256 :doc "HMAC-SHA256 of the message s, 32 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s false)))
-(publish (defn sha-hmac-512 :doc "HMAC-SHA512 of the message s, 64 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom)) :body (sha-hmac r key s true)))
+(publish (defn sha-hmac-256 :doc "HMAC-SHA256 of the message s, 32 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom)) :body (sha-hmac r key s false)))
+(publish (defn sha-hmac-512 :doc "HMAC-SHA512 of the message s, 64 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom)) :body (sha-hmac r key s true)))
 
 (publish (defn sha-hkdf
   :doc "HKDF-Expand (RFC 5869) over SHA-256: n bytes, at most 8160, from the key prk and what they are for, info. Its other half, HKDF-Extract, is (sha-hmac-256 g salt secret)."
-  :rgn (r k a) :in ((prk (& k str)) (info (& a str)) (n u64)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r k a) :in ((prk (& k str)) (info (& a str)) (n u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body
   (let d (new-arr r n (the u8 0)))
   (region g

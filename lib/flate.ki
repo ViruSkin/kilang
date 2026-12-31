@@ -17,7 +17,7 @@
 
 (publish (defn flate-crc32
   :doc "The CRC-32 of s, as gzip, ZIP and PNG have it."
-  :rgn (a) :in ((s (& a str))) :out (c u64) :eff (div heap (err oom))
+  :rgn (a) :in ((s (& a str))) :out (c u64) :eff (div (err oom))
   :body
   (region g
     (let t (new-arr g 256 (the u64 0)))
@@ -52,7 +52,7 @@
 
 (publish (defn flate-codes
   :doc "The codes of the n symbols whose lengths in bits are lens[at..at + n), 0 to 15, turned as they are sent, into codes[at..). false if there are more codes than there is room for."
-  :rgn (l c) :in ((lens (& l (arr u64))) (at u64) (n u64) (codes (&! c (arr u64)))) :out (ok bool) :eff (div heap (err oom))
+  :rgn (l c) :in ((lens (& l (arr u64))) (at u64) (n u64) (codes (&! c (arr u64)))) :out (ok bool) :eff (div (err oom))
   :body
   (region g
     (let next (new-arr g 17 (the u64 0)))
@@ -94,7 +94,7 @@
 
 (publish (defn flate-table
   :doc "For each 15 bits the symbol they begin with, times 16, and its length: from the lengths of n codes, lens[at..), into t; 0 where there is none."
-  :rgn (a l t) :in ((z (& a (arr u64))) (lens (& l (arr u64))) (at u64) (n u64) (t (&! t (arr u64)))) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a l t) :in ((z (& a (arr u64))) (lens (& l (arr u64))) (at u64) (n u64) (t (&! t (arr u64)))) :out (ok bool) :eff (div (err oom))
   :body
   (region g
     (let codes (new-arr g (len lens) (the u64 0)))
@@ -146,7 +146,7 @@
 
 (publish (defn flate-lengths
   :doc "The lengths of the codes of a block that brings its own, into lens: 288 of symbols, then 32 of distances."
-  :rgn (a w l t) :in ((z (& a str)) (w (&! w (arr u64))) (lens (&! l (arr u64))) (t (&! t (arr u64)))) :out (u unit) :eff (div heap (err oom) (err flate-bad))
+  :rgn (a w l t) :in ((z (& a str)) (w (&! w (arr u64))) (lens (&! l (arr u64))) (t (&! t (arr u64)))) :out (u unit) :eff (div (err oom) (err flate-bad))
   :body
   (let nl (+ 257 (flate-bits z w 5)))
   (let nd (+ 1 (flate-bits z w 5)))
@@ -169,7 +169,7 @@
 
 (publish (defn flate-read
   :doc "The blocks of z from w 0 on, onto o, to the last one; w 0 is then the byte after them."
-  :rgn (a w o) :in ((z (& a str)) (w (&! w (arr u64))) (o (&! o bvec))) :out (u unit) :eff (div heap (alloc o) (err oom) (err flate-bad))
+  :rgn (a w o) :in ((z (& a str)) (w (&! w (arr u64))) (o (&! o bvec))) :out (u unit) :eff (div (alloc o) (err oom) (err flate-bad))
   :body
   (region g
     (let lens (new-arr g 320 (the u64 0)))
@@ -206,7 +206,7 @@
 
 (publish (defn flate-as-is
   :doc "The bytes of z, which has head bytes before its blocks and is of the kind 0 (raw), 1 (zlib) or 2 (gzip, maybe several, one after another); at most most."
-  :rgn (r a) :in ((z (& a str)) (kind u64) (most u64)) :out (s (& r str)) :eff (div heap (alloc r) (err oom) (err flate-bad))
+  :rgn (r a) :in ((z (& a str)) (kind u64) (most u64)) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad))
   :body
   (region g
     (let w (new-arr g 4 (the u64 0)))
@@ -248,10 +248,10 @@
       (when (and (= kind 2) (< (get w 0) (len z))) (when (!= (get z (get w 0)) 0) (recur))))
     (flate-done r o))))
 
-(publish (defn flate-gunzip-most :doc "The bytes that the gzip z holds; more than most is (flate-bad 5 _)." :rgn (r a) :in ((z (& a str)) (most u64)) :out (s (& r str)) :eff (div heap (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 most)))
-(publish (defn flate-gunzip :doc "The bytes that the gzip z holds." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div heap (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 1152921504606846976)))
-(publish (defn flate-unzlib :doc "The bytes that z holds in the form of zlib." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div heap (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 1 1152921504606846976)))
-(publish (defn flate-unraw :doc "The bytes that z holds, without head and sum." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div heap (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 0 1152921504606846976)))
+(publish (defn flate-gunzip-most :doc "The bytes that the gzip z holds; more than most is (flate-bad 5 _)." :rgn (r a) :in ((z (& a str)) (most u64)) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 most)))
+(publish (defn flate-gunzip :doc "The bytes that the gzip z holds." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 1152921504606846976)))
+(publish (defn flate-unzlib :doc "The bytes that z holds in the form of zlib." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 1 1152921504606846976)))
+(publish (defn flate-unraw :doc "The bytes that z holds, without head and sum." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 0 1152921504606846976)))
 
 ; ---- short
 
@@ -268,7 +268,7 @@
 
 (publish (defn flate-shape
   :doc "The best lengths, none over most, for the codes of n symbols that come freq[at..) times, into lens[at..). At least two symbols get one."
-  :rgn (f l) :in ((freq (& f (arr u64))) (at u64) (n u64) (most u64) (lens (&! l (arr u64)))) :out (u unit) :eff (div heap (err oom))
+  :rgn (f l) :in ((freq (& f (arr u64))) (at u64) (n u64) (most u64) (lens (&! l (arr u64)))) :out (u unit) :eff (div (err oom))
   :body
   (region g
     ; nodes 0 to n - 1 are the symbols, then those made of two; up: the node above
@@ -318,7 +318,7 @@
 
 (publish (defn flate-write
   :doc "One block of s[from..to), whose parts are the words parts[0..n): a byte, or a length times 65536 and the distance; freq: how often each symbol comes (288, then 32 distances); last: is it the last block?"
-  :rgn (o b a p f) :in ((o (&! o bvec)) (b (&! b (arr u64))) (s (& a str)) (from u64) (to u64) (parts (& p (arr u64))) (n u64) (freq (&! f (arr u64))) (last bool)) :out (u unit) :eff (div heap (alloc o) (err oom))
+  :rgn (o b a p f) :in ((o (&! o bvec)) (b (&! b (arr u64))) (s (& a str)) (from u64) (to u64) (parts (& p (arr u64))) (n u64) (freq (&! f (arr u64))) (last bool)) :out (u unit) :eff (div (alloc o) (err oom))
   :body
   (region g
     (let lens (new-arr g 339 (the u64 0)))
@@ -401,7 +401,7 @@
 
 (publish (defn flate-deflate
   :doc "The blocks of s onto o: each place looks for the longest text that it repeats among the last 32 KiB, and lets it go if the next place has a longer one."
-  :rgn (o a) :in ((o (&! o bvec)) (s (& a str))) :out (u unit) :eff (div heap (alloc o) (err oom))
+  :rgn (o a) :in ((o (&! o bvec)) (s (& a str))) :out (u unit) :eff (div (alloc o) (err oom))
   :body
   (region g
     (let n (len s))
@@ -466,10 +466,10 @@
 
 (publish (defn flate-start :doc "Room for the short form of n bytes." :rgn (r) :in ((n u64)) :out (o (&! r bvec)) :eff ((alloc r) (err oom)) :body (let b (new-arr r (+ 64 (/ n 2)) (the u8 0))) (new r (bvec b 0))))
 
-(publish (defn flate-raw :doc "s made short, without a head and a sum." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn flate-raw :doc "s made short, without a head and a sum." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (let o (flate-start g (len s))) (flate-deflate o s) (flate-done r o))))
 
-(publish (defn flate-zlib :doc "s made short, in the form of zlib." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn flate-zlib :doc "s made short, in the form of zlib." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let o (flate-start g (len s)))
@@ -479,7 +479,7 @@
     (loop ((i (the u64 0))) (when (< i 4) (bvec-push o (bit-and (shr c (- 24 (* 8 i))) 255)) (recur (+ i 1))))
     (flate-done r o))))
 
-(publish (defn flate-gzip :doc "s made short, as gzip does it, without a name or a time." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn flate-gzip :doc "s made short, as gzip does it, without a name or a time." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let o (flate-start g (len s)))

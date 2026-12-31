@@ -82,7 +82,7 @@
     (loop ((j (the u64 0))) :inv (<= j n) :dec ((- n j))
       (when (< j n) (set-at c (+ ci j) (+ (get c (+ ci j)) (* x (get b (+ bi j))))) (recur (+ j 1)))))))
 
-(publish (defn mat-mul :doc "The product a b; raises mat-fail if a has not as many columns as b rows." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (c (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
+(publish (defn mat-mul :doc "The product a b; raises mat-fail if a has not as many columns as b rows." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (c (&! r mat)) :eff (div (alloc r) (err oom) (err mat-fail))
   :body
   (let n (mat-rows a))
   (let k (mat-cols a))
@@ -146,7 +146,7 @@
       (set-at y i (/ (- (get y i) (dot u (+ (* i n) e) y e (- n e))) (get u (+ (* i n) i))))
       (recur i)))))
 
-(publish (defn mat-solve :doc "The x with a x = b, for each column of b; a has as many columns as rows. Raises mat-fail: 1 sizes, 2 a is singular." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (x (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
+(publish (defn mat-solve :doc "The x with a x = b, for each column of b; a has as many columns as rows. Raises mat-fail: 1 sizes, 2 a is singular." :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (x (&! r mat)) :eff (div (alloc r) (err oom) (err mat-fail))
   :body
   (let n (mat-rows a))
   (let m (mat-cols b))
@@ -169,10 +169,10 @@
         (recur (+ j 1)))))
   x))
 
-(publish (defn mat-inverse :doc "The matrix that times a is mat-one. To solve a x = b take mat-solve: it is quicker and nearer." :rgn (r s) :in ((a (& s mat))) :out (x (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
+(publish (defn mat-inverse :doc "The matrix that times a is mat-one. To solve a x = b take mat-solve: it is quicker and nearer." :rgn (r s) :in ((a (& s mat))) :out (x (&! r mat)) :eff (div (alloc r) (err oom) (err mat-fail))
   :body (region t (let e (mat-one t (mat-rows a))) (mat-solve r a e))))
 
-(publish (defn mat-det :doc "The determinant; 0 of a singular matrix. Raises mat-fail if a has not as many columns as rows." :rgn (s) :in ((a (& s mat))) :out (d f64) :eff (div heap (err oom) (err mat-fail))
+(publish (defn mat-det :doc "The determinant; 0 of a singular matrix. Raises mat-fail if a has not as many columns as rows." :rgn (s) :in ((a (& s mat))) :out (d f64) :eff (div (err oom) (err mat-fail))
   :body
   (let n (mat-rows a))
   (when (!= n (mat-cols a)) (raise (mat-fail 1)))
@@ -186,7 +186,7 @@
 
 (publish (defn mat-fit
   :doc "Least squares: the x for which a x is nearest to b, a with at least as many rows as columns (each row a measurement, each column a quantity; a column of ones for the constant). Raises mat-fail: 1 sizes, 2 the columns depend on each other."
-  :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (x (&! r mat)) :eff (div heap (alloc r) (err oom) (err mat-fail))
+  :rgn (r s u) :in ((a (& s mat)) (b (& u mat))) :out (x (&! r mat)) :eff (div (alloc r) (err oom) (err mat-fail))
   :body
   (let rows (mat-rows a))
   (let n (mat-cols a))
@@ -232,7 +232,7 @@
 
 (publish (defn mat-eigen
   :doc "The eigenvalues of a symmetric matrix a, ascending; column k of v (made by the caller, as large as a) becomes the eigenvector of value k, of length 1. Only what is on and above the corners' line is read as given: the rest must be the same (Jacobi). Raises mat-fail 1: sizes."
-  :rgn (r s u) :in ((a (& s mat)) (v (&! u mat))) :out (e (&! r (arr f64))) :eff (div heap (alloc r) (err oom) (err mat-fail))
+  :rgn (r s u) :in ((a (& s mat)) (v (&! u mat))) :out (e (&! r (arr f64))) :eff (div (alloc r) (err oom) (err mat-fail))
   :body
   (let n (mat-rows a))
   (when (or (!= n (mat-cols a)) (or (!= n (mat-rows v)) (!= n (mat-cols v)))) (raise (mat-fail 1)))

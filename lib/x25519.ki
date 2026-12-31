@@ -16,7 +16,7 @@
 
 (publish (defn x25519-times
   :doc "The point u times the secret, 32 bytes each."
-  :rgn (r k a) :in ((secret (& k str)) (u (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :rgn (r k a) :in ((secret (& k str)) (u (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err x25519-bad))
   :body
   (when (or (!= (len secret) 32) (!= (len u) 32)) (raise (x25519-bad)))
   (let d (new-arr r 32 (the u8 0)))
@@ -52,12 +52,12 @@
 
 (publish (defn x25519-public
   :doc "What to send to the other, 32 bytes, made from the secret."
-  :rgn (r k) :in ((secret (& k str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :rgn (r k) :in ((secret (& k str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err x25519-bad))
   :body (region g (let nine (new-arr g 32 (the u8 0))) (set-at nine 0 9) (x25519-times r secret nine))))
 
 (publish (defn x25519-shared
   :doc "The 32 bytes that only the two know, from the secret of one and what the other sent."
-  :rgn (r k a) :in ((secret (& k str)) (theirs (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err x25519-bad))
+  :rgn (r k a) :in ((secret (& k str)) (theirs (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err x25519-bad))
   :body
   (let d (x25519-times r secret theirs))
   (when (= (loop ((i (the u64 0)) (any (the u8 0))) (if (>= i (len d)) any (recur (+ i 1) (bit-or any (get d i))))) 0) (raise (x25519-bad)))

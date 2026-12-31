@@ -34,10 +34,10 @@
         (let x (get a i))
         (if (>= (+ i 1) (len a)) x (+ x (* (- p (cast f64 i)) (- (get a (+ i 1)) x))))))))
 
-(publish (defn stat-quantile :doc "The quantile q (from 0 to 1) of a, in any order: 0.95 for the number that 95% are not above. For several of one array sort it (nums-sort) and take stat-sorted." :rgn (s) :in ((a (& s (arr f64))) (q f64)) :out (r f64) :eff (div heap (err oom))
+(publish (defn stat-quantile :doc "The quantile q (from 0 to 1) of a, in any order: 0.95 for the number that 95% are not above. For several of one array sort it (nums-sort) and take stat-sorted." :rgn (s) :in ((a (& s (arr f64))) (q f64)) :out (r f64) :eff (div (err oom))
   :body (region t (let b (nums-copy t a)) (nums-sort b) (stat-sorted b q))))
 
-(publish (defn stat-median :doc "The median." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div heap (err oom)) :body (stat-quantile a 0.5)))
+(publish (defn stat-median :doc "The median." :rgn (s) :in ((a (& s (arr f64)))) :out (r f64) :eff (div (err oom)) :body (stat-quantile a 0.5)))
 
 (publish (defn stat-corr :doc "The correlation of a and b (Pearson), from -1 to 1." :rgn (s u) :in ((a (& s (arr f64))) (b (& u (arr f64)))) :out (r f64) :eff (div)
   :body (/ (stat-co a b) (* (f64-sqrt (stat-co a a)) (f64-sqrt (stat-co b b))))))

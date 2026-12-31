@@ -37,20 +37,29 @@
   :rgn (s) :in ((a (& s (arr u8))) (p u64) (e u64)) :out (r u64) :eff (div)
   :body (loop ((i p) (h (the u64 14695981039346656037))) (if (or (>= i e) (>= i (len a))) h (recur (+ i 1) (*% (bit-xor h (cast u64 (get a i))) 1099511628211))))))
 
-(publish (defn bytes-copy
-  :doc "Copy the bytes src[p..e) into dst from at, as far as dst goes. Result: where they end in dst."
-  :rgn (s d) :in ((src (& s (arr u8))) (p u64) (e u64) (dst (&! d (arr u8))) (at u64)) :out (r u64) :eff (div)
-  :body (loop ((i p) (o at)) (if (or (>= i e) (>= i (len src)) (>= o (len dst))) o (do (set-at dst o (get src i)) (recur (+ i 1) (+ o 1)))))))
+(publish (extern get-u64 :doc "The number whose 8 bytes lie in b from p on, the low one first; p may be any place, and b may be shared. The program stops if they do not all lie in b."
+  :rgn (s) :in ((b (& s (arr u8))) (p u64)) :out (n u64) :eff ()))
 
 (publish (defn bytes-move
-  :doc "Copy n bytes of src from p into dst from at, 8 at a time; both must have them. Faster than bytes-copy where there are many."
-  :rgn (s d) :in ((src (&! s (arr u8))) (p u64) (dst (&! d (arr u8))) (at u64) (n u64)) :out (u unit) :eff (div)
+  :doc "Copy n bytes of src from p into dst from at, 8 at a time; both must have them."
+  :rgn (s d) :in ((src (& s (arr u8))) (p u64) (dst (&! d (arr u8))) (at u64) (n u64)) :out (u unit) :eff ()
   :body
   (let words (/ n 8))
-  (slice-as u64 src p words from
-    (slice-as u64 dst at words to
-      (loop ((i (the u64 0))) (when (< i words) (set-at to i (get from i)) (recur (+ i 1))))))
-  (loop ((i (* 8 words))) (when (< i n) (set-at dst (+ at i) (get src (+ p i))) (recur (+ i 1))))))
+  (slice-as u64 dst at words to
+    (loop ((i (the u64 0)) (q p)) :dec ((- words i)) (when (< i words) (set-at to i (get-u64 src q)) (recur (+ i 1) (+ q 8)))))
+  (loop ((i (* 8 words))) :dec ((- n i)) (when (< i n) (set-at dst (+ at i) (get src (+ p i))) (recur (+ i 1))))))
+
+(publish (defn bytes-copy
+  :doc "Copy the bytes src[p..e) into dst from at, as far as src and dst go. Result: where they end in dst."
+  :rgn (s d) :in ((src (& s (arr u8))) (p u64) (e u64) (dst (&! d (arr u8))) (at u64)) :out (r u64) :eff ()
+  :body
+  (let end (if (< e (len src)) e (len src)))
+  (if (or (>= p end) (>= at (len dst))) at
+    (do
+      (let have (- end p)) (let room (- (len dst) at))
+      (let n (if (< have room) have room))
+      (bytes-move src p dst at n)
+      (+ at n)))))
 
 (publish (defn bytes-line
   :doc "The line (from 1) of a that the offset pos is in; the column is (- pos (bytes-line-start a pos)) + 1."

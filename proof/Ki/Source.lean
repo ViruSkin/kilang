@@ -62,9 +62,7 @@ partial def canon (s : S) : S :=
         | .a f r :: v :: rest => if f = ":tinv" then go rest else if f.startsWith ":" then .a f r :: canon v :: go rest else [seq (.a f r :: v :: rest)]
         | r => [seq r]
       .l (.a k q :: .l (e.kids.map fun b => .l (b.kids.map canon) b.pos) e.pos :: go (xs.drop 1)) p
-    | "region" => match xs.drop 1 with
-      | .a ":buf" r :: b :: rest => .l [.a k q, e, .a ":buf" r, canon b, seq rest] p
-      | _ => keep 1
+    | "region" => keep 1
     | "borrow" | "borrow!" | "obtain" => keep 2
     | "slice" | "split" => keep 4
     | "slice-as" => keep 5

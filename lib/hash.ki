@@ -86,7 +86,7 @@
 
 (publish (defn hash-text
   :doc "The name of a[p..e) in the store: its BLAKE2b-256 digest in base32, the 52 bytes into out[0..52)."
-  :rgn (s o) :in ((a (& s (arr u8))) (p u64) (e u64) (out (&! o (arr u8)))) :out (u unit) :eff (heap (err oom) div)
+  :rgn (s o) :in ((a (& s (arr u8))) (p u64) (e u64) (out (&! o (arr u8)))) :out (u unit) :eff ((err oom) div)
   :body
   (region g
     (let ((d (new-arr g 32 (the u8 0))) (w (new-arr g 40 (the u64 0))))

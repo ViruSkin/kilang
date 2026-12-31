@@ -138,7 +138,7 @@
 
 (publish (defn cert-signed-by
   :doc "Is the certificate at c of b signed by the key (SubjectPublicKeyInfo) at ks of kb?"
-  :rgn (g h) :in ((b (& g str)) (c u64) (kb (& h str)) (ks u64)) :out (y bool) :eff (div heap (err oom))
+  :rgn (g h) :in ((b (& g str)) (c u64) (kb (& h str)) (ks u64)) :out (y bool) :eff (div (err oom))
   :body
   (let t (cert-tbs b c))
   (let a (pk-der-kid b c 1))
@@ -151,7 +151,7 @@
 
 (publish (defn cert-chain
   :doc "Check what a server shows: its certificates lie in b at cs[0..n), its own first, any others after it; roots are certificates one after another. 0 if its own names the host, all are valid at now (seconds since 1970), and each is signed by an authority up to a root. Else why not: 1 there is no certificate, 2 it is for another name, 3 one is not valid now, 4 there is no way from it to a root, 5 a signature is wrong, 6 its key is not for servers."
-  :rgn (g h k a) :in ((b (& g str)) (cs (& h (arr u64))) (n u64) (host (& a str)) (now u64) (roots (& k str))) :out (why u64) :eff (div heap (err oom))
+  :rgn (g h k a) :in ((b (& g str)) (cs (& h (arr u64))) (n u64) (host (& a str)) (now u64) (roots (& k str))) :out (why u64) :eff (div (err oom))
   :body
   (cond
     ((= n 0) 1)
@@ -182,7 +182,7 @@
 
 (publish (defn cert-pem
   :doc "The certificates in the text of a .pem file (-----BEGIN CERTIFICATE-----), in DER one after another, as cert-chain takes the roots."
-  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err pk-bad))
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err pk-bad))
   :body
   (region g
     (let d (new-arr g (len s) (the u8 0)))
@@ -193,7 +193,7 @@
 
 (publish (defn cert-file
   :doc "The certificates in the file named path, in DER one after another, as cert-chain takes the roots; the file is a .pem, or holds just that. Raises file-fail, or pk-bad if it is neither."
-  :rgn (r a) :in ((path (& a str))) :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
+  :rgn (r a) :in ((path (& a str))) :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail) (err pk-bad))
   :body
   (region g
     (let s (file-read g path))
@@ -204,6 +204,6 @@
 
 (publish (defn cert-roots
   :doc "The roots that this system trusts, in DER one after another: from the first of the files there is in which Linux keeps them, or from /etc/roots.der (cert-file). Raises file-fail if there is none."
-  :rgn (r) :in () :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err file-fail) (err pk-bad))
+  :rgn (r) :in () :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail) (err pk-bad))
   :body
   (cert-file r (cond ((file-exists "/etc/ssl/certs/ca-certificates.crt") "/etc/ssl/certs/ca-certificates.crt") ((file-exists "/etc/pki/tls/certs/ca-bundle.crt") "/etc/pki/tls/certs/ca-bundle.crt") ((file-exists "/etc/ssl/cert.pem") "/etc/ssl/cert.pem") (else "/etc/roots.der")))))

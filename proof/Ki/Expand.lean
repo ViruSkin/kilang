@@ -647,8 +647,7 @@ partial def ev (env : Env) (fx : Bool) (want : Option S) (s : S) : M V := do
       let some i := ds.findIdx? fun d => (d.kids.getD 0 default).word = e2.word | no s!"the field {e2.word}"
       return .ref fs[i]!
     | "region" => do
-      let b := match xs.drop 1 with | .a ":buf" _ :: _ :: r => r | r => r
-      body ((e1.word, ← cell .region) :: env) fx want b
+      body ((e1.word, ← cell .region) :: env) fx want (xs.drop 1)
     | "new-arr" => do
       let (n, x) := if xs.length = 3 then (e2, e3) else (e1, e2)
       let .num _ n ← ev env fx none n | no k

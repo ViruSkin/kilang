@@ -11,7 +11,7 @@
 
 (publish (deftype pk-bad :doc "there is no block of that name in the text, or what is in it is not base64" :body (struct)))
 
-(publish (defn pk-sha :doc "The digest of s that is n bytes long: SHA-256 (32), SHA-384 (48), else SHA-512." :rgn (r a) :in ((n u64) (s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn pk-sha :doc "The digest of s that is n bytes long: SHA-256 (32), SHA-384 (48), else SHA-512." :rgn (r a) :in ((n u64) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body (cond ((= n 32) (sha-256 r s)) ((= n 48) (sha-384 r s)) (else (sha-512 r s)))))
 (publish (defn pk-sha-size :doc "How long the digest is that the kind of signature uses." :in ((alg u64)) :out (n u64) :eff () :body (cond ((= (mod alg 3) 1) 32) ((= (mod alg 3) 2) 48) (else 64))))
 
@@ -208,7 +208,7 @@
 
 (publish (defn pk-rsa-pss-ok
   :doc "EMSA-PSS-VERIFY (RFC 8017) of em[0..k) for the hash h, MGF1 with the same hash, the salt as long as the hash; bits: those of n."
-  :rgn (a b) :in ((em (& a (arr u8))) (k u64) (bits u64) (h (& b (arr u8)))) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b) :in ((em (& a (arr u8))) (k u64) (bits u64) (h (& b (arr u8)))) :out (ok bool) :eff (div (err oom))
   :body (let ((hl (len h)) (eb (- bits 1)))
     (let ((el (/ (+ eb 7) 8)))
       (if (or (< el (+ (* 2 hl) 2)) (> el k) (and (> k el) (!= (pk-at em 0) 0)) (!= (pk-at em (- (+ (- k el) el) 1)) 188)) false
@@ -233,7 +233,7 @@
 
 (publish (defn pk-rsa-ok
   :doc "Is sig[sat..sat+sn) a signature of RSA by the key RSAPublicKey at kat of key over the hash h (32, 48 or 64 bytes of SHA-2): PSS if pss, else PKCS #1 v1.5?"
-  :rgn (a b c) :in ((pss bool) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c) :in ((pss bool) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div (err oom))
   :body (region r
     (let ((ws (new-arr r (pk-room) (the u64 0))) (em (new-arr r 520 (the u8 0))))
       (let ((k (pk-rsa-raw ws key kat sig sat sn em)))
@@ -332,7 +332,7 @@
 
 (publish (defn pk-ecdsa-ok
   :doc "Is sig[sat..sat+sn) (DER: SEQUENCE of r and s) a signature of ECDSA on the curve (1 P-256, 2 P-384) by the public key at kat of key (04, X, Y) over the hash h?"
-  :rgn (a b c) :in ((curve u64) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c) :in ((curve u64) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div (err oom))
   :body (let ((nb (if (= curve 1) (the u64 32) 48)) (l (if (= curve 1) (the u64 8) 12)))
     (let ((rp (pk-der-kid sig sat 0)))
       (let ((sp (pk-der-next sig rp)))
@@ -376,7 +376,7 @@
 
 (publish (defn pk-verify-at
   :doc "Is sig[sat..sat+sn) a signature of kind alg (see above) over the digest h by the key SubjectPublicKeyInfo at kat of kb (RSA, or EC on P-256 or P-384)?"
-  :rgn (a b c) :in ((alg u64) (kb (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c) :in ((alg u64) (kb (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div (err oom))
   :body (let ((ai (pk-der-kid kb kat 0)))
     (let ((oid (pk-der-kid kb ai 0)) (bs (pk-der-next kb ai)))
       (let ((key (+ (pk-der-c kb bs) 1)))
@@ -391,7 +391,7 @@
 
 (publish (defn pk-check
   :doc "Is sig a signature of the kind alg of the text s by the key, which is in DER (pk-pem makes it from the text of a file)?"
-  :rgn (k a b) :in ((alg u64) (key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div heap (err oom))
+  :rgn (k a b) :in ((alg u64) (key (& k str)) (s (& a str)) (sig (& b str))) :out (ok bool) :eff (div (err oom))
   :body (if (!= (pk-der-next key 0) (len key)) false (region g (pk-verify-at alg key 0 (pk-sha g (pk-sha-size alg) s) sig 0 (len sig))))))
 
 (publish (defn pk-pem-next
@@ -421,7 +421,7 @@
 
 (publish (defn pk-pem
   :doc "The public key in the text of a .pem file (-----BEGIN PUBLIC KEY-----), in DER as pk-check takes it. Raises pk-bad if there is none."
-  :rgn (r a) :in ((s (& a str))) :out (key (& r str)) :eff (div heap (alloc r) (err oom) (err pk-bad))
+  :rgn (r a) :in ((s (& a str))) :out (key (& r str)) :eff (div (alloc r) (err oom) (err pk-bad))
   :body
   (region g
     (let d (new-arr g (len s) (the u8 0)))

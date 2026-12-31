@@ -35,7 +35,7 @@
 
 (publish (defn tls-label
   :doc "HKDF-Expand-Label: n bytes from the secret for what label says, bound to about (a digest, or nothing)."
-  :rgn (r s l a) :in ((secret (& s str)) (label (& l str)) (about (& a str)) (n u64)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r s l a) :in ((secret (& s str)) (label (& l str)) (about (& a str)) (n u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let t (text-new g))
@@ -46,7 +46,7 @@
 
 (publish (defn tls-key
   :doc "Read (or write) from now on with the keys that come from the secret."
-  :rgn (r s) :in ((t (&! r tls)) (reading bool) (secret (& s str))) :out (u unit) :eff (div heap (err oom))
+  :rgn (r s) :in ((t (&! r tls)) (reading bool) (secret (& s str))) :out (u unit) :eff (div (err oom))
   :body
   (region g
     (let key (tls-label g secret "key" "" (if (= (deref (. t kind)) 1) (the u64 16) 32)))
@@ -70,7 +70,7 @@
 
 ; ---- records
 
-(publish (defn tls-wait :doc "Before a read or a write: the connection must not wait beyond the time until. Raises tls-fail 1 1 if it is over." :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs (err tls-fail) heap)
+(publish (defn tls-wait :doc "Before a read or a write: the connection must not wait beyond the time until. Raises tls-fail 1 1 if it is over." :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs (err tls-fail))
   :body
   (let until (deref (. t until)))
   (when (!= until 0)
@@ -83,7 +83,7 @@
 
 (publish (defn tls-put 
   :doc "Write all of s to the connection, after what is held; in the greeting, once there are keys, it is held itself. Raises tls-fail 1."
-  :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (let have (deref (. t heldn)))
   (if (and (= (deref (. t stage)) 1) (<= (+ have (len s)) (len (. t held))))
@@ -94,7 +94,7 @@
       (tls-wait t)
       (try (file-put (deref (. t fd)) all) (catch (e file-fail) (do (tls-wait t) (raise (tls-fail 1 0)))))))))
 
-(publish (defn tls-fill :doc "Read n bytes into the record from at. Raises tls-fail 1 if they do not come." :rgn (r) :in ((t (&! r tls)) (at u64) (n u64)) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+(publish (defn tls-fill :doc "Read n bytes into the record from at. Raises tls-fail 1 if they do not come." :rgn (r) :in ((t (&! r tls)) (at u64) (n u64)) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (when (and (> (deref (. t heldn)) 0) (!= (deref (. t stage)) 1)) (tls-put t ""))
   (let fd (deref (. t fd)))
@@ -107,7 +107,7 @@
 
 (publish (defn tls-record
   :doc "Read the next record into t, decrypted if there are keys. Result: its kind, 20 to 23; an alert is raised, but for the one that says the end (21)."
-  :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div (err oom) (err tls-fail))
   :body
   (tls-fill t 0 5)
   (let kind (cast u64 (get (. t rec) 0)))
@@ -139,7 +139,7 @@
 
 (publish (defn tls-send
   :doc "Send s[p..e), at most 16384 bytes, in one record of that kind, sealed."
-  :rgn (r a) :in ((t (&! r tls)) (kind u64) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r a) :in ((t (&! r tls)) (kind u64) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (region g
     (let n (- e p))
@@ -157,7 +157,7 @@
 
 (publish (defn tls-message
   :doc "The next message of the greeting, log[from..to): its kind."
-  :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div (err oom) (err tls-fail))
   :body
   (let from (deref (. t to)))
   (loop ()
@@ -179,12 +179,12 @@
 (publish (defn tls-note :doc "Put a message that this side sends into the log." :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (div)
   :body (let e (bytes-copy s 0 (len s) (. t log) (deref (. t logn)))) (set! (. t logn) e) (set! (. t to) e)))
 
-(publish (defn tls-digest :doc "The digest of the log up to the place e." :rgn (r a) :in ((t (& a tls)) (e u64)) :out (d (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn tls-digest :doc "The digest of the log up to the place e." :rgn (r a) :in ((t (& a tls)) (e u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (sha-256 r (text-part g (. t log) 0 e)))))
 
 (publish (defn tls-hello
   :doc "The first message, ClientHello: 32 random bytes, a number for the session (only for the look of it, 32 bytes), the public key and the name of the host (none for one written a.b.c.d)."
-  :rgn (r a b c h) :in ((random (& a str)) (session (& b str)) (public (& c str)) (host (& h str))) :out (m (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a b c h) :in ((random (& a str)) (session (& b str)) (public (& c str)) (host (& h str))) :out (m (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let x (text-new g))
@@ -232,7 +232,7 @@
 
 (publish (defn tls-trust
   :doc "Look at the message Certificate at log[from..to): are the server's certificates good for the host? Result: where the key of its own lies in the log. Raises tls-fail 5."
-  :rgn (r h k) :in ((t (& r tls)) (host (& h str)) (roots (& k str))) :out (key u64) :eff (div heap (err oom) (err tls-fail) fs)
+  :rgn (r h k) :in ((t (& r tls)) (host (& h str)) (roots (& k str))) :out (key u64) :eff (div (err oom) (err tls-fail) fs)
   :body
   (let from (deref (. t from)))
   (let to (deref (. t to)))
@@ -254,7 +254,7 @@
 
 (publish (defn tls-proof
   :doc "Look at the message CertificateVerify at log[from..to): has the server signed all that was said until here with the key at that place of the log? Raises tls-fail."
-  :rgn (r) :in ((t (& r tls)) (key u64)) :out (u unit) :eff (div heap (err oom) (err tls-fail))
+  :rgn (r) :in ((t (& r tls)) (key u64)) :out (u unit) :eff (div (err oom) (err tls-fail))
   :body
   (let from (deref (. t from)))
   (when (< (- (deref (. t to)) from) 9) (raise (tls-fail 3 0)))
@@ -269,14 +269,14 @@
     (text-add m "TLS 1.3, server CertificateVerify") (bvec-push m 0) (text-add m (tls-digest g t from))
     (when (not (pk-verify-at alg (. t log) key (pk-sha g (pk-sha-size alg) (text-done g m)) (. t log) (+ from 8) n)) (raise (tls-fail 5 7))))))
 
-(publish (defn tls-finished :doc "What the message Finished says: the HMAC of the digest under a key from the secret." :rgn (r s d) :in ((secret (& s str)) (digest (& d str))) :out (m (& r str)) :eff (div heap (alloc r) (err oom))
+(publish (defn tls-finished :doc "What the message Finished says: the HMAC of the digest under a key from the secret." :rgn (r s d) :in ((secret (& s str)) (digest (& d str))) :out (m (& r str)) :eff (div (alloc r) (err oom))
   :body (region g (sha-hmac-256 r (tls-label g secret "finished" "" 32) digest))))
 
-(publish (defn tls-random :doc "32 secret random bytes from the system." :rgn (r) :in () :out (d (& r str)) :eff (fs div heap (alloc r) (err oom) (err tls-fail)) :body (try (ed25519-seed r) (catch (e file-fail) (raise (tls-fail 1 0))))))
+(publish (defn tls-random :doc "32 secret random bytes from the system." :rgn (r) :in () :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err tls-fail)) :body (try (ed25519-seed r) (catch (e file-fail) (raise (tls-fail 1 0))))))
 
 (publish (defn tls-greet
   :doc "The whole greeting, from the first message to the open connection. Raises tls-fail."
-  :rgn (r h k) :in ((t (&! r tls)) (host (& h str)) (roots (& k str))) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r h k) :in ((t (&! r tls)) (host (& h str)) (roots (& k str))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (region g
     (let secret (tls-random g))
@@ -330,7 +330,7 @@
 
 (publish (defn tls-start-by
   :doc "TLS on the open connection fd, to the server of the name host, trusted if one of the roots (cert-roots, cert-pem) leads to it; all of it until the time until of os-clock (0: no limit). Raises tls-fail; fd stays open then."
-  :rgn (r h k) :in ((fd u64) (host (& h str)) (roots (& k str)) (until u64)) :out (t (&! r tls)) :eff (fs div heap (alloc r) (err oom) (err tls-fail))
+  :rgn (r h k) :in ((fd u64) (host (& h str)) (roots (& k str)) (until u64)) :out (t (&! r tls)) :eff (fs div (alloc r) (err oom) (err tls-fail))
   :body
   (let t (tls-state r fd 256))
   (set! (. t until) until)
@@ -339,12 +339,12 @@
 
 (publish (defn tls-start
   :doc "tls-start-by without a limit on the time."
-  :rgn (r h k) :in ((fd u64) (host (& h str)) (roots (& k str))) :out (t (&! r tls)) :eff (fs div heap (alloc r) (err oom) (err tls-fail))
+  :rgn (r h k) :in ((fd u64) (host (& h str)) (roots (& k str))) :out (t (&! r tls)) :eff (fs div (alloc r) (err oom) (err tls-fail))
   :body (tls-start-by r fd host roots 0)))
 
 (publish (defn tls-dial
   :doc "A connection by TLS to the port of the host (443 for the web). Raises dns-none, net-fail, tls-fail."
-  :rgn (r h k) :in ((host (& h str)) (port u64) (roots (& k str))) :out (t (&! r tls)) :eff (fs div heap (alloc r) (err oom) (err dns-none) (err net-fail) (err tls-fail))
+  :rgn (r h k) :in ((host (& h str)) (port u64) (roots (& k str))) :out (t (&! r tls)) :eff (fs div (alloc r) (err oom) (err dns-none) (err net-fail) (err tls-fail))
   :body
   (let fd (dns-dial host port))
   (try (tls-start r fd host roots) (catch (e tls-fail) (do (net-close fd) (raise e))))))
@@ -356,7 +356,7 @@
 
 (publish (defn tls-after
   :doc "Messages that come once the connection is open, in the record just read: tickets for later sessions are let be, a change of keys is made."
-  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (let n (deref (. t n)))
   (loop ((p (the u64 0)))
@@ -380,7 +380,7 @@
 
 (publish (defn tls-read
   :doc "Read what has come into b from at on, n bytes at most, waiting for the first: how many. 0: the server has said that this is the end. Raises tls-fail, 1 if the connection broke off without that."
-  :rgn (r b) :in ((t (&! r tls)) (b (&! b (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r b) :in ((t (&! r tls)) (b (&! b (arr u8))) (at u64) (n u64)) :out (k u64) :eff (fs div (err oom) (err tls-fail))
   :body
   (loop ()
     (let from (deref (. t at)))
@@ -403,7 +403,7 @@
 
 (publish (defn tls-write
   :doc "Send all of s. Raises tls-fail."
-  :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs div heap (err oom) (err tls-fail))
+  :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
   :body
   (let plain (= (deref (. t stage)) 4))
   (loop ((p (the u64 0)))
@@ -414,5 +414,5 @@
 
 (publish (defn tls-close
   :doc "Say the end and close the connection."
-  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div heap (err oom))
+  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div (err oom))
   :body (when (!= (deref (. t stage)) 4) (try (tls-send t 21 (arr-of u8 1 0) 0 2) (catch (e tls-fail) ()))) (net-close (deref (. t fd)))))

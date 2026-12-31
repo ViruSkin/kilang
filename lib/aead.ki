@@ -74,7 +74,7 @@
 
 (publish (defn aead-chacha20
   :doc "XOR buf[from..from+n) with the stream of ChaCha20 for key (32 bytes) and nonce (12), from the counter ctr."
-  :rgn (k nn g) :in ((key (& k (arr u8))) (nonce (& nn (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+  :rgn (k nn g) :in ((key (& k (arr u8))) (nonce (& nn (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div (err oom))
   :body
   (region r
     (let st (new-arr r 16 (the u32 0)))
@@ -124,7 +124,7 @@
 
 (publish (defn aead-poly-rest
   :doc "Poly1305 over m[from..from+n), the last block filled out with zeros: for what is short, it is copied."
-  :rgn (g a b) :in ((h (&! g (arr u64))) (rr (& a (arr u64))) (m (& b (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+  :rgn (g a b) :in ((h (&! g (arr u64))) (rr (& a (arr u64))) (m (& b (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div (err oom))
   :body
   (let count (/ (+ n 15) 16))
   (region r
@@ -236,7 +236,7 @@
                     (bit-or (bit-or (shl (cast u64 (get b (+ k 32))) 32) (shl (cast u64 (get b (+ k 40))) 40)) (bit-or (shl (cast u64 (get b (+ k 48))) 48) (shl (cast u64 (get b (+ k 56))) 56)))))
       (recur (+ k 1))))
   (aead-aes-turn q)))
-(publish (defn aead-aes-expand :doc "The 11 round keys of key (16 bytes) into rk: 8 words each, the same 16 bytes four times." :rgn (a g) :in ((key (& a (arr u8))) (rk (&! g (arr u64)))) :out (u unit) :eff (div heap (err oom))
+(publish (defn aead-aes-expand :doc "The 11 round keys of key (16 bytes) into rk: 8 words each, the same 16 bytes four times." :rgn (a g) :in ((key (& a (arr u8))) (rk (&! g (arr u64)))) :out (u unit) :eff (div (err oom))
   :body
   (region r
     (let w (new-arr r 176 (the u8 0))) (let q (new-arr r 8 (the u64 0))) (let x (new-arr r 64 (the u8 0)))
@@ -347,7 +347,7 @@
     (set-at b (+ at 23) (bit-xor (get b (+ at 23)) (cast% u8 (shr w7 16)))) (set-at b (+ at 31) (bit-xor (get b (+ at 31)) (cast% u8 (shr w7 24))))
     (set-at b (+ at 39) (bit-xor (get b (+ at 39)) (cast% u8 (shr w7 32)))) (set-at b (+ at 47) (bit-xor (get b (+ at 47)) (cast% u8 (shr w7 40))))
     (set-at b (+ at 55) (bit-xor (get b (+ at 55)) (cast% u8 (shr w7 48)))) (set-at b (+ at 63) (bit-xor (get b (+ at 63)) (cast% u8 (shr w7 56))))))
-(publish (defn aead-aes-ctr :doc "buf[from..from+n) xor the key stream of the counter blocks iv (12 bytes), ctr, ctr + 1, ..." :rgn (h b g) :in ((rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+(publish (defn aead-aes-ctr :doc "buf[from..from+n) xor the key stream of the counter blocks iv (12 bytes), ctr, ctr + 1, ..." :rgn (h b g) :in ((rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div (err oom))
   :body
   (region r
     (let x (new-arr r 64 (the u8 0))) (let q (new-arr r 8 (the u64 0)))
@@ -431,7 +431,7 @@
 
 (publish (defn aead-hw-ctr
   :doc "buf[from..from+n) xor the key stream of the counter blocks iv (12 bytes), ctr, ctr + 1, ..., four blocks at once."
-  :rgn (h b g) :in ((rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+  :rgn (h b g) :in ((rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div (err oom))
   :pre (and (= (len rk) 22) (>= (len iv) 12))
   :body
   (let a0 (bit-xor (get rk 0) (bit-or (aead-le32 iv 0) (shl (aead-le32 iv 4) 32)))) (let b0 (bit-xor (get rk 1) (aead-le32 iv 8)))
@@ -485,19 +485,19 @@
 
 ; ---- one or the other
 
-(publish (defn aead-keys :doc "The round keys for aead-ctr: aead-hw-expand if hw, else aead-aes-expand." :rgn (r a) :in ((key (& a (arr u8))) (hw bool)) :out (rk (& r (arr u64))) :eff (div heap (alloc r) (err oom))
+(publish (defn aead-keys :doc "The round keys for aead-ctr: aead-hw-expand if hw, else aead-aes-expand." :rgn (r a) :in ((key (& a (arr u8))) (hw bool)) :out (rk (& r (arr u64))) :eff (div (alloc r) (err oom))
   :body
   (let rk (new-arr r (if hw (the u64 22) 88) (the u64 0)))
   (if hw (aead-hw-expand key rk) (aead-aes-expand key rk))
   rk))
-(publish (defn aead-ctr :rgn (h b g) :in ((hw bool) (rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div heap (err oom))
+(publish (defn aead-ctr :rgn (h b g) :in ((hw bool) (rk (& h (arr u64))) (iv (& b (arr u8))) (ctr u64) (buf (&! g (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div (err oom))
   :body (if hw (aead-hw-ctr rk iv ctr buf from n) (aead-aes-ctr rk iv ctr buf from n))))
 (publish (defn aead-ghash :rgn (g h) :in ((hw bool) (gs (&! g (arr u64))) (b (&! h (arr u8))) (from u64) (n u64)) :out (u unit) :eff (div)
   :body (if hw (aead-hw-ghash gs b from n) (aead-ghash-add gs b from n))))
 
 (publish (defn aead-aes-seal
   :doc "AES-128-GCM on buf[from..from+n) with key (the first 16 bytes of it), iv (12 bytes) and aad: seal (encrypt, the tag written after), or open (the tag at buf[from+n..+16) checked first, then decrypt): true if the tag was right."
-  :rgn (a b c g) :in ((key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c g) :in ((key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div (err oom))
   :body (region r
     (let ((hw (cpu-aes)) (h (new-arr r 16 (the u8 0))) (z (new-arr r 12 (the u8 0))) (gs (new-arr r 6 (the u64 0))) (ln (new-arr r 16 (the u8 0))) (tag (new-arr r 16 (the u8 0))))
       (let ((rk (aead-keys r key hw))) (do
@@ -521,7 +521,7 @@
 
 (publish (defn aead-chacha-seal
   :doc "ChaCha20-Poly1305 (RFC 8439) on buf[from..from+n) with key (32 bytes), iv (12 bytes) and aad: seal, or open (the tag checked first): true if the tag was right."
-  :rgn (a b c g) :in ((key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c g) :in ((key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div (err oom))
   :body
   (region r
     (let otk (new-arr r 32 (the u8 0))) (let tag (new-arr r 16 (the u8 0))) (let ln (new-arr r 16 (the u8 0))) (let h (new-arr r 5 (the u64 0)))
@@ -542,7 +542,7 @@
 
 (publish (defn aead-do
   :doc "In place, on buf[from..from+n), with a nonce iv: kind 1 AES-128-GCM, 2 ChaCha20-Poly1305. seal: encrypt in place, the tag (16 bytes) after; else open: check the tag after, decrypt in place if it is right. true if it was."
-  :rgn (a b c g) :in ((kind u64) (key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div heap (err oom))
+  :rgn (a b c g) :in ((kind u64) (key (& a (arr u8))) (iv (& b (arr u8))) (aad (& c (arr u8))) (buf (&! g (arr u8))) (from u64) (n u64) (seal bool)) :out (ok bool) :eff (div (err oom))
   :body (if (= kind 1) (aead-aes-seal key iv aad buf from n seal) (aead-chacha-seal key iv aad buf from n seal))))
 
 ; ---- strings
@@ -552,7 +552,7 @@
 
 (publish (defn aead-seal
   :doc "The text sealed with the key and the nonce, aad protected with it: 16 bytes longer. Raises aead-bad if the key or the nonce has not the length of its kind."
-  :rgn (r k n h a) :in ((kind u64) (key (& k str)) (nonce (& n str)) (aad (& h str)) (text (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err aead-bad))
+  :rgn (r k n h a) :in ((kind u64) (key (& k str)) (nonce (& n str)) (aad (& h str)) (text (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err aead-bad))
   :body
   (when (not (aead-sizes kind key nonce)) (raise (aead-bad)))
   (let d (new-arr r (+ (len text) 16) (the u8 0)))
@@ -562,7 +562,7 @@
 
 (publish (defn aead-open
   :doc "The text that was sealed so; raises aead-bad if it was not."
-  :rgn (r k n h a) :in ((kind u64) (key (& k str)) (nonce (& n str)) (aad (& h str)) (sealed (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err aead-bad))
+  :rgn (r k n h a) :in ((kind u64) (key (& k str)) (nonce (& n str)) (aad (& h str)) (sealed (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err aead-bad))
   :body
   (when (or (not (aead-sizes kind key nonce)) (< (len sealed) 16)) (raise (aead-bad)))
   (let n (- (len sealed) 16))

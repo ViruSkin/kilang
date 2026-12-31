@@ -1877,7 +1877,7 @@
             (if (= a 11) (do (os-put 34) (say "(hole) | (hole type)") (os-put 34))
             (if (= a 12) (do (os-put 34) (say "(match expr (pattern expr)...)") (os-put 34))
             (if (= a 13) (do (os-put 34) (say "(loop ((name expr)...) [:inv expr] [:dec (expr...)] expr)") (os-put 34))
-            (if (= a 14) (do (os-put 34) (say "(region name expr) | (region name :buf expr expr)") (os-put 34))
+            (if (= a 14) (do (os-put 34) (say "(region name expr)") (os-put 34))
             (if (= a 33) (do (os-put 34) (say "(device region (name type address) expr)") (os-put 34))
             (if (or (= a 15) (= a 21)) (do (os-put 34) (say "(try expr (catch (name type) expr)...)") (os-put 34))
             (if (or (= a 16) (= a 17)) (do (os-put 34) (say "name | (arr t) | (own t) | (& r t) | (&! r t) | (-> (t...) t (eff...)) | (-> (r...) (t...) t (eff...)) | (refine (v t) p) | (name t...)") (os-put 34))
@@ -6078,7 +6078,7 @@ h))))))
     :in ((w u64)) :out (r u64) :eff ()
     :body
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) 1 3)
-    (if (= w 30518463016301423) 8 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (= w 7305790138891465583) 3
+    (if (= w 30518463016301423) 8 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
     ; the numbers: f64-bits, bits-f64, f32-bits, bits-f32, f64-sqrt, f32-sqrt take one, f64-fma and f32-fma three; os-clock none
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766)) 2 (if (or (= w 27423358353421926) (= w 27423358353290086)) 4 (if (or (= w 1) (= w 2) (= w 3))
                 2
@@ -6091,7 +6091,7 @@ h))))))
     ; f64-bits: f64 to u64, bits-f64 back, f32-bits: f32 to u32, bits-f32 back; f64-sqrt, f64-fma (a b c: a b + c, rounded once) of f64, f32-sqrt, f32-fma of f32; os-clock: a u64
     ; os-map, os-save: four numbers, os-unmap: two
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) (if (= i 0) 3 0) (if (<= i 2) 1 0))
-    (if (= w 30518463016301423) (if (<= i 7) 1 0) (if (or (= w 129125560709999) (= w 8390876208521114479)) (if (= i 0) 1 0) (if (= w 7305790138891465583) (if (= i 1) 10 (if (<= i 2) 1 0))
+    (if (= w 30518463016301423) (if (<= i 7) 1 0) (if (or (= w 129125560709999) (= w 8390876208521114479)) (if (= i 0) 1 0) (if (or (= w 7305790138891465583) (= w 14696575690630503)) (if (= i 1) 10 (if (<= i 2) 1 0))
     (if (= w 8319390282046256742) (if (= i 0) 1 (if (= i 1) 18 0))
     (if (= w 3762306884111198562) (if (= i 0) 18 (if (= i 1) 1 0))
     (if (= w 8319390282046124902) (if (= i 0) 16 (if (= i 1) 19 0))
@@ -6109,7 +6109,7 @@ h))))))
     :body
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
-    (if (or (= w 7305790138891465583) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
+    (if (or (= w 7305790138891465583) (= w 14696575690630503) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -6137,6 +6137,24 @@ h))))))
         (if (!= (deref (. ks target)) 1)
           (do (borrow! ks ksq (emit4 ksq 2432704512)) (borrow! ks ksq (emit4 ksq 2332098560)))
           (do (borrow! ks ksq (emit4 ksq 8717587)) (borrow! ks ksq (emit4 ksq 11863347)))))
+    (if ; get-u64 b p: the 8 bytes of b from p on, the low one first; the program stops if they do not lie in b, that is unless p <= (len b) and ((len b) - p) >> 3 is not 0.
+      ; x1 = b, x0 = p: ldr x2, [x1]; cmp x2, x0; b.hs ok; stop; sub x2, x2, x0; lsr x2, x2, #3; cbnz x2, ok; stop; add x1, x1, #8; add x0, x0, x1; ldr x0, [x0]
+      (= w 14696575690630503)
+      (do
+        (borrow! ks ksq (pop-arg ksq 0)) (borrow! ks ksq (pop-arg ksq 1))
+        (if (!= (deref (. ks target)) 1)
+          (do
+            (borrow! ks ksq (emit4 ksq 4181721122)) (borrow! ks ksq (emit4 ksq 3942645855)) (borrow! ks ksq (emit4 ksq 1409286274))
+            (borrow! ks ksq (emit4 ksq 3531604064)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3556769793))
+            (borrow! ks ksq (emit4 ksq 3405774914)) (borrow! ks ksq (emit4 ksq 3544448066)) (borrow! ks ksq (emit4 ksq 3036676226))
+            (borrow! ks ksq (emit4 ksq 3531604064)) (borrow! ks ksq (emit4 ksq 3531606984)) (borrow! ks ksq (emit4 ksq 3556769793))
+            (borrow! ks ksq (emit4 ksq 2432704545)) (borrow! ks ksq (emit4 ksq 2332098560)) (borrow! ks ksq (emit4 ksq 4181721088)))
+          (do
+            (borrow! ks ksq (emit4 ksq 374275)) (borrow! ks ksq (emit4 ksq 10909795))
+            (borrow! ks ksq (emit4 ksq 3147027)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 115))
+            (borrow! ks ksq (emit4 ksq 1084622387)) (borrow! ks ksq (emit4 ksq 3560979)) (borrow! ks ksq (emit4 ksq 399459))
+            (borrow! ks ksq (emit4 ksq 3147027)) (borrow! ks ksq (emit4 ksq 98568339)) (borrow! ks ksq (emit4 ksq 115))
+            (borrow! ks ksq (emit4 ksq 8750483)) (borrow! ks ksq (emit4 ksq 11863347)) (borrow! ks ksq (emit4 ksq 341251)))))
     (if ; f64-bits, bits-f64, f32-bits, bits-f32: the bits stay where they are (a number with a point is held as its bits); f32-bits on RISC-V drops the bits above 32 that fmv.x.w set: slli a0, a0, 32; srli a0, a0, 32
       (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722))
       (do (borrow! ks ksq (pop-arg ksq 0)) (if (and (= w 8319390282046124902) (= (deref (. ks target)) 1)) (do (borrow! ks ksq (emit4 ksq 33887507)) (borrow! ks ksq (emit4 ksq 33903891))) ()))
@@ -6183,7 +6201,7 @@ h))))))
                           (loop ((i (borrow ks ksq (sys-arity ksq w)))) :inv (and (ok-st ks) (ok-ks ks)) (when (and (> i 0) (< i 9)) (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1))))
                           (when (= (bit-and ty 255) 33) (set-at (. ks rgns) 300002 1))
                           (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 1)) ())
-                          (borrow! ks ksq (emit-piece ksq w))))))))))))))))
+                          (borrow! ks ksq (emit-piece ksq w)))))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -20815,10 +20833,9 @@ r)))))))))))))))))
                               (do
                                 (borrow! ks ksq (emit4 ksq 81283))
                                 (borrow! ks ksq (emit4 ksq 16843027)))))
-                          ; the region is gone: what was allocated in it no longer shows, and must not get out; making a region is heap
+                          ; the region is gone: what was allocated in it no longer shows, and must not get out; its memory is given back, as that of the stack is, so a region has no effect of its own
                           (set! (. ks nrgn) ri)
                           (let ((w9 (borrow! ks ksq (rs-or ksq am0 (al-drop am ri))))) (set! (. ks allocs) w9))
-                          (borrow! ks ksq (add-eff ksq 8))
                           (if (and (borrow! ks ksq (holds ksq tr)) (rg-has rgv ri)) (borrow ks ksq (diag ksq 12 (skip-ws src xe) (skip-ws src e) (bit-or 1 (shl tr 8)))) ())
                           (expect src pe))))))))))))))
 

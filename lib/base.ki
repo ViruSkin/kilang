@@ -20,7 +20,7 @@
 
 (publish (defn base-64-as
   :doc "s in base64: url says which characters, pad if = fills the last four."
-  :rgn (r a) :in ((s (& a str)) (url bool) (pad bool)) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a) :in ((s (& a str)) (url bool) (pad bool)) :out (t (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let t (text-new g))
@@ -37,12 +37,12 @@
         (recur (+ i 3))))
     (text-done r t))))
 
-(publish (defn base-64 :doc "s in base64, with = at the end." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom)) :body (base-64-as r s false true)))
-(publish (defn base-64-url :doc "s in base64 for addresses and tokens: - and _, no =." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom)) :body (base-64-as r s true false)))
+(publish (defn base-64 :doc "s in base64, with = at the end." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div (alloc r) (err oom)) :body (base-64-as r s false true)))
+(publish (defn base-64-url :doc "s in base64 for addresses and tokens: - and _, no =." :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div (alloc r) (err oom)) :body (base-64-as r s true false)))
 
 (publish (defn base-64-read
   :doc "The bytes that s says in base64, of either kind, with or without = at the end; blanks and new lines are passed over."
-  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div heap (alloc r) (err oom) (err base-bad))
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom) (err base-bad))
   :body
   (region g
     (let t (text-new g))
@@ -102,7 +102,7 @@
 
 (publish (defn base-url
   :doc "s as a part of a web address: letters, digits and - . _ ~ as they are, every other byte as %XX."
-  :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r a) :in ((s (& a str))) :out (t (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let t (text-new g))
@@ -116,7 +116,7 @@
 
 (publish (defn base-url-read
   :doc "The text that a part of a web address says: %XX is a byte, and + a blank if plus (so it is in what a form sends)."
-  :rgn (r a) :in ((s (& a str)) (plus bool)) :out (t (& r str)) :eff (div heap (alloc r) (err oom) (err base-bad))
+  :rgn (r a) :in ((s (& a str)) (plus bool)) :out (t (& r str)) :eff (div (alloc r) (err oom) (err base-bad))
   :body
   (region g
     (let t (text-new g))

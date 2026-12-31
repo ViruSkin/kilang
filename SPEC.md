@@ -112,6 +112,7 @@ processor that calls the system, and three small functions that go with it (`kic
 (extern os-place :in ((buf (& (arr u8))) (at u64)) :out (a u64) :eff ())  ; the address of the element at, for os-call
 (extern os-start :in () :out (a u64) :eff ())                            ; the address of what the system put there at the start (the arguments)
 (extern os-cpu :in () :out (c u64) :eff ())                              ; the processor: 0 AArch64, 1 RISC-V, 2 x86-64
+(extern get-u64 :in ((b (& (arr u8))) (p u64)) :out (n u64) :eff ())    ; the number whose 8 bytes lie in b from p on, the low one first (module bytes)
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
@@ -364,7 +365,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `(set-at a i (point 1 2))` writes.
 - Strings: `(len s)`, `(get s i)` (a `u8` byte). A function with a string: `(defn n :in ((s (& str))) …)`; `run` passes
   a literal to it: `(run n "abc")`.
-- Memory taken in a region can run out: that is the error `oom`; `region` has the effect `heap`, `new-arr` in a region of the caller `(alloc g)`.
+- Memory taken in a region can run out: that is the error `oom`. `region` itself has no effect: what is taken in it is given back at its end, as the stack is (0.79; before it had `heap`). So a function may have work arrays of
+  its own, `(try (region h …) (catch (x oom) …))`, and nothing of that is in its type. `new-arr` in a region of the caller has `(alloc g)`.
 - A list of the library, `(list T)`, and a table, `(dict K V)`, hold all that can be copied: numbers, strings and other shared borrows, structs and enums of them.
   `(list-new g "")` is an empty list of strings, `(dict-text g (the u64 0))` an empty table from strings to numbers. A collection holds what lives at least as long as it does: strings
   of its own region, of any region opened outside it, and written out. A string of an inner region is copied into its region first: `(text-part g s 0 (len s))`. What must be used exactly once (an `own`) goes into neither: that is
@@ -382,6 +384,9 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - Bytes seen as numbers, without a copy: `(slice-as f32 b off n r body)` — `b : (&! g (arr u8))`, `off` in bytes, and `r : (&! ρ (arr f32))`
   is the `n` numbers that lie there (little-endian, as the machine lays them out; `off` need not be aligned). `T` is an integer or a
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
+- One number out of bytes that others read too: `(get-u64 b p)` (`(import bytes)`): the 8 bytes of `b` from `p` on, the low one first, with one check that they lie in `b` (else a
+  stop). `b` is a shared borrow, so the branches of a `par` may read one file of weights so; `p` need not be aligned. A smaller number is a part of it (`shr`, `bit-and`), an `f64` its
+  bits (`bits-f64`).
 - A file as an array, read as it is needed: `(map-file r fd off n)` is a new `(&! r (arr u8))` holding the `n` bytes of the open file
   `fd` from byte `off` (`mmap`, private: what the program writes to it stays in memory and does not reach the file). If the file is
   shorter, `n` is 0 or it cannot be mapped, the array is empty: look at `(len a)`. Its length counts as memory of the region: up to 16 TiB in all, 128 GiB in a thread of `par` (less when there are more than some hundred at the same time, or the machine has fewer addresses); the file may be longer than the memory of the machine. The effects are `(alloc r)` and `fs`; with
@@ -496,7 +501,7 @@ new one. One program at a time is in a value. The errors are of the type `kept-b
 
 ### Effects
 
-What a function does besides its result: `div` (may not terminate), `heap` (takes memory),
+What a function does besides its result: `div` (may not terminate), `heap` (takes memory that stays: `box`, arrays on the heap),
 `(err T)` (raises error `T`), `(alloc r)` (takes memory in the caller's region), `io`, `fs` and others
 (section 4). Without `:eff` the compiler finds them, and `kis` shows them. With `:eff` they are a promise: one that is not in it is `E-EFF-UNDECLARED` (all
 that are missing are named at once, in every function, those that only call such a function included; `:in` is the function), one
@@ -842,7 +847,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(region r :buf b body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(at a i)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(at a i)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -940,7 +945,7 @@ A function type contains a **set of effect labels**. An empty set means the func
 | Label | Meaning |
 |---|---|
 | `(alloc r)` | allocates memory in region `r` |
-| `heap` | uses the system allocator (`box`, a growing region) |
+| `heap` | takes or gives back memory of the heap (`box`, `unbox`, `grow!` of an array there); a region has no effect |
 | `(err E)` | may end with an error of type `E` |
 | `fs`, `net`, `io`, `clock`, `rand` | the outside world |
 | `(mmio d)` | access to the registers of device `d` |
@@ -966,7 +971,7 @@ Rules:
 There is no garbage collector. Data lives in three places:
 
 1. **Stack** — `val` values and structs by value.
-2. **Region (arena).** `(region r body)` creates an arena; `(new r e)` puts a value into it and returns `(&! r T)`; when `body` is left by any path (a value or `raise`), the whole arena is freed. The type of the result of `body` cannot mention `r`. A growing region takes memory from the system (effect `heap`); `(region r :buf b body)` works in a buffer `b` given in advance, without `heap` — the bare-metal mode. `new` has the effects `(alloc r)` and `(err oom)`.
+2. **Region (arena).** `(region r body)` creates an arena; `(new r e)` puts a value into it and returns `(&! r T)`; when `body` is left by any path (a value or `raise`), the whole arena is freed. The type of the result of `body` cannot mention `r`. A region has no effect: its memory is given back at its end, as that of the stack is. `new` has the effects `(alloc r)` and `(err oom)`.
 3. **Heap.** `(box e)` → `(own T)`, a linear value; `(unbox x)` returns the contents and frees the cell:
    the next `box` of a value of that size takes it, so lists and trees of `(own T)` that are built and taken apart need no more memory than the largest they were at one time. A cell
    freed in a branch of `par` is used again in that branch, one freed in a `guard` in that `guard`.
@@ -1363,8 +1368,8 @@ regions, proof obligations) → monomorphization → erasure of logic (`defspec`
 forms) → SSA → machine code. Each stage is cached by the hash of the definition.
 
 **Native code and bare metal.** There is no runtime: no collector, no stack unwinding, no
-hidden allocations. A function without `heap` in its type needs no allocator; a program without `heap`
-works in static buffers. The call graph over hashes is acyclic, and recursion is possible only inside
+hidden allocations. A function without `heap` in its type leaves nothing behind in memory; what it may
+need while it runs is its stack and its regions. The call graph over hashes is acyclic, and recursion is possible only inside
 a group. So for non-recursive code the stack depth is computed statically. Targets: x86-64,
 AArch64, RV64/RV32.
 
@@ -1432,7 +1437,7 @@ fields of structs is known, if the `:post` of each function that became a value 
 gives nothing yet. The Rust implementation checks the written form and the match, but always calls through the evaluating entry
 and does not use the type's conditions.
 
-Not compiled: `(rgn f r…)` and a constructor with fields as values, `(region r :buf …)`. Macros are expanded before the check (section 7).
+Not compiled: `(rgn f r…)` and a constructor with fields as values. Macros are expanded before the check (section 7).
 
 **Replacing a function while the program runs** (since 0.28, in `kic`). Definitions are immutable and calls are direct, so what may change is said
 where it is defined, by the field `:slot true` (between `:eff` and `:body`) and the effect `dyn`:
@@ -1523,9 +1528,9 @@ Without `use count-bound`, `(prove count-byte)` returns `W-PROOF-UNPROVED` of ki
   :rgn  (p)
   :in   ((path (& p str)))
   :out  (n u64)
-  :eff  (fs heap (err io-error) (err oom))
+  :eff  (fs (err io-error) (err oom))
   :body
-  (region r                                         ; removes (alloc r), adds heap
+  (region r                                         ; removes (alloc r)
     (let ((f (fs-open path)))                       ; f : file, linear
       (let ((data (try (borrow! f fb ((rgn fs-read-all r _) fb))
                     (catch (e io-error) (do (fs-close f) (raise e)))

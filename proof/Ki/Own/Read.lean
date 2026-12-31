@@ -774,11 +774,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       let (e, t) ← ex { c with d := c.d + 1, rgns := (r.word, id) :: c.rgns } b want
       return (E.region e, t)
     match xs with
-    -- (it takes memory from the heap: its first block)
-    | [r, b] => leafE c .unit fun c l => leafE c (.new false none .unit (c.ix l)) fun c l => leafE c (.unbox (c.ix l)) fun c _ => run c r b
-    | [r, .a ":buf" _, a, b] =>
-      if isPlace c a then place c a fun c p => withRef s c p true fun c _ _ => run c r b
-      else val c a none fun c _ _ => run c r b
+    | [r, b] => run c r b
     | _ => fail s "region"
   | "new", [r, x] => do
     val c x (← (match want with | some (.ref _ _ t) => some t | _ => none).mapM renew) fun c l t => memory s c fun c => do

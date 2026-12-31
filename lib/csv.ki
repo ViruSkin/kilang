@@ -16,7 +16,7 @@
 
 (publish (defn csv-read
   :doc "The table that s says, sep between the cells. A cell in quotes may hold sep, new lines and \"\" for a quote. Lines end in LF or CR LF; empty lines are no rows; a mark of UTF-8 at the start is passed over."
-  :rgn (r a) :in ((s (& a str)) (sep u64)) :out (t (&! r (csv r))) :eff (div heap (alloc r) (err oom) (err csv-bad))
+  :rgn (r a) :in ((s (& a str)) (sep u64)) :out (t (&! r (csv r))) :eff (div (alloc r) (err oom) (err csv-bad))
   :body
   (let cells (new-arr r 64 (text-part r "" 0 0)))
   (let ends (new-arr r 16 (the u64 0)))

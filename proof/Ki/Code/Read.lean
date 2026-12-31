@@ -19,7 +19,7 @@ structure Def where
   out : Ty
   pre : Bool
   raises : Bool
-  /-- it takes memory of regions; so does what splits an array, itself or in what it calls, though its effects do not say so -/
+  /-- it is told where the memory of regions is free, and tells it after: so of every function, for a region of its own is no effect. Only what frees a value (`drop%`) takes none. -/
   heap : Bool
 
 /-- The number of copy c (1: the one that does not trust `:pre`) in the list of checks. -/
@@ -158,7 +158,7 @@ partial def typ' (s : S) : Ty :=
     match typ s with
     | .fn ps out =>
       let eff (n : String) := (r.takeWhile fun x => !x.word.startsWith ":").getLast?.any fun e => e.words.contains n
-      fnTy ps out (r.any (·.word = ":pre")) (eff "err" && !eff "never") (eff "heap" || eff "alloc")
+      fnTy ps out (r.any (·.word = ":pre")) (eff "err" && !eff "never") true
     | t => t
   | _ => typ s
 
@@ -1633,6 +1633,14 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let (a, _) ← elem env p
     let i ← number env i (.int u64)
     return { x := .ret [← push (.arith .wadd u64 .kept (← plus a 8) i)], ty := .int u64 }
+  -- the 8 bytes from i on, if they lie in the array
+  | "get-u64", [p, i] =>
+    let (a, _) ← elem env p
+    let i ← number env i (.int u64)
+    let l ← push (.load u64 a)
+    must (← push (.cmp .ge u64 l i))
+    must (← push (.arith .shr u64 .kept (← push (.arith .wsub u64 .kept l i)) (lit 3)))
+    return { x := .load u64 (← push (.arith .wadd u64 .kept i (← plus a 8))), ty := .int u64 }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
   | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }
@@ -1689,7 +1697,7 @@ end
 
 /-- What the reader has words for, seen from outside of a function: parameters and a result of one word. `ts`: the types that its type
 parameters stand for in the copy `inst`. -/
-def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : Nat := 0) (splits : Std.HashSet String := {}) : Except String Def := do
+def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : Nat := 0) : Except String Def := do
   let d := if x.head = "publish" then x.kids.getD 1 default else x
   let name := (d.kids.getD 1 default).word
   if d.head != "defn" then throw "not a function"
@@ -1702,7 +1710,7 @@ def define (types : Std.HashMap String S) (x : S) (ts : List Ty := []) (inst : N
   let out := resolve types sub (typ' (((d.field ":out").map (·.kids.getD 1 default)).getD default))
   for (p, t) in params do if (word t).isNone then throw s!"the type of the parameter {p}"
   if (word out).isNone && out != .unit then throw "the type of the result"
-  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := !name.startsWith "drop%" && name != "dropa%" && (eff.contains "heap" || eff.contains "alloc" || splits.contains name) }
+  return { name := if gs.isEmpty then name else instName name ts, sub, inst, d, params, out, pre := (d.field ":pre").isSome, raises := eff.contains "err" && !eff.contains "never", heap := !name.startsWith "drop%" && name != "dropa%" }
 
 def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })

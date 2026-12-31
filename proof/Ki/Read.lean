@@ -1158,7 +1158,6 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | "arr-of", u :: xs => return (.atom (← array (.lit xs.length)), .ref (.arr (typ u)))
   | "region", _ => match xs with
     | [_, b] => ex env b want
-    | [_, .a ":buf" _, a, b] => let _ ← value env a .unk; ex env b want
     | _ => throw s!"region at {s.pos}"
   | "new", [_, x] =>
     match x with

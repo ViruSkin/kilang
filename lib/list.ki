@@ -61,7 +61,7 @@
 
 (publish (defn list-sort
   :doc "Sort l so that no value is less than the one before it; (less x y) says whether x comes before y. Values of which neither is less keep their order."
-  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (less (fn (a a) bool))) :out (u unit) :eff (div heap (err oom))
+  :rgn (r) :gen ((a val)) :in ((l (&! r (list a))) (less (fn (a a) bool))) :out (u unit) :eff (div (err oom))
   :body
   (region g
     (do

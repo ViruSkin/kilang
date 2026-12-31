@@ -80,9 +80,9 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
 - **`if` always has an else** and takes one form in each branch; `when` and `cond` take several and need no else. In `(do e1 ... en)` every value but the last is `unit`.
 - **Effects, if written, are exact.** `E-EFF-UNDECLARED` names the one to add and, in `:in`, the function; one answer has them all, up to `main`. `W-EFF-UNUSED` means one is declared that
   never happens: remove it. `div` is needed only by a loop or recursion without `:dec`; with a correct `:dec` it is
-  not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr`/`region`
-  need `heap` and `(err oom)`. Each extern's declaration names its effect: `print-*` are `io`. Files, sockets, the clock and the arguments (`os-open`,
-  `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `heap`, `div`, for the arguments `dev`.
+  not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr` needs
+  `(err oom)`; a `region` needs nothing, only `box` and arrays on the heap need `heap`. Each extern's declaration names its effect: `print-*` are `io`. Files, sockets, the clock and the arguments (`os-open`,
+  `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `div`, for the arguments `dev`.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
   lends it for the call). A function that takes one: `:in ((a (& (arr T))))`.
@@ -175,6 +175,7 @@ leave) are in `SPEC.md` section 6.
   later is taken in with `(load-fn T bytes)` (SPEC.md, section 9).
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
+- `(get-u64 bytes p)` (`(import bytes)`) is the 8 bytes from `p` on as a number, of shared bytes too; `bytes-copy`, `bytes-move` copy 8 at a time.
 
 ## Where to look
 

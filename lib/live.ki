@@ -53,7 +53,7 @@
   (let z (new-arr r (+ (len path) 1) (the u8 0)))
   (loop ((i (the u64 0))) (when (< i (len path)) (set-at z i (get path i)) (recur (+ i 1))))
   z))
-(publish (defn live-lock :doc "The file at path, made if there is none, for this program alone." :rgn (a) :in ((path (& a str))) :out (fd u64) :eff (div fs heap (err oom) (err kept-bad))
+(publish (defn live-lock :doc "The file at path, made if there is none, for this program alone." :rgn (a) :in ((path (& a str))) :out (fd u64) :eff (div fs (err oom) (err kept-bad))
   :body
   (region g
     (let fd (os-open (live-z g path) 66 384))
@@ -67,7 +67,7 @@
 
 (publish (defn live-redo
   :doc "A program ended while it brought its changes into the file: they are all in the table at the place at, n of them (where it lies, where it goes, how long), and are brought in again."
-  :in ((fd u64) (at u64) (n u64)) :out (ok bool) :eff (div fs heap (err oom))
+  :in ((fd u64) (at u64) (n u64)) :out (ok bool) :eff (div fs (err oom))
   :body
   (region g
     (let e (new-arr g 24 (the u8 0)))
@@ -167,7 +167,7 @@
 
 (publish (defn live-save
   :doc "What was changed is brought into the file: first written after its end, with a table of where it goes, then to its places (live-redo ends that if this program cannot)."
-  :in ((o live)) :out (u unit) :eff (div fs heap (err oom) (err kept-bad))
+  :in ((o live)) :out (u unit) :eff (div fs (err oom) (err kept-bad))
   :body
   (match o ((live fd top base)
     (let was (os-size fd))

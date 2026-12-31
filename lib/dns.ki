@@ -12,7 +12,7 @@
 
 (publish (deftype dns-none :doc "why = 1: no server answered (or none is known); 2: there is no such name, or it has no IPv4 address; 3: it cannot be a name" :body (struct (why u64))))
 
-(publish (defn dns-text :doc "The text of the file, empty if it cannot be read." :rgn (r a) :in ((name (& a str))) :out (s (& r str)) :eff (fs div heap (alloc r) (err oom))
+(publish (defn dns-text :doc "The text of the file, empty if it cannot be read." :rgn (r a) :in ((name (& a str))) :out (s (& r str)) :eff (fs div (alloc r) (err oom))
   :body (try (file-read r name) (catch (e file-fail) ""))))
 
 (publish (defn dns-next
@@ -29,7 +29,7 @@
 
 (publish (defn dns-hosts
   :doc "The address of the name in the text s of /etc/hosts; 2^32 if it is not there."
-  :rgn (a n) :in ((s (& a str)) (name (& n str))) :out (ip u64) :eff (div heap (err oom))
+  :rgn (a n) :in ((s (& a str)) (name (& n str))) :out (ip u64) :eff (div (err oom))
   :body
   (loop ((line (the u64 0)))
     (if (>= line (len s)) 4294967296
@@ -96,7 +96,7 @@
 
 (publish (defn dns-ask
   :doc "The IPv4 addresses of the name as the server at the address server (net-at, port 53) says. Raises dns-none."
-  :rgn (r n) :in ((server u64) (name (& n str))) :out (ips (& r (arr u64))) :eff (fs div heap (alloc r) (err oom) (err dns-none))
+  :rgn (r n) :in ((server u64) (name (& n str))) :out (ips (& r (arr u64))) :eff (fs div (alloc r) (err oom) (err dns-none))
   :body
   (region g
     (let id (bit-and (shr (os-clock) 8) 65535))
@@ -112,7 +112,7 @@
 
 (publish (defn dns-ips
   :doc "The IPv4 addresses of the name. Raises dns-none."
-  :rgn (r n) :in ((name (& n str))) :out (ips (& r (arr u64))) :eff (fs div heap (alloc r) (err oom) (err dns-none))
+  :rgn (r n) :in ((name (& n str))) :out (ips (& r (arr u64))) :eff (fs div (alloc r) (err oom) (err dns-none))
   :body
   (let known (region g (let ip (net-ip name)) (if (< ip 4294967296) ip (dns-hosts (dns-text g "/etc/hosts") name))))
   (if (< known 4294967296) (the (& r (arr u64)) (new-arr r 1 known))
@@ -130,12 +130,12 @@
           (try (dns-ask r (net-at ip 53) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why)))))) )))
         (if (> (len ips) 0) ips (recur (+ (text-line-end s line) 1))))))))
 
-(publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (fs heap)
+(publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (fs)
   :body (let now (os-clock)) (if (>= now until) 0 (+ (/ (- until now) 1000000000) 1))))
 
 (publish (defn dns-dial-by
   :doc "dns-dial that has until the time until of os-clock (0: 20 seconds for each address); the connection it gives has no limit."
-  :rgn (n) :in ((name (& n str)) (port u64) (until u64)) :out (c u64) :eff (fs div heap (err oom) (err dns-none) (err net-fail))
+  :rgn (n) :in ((name (& n str)) (port u64) (until u64)) :out (c u64) :eff (fs div (err oom) (err dns-none) (err net-fail))
   :body
   (region g
     (let ips (dns-ips g name))
@@ -147,5 +147,5 @@
 
 (publish (defn dns-dial
   :doc "A connection to the port of the machine of that name: each of its addresses is tried, 20 seconds each. Raises dns-none, or net-fail if none answers."
-  :rgn (n) :in ((name (& n str)) (port u64)) :out (c u64) :eff (fs div heap (err oom) (err dns-none) (err net-fail))
+  :rgn (n) :in ((name (& n str)) (port u64)) :out (c u64) :eff (fs div (err oom) (err dns-none) (err net-fail))
   :body (dns-dial-by name port 0)))

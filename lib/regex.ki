@@ -251,7 +251,7 @@ caps: where the last match and its groups lie. The rest is to work in, for two l
 
 (publish (defn regex-new
   :doc "The pattern p, made ready for searching."
-  :rgn (r a) :in ((p (& a str))) :out (x (&! r regex)) :eff (div heap (alloc r) (err oom) (err regex-bad))
+  :rgn (r a) :in ((p (& a str))) :out (x (&! r regex)) :eff (div (alloc r) (err oom) (err regex-bad))
   :body
   (region g
     (let na (new-arr g 64 (the u64 0))) (let nodes (new g (vec na 0)))
@@ -447,7 +447,7 @@ caps: where the last match and its groups lie. The rest is to work in, for two l
 
 (publish (defn regex-replace
   :doc "s with each match replaced by with, in which $0 to $9 are the match and its groups and $$ is a dollar."
-  :rgn (r x a b) :in ((x (&! x regex)) (s (& a str)) (with (& b str))) :out (t (& r str)) :eff (div heap (alloc r) (err oom))
+  :rgn (r x a b) :in ((x (&! x regex)) (s (& a str)) (with (& b str))) :out (t (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
     (let t (text-new g))

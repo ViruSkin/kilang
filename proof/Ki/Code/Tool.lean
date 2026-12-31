@@ -287,23 +287,12 @@ def main (args : List String) : IO UInt32 := do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
   tab := { tab with told' := toldBy tab.types lines }
-  -- the functions that split an array, themselves or in what they call
-  let words := forms.filterMap fun x =>
-    let d := if x.head = "publish" then x.kids.getD 1 default else x
-    if d.head = "defn" then some ((d.kids.getD 1 default).word, Std.HashSet.ofList d.words) else none
-  let mut splits : Std.HashSet String := {}
-  if words.any (·.2.contains "split") then
-    let mut new := ["split"]
-    while !new.isEmpty do
-      let was := new
-      new := (words.filter fun (f, ws) => !splits.contains f && was.any ws.contains).map (·.1)
-      splits := splits.insertMany new
   for x in forms do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "defn" && !(genNames d).isEmpty then tab := { tab with gens := tab.gens.insert (d.kids.getD 1 default).word d }
     if d.head = "defn" then
       if d.expands || !syms.contains (d.kids.getD 1 default).word then continue
-      match define tab.types x (splits := splits) with
+      match define tab.types x with
       | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
       | .error e => total := total + 1; why := ((d.kids.getD 1 default).word, e) :: why
   -- the functions with type parameters: `T K TYPES` is their copy K, whose symbol is `f.K`
@@ -315,7 +304,7 @@ def main (args : List String) : IO UInt32 := do
         if let some d := (copies.get? k).bind tab.gens.get? then
           let f := (copies.get? k).getD ""
           let ts := (parse (" ".intercalate ((l.splitOn " ").drop 2)).toUTF8).map fun s => resolve tab.types [] (typ' s)
-          match define tab.types d ts k splits with
+          match define tab.types d ts k with
           | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
           | .error e => total := total + 1; why := (s!"{f}.{k}", e) :: why
   defs := defs.reverse
