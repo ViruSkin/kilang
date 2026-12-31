@@ -202,6 +202,7 @@ printing are a part of what the source means: `dot` gives the sum that `SPEC.md`
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `slice2`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
+A `try` whose body takes memory of a region around it (`new-arr` or `grow!` there, itself or in what it calls) is not read: where that memory ends after an error is not told.
 Structs of any size `kic` takes are among them (a copy of more than 2032 bytes is a loop, told as one). What it cannot read it names, and leaves out of the count. A program can be confirmed in part; a function that calls one that is left out is
 left out too. It covers the same on all three machines; a program with no operating system under it is read for x86-64 only.
 

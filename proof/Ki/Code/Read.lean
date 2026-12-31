@@ -1169,6 +1169,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return { x := .raise a (← get).cur, ty := .never }
   | "try", b :: cs =>
     let s0 ← get
+    -- where the memory of regions is free after an error is not among what an error brings; so not read if an array of outside may have been made in the body
+    if s0.hp.isSome && outside { ← read with heaps := s0.heaps } [] [] b then throw s!"a try whose body takes memory of a region around it, at {s.pos}"
     modify fun s => { s with loop := [], raises := true }
     let (x, t) ← scope (ex env b want)
     let e := Atom.var s0.n

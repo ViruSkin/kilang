@@ -1509,17 +1509,19 @@
         (if (= k 0)
           q
           (recur (- k 1)
-            (loop ((j (the u64 0)) (r q))
-              (let ((b (+ 2 (* 5 j))))
-                (if (or (>= j n) (>= (+ b 4) (len xm)))
-                  r
-                  (if (!= (get xm b) k)
-                    (recur (+ j 1) r)
-                    (if (< q (get xm (+ b 3)))
-                      r
-                      (if (< q (get xm (+ b 4)))
-                        (get xm (+ b 1))
-                        (recur (+ j 1) (+ (get xm (+ b 2)) (- q (get xm (+ b 4)))))))))))))))))
+            ; the entries lie in the order of passes, those of one pass by place: the last one not past q, found by halves (of l entries it is known that they are not past it, h is past it)
+            (loop ((l (the u64 0)) (h (if (> (/ (len xm) 5) n) n (/ (len xm) 5))))
+              (if (< l h)
+                (let ((m (/ (+% l h) 2)))
+                  (let ((b (+% 2 (*% 5 m))))
+                    (if (>= (+% b 4) (len xm)) (recur l m)
+                      (if (or (< (get xm b) k) (and (= (get xm b) k) (<= (get xm (+% b 3)) q))) (recur (+% m 1) h) (recur l m)))))
+                (let ((b (+% 2 (*% 5 (-% l 1)))))
+                  (if (or (= l 0) (>= (+% b 4) (len xm))) q
+                    (if (!= (get xm b) k) q
+                      (if (< q (get xm (+% b 4)))
+                        (get xm (+% b 1))
+                        (+% (get xm (+% b 2)) (-% q (get xm (+% b 4))))))))))))))))
 
 (publish (defn line-scan
     :doc "Count the lines of text from ls, the start of line ln (m 1: of a module with a name), on to pos, as say-where counts them (a line of ; and byte 1 begins a module or the program, and the line after it is its line 1): the start of the line of pos, + 2^30 its number, + 2^60 m."
@@ -21666,9 +21668,9 @@ r)))))))))))))))))
                 (let ((cm0 (borrow! ks ksq (catch-mask src ksq (skip-ws src (skip-form src (skip-ws src e))) 18446744073709551615))))
                   (if (< nl 1048576) (do (set-at (. ks tlev) (+ nl 1200000) cm0) (set-at (. ks tlev) (+ nl 1200001) (+ tb0 1))) ()))
                 (set! (. ks tryouter) nl)
-                (let ((pb (do (set! (. ks hint) hint) (borrow! ks ksq (g src ksq e (+ nl 4))))))
+                (let ((am0 (deref (. ks allocs))) (pb (do (set! (. ks allocs) 0) (set! (. ks hint) hint) (borrow! ks ksq (g src ksq e (+ nl 4))))) (am (deref (. ks allocs))))
                   (let ((tb (deref (. ks ty))))
-                    (let ((rb0 (deref (. ks rgn))))
+                    (let ((rb0 (do (let ((w9 (borrow! ks ksq (rs-or ksq am0 am)))) (set! (. ks allocs) w9)) (deref (. ks rgn)))))
                       (let ((ej (deref (. ks outp))))
                         (let ((cm (do (set! (. ks tryouter) tb0) 
                           ; the marks go with the body: the word at nl is where the function level (tryouter 0) or a try before would look for its own
@@ -21690,18 +21692,19 @@ r)))))))))))))))))
                               (borrow! ks ksq (land-sites ksq))
                               (set! (. ks errj) outer)
                               (borrow! ks ksq (cell-alt ksq 1))
+                              ; x28 stays if the body took memory of a region around the try (am), as in gen-region: an array of outside made longer (grow!) may lie there
                               ; ldr x2, [x29, #8nl]; mov sp, x2; ldr x28, [x29, #8(nl+1)]; str x1, [x29, #8(nl+2)]
                               ; ld a2, 8nl(s0); addi sp, a2, 0; ld s11, 8(nl+1)(s0); sd a1, 8(nl+2)(s0)
                               (if (!= (deref (. ks target)) 1)
                                 (do
                                   (borrow! ks ksq (fr-ld ksq 2 nl))
                                   (borrow! ks ksq (emit4 ksq 2432696415))
-                                  (borrow! ks ksq (fr-ld ksq 28 (+ nl 1)))
+                                  (when (= am 0) (borrow! ks ksq (fr-ld ksq 28 (+ nl 1))))
                                   (borrow! ks ksq (fr-st ksq 1 (+ nl 2))))
                                 (do
                                   (borrow! ks ksq (fr-ld ksq 12 nl))
                                   (borrow! ks ksq (emit4 ksq 393491))
-                                  (borrow! ks ksq (fr-ld ksq 27 (+ nl 1)))
+                                  (when (= am 0) (borrow! ks ksq (fr-ld ksq 27 (+ nl 1))))
                                   (borrow! ks ksq (fr-st ksq 11 (+ nl 2)))))
                               (loop ((cp pb) (prev ej) (rt tb) (rr rb0)) :inv (ok-ks ks)
                                 (let ((x (skip-ws src cp)))
@@ -32812,7 +32815,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.87.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.87.1") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2
