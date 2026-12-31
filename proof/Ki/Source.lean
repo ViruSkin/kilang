@@ -370,7 +370,14 @@ partial def copyOf (h : String) (d : S) (xs : List S) (t : S) : R Unit := do
     if isFnTy (pty p) then
       let pre := s!"%c{j}%"
       let mineOf := extra.filter fun (u, _) => (pname u).startsWith pre
-      let some f := c.ends.get? s!"{tail}x{j}" | bad s t s!"no function for the closure {j}"
+      -- a function of the program, given by its name, is called itself
+      let f ← match c.ends.get? s!"{tail}x{j}" with
+        | some f => pure f
+        | none =>
+          let n := a.word
+          if n = "" || c.vars.contains n || (c.clos.lookup n).isSome || !mineOf.isEmpty || (c.src.all.get? n).isNone || (c.txt.get? n).isNone then bad s t s!"no function for the closure {j}"
+          clos := (pname p, ⟨n, []⟩) :: clos; j := j + 1
+          continue
       let names := mineOf.map fun (u, _) => ((pname u).drop pre.length).toString
       let given := mineOf.map fun (_, y) => y.word
       if names ≠ given then bad s t "what a closure takes"
@@ -391,6 +398,8 @@ partial def copyOf (h : String) (d : S) (xs : List S) (t : S) : R Unit := do
 /-- What the names of types and of regions mean in a function made of a closure: only names that are parameters where it was written. -/
 partial def isOk (d e : S) : R Unit := do
   let gs := (((field d ":gen").map S.kids).getD []).map (fun g => match g with | .a x _ => x | g => pname g) ++ (((field d ":rgn").map S.kids).getD []).map S.word
+    -- the regions that only the types of the parameters name, and the one a reference has when the source names none
+    ++ (ins d).flatMap fun p => (pname p ++ "%") :: Expand.wordsOf (pty p)
   for x in ((field e ":is").map S.kids).getD [] do
     if !gs.contains (pname x) then bad (at_ (gs.map w)) x "what a name means in a copy"
 
@@ -506,7 +515,7 @@ def check (src text : List S) (more : Bool) : List String × Bool := Id.run do
         let new := tops (if e.head = "do" then e.kids.drop 1 else [e])
         for n in new do if isDef n then D := { D with all := D.all.insert (nameOf n) n }
         todo := new ++ todo
-  let ds := defs.reverse.map canon
+  let ds := (Expand.inlineAll defs.reverse st.next).map canon
   D := { D with all := ds.foldl (fun m d => if d.head = "extern" && ((m.get? (nameOf d)).map (·.head == "defn")).getD false then m else m.insert (nameOf d) d) D.all }
   let txts := (tops text).map canon
   let txt := txts.foldl (fun m d => m.insert (nameOf d) d) ({} : Std.HashMap String S)

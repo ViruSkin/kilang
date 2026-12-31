@@ -78,7 +78,7 @@ ki-check prog.txt prog.why                      # exit 0: all confirmed; 1: a li
 ~~~
 
 `ki-check source prog.ki prog.txt LIB` (LIB: a directory of modules) answers whether that text is the program that was written. It reads the source and its modules, expands the
-macros with an evaluator of its own (`proof/Ki/Expand.lean`: all of Ki that a macro may compute, numbers with a point rounded exactly), and compares definition by
+macros with an evaluator of its own (`proof/Ki/Expand.lean`: all of Ki that a macro may compute, numbers with a point rounded exactly), writes the functions with `:inline true` in place of their calls (`inlineAll` there), and compares definition by
 definition (`proof/Ki/Source.lean`): each closure with the function that `kic` made of it, each copy of a function that takes closures with that function, each condition with what was
 written. A `drop%T` may do nothing but take apart and free. What the text adds and the source does not say (regions and effects left out) the check of types looks at. It is not proved: it is on trust as the
 reading of the text is, but shares no code with `kic`, so an error has to be made twice to be missed.
@@ -260,6 +260,7 @@ What a confirmed function still takes on trust:
   (`axpby_x86`, `axpby_arm`, `axpby_rv` in `proof/Ki/Code/Axpby.lean`) and a part of `real_right` (`move_follows`). It works on four elements at a time, so it holds where the two parts lie apart; that they do is
   not shown there (`Job.takes`), it is what the types say: nobody else holds an array lent with `&!`;
 - the loops of `f32-vaxpby` and `f32-copy`, in the same way (`Vec.each` in `Sums.lean`; `vaxpby_x86`, `copy_x86` and so on in `proof/Ki/Code/Each.lean`), for the three machines;
+- the loops of `u64-move`, `u64-copy` and `u64-fill` (`Vec.moved`, `Vec.filled`; `move_x86`, `fill_x86` and so on in `proof/Ki/Code/Move.lean`), for the three machines: also that a move over itself takes every element as it was before;
 - the threads of `par`. Its code has three pieces known by their bytes: one that gives `a` to a thread, one that ends `a` there, one that waits for it.
   What is shown is the way the program goes when the system gives no thread: `a`, then `b`. That two threads at once come to the same is a theorem of its own (`par_any` in
   `proof/Ki/Code/Threads.lean`): if neither writes a byte that the other reads or writes, then in whatever order their steps come, both end as they do when `a` runs before `b`, and so does

@@ -105,6 +105,8 @@ structure St where
   raises : Bool := false
   binds : Array Exp := #[]
   heaps : List Nat := []
+  /-- the types found so far, by where the form stands: a form in forms is not read again for each of them -/
+  known' : Std.HashMap Nat Ty := {}
 
 abbrev M := StateT St (ReaderT Tab (Except String))
 
@@ -265,7 +267,7 @@ def closed {α} (m : M (Exp × α)) : M (Exp × α) := do
   set { s with binds := #[] }
   let (x, t) ← m
   let bs := (← get).binds
-  modify fun t => { s with last := t.last, heaps := t.heaps }
+  modify fun t => { s with last := t.last, heaps := t.heaps, known' := t.known' }
   return (bs.foldr .bind x, t)
 
 /-- One of the ways: it says where the memory for values is free. -/
@@ -676,8 +678,15 @@ def heapFor (n : Atom) (size : Nat) (p : Nat) : M Atom := do
   run (.ite c x (.ret []))
   return h
 
-/-- A new array of n elements v in the memory of regions: its address. `grown`: for `grow!`, which takes no new pages from the system for zeros. -/
-def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom := do
+/-- Is the form a number, not 0, as it is written? -/
+partial def writtenOut : S → Bool
+  | .a w _ => (w.toInt?.map (· != 0)).getD false
+  | .l [.a "the" _, _, e] _ => writtenOut e
+  | _ => false
+
+/-- A new array of n elements v in the memory of regions: its address. `full`: no new pages are taken
+from the system for zeros: for `grow!`, and where the value is written out and is not 0. -/
+def newArr (n : Atom) (v : Val) (p₀ : Nat) (full : Bool := false) : M Atom := do
   let some x := v.a | throw s!"the elements at {p₀}"
   let z ← size v.ty p₀
   let h ← heapFor n z p₀
@@ -695,15 +704,19 @@ def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom :=
         return (.recur [c, p], ())
       return (.ite (.var m) one (.ret [.var (m + 1)]), ())
     push (.loop [u64, u64] [count, p] b)
-  let fast := !grown && (v.ty == .int u64 || v.ty == .int ⟨7, false⟩)
-  let (n, p, x) ← if !(fast && x == .lit 0) then pure (n, q, x) else do
+  let fast := !full && (v.ty == .int u64 || v.ty == .int ⟨7, false⟩)
+  let (n, p, x) ← if !fast then pure (n, q, x) else do
     -- many zeros: new pages from the system, and the ends by hand
     let sh (o : Op) (a : Atom) (k : Nat) : M Atom := if k = 0 then pure a else push (.arith o u64 .kept a (lit k))
     let page (a : Atom) := do sh .shl (← sh .shr (← sh .shl (← sh .shr a 12) 12) 12) 12
     let (k, big) := if z = 1 then (0, 18) else (3, 15)
     let c ← sh .shr n big
+    -- the value too: where it is 0 the machine knows so
     let m := (← get).n
-    let c ← push (.ite x (.ret [lit 0]) (.ret [c]))
+    run (.ite x (.ret [lit 0, x]) (.ret [c, lit 0]))
+    modify fun s => { s with n := m + 2 }
+    let c := Atom.var m
+    let x := Atom.var (m + 1)
     let (some', _) ← closed do
       let a ← page (← plus q 4095)
       let b ← page (← push (.arith .wadd u64 .kept q (← sh .shl n k)))
@@ -715,7 +728,6 @@ def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom :=
         let e ← push (.arith .wadd u64 .kept q (← sh .shl n k))
         return (.ret [← sh .shr (← push (.arith .wsub u64 .kept e b)) k, b, lit 0], ())
       return (.ite d (.ret [n, q, lit 0]) y, ())
-    let _ := m
     run (.ite c some' (.ret [n, q, x]))
     let m := (← get).n
     modify fun s => { s with n := m + 3 }
@@ -724,6 +736,25 @@ def newArr (n : Atom) (v : Val) (p₀ : Nat) (grown : Bool := false) : M Atom :=
   let p ← push (.arith .band u64 .kept (← plus p 15) (lit (-16)))
   modify fun s => { s with hp := some p }
   return h
+
+/-- Does the form end in a `raise`? -/
+partial def raising : S → Bool
+  | .l (.a "raise" _ :: _) _ => true
+  | .l (.a "the" _ :: _ :: b :: _) _ => raising b
+  | .l (.a "let" _ :: _ :: b :: r) _ => raising ((b :: r).getLastD b)
+  | .l (.a "do" _ :: b :: r) _ => raising ((b :: r).getLastD b)
+  | .l (.a "borrow" _ :: _ :: _ :: b :: r) _ => raising ((b :: r).getLastD b)
+  | .l (.a "borrow!" _ :: _ :: _ :: b :: r) _ => raising ((b :: r).getLastD b)
+  | _ => false
+/-- The type that a form says it has: `(the T e)`, also as the last form of what is around it. (Who asks compares it with that of the value.) -/
+partial def said : S → Option S
+  | .l [.a "the" _, _, .l (.a "raise" _ :: _) _] _ => none
+  | .l [.a "the" _, u, _] _ => some u
+  | .l (.a "let" _ :: _ :: b :: r) _ => said ((b :: r).getLastD b)
+  | .l (.a "do" _ :: b :: r) _ => said ((b :: r).getLastD b)
+  | .l (.a "borrow" _ :: _ :: _ :: b :: r) _ => said ((b :: r).getLastD b)
+  | .l (.a "borrow!" _ :: _ :: _ :: b :: r) _ => said ((b :: r).getLastD b)
+  | _ => none
 
 mutual
 partial def value (env : Vars) (s : S) (want : Ty) : M Val := do
@@ -758,10 +789,19 @@ partial def real (w : String) (want : Ty) (p : Nat) : M Val := do
   | none => throw s!"the type of {w} at {p}"
 
 partial def tyOf (env : Vars) (s : S) : M Ty := do
+  if let some u := said s then return ← tyM u
+  let p := s.pos
+  if let some t := (← get).known'.get? p then return t
   let st ← get
-  let t ← (try return (← value env s .unk).ty catch _ => pure .unk)
-  set st
+  let (t, k) ← tyIn env s st
+  set { st with known' := if p = 0 then k else k.insert p t }
   return t
+
+partial def tyIn (env : Vars) (s : S) (st : St) : M (Ty × Std.HashMap Nat Ty) := do
+  try
+    let v ← value env s .unk
+    return (v.ty, (← get).known')
+  catch _ => return (.unk, st.known')
 
 /-- What the type parameters of a call or of a value made here are: `out` must be the type asked for, if there is one; then the arguments
 tell, from the first on. -/
@@ -886,6 +926,8 @@ partial def from' (a o : Atom) (z : Nat) : M Atom := do
   push (.arith .wadd u64 .kept a o)
 
 partial def op (o : Op) (a b : Atom) : M Atom := push (.arith o u64 .kept a b)
+/-- The address of element o, of 8 bytes, as the loops over parts of arrays of u64 take it. -/
+partial def word' (a o : Atom) : M Atom := do if (← read).arm then from' a o 3 else from1 a (← op .wmul o (lit 8))
 
 /-- The start of (split a k l r body): a is k elements long from here on; r, the n that come after them, is put where the memory of regions is
 free. If they fill 64 KiB of whole pages or more, those pages are moved there (`mremap`), to a place as far into a page, and only what lies
@@ -1077,7 +1119,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     modify fun t => { t with lost := (s.pos, vals) :: t.lost }
   let h := match h with | .l (.a "rgn" _ :: f :: _) _ => f | _ => h
   let w := h.word
-  if let some g := env.lookup w then
+  -- (a variable may have the name of a word of the language, as len: that is no call of it)
+  if let some g := (env.lookup w).filter fun g => w != "len" || (match g.ty with | .fn .. => true | _ => false) then
     let .fn ps (.name pre [out, e, hs]) := g.ty | throw s!"a call of what at {s.pos}"
     if ps.length != xs.length then throw s!"a call at {s.pos}"
     let as ← inTurn env (xs.zip ps) number some
@@ -1092,7 +1135,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return ← mayFail s.pos do answer (.callv sg a ((← hidden heap s.pos) ++ as)) out grow heap s.pos
   if w = "" then throw s!"a call through a value at {s.pos}"
   -- a program may have a function of its own with one of these names
-  let mine := (w = "print-str" || w = "print-u64" || w = "print-i64") && (← read).fns.contains w
+  let mine := (w = "print-str" || w = "print-u64" || w = "print-i64" || w = "at") && ((← read).fns.contains w || (← read).gens.contains w)
   match if mine then "" else w, xs with
   | "let", [.l bs _, b] =>
     let mut e := env
@@ -1106,6 +1149,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "assert", _ | "admit", _ | "unfold", _ | "use", _ | "intro", _ | "inst", _ | "witness", _ | "obtain", _ => return { x := .ret [], ty := .unit }
   | "the", [u, x] =>
     let u ← tyM u
+    -- what gives no value, for it raises, is of any type
+    if raising x then return ← ex env x u
     let v ← value env x u
     if v.ty != u then throw s!"the type at {s.pos}"
     return { x := .ret v.a.toList, ty := v.ty }
@@ -1269,7 +1314,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "new-arr", [_, n, e] =>
     let n ← number env n (.int u64)
     let v ← value env e .unk
-    return { x := .ret [← newArr n v s.pos], ty := .ref (.arr v.ty) }
+    return { x := .ret [← newArr n v s.pos (writtenOut e)], ty := .ref (.arr v.ty) }
   -- of more than two: the first two, then the next
   | "and", [a] | "or", [a] => ex env a .bool
   | "and", a :: b :: c :: r | "or", a :: b :: c :: r => ex env (.l (h :: .l [h, a, b] s.pos :: c :: r) s.pos) .bool
@@ -1732,6 +1777,33 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     inside i n (← push (.load u64 y))
     let at' (a o : Atom) : M Atom := do if (← read).arm then from' a o 2 else from1 a (← op .wmul o (lit 4))
     let _ ← push (← floatOp "copy" [← at' y i, ← at' x j, n] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "u64-copy", [y, i, x, j, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let (x, _) ← elem env x
+    let j ← number env j (.int u64)
+    let n ← number env n (.int u64)
+    inside j n (← push (.load u64 x))
+    inside i n (← push (.load u64 y))
+    let _ ← push (← floatOp "move" [← word' y i, ← word' x j, n] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "u64-move", [y, i, j, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let j ← number env j (.int u64)
+    let n ← number env n (.int u64)
+    inside j n (← push (.load u64 y))
+    inside i n (← push (.load u64 y))
+    let _ ← push (← floatOp "move" [← word' y i, ← word' y j, n] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "u64-fill", [y, i, v, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let v ← number env v (.int u64)
+    let n ← number env n (.int u64)
+    inside i n (← push (.load u64 y))
+    let _ ← push (← floatOp "fill" [← word' y i, n, v] s.pos)
     return { x := .ret [], ty := .unit }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }

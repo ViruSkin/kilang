@@ -398,7 +398,11 @@ def plans (facts : List Cond) (c : Cond) : List (List Bool) :=
     let far := reach flat (((all.zip cs).foldl (fun k ((_, m), b) => if b then k ||| m else k) k)) d
     (inside far).zipWith (· || ·) cs
   [inside goal, inside (reach flat goal 1), cases 3 goal 1, inside (reach flat goal 2), inside (reach flat goal 3),
-   inside (reach flat goal 12), cases 5 (reach flat goal 1) 2]
+   inside (reach flat goal 12), cases 5 (reach flat goal 1) 2] ++
+  -- all cases of one place, however many (x is not 0, not 1, not 2, ...): each leaves a part of a line, so they do not multiply
+  (let ones := all.filterMap fun (p, m) => if !p && m != 0 && m &&& goal == m && m &&& (m - 1) == 0 then some m else none
+   ones.eraseDups.map
+    fun k => all.map fun (p, m) => if p then m &&& goal == m else m == k)
 
 /-- Does c follow from the facts? n: how many of the ways are tried. -/
 def entails1 (n : Nat) (facts : List Cond) (c : Cond) : Bool :=
@@ -455,7 +459,7 @@ theorem conj_eval (env : Sta) (c : Cond) : (∀ f ∈ conj c, f.eval env = true)
 
 def entails (facts : List Cond) (c : Cond) : Bool :=
   let fs := facts.flatMap conj
-  (conj c).all (entails1 7 fs)
+  (conj c).all (entails1 1000 fs)
 
 theorem entails_sound (env : Sta) (facts : List Cond) (c : Cond) (h : entails facts c = true)
     (hf : ∀ f ∈ facts, f.eval env = true) : c.eval env = true := by

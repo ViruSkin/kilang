@@ -133,10 +133,32 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
                 par := 0
     | .jcc _ t | .jca _ t | .jz _ _ t => if t ≤ q && lo ≤ t then back := back.insert t q
     | _ => par := par - 1
-  return back.toList.map fun (h, l) => (h, (ins.toList.filterMap fun (p, i) => match i with
-    | .store 8 { base := 5, index := none, disp } _ => if h ≤ p && p ≤ l then some disp.toInt else none
-    | _ => none).eraseDups, (ins.toList.flatMap fun (p, i) => if h ≤ p && p ≤ l then regsOf i else []).eraseDups,
-    !(back.toList.any fun (g, _) => h < g && g ≤ l) || ins.any fun (p, i) => match i with | .jmp t | .jcc _ t | .jca _ t | .jz _ _ t => t = h && p < h | _ => false)
+  -- where a jump from before goes
+  let mut ahead : Std.HashSet Nat := {}
+  for (p, i) in ins do if let some t := (match i with | .jmp t | .jcc _ t | .jca _ t | .jz _ _ t => some t | _ => none) then if p < t then ahead := ahead.insert t
+  let mut out := []
+  for (h, l) in back.toList do
+    -- the first instruction from h on
+    let mut a := 0
+    let mut z := ins.size
+    while a < z do
+      let m := (a + z) / 2
+      if (ins[m]?.map (·.1)).getD 0 < h then a := m + 1 else z := m
+    let mut ds : Std.HashSet Int := {}
+    let mut rs : Std.HashSet Nat := {}
+    let mut inner := true
+    let mut k := a
+    while k < ins.size do
+      let (p, i) := ins[k]!
+      if p > l then break
+      if h < p && back.contains p then inner := false
+      match i with
+      | .store 8 { base := 5, index := none, disp } _ => ds := ds.insert disp.toInt
+      | _ => pure ()
+      for r in regsOf i do rs := rs.insert r
+      k := k + 1
+    out := (h, ds.toList, rs.toList, inner || ahead.contains h) :: out
+  return out
 
 /-- The same for a guard at i: its body begins after the nop that follows `guardEnter`, and its errors go to its `guardLand`. -/
 def guards (ins : Array (Nat × Ins)) (i : Nat) : Option (Nat × Nat × List Int) := do
@@ -324,7 +346,12 @@ def main (args : List String) : IO UInt32 := do
   -- the registers for variables that are written in a try: where its errors go they hold what nobody knows
   let mut lost : Std.HashMap Nat (List Nat) := {}
   let mut consts : Std.HashSet Nat := {}
+  let times := rest.contains "times"
+  let tell (t : Nat) (w : String) : IO Unit := do
+    let u ← IO.monoMsNow
+    if times && u - t > 200 then IO.println s!"time {u - t} ms {w}"; (← IO.getStdout).flush
   for (f, c) in todo do
+    let t0 ← IO.monoMsNow
     let a := syms.getD (symName f c) 0
     let z := (ends.find? (a < ·)).getD (base + elf.size)
     for (h, w) in loops code a z do hints := hints.insert h w
@@ -338,6 +365,7 @@ def main (args : List String) : IO UInt32 := do
       | .alui .sub 4 v => (n + v.toNat, 0) | .bini .sub 4 4 v => (if v = 16 || rv && v = 48 then n else n + v.toNat, 0)
       | .imm _ v => (n, v.toNat) | .bini .add _ _ v => (n, was + v.toNat) | .bin .sub 4 4 _ => (n + was, 0) | _ => (n, was)) (0, 0)).1
     tab := { tab with frames := tab.frames.insert (f.name, f.copy c) frame, strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
+    tell t0 s!"to look at {symName f c}"
   -- a program without a library, or one all of whose functions may be replaced: a wrong guess is not confirmed
   let target := if rv then 1 else if arm then 0 else 2
   tab := { tab with id := if consts.contains (target + 17) then target + 17 else target + 1 }
@@ -352,7 +380,14 @@ def main (args : List String) : IO UInt32 := do
     again := false
     good := todo
     tab := { tab with at' := Std.HashMap.ofList (todo.zipIdx.map fun ((f, c), i) => ((f.name, c), i)) }
-    let read := todo.map fun (f, c) => (f, c, tab.fn f c)
+    let mut read := []
+    for (f, c) in todo do
+      let t0 ← IO.monoMsNow
+      let r := tab.fn f c
+      if let .error e := r then if times then IO.println s!"{symName f c}: {e}"
+      tell t0 s!"to read {symName f c}"
+      read := (f, c, r) :: read
+    read := read.reverse
     let mut bad : List String := []
     for (f, c, r) in read do
       if let .error e := r then why := (symName f c, e) :: why; bad := symName f c :: bad
@@ -367,6 +402,11 @@ def main (args : List String) : IO UInt32 := do
     let caught' := caught
     let lost' := lost
     let C : Ctx := { link := arm, dip := if rv then 48 else 16, code, prog, entry := fun i => entries.getD i 0, head := hints'.contains, writes := fun h => (hints'.getD h ([], [], false)).1, changes := fun h => (hints'.getD h ([], [], false)).2.1 ++ lost'.getD h [], again := fun h => (hints'.getD h ([], [], false)).2.2, catch' := caught'.get? }
+    if times then
+      for (((f, c), d), i) in (todo.zip prog).zipIdx do
+        let t0 ← IO.monoMsNow
+        if !checkFun C i d then IO.println s!"not confirmed: {symName f c}"
+        tell t0 s!"to confirm {symName f c}"
     -- all of them at once; only if that fails, each by itself
     result := (checkAll C).val
     code' := prog

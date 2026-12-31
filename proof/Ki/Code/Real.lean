@@ -1,6 +1,6 @@
 import Ki.Code.Loops
 import Ki.Code.Talks
-import Ki.Code.Each
+import Ki.Code.Move
 /-!
 The pieces for `dot` and for printing are run instruction by instruction, and what comes of it is what `step` says of them (`dot_follows`, `print_follows`): so `run_right` holds for a machine that runs
 their instructions. Their bytes are those of `ops` (`loop_bytes`, `prints_bytes`).
@@ -25,11 +25,11 @@ def printOf : Mach → Job → Option (Vec.Code × Vec.Os × Nat × Nat)
 /-! ### The bytes -/
 
 def nameOf : Mach → Job → String
-  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf" | .x86, .q2k => "dot-q2k" | .x86, .q45k => "dot-q45k" | .x86, .q6k => "dot-q6k" | .x86, .q1k => "dot-q1k" | .x86, .q20 => "dot-q20" | .x86, .axpby => "axpby" | .x86, .vaxpby => "vaxpby" | .x86, .copy => "copy"
+  | .x86, .i8 => "dot-i8" | .x86, .f32 => "dot-f32" | .x86, .f64 => "dot-f64" | .x86, .q8 => "dot-q8" | .x86, .q4 => "dot-q4" | .x86, .gguf => "dot-gguf" | .x86, .q2k => "dot-q2k" | .x86, .q45k => "dot-q45k" | .x86, .q6k => "dot-q6k" | .x86, .q1k => "dot-q1k" | .x86, .q20 => "dot-q20" | .x86, .axpby => "axpby" | .x86, .vaxpby => "vaxpby" | .x86, .copy => "copy" | .x86, .move => "move" | .x86, .fill => "fill"
   | .x86, .str => "print-str" | .x86, .u64 => "print-u64" | .x86, .i64 => "print-i64"
-  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf" | .arm, .q2k => "arm dot-q2k" | .arm, .q45k => "arm dot-q45k" | .arm, .q6k => "arm dot-q6k" | .arm, .q1k => "arm dot-q1k" | .arm, .q20 => "arm dot-q20" | .arm, .axpby => "arm axpby" | .arm, .vaxpby => "arm vaxpby" | .arm, .copy => "arm copy"
+  | .arm, .i8 => "arm dot-i8" | .arm, .f32 => "arm dot-f32" | .arm, .f64 => "arm dot-f64" | .arm, .q8 => "arm dot-q8" | .arm, .q4 => "arm dot-q4" | .arm, .gguf => "arm dot-gguf" | .arm, .q2k => "arm dot-q2k" | .arm, .q45k => "arm dot-q45k" | .arm, .q6k => "arm dot-q6k" | .arm, .q1k => "arm dot-q1k" | .arm, .q20 => "arm dot-q20" | .arm, .axpby => "arm axpby" | .arm, .vaxpby => "arm vaxpby" | .arm, .copy => "arm copy" | .arm, .move => "arm move" | .arm, .fill => "arm fill"
   | .arm, .str => "arm print-str" | .arm, .u64 => "arm print-u64" | .arm, .i64 => "arm print-i64"
-  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf" | .rv, .q2k => "rv dot-q2k" | .rv, .q45k => "rv dot-q45k" | .rv, .q6k => "rv dot-q6k" | .rv, .q1k => "rv dot-q1k" | .rv, .q20 => "rv dot-q20" | .rv, .axpby => "rv axpby" | .rv, .vaxpby => "rv vaxpby" | .rv, .copy => "rv copy"
+  | .rv, .i8 => "rv dot-i8" | .rv, .f32 => "rv dot-f32" | .rv, .f64 => "rv dot-f64" | .rv, .q8 => "rv dot-q8" | .rv, .q4 => "rv dot-q4" | .rv, .gguf => "rv dot-gguf" | .rv, .q2k => "rv dot-q2k" | .rv, .q45k => "rv dot-q45k" | .rv, .q6k => "rv dot-q6k" | .rv, .q1k => "rv dot-q1k" | .rv, .q20 => "rv dot-q20" | .rv, .axpby => "rv axpby" | .rv, .vaxpby => "rv vaxpby" | .rv, .copy => "rv copy" | .rv, .move => "rv move" | .rv, .fill => "rv fill"
   | .rv, .str => "rv print-str" | .rv, .u64 => "rv print-u64" | .rv, .i64 => "rv print-i64"
 theorem ops_names : (ops.all fun f => match jobs.lookup f.name with
     | some (M, j) => ((ops.find? (·.name = nameOf M j)).map (·.code)) == some f.code
@@ -177,8 +177,14 @@ def moveOf (E : Vec.Env) : Mach → Job → Option (Vec.Code × Nat)
   | .arm, .vaxpby => some (Vec.vaa E, 128)
   | .rv, .vaxpby => some (Vec.var E, 56)
   | .x86, .copy => some (Vec.cpx E, 49)
+  | .x86, .move => some (Vec.mvx E, 55)
+  | .x86, .fill => some (Vec.flx E, 15)
   | .arm, .copy => some (Vec.cpa, 60)
+  | .arm, .move => some (Vec.mva, 60)
+  | .arm, .fill => some (Vec.fla, 16)
   | .rv, .copy => some (Vec.cpr, 28)
+  | .rv, .move => some (Vec.mvr, 76)
+  | .rv, .fill => some (Vec.flr, 20)
   | _, _ => none
 theorem move_bytes {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} (h : jobOf i = some (M, j)) (hl : moveOf E M j = some (l, e)) : l.fits 0 e = true ∧ ∃ f, ops[i - 4]? = some f ∧ f.code = l.bytes := by
   obtain ⟨f, h1, h2⟩ := job_bytes h
@@ -187,18 +193,41 @@ theorem move_bytes {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} (
   · exact Vec.axx_bytes E
   · exact Vec.vax_bytes E
   · exact Vec.cpx_bytes E
+  · exact Vec.mvx_bytes E
+  · exact Vec.flx_bytes E
   · exact Vec.axa_bytes E
   · exact Vec.vaa_bytes E
   · exact Vec.cpa_bytes E
+  · exact Vec.mva_bytes E
+  · exact Vec.fla_bytes E
   · exact Vec.axr_bytes E
   · exact Vec.var_bytes E
   · exact Vec.cpr_bytes E
+  · exact Vec.mvr_bytes E
+  · exact Vec.flr_bytes E
 theorem move_ends {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} (hl : moveOf E M j = some (l, e)) : l.at e = none := by cases M <;> cases j <;> cases hl <;> rfl
 theorem move_cells {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} (hj : jobOf i = some (M, j)) (hl : moveOf E M j = some (l, e)) : cells i = false :=
   (cells_of hj).trans (by cases M <;> cases j <;> first | rfl | cases hl)
 theorem move_sum {E : Vec.Env} {M : Mach} {j : Job} {x} (hl : moveOf E M j = some x) (m : W → BitVec 8) (as : List W) : Job.sum E false m M j as = none := by
   cases M <;> cases j <;> first | (cases hl; done) | simp [Job.sum]
 theorem move_top {E : Vec.Env} {M : Mach} {j : Job} {x} (hl : moveOf E M j = some x) : j.top = (63, false) := by cases M <;> cases j <;> first | (cases hl; done) | rfl
+/-- The parts that `move` and `fill` look at lie apart from the stack: so they are not the whole memory. -/
+theorem move_room {p y x n : W} (h : k.lim + 256 ≤ p.toNat ∧ p.toNat ≤ k.top) (r : ∀ q ∈ Job.reads m .move [y, x, n], ∀ i < q.2, ¬ (k.lim ≤ (q.1 + BitVec.ofNat 64 i).toNat ∧ (q.1 + BitVec.ofNat 64 i).toNat < k.top) ∧ (false = true → cell (q.1 + BitVec.ofNat 64 i) = false)) :
+    8 * n.toNat ≤ (y - x).toNat ∨ (y - x).toNat + 8 * n.toNat ≤ 2 ^ 64 := by
+  simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at r
+  have h1 : (p - 1).toNat = p.toNat - 1 := by bv_omega
+  by_cases c : (p - 1 - y).toNat < 8 * n.toNat
+  · have := (r.1 _ c).1; rw [show y + BitVec.ofNat 64 (p - 1 - y).toNat = p - 1 by bv_omega] at this; omega
+  by_cases d : (p - 1 - x).toNat < 8 * n.toNat
+  · have := (r.2 _ d).1; rw [show x + BitVec.ofNat 64 (p - 1 - x).toNat = p - 1 by bv_omega] at this; omega
+  bv_omega
+theorem fill_room {p y v n : W} (h : k.lim + 256 ≤ p.toNat ∧ p.toNat ≤ k.top) (r : ∀ q ∈ Job.reads m .fill [y, n, v], ∀ i < q.2, ¬ (k.lim ≤ (q.1 + BitVec.ofNat 64 i).toNat ∧ (q.1 + BitVec.ofNat 64 i).toNat < k.top) ∧ (false = true → cell (q.1 + BitVec.ofNat 64 i) = false)) :
+    8 * n.toNat ≤ 2 ^ 64 := by
+  simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at r
+  have h1 : (p - 1).toNat = p.toNat - 1 := by bv_omega
+  by_cases c : (p - 1 - y).toNat < 8 * n.toNat
+  · have := (r _ c).1; rw [show y + BitVec.ofNat 64 (p - 1 - y).toNat = p - 1 by bv_omega] at this; omega
+  omega
 theorem move_runs {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} {u : Vec.State} (hl : moveOf E M j = some (l, e)) (g : Good k M j false u) : ∃ v, Vec.Go l u v ∧ v.pc = e ∧
     (∀ q, M.has q = true → held (M.reg q) = true → v.r q = u.r q) ∧ v.mem = Job.makes E u.mem j ((argsOf M j).map u.r) := by
   have t := g.takes
@@ -206,12 +235,18 @@ theorem move_runs {E : Vec.Env} {M : Mach} {j : Job} {l : Vec.Code} {e : Nat} {u
   · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_x86 E u g.pc t.1 t.2; exact ⟨v, a, b, kept .x86 d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.vaxpby_x86 E u g.pc t.1.1 t.1.2 t.2.1 t.2.2; exact ⟨v, a, b, kept .x86 d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.copy_x86 E u g.pc t.1 t.2; exact ⟨v, a, b, kept .x86 d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.move_x86 E u g.pc (move_room g.sp g.reads); exact ⟨v, a, b, kept .x86 d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.fill_x86 E u g.pc (fill_room g.sp g.reads); exact ⟨v, a, b, kept .x86 d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_arm E u g.pc t.1 t.2; exact ⟨v, a, b, kept .arm d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.vaxpby_arm E u g.pc t.1.1 t.1.2 t.2.1 t.2.2; exact ⟨v, a, b, kept .arm d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.copy_arm E u g.pc t.1 t.2; exact ⟨v, a, b, kept .arm d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.move_arm E u g.pc (move_room g.sp g.reads); exact ⟨v, a, b, kept .arm d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.fill_arm E u g.pc (fill_room g.sp g.reads); exact ⟨v, a, b, kept .arm d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.axpby_rv E u g.pc; exact ⟨v, a, b, kept .rv d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.vaxpby_rv E u g.pc; exact ⟨v, a, b, kept .rv d (by decide), c⟩
   · obtain ⟨v, a, b, c, d⟩ := Vec.copy_rv E u g.pc; exact ⟨v, a, b, kept .rv d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.move_rv E u g.pc (move_room g.sp g.reads); exact ⟨v, a, b, kept .rv d (by decide), c⟩
+  · obtain ⟨v, a, b, c, d⟩ := Vec.fill_rv E u g.pc (fill_room g.sp g.reads); exact ⟨v, a, b, kept .rv d (by decide), c⟩
 
 /-- The machine is before such a loop and runs its instructions up to its end: that is what `step` says of the piece. The elements have changed as `Job.makes` says, and nothing else. -/
 theorem move_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : Nat} (hc : code s.pc = some (.piece i, nx)) (low : guard ≤ k.lim) (hj : jobOf i = some (M, j)) (hl : moveOf s.mem.io.fp M j = some (l, e))

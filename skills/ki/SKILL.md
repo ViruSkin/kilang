@@ -20,7 +20,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
    For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
    A long program is built faster with `kic TARGET prog.ki OUT again`: from the second time on only what changed is compiled (it keeps `OUT.kept`);
-   `again names why` puts names into it and says why a function was compiled anew.
+   `again names why` puts names into it and says why a function was compiled anew. `kic … times` in its place builds all and says which functions took the longest.
 4. `kic x86_64 prog.ki out` (or `arm64`, `riscv64`) writes an executable. No other tool is needed.
 5. Where you are unsure what a name or a node is, `kic check prog.ki LINE COL` prints what is in scope there and
    the type of the node.
@@ -182,6 +182,8 @@ leave) are in `SPEC.md` section 6.
   `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).
 - `(f32-axpby y i a x j b n)` (`(import mat)`) is `y[i + k] = y[i + k] a + x[j + k] b` for `k` below `n`: several times quicker than the loop.
   `(f32-vaxpby y i a o x j b n)` is the same with `a[o + k]` for `a`; `(f32-copy y i x j n)` copies `n` numbers of `x` from `j` on to `y` from `i` on.
+- Parts of arrays of `u64` (module `part`): `(u64-move a to from n)` within one array, `(u64-copy y i x j n)` from another, `(u64-fill a i v n)`. Use them instead of a loop of `set-at`.
+- `:inline true` after the name of a `defn` writes a small function in place of its calls: no need of a macro for speed. Not with `:pre`, `:post`, `:dec`, `:gen`, a borrow as result.
 - `(get-u64 bytes p)` (`(import bytes)`) is the 8 bytes from `p` on as a number, of shared bytes too; `bytes-copy`, `bytes-move` copy 8 at a time.
 
 ## Where to look

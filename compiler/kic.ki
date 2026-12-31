@@ -2281,7 +2281,7 @@
       ((= a 2052) (say "an expression is expected: a name, a number, a string or a form (f ...)"))
       ((= a 2053) (say "(rgn f r ...) gives a function its regions; no other form can stand first in a call: bind the function with let, then call it by that name"))
       ((= a 2054) (say "a step of a proof (intro, inst, witness, obtain) that says nothing here"))
-      ((= a 2056) (say "a closure (fn (x) e) can only be an argument, where the function called has a parameter of the type (fn (T) R)"))
+      ((= a 2056) (say "a closure (fn (x) e) can only be an argument, where the function called has a parameter of the type (fn (T) R); for a variable give it a type of its own: (deftype F :body (fn (T) R)), (let f (F (fn (x) e))), (f 1)"))
       ((= a 2057) (say "the closure has another number of parameters than the type (fn (T ...) R) asks for"))
       ((= a 2058) (say "the type of this parameter of the closure is not told by the arguments before it: write (x T), or give the closure last"))
       ((= a 2059) (say "the closure takes a value that must be used exactly once from around it: borrow the value first, and use the borrow in the closure"))
@@ -2584,36 +2584,193 @@ pos)
           (go-byte ks (shr (if (< i 8) a (if (< i 16) b (if (< i 24) c d))) (* 8 (bit-and i 7))))
           (recur (+ i 1)))))))
 
+(publish (defn go-cut
+    :doc "An error was reported at the offset at of the source as written (its modules with it): if it is in the body of a function that has none yet, the report and where that body lies are put on the list of go-on. Result: is it so?"
+    :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (at u64) (a u64) (b u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (let same0 (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))))
+    (let src (if same0 (. ks text) (. ks orig)))
+    (loop ((p (the u64 0)))
+      (let q (skip-ws src p))
+      (if (not (and (<= q at) (= (peek src q) 40))) false
+        (let e (skip-form src q))
+        (if (>= at e) (recur e)
+          (do
+            ; (publish (defn NAME field value ...)) or without publish
+            (let h (skip-ws src (+ q 1)))
+            (let d (if (= (word src h (sym-end src h)) 29400294205060464) (skip-ws src (sym-end src h)) q))
+            (let w (skip-ws src (+ d 1)))
+            (if (not (and (= (peek src d) 40) (= (word src w (sym-end src w)) 1852204388))) false
+              (loop ((f (skip-ws src (skip-form src (skip-ws src (sym-end src w))))))
+                (if (!= (peek src f) 58) false
+                  (let v (skip-ws src (sym-end src f)))
+                  (if (!= (word src f (sym-end src f)) 521376064058) (recur (skip-ws src (skip-form src v)))
+                    (if (not (and (>= at v) (< at (- e 1)) (!= (peek src v) 63))) false
+                      (do
+                        (go-note ks kind at a b)
+                        ; the body is all up to the parenthesis that closes the definition
+                        (let end (loop ((z v)) (if (or (= (peek src (skip-ws src z)) 41) (= (peek src (skip-ws src z)) 0)) z (recur (skip-form src (skip-ws src z))))))
+                        (go-note ks 4294967296 v end 0)
+                        true))))))))))))
+
+(publish (defn gn-tops
+    :doc "For go-names: the names of all definitions of src into the set at 0 of st, and at 16777216 + the place of each there where the definition of a function begins; also every word of a declaration of a type (its variants and fields)."
+    :rgn (s t) :in ((src (& s (arr u8))) (st (&! t (arr u64)))) :out (r unit) :eff (div fs io heap)
+    :body
+    (loop ((p (the u64 0)))
+      (let q (skip-ws src p))
+      (when (= (peek src q) 40)
+        (let e (skip-form src q))
+        (let h (skip-ws src (+ q 1)))
+        (let d (if (= (word src h (sym-end src h)) 29400294205060464) (skip-ws src (sym-end src h)) q))
+        (when (= (peek src d) 40)
+          (let w (skip-ws src (+ d 1)))
+          (let k (word src w (sym-end src w)))
+          (let n (skip-ws src (sym-end src w)))
+          (inl-add src n st 0 0)
+          ; defn, extern
+          (when (or (= k 1852204388) (= k 121437607458917)) (let j (gn-at src n (sym-end src n) st)) (when (!= j 0) (set-at st (+ 16777215 j) d)))
+          (when (= k 28552639593997668)
+            (loop ((i n))
+              (when (< i e)
+                (let c (peek src i))
+                (cond
+                  ((= c 34) (let z (str-end src i)) (recur (if (> z i) z (+ i 1))))
+                  ((= c 59) (recur (skip-line src i)))
+                  ((is-sym c) (inl-add src i st 0 0) (recur (let ((z (sym-end src i))) (if (> z i) z (+ i 1)))))
+                  (else (recur (+ i 1))))))))
+        (when (> e q) (recur e))))))
+
+(publish (defn gn-at
+    :doc "The place in the set at 0 of st of the word of src from p to e, and 1; 0 if it is not there (see inl-has)."
+    :rgn (s t) :in ((src (& s (arr u8))) (p u64) (e u64) (st (& t (arr u64)))) :out (r u64) :eff (div)
+    :body
+    (let h (inl-hash src p e 0))
+    (loop ((i (shr h 20)) (c (the u64 0)))
+      (let at (bit-and i 16777215))
+      (let v (get st at))
+      (cond ((= v h) (+ at 1)) ((or (= v 0) (>= c 16777216)) 0) (else (recur (+% i 1) (+ c 1)))))))
+
+(publish (defn gn-kids :doc "How many children the list at p has." :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r u64) :eff (div fs io heap)
+  :body (loop ((q (skip-ws src (+ p 1))) (n (the u64 0))) (if (or (= (peek src q) 41) (= (peek src q) 0)) n (recur (skip-ws src (skip-form src q)) (+ n 1))))))
+
+(publish (defn gn-word
+    :doc "Is the word of src from p to e one of the language that a program could take as a name (so bad-name does not know it)?"
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
+    :body
+    (let ws "print-str print-u64 print-i64")
+    (loop ((i (the u64 0)) (st (the u64 0)))
+      (cond
+        ((> i (len ws)) false)
+        ((or (= i (len ws)) (= (get ws i) (the u8 32)))
+          (if (and (= (- i st) (-% e p)) (loop ((k (the u64 0))) (if (>= k (-% e p)) true (if (= (peek src (+ p k)) (cast u64 (get ws (+ st k)))) (recur (+ k 1)) false)))) true
+            (recur (+ i 1) (+ i 1))))
+        (else (recur (+ i 1) st))))))
+
+(publish (defn gn-look
+    :doc "For go-names: the errors in the body from body to end of function nr are reported, but not the one at the place at of the source as written, nor one of a place reported already."
+    :rgn (kz t) :in ((ks (& kz kstate)) (st (&! t (arr u64))) (body u64) (end u64) (nr u64) (at u64) (same0 bool) (up u64)) :out (r unit) :eff (div fs io dev heap)
+    :body
+    (let src (. ks text))
+    ; f: the name of a field, which is passed over
+    (loop ((i body) (f (the u64 0)))
+      (let c (peek src i))
+      (when (< i end)
+        (cond
+          ((= c 34) (let z (str-end src i)) (recur (if (> z i) z (+ i 1)) f))
+          ((= c 59) (recur (skip-line src i) f))
+          ((= c 40)
+            (let h (skip-ws src (+ i 1))) (let e (sym-end src h)) (let w (word src h e))
+            (cond
+              ((= w 46) (recur (+ i 1) (skip-ws src (skip-form src (skip-ws src e)))))
+              ((or (= w 452907332977) (= w 63)) (recur (skip-form src i) f))
+              (else
+                (when (and (> e h) (is-sym (peek src h)) (not (bad-name src h e)) (not (inl-has src h e st 33554432 nr)))
+                  (let j (gn-at src h e st))
+                  (let d (if (= j 0) 0 (get st (+ 16777215 j))))
+                  (let l (if (= d 0) 0 (fn-field src d 7235898)))
+                  (when (!= l 0)
+                    (let n (- (gn-kids src i) 1)) (let m (gn-kids src l))
+                    (when (!= n m) (gn-say ks st i 18 m n at same0 up))))
+                (recur (+ i 1) f))))
+          ((= c 58) (recur (let ((z (sym-end src i))) (if (> z i) z (+ i 1))) f))
+          ((is-sym c)
+            (let e (sym-end src i))
+            (when (and (!= i f) (not (loop ((k i)) (if (>= k e) false (if (= (peek src k) 37) true (recur (+ k 1)))))))
+              (when (not (or (bad-name src i e) (or (inl-has src i e st 33554432 nr) (or (!= (gn-at src i e st) 0) (gn-word src i e)))))
+                (gn-say ks st i 17 0 0 at same0 up)))
+            (recur (if (> e i) e (+ i 1)) f))
+          (else (recur (+ i 1) f)))))))
+
+(publish (defn gn-say
+    :doc "For go-names: one report, at the offset pos of the text."
+    :rgn (kz t) :in ((ks (& kz kstate)) (st (&! t (arr u64))) (pos u64) (kind u64) (a u64) (b u64) (at u64) (same0 bool) (up u64)) :out (r unit) :eff (div fs io dev heap)
+    :body
+    (let o (if same0 pos (back-map (. ks xmap) pos up)))
+    (let s (+ 50331648 (bit-and o 16777215)))
+    (when (and (!= o at) (!= (get st s) (+ o 1)))
+      (set-at st s (+ o 1))
+      ; only if its function can be left out: else it is reported as any error, when it is met
+      (when (go-cut ks kind o a b)
+        (os-put 41) (os-put 10) (say "          (diag") (os-put 10)
+        (diag-fields ks kind pos a b up)))))
+
+(publish (defn go-names
+    :doc "The compiler has met an unknown name or a call with a wrong number of arguments (at: where in the source as written), and kic is about to start again: all others of these that a look at the text finds are reported now, and their functions left out too. It is looked for nothing before that: what is a name here is known by less than all of the rules, and a program without errors must not depend on it."
+    :rgn (kz) :in ((ks (& kz kstate)) (at u64)) :out (r unit) :eff (div fs io dev heap)
+    :body
+    (let src (. ks text))
+    (let same0 (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))))
+    (let up (get (. ks xmap) 1))
+    (try
+      (region g
+        ; three sets of 16777216 (see inl-has, gn-tops): the names of the definitions, where they are, what each function binds; and the places reported
+        (let st (new-arr g 67108864 (the u64 0)))
+        (borrow! st q (gn-tops src q))
+        ; the definitions of the program
+        (loop ((p (the u64 0)) (nr (the u64 1)))
+          (let q (skip-ws src p))
+          (when (and (= (peek src q) 40) (< q (deref (. ks srcend))))
+            (let e (skip-form src q))
+            (let h (skip-ws src (+ q 1)))
+            (let d (if (= (word src h (sym-end src h)) 29400294205060464) (skip-ws src (sym-end src h)) q))
+            (let body (if (and (= (peek src d) 40) (= (word src (skip-ws src (+ d 1)) (sym-end src (skip-ws src (+ d 1)))) 1852204388)) (fn-field src d 521376064058) 0))
+            ; what runs while macros are expanded has other words
+            (when (and (!= body 0) (not (fn-fx src d)))
+              (borrow! st sq
+                (do
+                  (inl-binds src body e sq 33554432 nr)
+                  (loop ((k (the u64 0))) (when (< k 3) (let l (fn-field src d (if (= k 0) 1852273210 (if (= k 1) 1852139322 7235898)))) (when (!= l 0) (inl-firsts src l 0 sq 33554432 nr)) (recur (+ k 1))))
+                  ; what a region is called, and the name of the function itself
+                  (loop ((i body))
+                    (when (< i e)
+                      (let c (peek src i))
+                      (cond
+                        ((= c 34) (let z (str-end src i)) (recur (if (> z i) z (+ i 1))))
+                        ((= c 59) (recur (skip-line src i)))
+                        (else
+                          (when (= c 40)
+                            (let w (skip-ws src (+ i 1)))
+                            (let k (word src w (sym-end src w)))
+                            (let z (skip-ws src (sym-end src w)))
+                            (when (or (= k 121424788809074) (= k 111477645534564) (= k 431415719271)) (inl-add src (inl-first src z) sq 33554432 nr))
+                            ; (device d (u T a) ...)
+                            (when (= k 111477645534564) (inl-add src (inl-first src (skip-ws src (skip-form src z))) sq 33554432 nr)))
+                          (recur (+ i 1))))))
+                  (gn-look ks sq body e nr at same0 up))))
+            (when (> e q) (recur e (+ nr 1)))))
+        ())
+      (catch (e oom) ()))))
+
 (publish (defn go-on
     :doc "An error was reported at the offset at of the source as written (its modules with it), whose list is still open: if it is in the body of a function that has none yet, kic starts again without that body. It returns if it cannot."
     :rgn (kz) :in ((ks (& kz kstate)) (kind u64) (at u64) (a u64) (b u64)) :out (r unit) :eff (div fs io dev heap)
     :body
     (when (and (< 3336416 (len (. ks targs))) (= (get (. ks targs) 3336415) 1) (< (-% (os-clock) (get (. ks targs) 3336416)) 15000000000) (< (get (. ks targs) 600) 4000))
-      (let same0 (or (= (len (. ks orig)) 0) (= (get (. ks orig) 0) (the u8 0))))
-      (let src (if same0 (. ks text) (. ks orig)))
-      (loop ((p (the u64 0)))
-        (let q (skip-ws src p))
-        (when (and (<= q at) (= (peek src q) 40))
-          (let e (skip-form src q))
-          (if (>= at e) (recur e)
-            (do
-              ; (publish (defn NAME field value ...)) or without publish
-              (let h (skip-ws src (+ q 1)))
-              (let d (if (= (word src h (sym-end src h)) 29400294205060464) (skip-ws src (sym-end src h)) q))
-              (let w (skip-ws src (+ d 1)))
-              (when (and (= (peek src d) 40) (= (word src w (sym-end src w)) 1852204388))
-                (loop ((f (skip-ws src (skip-form src (skip-ws src (sym-end src w))))))
-                  (when (= (peek src f) 58)
-                    (let v (skip-ws src (sym-end src f)))
-                    (if (= (word src f (sym-end src f)) 521376064058)
-                      (when (and (>= at v) (< at (- e 1)) (!= (peek src v) 63))
-                        (go-note ks kind at a b)
-                        ; the body is all up to the parenthesis that closes the definition
-                        (let end (loop ((z v)) (if (or (= (peek src (skip-ws src z)) 41) (= (peek src (skip-ws src z)) 0)) z (recur (skip-form src (skip-ws src z))))))
-                        (go-note ks 4294967296 v end 0)
-                        (let x (os-exec 4 (if (started-again) 1 2)))
-                        ())
-                      (recur (skip-ws src (skip-form src v))))))))))))))
+      (when (go-cut ks kind at a b)
+        (when (or (= kind 18) (and (= kind 17) (or (= b 0) (= b 3)))) (go-names ks at))
+        (let x (os-exec 4 (if (started-again) 1 2)))
+        ()))))
 
 (publish (defn diag-say
     :doc "Report an error at the offset pos of the text after up passes of expansion (kind, a, b: see diag-fields), as the Rust implementation writes a report, and stop, or go on without the function it is in (go-on)."
@@ -6428,11 +6585,11 @@ h))))))
     :in ((w u64)) :out (r u64) :eff ()
     :body
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) 1 3)
-    (if (or (= w 30518463016301423) (= w 5)) 8 (if (= w 6) 9 (if (= w 9) 6 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
+    (if (or (= w 30518463016301423) (= w 5)) 8 (if (= w 6) 9 (if (or (= w 9) (= w 8750616547731715701)) 6 (if (or (= w 7311153559783093877) (= w 7812735341146945141)) 5 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
     ; the numbers: f64-bits, bits-f64, f32-bits, bits-f32, f64-sqrt, f32-sqrt take one, f64-fma and f32-fma three; os-clock none
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766)) 2 (if (or (= w 27423358353421926) (= w 27423358353290086)) 4 (if (or (= w 1) (= w 2) (= w 3))
                 2
-                0)))))))))))
+                0))))))))))))
 
 (publish (defn prim-type
     :doc "The types of the extern w: its result (i = 0) and its parameters (i = 1, 2, ...)."
@@ -6441,7 +6598,8 @@ h))))))
     ; f64-bits: f64 to u64, bits-f64 back, f32-bits: f32 to u32, bits-f32 back; f64-sqrt, f64-fma (a b c: a b + c, rounded once) of f64, f32-sqrt, f32-fma of f32; os-clock: a u64
     ; os-map, os-save: four numbers, os-unmap: two
     ; f32-axpby (5): y a (&! (arr f32)), i, a an f32, x a (& (arr f32)), j, b, n
-    ; f32-vaxpby (6): y i, a ia, x j, b an f32, n; f32-copy (9): y i, x j, n
+    ; f32-vaxpby (6): y i, a ia, x j, b an f32, n; f32-copy (9): y i, x j, n; the same over (arr u64): u64-copy; u64-move: y i j n; u64-fill: y i v n
+    (if (or (= w 8750616547731715701) (= w 7311153559783093877) (= w 7812735341146945141)) (if (= i 0) 4 (if (= i 1) 50000001 (if (and (= i 3) (= w 8750616547731715701)) 40000001 (if (<= i (the u64 (if (= w 8750616547731715701) 5 4))) 1 0))))
     (if (or (= w 6) (= w 9)) (if (= i 0) 4 (if (= i 1) 50000019 (if (or (= i 3) (and (= w 6) (= i 5))) 40000019 (if (and (= w 6) (= i 7)) 19 (if (<= i (the u64 (if (= w 6) 8 5))) 1 0)))))
     (if (= w 5) (if (= i 0) 4 (if (= i 1) 50000019 (if (= i 4) 40000019 (if (or (= i 3) (= i 6)) 19 (if (<= i 7) 1 0)))))
     (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) (if (= i 0) 3 0) (if (<= i 2) 1 0))
@@ -6455,7 +6613,7 @@ h))))))
     (if (= w 27423358353421926) (if (<= i 3) 18 0)
     (if (= w 27423358353290086) (if (<= i 3) 19 0)
     (if (and (>= w 1) (<= w 3)) (if (= i 0) 4 (if (= i 1) (the u64 (if (= w 1) 17 (if (= w 2) 1 7))) 0))
-                    0)))))))))))))))))
+                    0))))))))))))))))))
 
 (publish (defn prim-eff
     :doc "The effect of the extern w: fs (4), io (2, os-clock and os-time too) or none (the numbers, f64-sqrt and the like). The sockets (os-sock, os-serve, os-take, os-dial, os-limit) are fs, like the files; hw-wait, hw-time, hw-freq, hw-alarm, hw-user, hw-pmp, hw-start, hw-hart, hw-call, hw-irq, hw-get, hw-swap and hw-add are dev (128)."
@@ -6463,7 +6621,7 @@ h))))))
     :body
     ; the numbers have no effect
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766) (= w 27423358353421926) (= w 27423358353290086)) 0
-    (if (or (= w 5) (= w 6) (= w 9) (= w 7305790138891465583) (= w 14696575690630503) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
+    (if (or (= w 5) (= w 6) (= w 9) (= w 8750616547731715701) (= w 7311153559783093877) (= w 7812735341146945141) (= w 7305790138891465583) (= w 14696575690630503) (= w 129125560709999) (= w 8390876208521114479) (!= (prim-aes w) 0)) 0 (if (= w 30518463016301423) 4 2)))))
 
 (publish (defn prim
     :doc "An extern, as a system call; its operands have been saved on the stack."
@@ -6528,6 +6686,28 @@ h))))))
         (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0e4939c877084c29c14939ca760cbf03000000b8e70000000f054a8d749608" (if (= tg 0) "470040f99f0007eb88000054e70004cbdf0007eb89000054600080d2c80b80d2010000d4422000914208068b" "8338060063e6e800b388e84063f80801130530009308e00573000000130686001318280033060601"))))
         (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
         (borrow! ks ksq (emit-hex ksq (if (= tg 2) "4983f80472140f10070f11064883c6104883c7104983e804ebe64d85c074128b0f890e4883c6044883c7044983e801ebe9" (if (= tg 0) "9f1000f1e30000546000c03d4000803d4240009163400091841000d1f9ffff17e40000b4670040b9470000b94210009163100091840400d1faffff17" "630e070007a006002720060013064600938646001307f7ff6ff09ffe"))))))
+    (if ; u64-copy y i x j n: y[i + k] = x[j + k] for k below n; as f32-copy. u64-move y i j n: y[i + k] = y[j + k], as they were before, whether the two parts overlap or not: x3 is y too; then one loop for both (it goes from the end back if y[i] lies in the part that is read)
+      (or (= w 8750616547731715701) (= w 7311153559783093877))
+      (let ((tg (deref (. ks target))))
+      (do
+        (borrow! ks ksq (pop-arg ksq 4)) (borrow! ks ksq (pop-arg ksq 5))
+        (if (= w 8750616547731715701) (borrow! ks ksq (pop-arg ksq 3)) (do (borrow! ks ksq (pop-arg ksq 6)) (borrow! ks ksq (pop-arg ksq 2)) (borrow! ks ksq (emit4 ksq (if (= tg 1) 394899 2852258787)))))
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0f4939c877084c29c14939c9760cbf03000000b8e70000000f054a8d7ccf08" (if (= tg 0) "670040f99f0007eb88000054e70004cbbf0007eb89000054600080d2c80b80d2010000d463200091630c058b" "83b8060063e6e800b388e84063f8f800130530009308e005730000009386860093973700b386f600"))))
+        (if (= w 8750616547731715701) (do (borrow! ks ksq (pop-arg ksq 6)) (borrow! ks ksq (pop-arg ksq 2))) ())
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0e4939c877084c29c14939ca760cbf03000000b8e70000000f054a8d74d608" (if (= tg 0) "470040f99f0007eb88000054e70004cbdf0007eb89000054600080d2c80b80d2010000d442200091420c068b" "8338060063e6e800b388e84063f80801130530009308e00573000000130686001318380033060601"))))
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "4889f04829f848c1e8034c39c072194d85c0742331c0488b0cc748890cc648ffc04c39c072f0eb0f4a8b4cc7f84a894cc6f849ffc875f1" (if (= tg 0) "400003cb00fc43d31f0004eb03010054010080d23f0004eb22010054607861f8407821f821040091fbffff17840400d1607864f8407824f8a4ffffb5" "3305d640135535006360e5026300070403b506002330a60093868600130686001307f7ff6ff09ffe131537003306a600b386a600938686ff130686ff03b506002330a6001307f7ffe31607fe"))))))
+    (if ; u64-fill y i v n: y[i + k] = v for k below n
+      (= w 7812735341146945141)
+      (let ((tg (deref (. ks target))))
+      (do
+        (borrow! ks ksq (pop-arg ksq 4)) (borrow! ks ksq (pop-arg ksq 0)) (borrow! ks ksq (pop-arg ksq 6)) (borrow! ks ksq (pop-arg ksq 2))
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "488b0e4939c877084c29c14939ca760cbf03000000b8e70000000f054a8d74d608" (if (= tg 0) "470040f99f0007eb88000054e70004cbdf0007eb89000054600080d2c80b80d2010000d442200091420c068b" "8338060063e6e800b388e84063f80801130530009308e00573000000130686001318380033060601"))))
+        (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
+        (borrow! ks ksq (emit-hex ksq (if (= tg 2) "4d85c0740a4a8944c6f849ffc875f6" (if (= tg 0) "840000b4840400d1407824f8fdffff17" "630a07002330a600130686001307f7ff6ff01fff"))))))
     (if ; get-u64 b p: the 8 bytes of b from p on, the low one first; the program stops if they do not lie in b, that is unless p <= (len b) and ((len b) - p) >> 3 is not 0.
       ; x1 = b, x0 = p: ldr x2, [x1]; cmp x2, x0; b.hs ok; stop; sub x2, x2, x0; lsr x2, x2, #3; cbnz x2, ok; stop; add x1, x1, #8; add x0, x0, x1; ldr x0, [x0]
       (= w 14696575690630503)
@@ -6592,7 +6772,7 @@ h))))))
                           (loop ((i (borrow ks ksq (sys-arity ksq w)))) :inv (and (ok-st ks) (ok-ks ks)) (when (and (> i 0) (< i 9)) (borrow! ks ksq (pop-arg ksq (- i 1))) (recur (- i 1))))
                           (when (= (bit-and ty 255) 33) (set-at (. ks rgns) 300002 1))
                           (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 1)) ())
-                          (borrow! ks ksq (emit-piece ksq w))))))))))))))))))))
+                          (borrow! ks ksq (emit-piece ksq w))))))))))))))))))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -7537,12 +7717,34 @@ h))))))
                     (else (recur (shr m 14)))))
           true (recur (+ j 1)))))))
 
+; targs 162017000: how many times something may have been written to a cell; 162017001 + d: how many it was when the first operand of the and or the or at level d had ended (cell-seq).
+(publish (defn wr-note
+    :doc "A cell may have been written to."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (if (< 162020000 (len (. ks targs))) (set-at (. ks targs) 162017000 (+% (get (. ks targs) 162017000) 1)) ())))
+
+(publish (defn wr-seq
+    :doc "The operands of an and or an or, at level d. begin: the first has ended. Else: if nothing was written to a cell since, the nodes made since for what cells hold stand for what they hold also where the later operands did not run: they are put into the set of copy d."
+    :rgn (kz) :in ((ks (&! kz kstate)) (d u64) (begin bool)) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (and (< d 2900) (< 162020000 (len (. ks targs))))
+      (let c (get (. ks targs) 162017000))
+      (if begin (set-at (. ks targs) (+ 162017001 d) c)
+        (when (= c (get (. ks targs) (+ 162017001 d)))
+          (let m (borrow! ks kq (cnode-mask kq)))
+          (set-at (. ks apps) (+ 10000000 d) m))))))
+
 (publish (defn app-kill
     :doc "Applications of a defspec that no longer mean the same number are not found any more (what was said of them stays true of the number they were). mode 0: variable v is entered anew, so those made from it, its length or its array; mode 1: the array of variable v is written to; mode 2: any array may have been written to. And those made from an application that went."
     :rgn (kz) :in ((ks (&! kz kstate)) (mode u64) (v u64)) :out (r unit) :eff (div)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (borrow! ks kq (wr-note kq))
     (loop ((i (the u64 0))) :inv (ok-ks ks)
       (if (or (>= i (deref (. ks napp))) (>= i 65536))
         ()
@@ -7591,6 +7793,7 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (borrow! ks kq (wr-note kq))
     (loop ((i (the u64 0))) :inv (ok-ks ks)
       (if (or (>= i (deref (. ks napp))) (>= i 65536))
         ()
@@ -11429,6 +11632,72 @@ pt
       (set-at (. ks targs) (+ 97150001 n) k)
       (set-at (. ks targs) 97150000 (+ n 1)))))
 
+; kic TARGET SOURCE OUT times: targs 162020000 is 1; +1: what the proofs have looked at so far (tm-work); from +8 the clock at the beginning of each phase (tm-phase);
+; from 162020100 on the nanoseconds spent on each function, all passes together, from 163068700 on what its proofs looked at (tm-fn).
+(publish (defn tm-work
+    :doc "A proof has looked at n more bounds."
+    :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (if (< 162020001 (len (. ks targs))) (set-at (. ks targs) 162020001 (+% (get (. ks targs) 162020001) n)) ())))
+
+(publish (defn tm-on
+    :doc "Are the times asked for?"
+    :rgn (kz) :in ((ks (& kz kstate))) :out (r bool) :eff ()
+    :body (and (< 164200000 (+ (len (. ks targs)) 1)) (= (get (. ks targs) 162020000) 1))))
+
+(publish (defn tm-phase
+    :doc "Phase k (0 to 7) of the work begins now."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (io dev fs)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body (when (and (borrow ks kq (tm-on kq)) (< k 8)) (let t (os-clock)) (set-at (. ks targs) (+ 162020008 k) t))))
+
+(publish (defn tm-fn
+    :doc "Function f was compiled, once more: it began at the time t0, when the proofs had looked at w0."
+    :rgn (kz) :in ((ks (&! kz kstate)) (f u64) (t0 u64) (w0 u64)) :out (r unit) :eff (io dev fs)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (and (borrow ks kq (tm-on kq)) (< f 1048576))
+      (let t (os-clock))
+      (let w (get (. ks targs) 162020001))
+      (set-at (. ks targs) (+ 162020100 f) (+% (get (. ks targs) (+ 162020100 f)) (-% t t0)))
+      (set-at (. ks targs) (+ 163068700 f) (+% (get (. ks targs) (+ 163068700 f)) (-% w w0))))))
+
+(publish (defn tm-ms :doc "n nanoseconds are written as milliseconds." :in ((n u64)) :out (r unit) :eff (io div fs heap)
+  :body (do (digits (/ (+% n 500000) 1000000)) (say " ms"))))
+
+(publish (defn tm-tell
+    :doc "The times are written: of each phase, then of the 30 functions of the n that took the longest."
+    :rgn (kz) :in ((ks (&! kz kstate)) (n u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (borrow ks kq (tm-on kq))
+      (let end (os-clock))
+      (loop ((k (the u64 0))) :inv (ok-ks ks)
+        (when (< k 5)
+          (let a (get (. ks targs) (+ 162020008 k)))
+          (let b (if (= k 4) end (get (. ks targs) (+ 162020009 k))))
+          (say (cond ((= k 0) "kic: reading, macros: ") ((= k 1) "kic: closures: ") ((= k 2) "kic: types and proofs, until all is known: ") ((= k 3) "kic: the last pass, the code: ") (else "kic: writing the program: ")))
+          (tm-ms (-% b a)) (os-put 10)
+          (recur (+ k 1))))
+      (let all (loop ((f (the u64 0)) (a (the u64 0))) (if (or (>= f n) (>= f 1048576)) a (recur (+ f 1) (+% a (get (. ks targs) (+ 162020100 f)))))))
+      (say "kic: the functions themselves, in all passes together: ") (tm-ms all) (os-put 10)
+      (loop ((j (the u64 0))) :inv (ok-ks ks)
+        (when (< j 30)
+          (let m (loop ((f (the u64 0)) (m (the u64 0))) (if (or (>= f n) (>= f 1048576)) m (recur (+ f 1) (if (> (get (. ks targs) (+ 162020100 f)) (get (. ks targs) (+ 162020100 (bit-and m 1048575)))) f m)))))
+          (let t (get (. ks targs) (+ 162020100 (bit-and m 1048575))))
+          (when (> t 999999)
+            (say "kic: ") (borrow ks kq (say-src kq (fn-name (. kq funs) (bit-and m 1048575)) (fn-size (. kq funs) (bit-and m 1048575))))
+            (say ": ") (tm-ms t) (say ", its proofs looked at ") (digits (get (. ks targs) (+ 163068700 (bit-and m 1048575)))) (say " bounds") (os-put 10)
+            (set-at (. ks targs) (+ 162020100 (bit-and m 1048575)) 0)
+            (recur (+ j 1))))))))
+
+(publish (defn say-src :doc "n bytes of the text from p on are written." :rgn (kz) :in ((ks (& kz kstate)) (p u64) (n u64)) :out (r unit) :eff (io fs heap div)
+  :body (loop ((i (the u64 0))) (when (< i n) (os-put (peek (. ks text) (+ p i))) (recur (+ i 1))))))
+
 (publish (defn bf-go
     :doc "For every node v find the least c such that (src - v <= c) follows from the facts in force and the types of the nl variables. Nodes: variable k is k, the length of array k is 1048576+k, zero is 2097152, application i of a defspec is 2097153+i. Word 2162700 of dist says up to which variable something was written there since it was cleared. Until nothing changes, at most 40 times. For the variables no fact speaks of only if all is true."
     :rgn (kz) :in ((ks (&! kz kstate)) (src u64) (nl u64) (all bool)) :out (r unit) :eff (div)
@@ -11474,6 +11743,7 @@ pt
               (let d (borrow! ks ksq (slot-edges ksq k)))
               (recur (+ i 1) (+% ch d))))))
         (let ch3 (loop ((k (the u64 0)) (ch (the u64 0))) :inv (ok-ks ks) (if (or (>= k (deref (. ks napp))) (>= k 65536)) ch (let ((d (the u64 (if (= (get (. ks apps) (+ 1 (* 14 k))) 2001) (borrow! ks ksq (node-edges ksq (+ 2097153 k) (get (. ksq apps) (+ 52000000 k)))) 0)))) (recur (+ k 1) (+% ch d))))))
+        (borrow! ks kq (tm-work kq (+% (+% (deref (. kq nfact)) nv) (deref (. kq napp)))))
         (when (not (and (= ch1 0) (= ch2 0) (= ch3 0))) (recur (+ round 1)))))
     (if all (loop ((k (the u64 0))) :inv (ok-ks ks) (when (< k nl) (let d (borrow! ks ksq (slot-edges ksq k))) (recur (+ k 1))))
       (set-at (. ks dist) 2162700 0))))
@@ -11645,12 +11915,12 @@ pt
               1)))))))
 
 (publish (defn cell-now
-    :doc "Cell k of root has just been read: if it has had a node, the value is the node it has now."
+    :doc "Cell k of root has just been read: if it has had a node, or this is in an and or an or (targs 162019999: how deep), where the numbers it lies between do not say what each operand does, the value is the node it has now."
     :rgn (kz) :in ((ks (&! kz kstate)) (root u64) (k u64)) :out (r unit) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (= (borrow! ks ksq (cnode-find ksq root k 1)) 1000000000)
+    (if (and (or (>= 162020000 (len (. ks targs))) (= (get (. ks targs) 162019999) 0)) (= (borrow! ks ksq (cnode-find ksq root k 1)) 1000000000))
       ()
       (let ((nd (borrow! ks ksq (cnode ksq root k))))
         (if (= nd 1000000000) () (borrow! ks ksq (sym-put ksq 2 nd 0)))))))
@@ -13022,12 +13292,12 @@ pt
                   (set-at (. ks mprog) d 1)
                   (do
                     (if (= mk 1)
-                      (borrow! ks ksq (snap-copy ksq d))
-                      (borrow! ks ksq (snap-join ksq d 1)))
+                      (do (borrow! ks ksq (snap-copy ksq d)) (borrow! ks ksq (wr-seq ksq d true)))
+                      (do (borrow! ks ksq (wr-seq ksq d false)) (borrow! ks ksq (snap-join ksq d 1))))
                     (set-at (. ks mprog) d 2)))
                 (do
                   (if (= mk 2)
-                    (borrow! ks ksq (snap-join ksq d 0))
+                    (do (borrow! ks ksq (wr-seq ksq d false)) (borrow! ks ksq (snap-join ksq d 0)))
                     ())
                   ; an operand after the first may not run
                   (borrow! ks ksq (fs-back ksq d))
@@ -21250,7 +21520,12 @@ r)))))))))))))))))
                         (borrow! ks ksq (patch-jump-if ksq prev nz at))
                         ()))
                     ())
-                  (let ((nx (do (borrow! ks ksq (cell-seq ksq 1)) (let ((bh (borrow! ks ksq (bool-hint src ksq x)))) (set! (. ks hint) bh)) (borrow! ks ksq (g src ksq x nl)))))
+                  (let ((nx (do (borrow! ks ksq (cell-seq ksq 1)) (let ((bh (borrow! ks ksq (bool-hint src ksq x)))) (set! (. ks hint) bh))
+                      (let deep (if (< 162020000 (len (. ks targs))) (get (. ks targs) 162019999) 0))
+                      (when (< 162020000 (len (. ks targs))) (set-at (. ks targs) 162019999 (+% deep 1)))
+                      (let nx (borrow! ks ksq (g src ksq x nl)))
+                      (when (< 162020000 (len (. ks targs))) (set-at (. ks targs) 162019999 deep))
+                      nx)))
                     (let ((tx (deref (. ks ty))))
                       (do
                         (do (borrow! ks ksq (check ksq x tx 3)) (borrow ks ksq (lit-range ksq x tx 3 (deref (. ksq islit)) (deref (. ksq litv)) (deref (. ksq litneg)))))
@@ -21801,7 +22076,7 @@ r)))))))))))))))))
                 (borrow! ks ksq (push ksq))
                 (let ((ip (skip-ws src pn)) (zk (deref (. ks szk))) (za (deref (. ks sza))) (zc (deref (. ks szc))))
                   (let ((pe (borrow! ks ksq (g src ksq ip nl))))
-                    (let ((ti (deref (. ks ty))) (rgi (deref (. ks rgn))) (zero0 (and (= (deref (. ks islit)) 1) (= (deref (. ks litv)) 0) (not (borrow ks ksq (bare ksq))))))
+                    (let ((ti (deref (. ks ty))) (rgi (deref (. ks rgn))) (zero0 (and (or (!= (deref (. ks islit)) 1) (= (deref (. ks litv)) 0)) (not (borrow ks ksq (bare ksq))))))
                       (do
                         ; an array made on the way to the element has left its own size there
                         (set! (. ks szk) zk)
@@ -26735,8 +27010,9 @@ nf)
 (let ((vis (the u64 (if (= strict 0) nf total)))) (set! (. ks nfun) (the u64 (if (> vis 1048576) 1048576 vis))))
 ; compiled for the first time: one more pass, for the calls that did not know where it is
 (if (= (get (. ks fcopied) i) 0) (do (set-at (. ks fcopied) i 1) (set! (. ks ngiven) (+ (deref (. ks ngiven)) 1))) ())
+(let w0 (get (. ks targs) 162020001)) (let t0 (if (borrow ks kq (tm-on kq)) (os-clock) 0))
 (let ((ie (let ((t496 (get (. ks fdef) bf))) (borrow! ks ksq (defn-at src ksq t496 (+ 1048576 i))))))
-())
+(tm-fn ks bf t0 w0))
 (set! (. ks incopy) 0)
 (recur (+ i 1))))))
 (if (and (= strict 0) (!= total 0) (<= nf 1048576) (!= (get (. ks vbits) 28) 1)) (borrow! ks ksq (copies-asked src ksq nf)) ())
@@ -26838,7 +27114,10 @@ nf)
 (set! (. ks nfun) nv)
 (if (= total 0) (let ((fp (skip-ws src e))) (borrow! ks ksq (fn-enter src ksq nf fp (- (sym-end src fp) fp)))) ())
 (set-at (. ks fdef) nf e)
-(recur (borrow! ks ksq (defn-at src ksq e nf)) (+ nf 1) seg))))
+(let w0 (get (. ks targs) 162020001)) (let t0 (if (borrow ks kq (tm-on kq)) (os-clock) 0))
+(let e2 (borrow! ks ksq (defn-at src ksq e nf)))
+(when (!= total 0) (tm-fn ks nf t0 w0))
+(recur e2 (+ nf 1) seg))))
                               (if ; a lemma: its proof is checked, no code is made
 (= w 7020387676518245732)
 (do
@@ -28864,6 +29143,344 @@ nf)
       (do (set-at out o 32) (set-at out (+ o 1) 32) (set-at out (+ o 2) 32) (set-at out (- e 1) 32))
       ())))
 
+; ---- functions written in place of their calls: (defn f :inline true ...) ----
+
+(publish (defn has-inline
+    :doc "Does the source, up to end, have the word :inline? Comments and strings are passed over."
+    :rgn (s) :in ((src (& s (arr u8))) (end u64)) :out (r bool) :eff (div)
+    :body
+    (loop ((i (the u64 0)))
+      (let c (peek src i))
+      (cond ((>= i end) false)
+            ((= c 59) (recur (skip-line src i)))
+            ((= c 34) (let q (str-end src i)) (recur (if (> q i) q (+ i 1))))
+            ((and (= c 58) (= (word src i (sym-end src i)) 28550371717572922)) true)
+            (else (recur (+ i 1)))))))
+
+(publish (defn inl-hash
+    :doc "The word of src from p to e as one number, not 0 (FNV-1a), of the function of number salt (0: of the program)."
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64) (salt u64)) :out (r u64) :eff (div)
+    :body (bit-or 1 (loop ((i p) (h (bit-xor (the u64 14695981039346656037) (*% salt 11400714819323198485)))) (if (>= i e) h (recur (+ i 1) (*% (bit-xor h (peek src i)) 1099511628211)))))))
+
+(publish (defn inl-has
+    :doc "Is the word of src from p to e in the set at at of st? Three of 16777216 places: at 0 the names that the bodies of functions with :inline true bind, at 16777216 those of the definitions of the program (salt 0 for both), at 33554432 those that each function binds (salt: which function it is)."
+    :rgn (s t) :in ((src (& s (arr u8))) (p u64) (e u64) (st (& t (arr u64))) (at u64) (salt u64)) :out (r bool) :eff (div)
+    :body
+    (let h (inl-hash src p e salt))
+    (loop ((i (shr h 20)) (c (the u64 0)))
+      (let v (get st (+ at (bit-and i 16777215))))
+      (cond ((= v h) true) ((= v 0) false) ((>= c 16777216) true) (else (recur (+% i 1) (+ c 1)))))))
+
+(publish (defn inl-add
+    :doc "Put the word of src at p into the set at at of st (see inl-has); nothing if it is no name (a number, a word of the language, a variant T.v)."
+    :rgn (s t) :in ((src (& s (arr u8))) (p u64) (st (&! t (arr u64))) (at u64) (salt u64)) :out (r unit) :eff (div)
+    :body
+    (let e (sym-end src p))
+    (when (and (> e p) (not (bad-name src p e)))
+      (let h (inl-hash src p e salt))
+      (loop ((i (shr h 20)) (c (the u64 0)))
+        (let q (+ at (bit-and i 16777215)))
+        (let v (get st q))
+        (cond ((or (= v h) (>= c 16777216)) ()) ((= v 0) (set-at st q h)) (else (recur (+% i 1) (+ c 1))))))))
+
+(publish (defn inl-first :doc "The first word of the form at p: itself, or where the first child of the list stands." :rgn (s) :in ((src (& s (arr u8))) (p u64)) :out (r u64) :eff (div)
+  :body (if (= (peek src p) 40) (skip-ws src (+ p 1)) p)))
+
+(publish (defn inl-firsts
+    :doc "Put the first word of each child of the list at p into the set at at of st, from child k on."
+    :rgn (s t) :in ((src (& s (arr u8))) (p u64) (k u64) (st (&! t (arr u64))) (at u64) (salt u64)) :out (r unit) :eff (div fs io heap)
+    :body
+    (when (= (peek src p) 40)
+      (loop ((q (skip-ws src (+ p 1))) (j (the u64 0)))
+        (when (and (!= (peek src q) 41) (!= (peek src q) 0))
+          (when (>= j k) (inl-add src (inl-first src q) st at salt))
+          (recur (skip-ws src (skip-form src q)) (+ j 1)))))))
+
+(publish (defn inl-binds
+    :doc "Put into the set at at of st (see inl-has) every name that src binds from a to b, wherever: by let, loop, fn, a borrow, a slice, a pattern, catch, a parameter; into the one at 16777216 the names of definitions instead."
+    :rgn (s t) :in ((src (& s (arr u8))) (a u64) (b u64) (st (&! t (arr u64))) (at u64) (salt u64)) :out (r unit) :eff (div fs io heap)
+    :body
+    (loop ((i a))
+      (let c (peek src i))
+      (cond
+        ((or (>= i b) (= c 0)) ())
+        ((= c 34) (let q (str-end src i)) (recur (if (> q i) q (+ i 1))))
+        ((= c 59) (recur (skip-line src i)))
+        ((and (= c 58) (!= at 16777216) (= (word src i (sym-end src i)) 7235898))
+          (inl-firsts src (skip-ws src (sym-end src i)) 0 st at salt)
+          (recur (sym-end src i)))
+        ((= c 40)
+          (let h (skip-ws src (+ i 1))) (let he (sym-end src h)) (let w (word src h he))
+          (let q (skip-ws src he))
+          (cond
+            ((= at 16777216)
+              (when (or (= w 1852204388) (= w 28552639593997668) (= w 121437607458917) (= w 27977556341187940) (= w 7020387676518245732) (= w 110425377498468)) (inl-add src q st at 0)))
+            ; let loop fn forall exists obtain intro
+            ((or (= w 7628140) (= w 1886351212) (= w 28262) (= w 119212747157350) (= w 126943989692517) (= w 121398885638767) (= w 478661602921))
+              (if (= (peek src q) 40) (inl-firsts src q 0 st at salt) (inl-add src q st at salt)))
+            ((= w 448345170275) (inl-add src (inl-first src q) st at salt)) ; catch
+            ; borrow borrow! slice slice-as slice2 split: every word that stands in it
+            ((or (= w 131320545177442) (= w 9419994776629090) (= w 435459550323) (= w 8313976300585446515) (= w 55411040939123) (= w 499984920691))
+              (loop ((q q)) (when (and (!= (peek src q) 41) (!= (peek src q) 0)) (when (!= (peek src q) 40) (inl-add src q st at salt)) (recur (skip-ws src (skip-form src q))))))
+            ((= w 448345170285) ; match: every word of a pattern but the first of a list
+              (loop ((q (skip-ws src (skip-form src q))))
+                (when (and (!= (peek src q) 41) (!= (peek src q) 0))
+                  (when (= (peek src q) 40)
+                    (let p (skip-ws src (+ q 1)))
+                    (if (!= (peek src p) 40) (inl-add src p st at salt)
+                      (let pe (skip-form src p))
+                      (loop ((g (skip-ws src (sym-end src (skip-ws src (+ p 1))))))
+                        (when (< g pe)
+                          (if (= (peek src g) 34) (recur (skip-ws src (skip-form src g)))
+                            (let ge (sym-end src g))
+                            (if (<= ge g) (recur (skip-ws src (+ g 1)))
+                              (do (inl-add src g st at salt) (recur (skip-ws src ge)))))))))
+                  (recur (skip-ws src (skip-form src q))))))
+            (else ()))
+          (recur (+ i 1)))
+        (else (recur (+ i 1)))))))
+
+(publish (defn inl-kid
+    :doc "Is the word of src from p to e the first word of a child of the list at l (a parameter, a region)?"
+    :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64) (l u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (if (!= (peek src l) 40) false
+      (loop ((q (skip-ws src (+ l 1))))
+        (if (or (= (peek src q) 41) (= (peek src q) 0)) false
+          (let x (inl-first src q))
+          (if (and (= (- (sym-end src x) x) (- e p)) (same src x p (- e p))) true (recur (skip-ws src (skip-form src q)))))))))
+
+(publish (defn inl-name :doc "Where the name of the definition at d stands." :rgn (s) :in ((src (& s (arr u8))) (d u64)) :out (r u64) :eff (div)
+  :body (skip-ws src (sym-end src (skip-ws src (+ d 1))))))
+
+(publish (defn inl-find
+    :doc "Which of the functions with :inline true (il: how many at 0, then two numbers each: where it begins in base, and four times which function of the program it is, + 2 if it does not lead back to itself, + 1 if its calls are written in place; by the hash of the name from 33554432 on) does the word of src from p to e name? Its number from 1, or 0."
+    :rgn (s b i) :in ((src (& s (arr u8))) (p u64) (e u64) (base (& b (arr u8))) (il (& i (arr u64)))) :out (r u64) :eff (div)
+    :body
+    (if (= (get il 0) 0) 0
+      (loop ((h (mt-hash src p e)))
+        (let j (get il (+ 33554432 (bit-and h 16777215))))
+        (if (= j 0) 0
+          (let nm (inl-name base (get il (- (* 2 j) 1))))
+          (if (and (= (- (sym-end base nm) nm) (- e p)) (same-bytes src p base nm (- e p))) j (recur (+ h 1))))))))
+
+(publish (defn inl-free
+    :doc "Do the words of base from a to b, the body of a function (dn: which; its parameters are the list at ins), mean the same at another place? Each is a word of the language, a parameter, one that the function binds itself and that is the name of no definition, or a name that is not in the set of st at at with salt. Not if there is a region, a name of the list at rg, or a function with :inline true that leads back to itself (inl-note)."
+    :rgn (s i t) :in ((base (& s (arr u8))) (a u64) (b u64) (ins u64) (rg u64) (il (& i (arr u64))) (st (& t (arr u64))) (dn u64) (at u64) (salt u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (loop ((i a) (f (the u64 0)))
+      (let c (peek base i))
+      (cond
+        ((or (>= i b) (= c 0)) true)
+        ((= c 34) (let q (str-end base i)) (recur (if (> q i) q (+ i 1)) f))
+        ((= c 59) (recur (skip-line base i) f))
+        ((and (= c 40) (let ((h (skip-ws base (+ i 1)))) (= (word base h (sym-end base h)) 46)))
+          (recur (+ i 1) (skip-ws base (skip-form base (kid-at base i 1)))))
+        ((is-sym c)
+          (let e (sym-end base i)) (let w (word base i e))
+          (cond
+            ((or (= c 58) (= i f)) (recur e f))
+            ((or (= w 121424788809074) (= w 111477645534564)) false)
+            ((and (!= rg 0) (inl-kid base i e rg)) false)
+            ((inl-kid base i e ins) (recur e f))
+            ((let ((k (inl-find base i e base il))) (and (!= k 0) (= (bit-and (get il (* 2 k)) 2) 0))) false)
+            ((if (inl-has base i e st 33554432 dn) (inl-has base i e st 16777216 0) (inl-has base i e st at salt)) false)
+            (else (recur e f))))
+        (else (recur (+ i 1) f))))))
+
+(publish (defn inl-end :doc "Where the form at p of orig ends, less one: its last paren." :rgn (s) :in ((orig (& s (arr u8))) (p u64)) :out (r u64) :eff (div fs io heap) :body (let ((e (skip-form orig p))) (if (> e p) (- e 1) p))))
+
+(publish (defn inl-has-borrow
+    :doc "Is there one of the words & &! fn in src from a to b?"
+    :rgn (s) :in ((src (& s (arr u8))) (a u64) (b u64)) :out (r bool) :eff (div)
+    :body
+    (loop ((i a))
+      (if (>= i b) false
+        (let e (sym-end src i)) (let w (word src i e))
+        (if (or (= w 38) (= w 8486) (= w 28262)) true (recur (if (> e i) e (+ i 1))))))))
+
+(publish (defn inl-may
+    :doc "May the calls of the function at d of base, one with :inline true, be written in place? Not one with type parameters, conditions or the effect expand, nor one that gives a borrow or takes a function; not one whose body would mean something else at another place (inl-free), or whose name such a function binds. dn: which function it is. Its calls stay calls."
+    :rgn (s i t) :in ((base (& s (arr u8))) (d u64) (il (& i (arr u64))) (st (& t (arr u64))) (dn u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (let ins (fn-field base d 7235898)) (let out (fn-field base d 1953853242)) (let body (fn-field base d 521376064058)) (let rg (fn-field base d 1852273210)) (let iv (fn-field base d 28550371717572922))
+    (let nm (inl-name base d)) (let be (inl-end base d))
+    (if (or (= ins 0) (= out 0) (= body 0) (!= (word base iv (sym-end base iv)) 1702195828) (!= (peek base ins) 40) (!= (peek base out) 40) (fn-fx base d)
+          ; :gen :pre :post :dec :tag :univ
+          (!= (fn-field base d 1852139322) 0) (!= (fn-field base d 1701998650) 0) (!= (fn-field base d 500152889402) 0) (!= (fn-field base d 1667589178) 0) (!= (fn-field base d 1734439994) 0) (!= (fn-field base d 508574987578) 0)
+          (and (= (peek base body) 40) (= (peek base (+ body 1)) 37))
+          (inl-has-borrow base out (inl-end base out))
+          (inl-has base nm (sym-end base nm) st 0 0))
+      false
+      (and (inl-free base body be ins rg il st dn 0 0)
+           (loop ((q (skip-ws base (+ ins 1))))
+             (if (!= (peek base q) 40) (= (peek base q) 41)
+               (let x (inl-first base q)) (let t (kid-at base q 1))
+               (if (or (= t 0) (= (peek base t) 34)
+                     (inl-has base x (sym-end base x) st 16777216 0)
+                     (loop ((g x)) (if (>= g (sym-end base x)) false (if (= (peek base g) 37) true (recur (+ g 1)))))
+                     (and (= (peek base t) 40) (let ((h (skip-ws base (+ t 1)))) (let ((w (word base h (sym-end base h)))) (and (!= w 38) (!= w 8486))))))
+                 false
+                 (recur (skip-ws base (skip-form base q))))))))))
+
+(publish (defn inl-ready
+    :doc "Is each function with :inline true that the body of the function at d of base names one of those that lead to no circle (+ 2 in il)?"
+    :rgn (s i) :in ((base (& s (arr u8))) (d u64) (il (& i (arr u64)))) :out (r bool) :eff (div fs io heap)
+    :body
+    (let ins (fn-field base d 7235898)) (let b (inl-end base d))
+    (loop ((i (fn-field base d 521376064058)) (f (the u64 0)))
+      (let c (peek base i))
+      (cond
+        ((or (>= i b) (= c 0) (= i 0)) true)
+        ((= c 34) (let q (str-end base i)) (recur (if (> q i) q (+ i 1)) f))
+        ((= c 59) (recur (skip-line base i) f))
+        ((and (= c 40) (let ((h (skip-ws base (+ i 1)))) (= (word base h (sym-end base h)) 46)))
+          (recur (+ i 1) (skip-ws base (skip-form base (kid-at base i 1)))))
+        ((is-sym c)
+          (let e (sym-end base i))
+          (let k (if (= i f) 0 (inl-find base i e base il)))
+          (if (and (!= k 0) (= (bit-and (get il (* 2 k)) 2) 0) (not (inl-kid base i e ins))) false (recur e f)))
+        (else (recur (+ i 1) f))))))
+
+(publish (defn inl-note
+    :doc "Find the functions with :inline true of base, up to n, and enter them into il (inl-find): each, and whether its calls may be written in place."
+    :rgn (s i t) :in ((base (& s (arr u8))) (n u64) (il (&! i (arr u64))) (st (&! t (arr u64)))) :out (r unit) :eff (div fs io heap)
+    :body
+    (inl-binds base 0 n st 16777216 0)
+    (loop ((i (the u64 0)) (dn (the u64 1)))
+      (let c (peek base i))
+      (cond
+        ((or (>= i n) (= c 0)) ())
+        ((= c 34) (let q (str-end base i)) (recur (if (> q i) q (+ i 1)) dn))
+        ((= c 59) (recur (skip-line base i) dn))
+        ; what a macro writes is no function yet
+        ((and (= c 40) (let ((h (skip-ws base (+ i 1)))) (= (word base h (sym-end base h)) 8030590355653420388)))
+          (let e (skip-form base i))
+          (recur (if (> e i) e (+ i 1)) dn))
+        ((and (= c 40) (let ((h (skip-ws base (+ i 1)))) (= (word base h (sym-end base h)) 1852204388)))
+          (let e (skip-form base i))
+          (inl-binds base i e st 33554432 dn)
+          (when (!= (fn-field base i 28550371717572922) 0)
+            (let j (+ (get il 0) 1)) (let nm (inl-name base i))
+            (set-at il (- (* 2 j) 1) i) (set-at il (* 2 j) (* 4 dn))
+            (let bo (fn-field base i 521376064058))
+            (when (!= bo 0) (inl-binds base bo e st 0 0))
+            (loop ((h (mt-hash base nm (sym-end base nm)))) (let q (+ 33554432 (bit-and h 16777215))) (if (= (get il q) 0) (set-at il q j) (recur (+ h 1))))
+            (set-at il 0 j))
+          (recur (if (> e i) e (+ i 1)) (+ dn 1)))
+        (else (recur (+ i 1) dn))))
+    (let m (get il 0))
+    ; those that lead to no circle, round by round
+    (loop ()
+      (let was (loop ((j (the u64 1)) (c (the u64 0)))
+        (if (> j m) c
+          (let v (get il (* 2 j)))
+          (if (or (!= (bit-and v 2) 0) (not (borrow il iq (inl-ready base (get iq (- (* 2 j) 1)) iq)))) (recur (+ j 1) c)
+            (do (set-at il (* 2 j) (+ v 2)) (recur (+ j 1) (+ c 1)))))))
+      (when (!= was 0) (recur)))
+    (loop ((j (the u64 1)))
+      (when (<= j m)
+        (let v (get il (* 2 j)))
+        (when (and (!= (bit-and v 2) 0) (borrow st s (borrow il iq (inl-may base (get iq (- (* 2 j) 1)) iq s (/ v 4))))) (set-at il (* 2 j) (+ v 1)))
+        (recur (+ j 1))))))
+
+(publish (defn inl-base
+    :doc "The variable that the argument at a is, or is a part of, (. (. x f) g): where it stands; 0 if it is neither."
+    :rgn (s) :in ((src (& s (arr u8))) (a u64)) :out (r u64) :eff (div fs io heap)
+    :body
+    (loop ((a a))
+      (if (!= (peek src a) 40) (if (or (= (peek src a) 34) (bad-name src a (sym-end src a)) (= (peek src a) 58)) 0 a)
+        (let h (skip-ws src (+ a 1)))
+        (if (or (!= (word src h (sym-end src h)) 46) (!= (kid-count src a) 3)) 0 (recur (kid-at src a 1)))))))
+
+(publish (defn inl-fits
+    :doc "Can the call at i of src of the function at d of orig (the program with its macros expanded) be written in place as it stands? As many arguments as parameters; for each parameter that is a borrow, a variable, a part of one or a string; and no variable for two of these if one is &!."
+    :rgn (s o) :in ((src (& s (arr u8))) (i u64) (orig (& o (arr u8))) (d u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (let ins (fn-field orig d 7235898))
+    (if (!= (kid-count src i) (+ (kid-count orig ins) 1)) false
+      (loop ((k (the u64 0)))
+        (let p (kid-at orig ins k))
+        (if (= p 0) true
+          (let t (kid-at orig p 1)) (let a (kid-at src i (+ k 1)))
+          (if (or (!= (peek orig t) 40) (= (peek src a) 34)) (recur (+ k 1))
+            (let v (inl-base src a)) (let uq (= (peek orig (+ (skip-ws orig (+ t 1)) 1)) 33))
+            (if (or (= v 0)
+                  (loop ((g (the u64 0)))
+                    (if (>= g k) false
+                      (let tg (kid-at orig (kid-at orig ins g) 1)) (let ag (kid-at src i (+ g 1)))
+                      (if (or (!= (peek orig tg) 40) (= (peek src ag) 34)) (recur (+ g 1))
+                        (let vg (inl-base src ag)) (let n (- (sym-end src v) v))
+                        (if (and (or uq (= (peek orig (+ (skip-ws orig (+ tg 1)) 1)) 33)) (= (- (sym-end src vg) vg) n) (same src vg v n)) true (recur (+ g 1)))))))
+              false
+              (recur (+ k 1)))))))))
+
+(publish (defn inl-own
+    :doc "Write the word of orig at p as a name of expansion id, x%N."
+    :rgn (o s) :in ((out (&! o (arr u8))) (o u64) (orig (& s (arr u8))) (p u64) (id u64)) :out (r u64) :eff (div)
+    :body (let ((z (copy-into out o orig p (sym-end orig p)))) (put-dec out (put1 out z 37) id))))
+
+(publish (defn inl-body
+    :doc "Write the text of orig from p to e, each name of a parameter (the list at ins) as a name of expansion id; what follows a dot in (. x f) is the name of a field."
+    :rgn (o s) :in ((out (&! o (arr u8))) (o u64) (orig (& s (arr u8))) (p u64) (e u64) (ins u64) (id u64)) :out (r u64) :eff (div fs io heap)
+    :body
+    (loop ((i p) (o o) (f (the u64 0)))
+      (let c (peek orig i))
+      (cond
+        ((or (>= i e) (= c 0)) o)
+        ((= c 34) (let j (str-end orig i)) (recur j (copy-into out o orig i j) f))
+        ((= c 59) (let j (skip-line orig i)) (recur j (put1 out o 10) f))
+        ((and (= c 40) (let ((h (skip-ws orig (+ i 1)))) (= (word orig h (sym-end orig h)) 46)))
+          ; (. x f): the f is copied as it is
+          (recur (+ i 1) (put1 out o c) (skip-ws orig (skip-form orig (kid-at orig i 1)))))
+        ((is-sym c)
+          (let j (sym-end orig i))
+          (let hit (and (!= i f) (loop ((q (skip-ws orig (+ ins 1))))
+            (if (!= (peek orig q) 40) false
+              (let x (skip-ws orig (+ q 1)))
+              (if (and (= (- (sym-end orig x) x) (- j i)) (same orig x i (- j i))) true (recur (skip-ws orig (skip-form orig q))))))))
+          (recur j (if hit (inl-own out o orig i id) (copy-into out o orig i j)) f))
+        (else (recur (+ i 1) (put1 out o c) f))))))
+
+(publish (defn inl-atom :doc "Is the word of orig at t the type of a number, or bool? Then what has it is written (the T e)." :rgn (s) :in ((orig (& s (arr u8))) (t u64)) :out (r bool) :eff (div)
+  :body (let w (word orig t (sym-end orig t)))
+  (or (= w 3421813) (= w 3289973) (= w 3551605) (= w 14453) (= w 3421801) (= w 3289961) (= w 3551593) (= w 14441) (= w 3421798) (= w 3289958) (= w 1819242338))))
+
+(publish (defn inl-write
+    :doc "Write at o the call at i of src of the function at d of orig in place, as expansion id: (let ((x%N (the T a))) for each parameter that is no borrow, in order; then for each that is one (borrow a x%N, or borrow!, of a variable; of a part of a variable v (borrow v x%Nv (let ((x%N (. x%Nv f))); then the body, (the R body) if R is a number."
+    :rgn (s o u) :in ((src (& s (arr u8))) (i u64) (orig (& o (arr u8))) (d u64) (out (&! u (arr u8))) (o u64) (id u64)) :out (r u64) :eff (div fs io heap)
+    :body
+    (let ins (fn-field orig d 7235898)) (let n (kid-count orig ins))
+    ; k from 0 to 2 n: the parameters twice, first those that are no borrows; op: the lists open
+    (loop ((k (the u64 0)) (z o) (op (the u64 0)))
+      (if (>= k (* 2 n))
+        (do (let body (fn-field orig d 521376064058)) (let be (inl-end orig d)) (let rt (kid-at orig (fn-field orig d 1953853242) 1))
+        (let one (>= (skip-ws orig (skip-form orig body)) be))
+        (let at (inl-atom orig rt))
+        (let z1 (if at (put1 out (copy-into out (put-str out z "(the ") orig rt (sym-end orig rt)) 32) z))
+        (let z2 (if one z1 (put-str out z1 "(do ")))
+        (let z3 (inl-body out z2 orig body (if one (skip-form orig body) be) ins id))
+        (loop ((c (+ op (+ (the u64 (if at 1 0)) (the u64 (if one 0 1))))) (z z3)) (if (= c 0) z (recur (- c 1) (put1 out z 41)))))
+        (let p (kid-at orig ins (mod k n))) (let x (skip-ws orig (+ p 1))) (let t (kid-at orig p 1)) (let a (kid-at src i (+ (mod k n) 1))) (let ae (skip-form src a))
+        (let brw (= (peek orig t) 40))
+        (cond
+          ((if (< k n) brw (not brw)) (recur (+ k 1) z op))
+          ((or (not brw) (= (peek src a) 34))
+            (let z1 (inl-own out (put-str out z "(let ((") orig x id))
+            (let at (and (not brw) (inl-atom orig t)))
+            (let z2 (if at (put1 out (copy-into out (put-str out z1 " (the ") orig t (sym-end orig t)) 32) (put1 out z1 32)))
+            (let z3 (copy-into out z2 src a ae))
+            (recur (+ k 1) (put-str out z3 (if at "))) " ")) ")) (+ op 1)))
+          (else
+            (let uq (= (peek orig (+ (skip-ws orig (+ t 1)) 1)) 33))
+            (let v (inl-base src a)) (let ve (sym-end src v))
+            (let z1 (put1 out (copy-into out (put-str out z (if uq "(borrow! " "(borrow ")) src v ve) 32))
+            (let z2 (inl-own out z1 orig x id))
+            (if (= v a) (recur (+ k 1) (put1 out z2 32) (+ op 1))
+              (let z3 (inl-own out (put-str out z2 "v (let ((") orig x id))
+              (let z4 (inl-own out (copy-into out (put1 out z3 32) src a v) orig x id))
+              (recur (+ k 1) (put-str out (copy-into out (put1 out z4 118) src ve ae) ")) ") (+ op 2)))))))))
+
 (publish (defn mac-pass
     :doc "Pass k of expansion: the text src (up to n) is copied to out (a macro written as the function it is, by mac-head; a function with the effect expand, so that one too, copied as it is), each call of a macro in it replaced by the value of its body: the call is copied to the end of the text of m, and expanded there (mx-expand). In ag are the places of the arguments (argument j from 2000000 + 2 j on: where it starts and ends). Each expansion is noted in the map of the state (xmap: the count at 0, how many passes are done at 1, then five numbers each: the pass, where the call starts and ends, where its expansion starts and ends). Result: where out ends."
     :rgn (s o m t a kz) :in ((src (& s (arr u8))) (n u64) (out (&! o (arr u8))) (mt (& m (arr u64))) (xa (&! t mstate)) (ag (&! a (arr u64))) (ks (&! kz kstate)) (k u64)) :out (r u64) :eff (div fs io dev heap)
@@ -28942,13 +29559,62 @@ nf)
                                         (set-at (. ks xmap) 0 (+ (get (. ks xmap) 0) 1))
                                         (recur ce o2)))))))))))))))))))))))))
 
+(publish (defn inl-pass
+    :doc "Pass k of the expansion: the text src (up to n) is copied to out, each call of a function of il that may be written in place (inl-find, inl-fits) replaced by the text of its body in base (inl-write), and noted in the map of the state as an expansion is (see mac-pass). Conditions and what is no body of a function stay as they are; :inline true is taken out, blanks for it. Result: where the text in out ends."
+    :rgn (s o b i t kz) :in ((src (& s (arr u8))) (n u64) (out (&! o (arr u8))) (base (& b (arr u8))) (il (& i (arr u64))) (st (& t (arr u64))) (ks (&! kz kstate)) (k u64)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    ; nx: up to there every call stays; dn: which function this is
+    (loop ((i (the u64 0)) (o (the u64 0)) (nx (the u64 0)) (dn (the u64 0))) :inv (ok-ks ks)
+      (let c (peek src i))
+      (cond
+        ((or (>= i n) (= c 0)) o)
+        ((or (= c 34) (= c 59))
+          (let j (if (= c 34) (str-end src i) (skip-line src i)))
+          (recur (if (> j i) j (+ i 1)) (borrow! out oq (copy-into oq o src i (if (> j i) j (+ i 1)))) nx dn))
+        ((and (= c 58) (or (= i 0) (not (is-sym (peek src (- i 1))))))
+          (let ke (sym-end src i)) (let w (word src i ke)) (let v (skip-ws src ke))
+          (if (and (= w 28550371717572922) (= (word src v (sym-end src v)) 1702195828))
+            (recur (sym-end src v) (loop ((z o) (g i)) (if (>= g (sym-end src v)) z (recur (borrow! out oq (put1 oq z 32)) (+ g 1)))) nx dn)
+            (recur ke (borrow! out oq (copy-into oq o src i ke)) (if (= w 521376064058) nx (let ((ve (skip-form src v))) (if (> ve nx) ve nx))) dn)))
+        ((!= c 40) (recur (+ i 1) (borrow! out oq (put1 oq o c)) nx dn))
+        (else
+          (let h (skip-ws src (+ i 1))) (let he (sym-end src h)) (let hw (word src h he))
+          (let j (if (< i nx) 0 (inl-find src h he base il)))
+          (cond
+            ; a function over trees is data
+            ((or (= hw 8030590355653420388) (and (= hw 1852204388) (fn-fx src i)))
+              (let e (skip-form src i))
+              (recur (if (> e i) e (+ i 1)) (borrow! out oq (copy-into oq o src i (if (> e i) e (+ i 1)))) nx (if (= hw 1852204388) (+ dn 1) dn)))
+            ((and (!= j 0) (= (mod (get il (* 2 j)) 2) 1) (inl-fits src i base (get il (- (* 2 j) 1)))
+                  ; it binds no name of the body, nor that of the function
+                  (not (inl-has src h he st 33554432 dn))
+                  (let ((d (get il (- (* 2 j) 1)))) (inl-free base (fn-field base d 521376064058) (inl-end base d) (fn-field base d 7235898) 0 il st (/ (get il (* 2 j)) 4) 33554432 dn)))
+              (let id (+ (get (. ks targs) 1161) (get (. ks targs) 1162))) (let ce (skip-form src i))
+              (let o2 (borrow! out oq (inl-write src i base (get il (- (* 2 j) 1)) oq o id)))
+              (let x (+ 2 (* 5 (get (. ks xmap) 0))))
+              (set-at (. ks targs) 1162 (+ (get (. ks targs) 1162) 1))
+              (if (>= (+ x 5) (len (. ks xmap))) (borrow ks kq (diag kq 22 0 20 0)) ())
+              (set-at (. ks xmap) x k)
+              (set-at (. ks xmap) (+ x 1) i)
+              (set-at (. ks xmap) (+ x 2) ce)
+              (set-at (. ks xmap) (+ x 3) o)
+              (set-at (. ks xmap) (+ x 4) o2)
+              (set-at (. ks xmap) 0 (+ (get (. ks xmap) 0) 1))
+              (recur ce o2 nx dn))
+            (else
+              ; assert admit use defspec deflemma defind deftype extern
+              (recur (+ i 1) (borrow! out oq (put1 oq o c))
+                (if (and (>= i nx) (or (= hw 128034677158753) (= hw 499984983137) (= hw 6648693) (= hw 27977556341187940) (= hw 7020387676518245732) (= hw 110425377498468) (= hw 28552639593997668) (= hw 121437607458917))) (skip-form src i) nx) (if (= hw 1852204388) (+ dn 1) dn)))))))))
+
 (publish (defn mac-expand
     :doc "Expand the macros of the source (text, up to end), if it defines any: the source as written is kept in orig, the macros are taken out of text, and passes of expansion follow until nothing is left to expand (at most 10000). Result: where the expanded text ends; it is in text."
     :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (fs div io heap (err oom) dev)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (not (borrow text s (has-head s end 8030590355653420388)))
+    (if (not (borrow text s (or (has-head s end 8030590355653420388) (has-inline s end))))
       end
       (region h
         (let ((mt (new-arr h 357400000 (the u64 0))))
@@ -28963,7 +29629,7 @@ nf)
                   (borrow mt mq (borrow ks kq (mac-order (. kq orig) end mq kq)))
                   (loop ((i (the u64 0))) (when (< i end) (set-at (. xa tx) i (get (. ks orig) i)) (recur (+ i 1))))
                   (forms-end (. xa tx))
-                  (let ((fin (loop ((k (the u64 1)) (n end)) :inv (ok-ks ks)
+                  (let ((mfin (loop ((k (the u64 1)) (n end)) :inv (ok-ks ks)
                                (let ((before (get (. ks xmap) 0)))
                                  (let ((n2 (if (= (mod k 2) 1)
                                              (borrow text s (borrow! xb xq (borrow mt mq (borrow! xa zq (borrow! ag aq (borrow! ks kq (mac-pass s n xq mq zq aq kq k)))))))
@@ -28976,6 +29642,23 @@ nf)
                                          (if (>= k 10000) (borrow ks kq (diag kq 30 (get (. ks xmap) (+ 3 (* 5 before))) 0 0)) ())
                                          (set-at (. ks xmap) 1 k)
                                          (recur (+ k 1) n2)))))))))
+                  (let ((fin (if (not (borrow text s (has-inline s end))) mfin
+                      ; the macros are expanded: the calls of functions with :inline true, from the text as it is now
+                      (let ((bs (new-arr h 536870912 (the u8 0))) (il (new-arr h 50331648 (the u64 0))) (st (new-arr h 50331648 (the u64 0))) (n0 (mod mfin 536870912)))
+                        (do
+                          (loop ((i (the u64 0))) (when (< i n0) (set-at bs i (if (>= mfin 536870912) (get xb i) (get text i))) (recur (+ i 1))))
+                          (borrow bs b (borrow! il iq (borrow! st sq (inl-note b n0 iq sq))))
+                          (loop ((k (+ (get (. ks xmap) 1) 1)) (n n0)) :inv (ok-ks ks)
+                               (let ((before (get (. ks xmap) 0)))
+                                 (let ((n2 (if (= (mod k 2) 1)
+                                             (borrow text s (borrow! xb xq (borrow bs b (borrow il iq (borrow st sq (borrow! ks kq (inl-pass s n xq b iq sq kq k)))))))
+                                             (borrow xb s (borrow! text xq (borrow bs b (borrow il iq (borrow st sq (borrow! ks kq (inl-pass s n xq b iq sq kq k))))))))))
+                                   (do
+                                     (if (>= n2 536870911) (borrow ks kq (diag kq 22 0 22 0)) ())
+                                     (set-at (. ks xmap) 1 k)
+                                     (if (= (get (. ks xmap) 0) before)
+                                       (+ n2 (* 536870912 (mod k 2)))
+                                       (recur (+ k 1) n2)))))))))))
                     (let ((n (mod fin 536870912)))
                       (do
                         ; the last pass wrote into xb: copy it back
@@ -28984,7 +29667,7 @@ nf)
                           ())
                         ; what is left of the source after it is no longer part of it
                         (loop ((i n)) (if (or (>= i (len text)) (= (get text i) (the u8 0))) () (do (set-at text i (the u8 0)) (recur (+ i 1)))))
-                        n))))))))))))
+                        n)))))))))))))
 
 ; ---- invariants of types: (defspec ok-t :in ((x T)) :out (r bool) :inv true :body c) ----
 
@@ -31605,7 +32288,7 @@ nf)
                         (let ((p (get hf (* 4 k))))
                           (let ((d (if (and (= (peek raw p) 40) (= (word raw (+ p 1) (sym-end raw (+ p 1))) 29400294205060464)) (skip-ws raw (sym-end raw (+ p 1))) p)))
                             (let ((w (if (= (peek raw d) 40) (word raw (+ d 1) (sym-end raw (+ d 1))) 0)))
-                              (if (or (= w 8030590355653420388) (and (= w 1852204388) (fn-fx raw d)))
+                              (if (or (= w 8030590355653420388) (and (= w 1852204388) (or (fn-fx raw d) (!= (fn-field raw d 28550371717572922) 0))))
                                 (do (set-at keep k 1) (set-at wh k 1) (recur (+ k 1) (kl-scan raw p (get hf (+ (* 4 k) 1)) hf keep ht wl n)))
                                 (recur (+ k 1) n)))))))))
             (loop ((q (the u64 0)) (n n1))
@@ -33214,7 +33897,7 @@ nf)
 (let ((frs (new-arr g 32200000 (the u64 0))))
 (let ((dist (new-arr g 2162760 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 131080 (the u64 0))))
-(let ((targs (new-arr g 162020000 (the u64 0))))
+(let ((targs (new-arr g 164200000 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 681300000 (the u64 0))))
 (let ((text2 (new-arr g 2684354560 (the u8 0))) (kept (new-arr g (if (cn-mode) 536870912 1) (the u8 0))))
@@ -33229,7 +33912,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.88.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.89.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2
@@ -33244,7 +33927,9 @@ nf)
 ; kic check SOURCE prove: the same, and what is said of the proofs is of the last definition only (targs 1150 to 1153)
 (if (and (= (get (. ks vbits) 15) 2) (= (arg-n) 4) (= (cast u64 (arg-c 3 0)) 112)) (set! (. ks pmode) 1) ())
 ; kic check SOURCE trust, kic TARGET SOURCE OUT trust: each admit and device, what the program takes on trust, is reported (trust-say), and how many at the end
-(if (or (and (= (get (. ks vbits) 15) 2) (= (arg-n) 4) (= (cast u64 (arg-c 3 0)) 116)) (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (= (cast u64 (arg-c 4 0)) 116))) (set! (. ks pmode) 2) ())
+(if (or (and (= (get (. ks vbits) 15) 2) (= (arg-n) 4) (= (cast u64 (arg-c 3 0)) 116)) (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (= (cast u64 (arg-c 4 0)) 116) (= (cast u64 (arg-c 4 1)) 114))) (set! (. ks pmode) 2) ())
+; kic TARGET SOURCE OUT times: how long each phase and the slowest functions took (tm-tell)
+(when (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (arg-is 4 "times" false)) (set-at (. ks targs) 162020000 1) (tm-phase ks 0))
 ; kic TARGET SOURCE OUT doubt: the checks shown needless are kept, and one that fails says that the prover was wrong (kept)
 (if (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (= (cast u64 (arg-c 4 0)) 100)) (set! (. ks pmode) 3) ())
 ; kic TARGET SOURCE OUT why: OUT is the text, what became of each check goes to the error stream (why-say)
@@ -33288,7 +33973,9 @@ nf)
 (borrow text tq (loop ((i (the u64 0))) (if (or (>= i 536870912) (= (get tq i) 0)) () (do (set-at (. ks text) i (get tq i)) (recur (+ i 1))))))
 ; kic hash: the text with its closures is kept, for it is what is hashed
 (if (and (cn-mode) (= (get kept 0) (the u8 0))) (loop ((i (the u64 0))) (if (or (>= i (deref (. ks srcend))) (>= i (len kept))) () (do (set-at kept i (get text i)) (recur (+ i 1))))) ())
+(tm-phase ks 1)
 (borrow! text tq (borrow! ks ksq (clo-pass tq ksq)))
+(tm-phase ks 2)
 ; a guard in the text: calls and rounds of loops are counted (guard-step); all of the library must do so then, and what is compiled against one that does, does
 (let ((gown (borrow text tq (has-guard tq))) (glib (if (>= (get (. ks vbits) 12) 2) (kl-steps (kl-arg)) false)))
   (do
@@ -33346,7 +34033,8 @@ nf)
         (when (and (!= (deref (. ks ngiven)) f0) (< j 1000)) (recur (+ j 1))))
       (when (= (get (. ks feff) 10485760) 1) (borrow! text tq (borrow! ks ksq (eff-text tq ksq total))) (borrow! text tq (forms-end tq)) (forms-end (. ks text)))
       (recur (+ k 1)))))
-                      (let ((again (let ((a0 (borrow text src (borrow! ks ksq (program src ksq 120 total 1))))) (do (borrow ks ksq (diag-late ksq)) (when (and (!= (get (. ks vbits) 15) 2) (!= (get (. ks targs) 600) 0)) (say ")))") (os-put 10) (os-exit 1)) a0))))
+                      (tm-phase ks 3)
+                      (let ((again (let ((a0 (borrow text src (borrow! ks ksq (program src ksq 120 total 1))))) (tm-phase ks 4) (do (borrow ks ksq (diag-late ksq)) (when (and (!= (get (. ks vbits) 15) 2) (!= (get (. ks targs) 600) 0)) (say ")))") (os-put 10) (os-exit 1)) a0))))
                         (let ((size (deref (. ks outp))))
                           (do (if (and (= (get (. ks vbits) 15) 2) (= (deref (. ks pmode)) 1) (= (get (. ks targs) 600) 0)) (do (say "(proof :obligations ") (digits (- (deref (. ks nassert)) (get (. ks targs) 1150))) (say " :proved ") (digits (- (deref (. ks nshown)) (get (. ks targs) 1151))) (say " :checks ") (digits (- (deref (. ks checks)) (get (. ks targs) 1152))) (say " :left-out ") (digits (- (deref (. ks proved)) (get (. ks targs) 1153))) (os-put 41) (os-put 10)) ())
 (if (= (deref (. ks pmode)) 2) (do (say "(trust :admits ") (digits (get (. ks targs) 1177)) (say " :devices ") (digits (get (. ks targs) 1178)) (say " :checks ") (digits (deref (. ks checks))) (say " :left-out ") (digits (deref (. ks proved))) (os-put 41) (os-put 10)) ())
@@ -33369,6 +34057,7 @@ nf)
                                     (let ((fsize (if (= (deref (. ks pmode)) 4) (loop ((i (the u64 0))) (if (or (>= i (len (. ks text))) (= (get (. ks text) i) 0)) i (recur (+ i 1)))) fsize))) (loop ((at (the u64 0))) (if (>= at fsize) () (let ((k (borrow ks ksq (if (= (deref (. ksq pmode)) 4) (os-write out (. ksq text) at (- fsize at)) (os-write out (. ksq buf) at (- fsize at)))))) (if (or (= k 0) (> k 1073741824)) (fail 0) (recur (+ at k)))))))
                                     (os-close out)
                                     (if (= (get (. ks vbits) 15) 1) (borrow outpath q (run-exec q)) ())))))
+(tm-tell ks total)
 ; with one more argument (not names): how many checks there were, and how many could not fail
 (if (and (= (get (. ks vbits) 15) 0) (= (arg-n) 5) (not (ag-asked)) (!= (get (. ks vbits) 30) 1))
 (if (= (deref (. ks pmode)) 1)

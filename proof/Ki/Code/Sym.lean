@@ -134,7 +134,8 @@ def mkShr (F : List Fact) (o : Bin) (signed : Bool) (a b : Tm) : Tm :=
   match a, b with
   -- the low bits of y were made 0 already
   | .bin .shl (.bin .shr y (.lit e)) (.lit c), .lit d =>
-    if o = .shr ∧ c = d ∧ e = d then .bin .shr y (.lit d) else .bin o a b
+    if o = .shr ∧ c = d ∧ e = d then .bin .shr y (.lit d) else
+    if c = d then match low c signed with | some t => mkExt F t (.bin .shr y (.lit e)) | none => .bin o a b else .bin o a b
   | .bin .shl x (.lit c), .lit d =>
     if c = d then match low c signed with | some t => mkExt F t x | none => .bin o a b else .bin o a b
   | .lit x, .lit c => .lit (o.run x c)
@@ -863,6 +864,12 @@ def called (C : Ctx) (H : Hand) (sg : Sig) (vs : List Tm) (l : Bool) (nx : Nat) 
     else none
   | _, _ => none
 
+/-- The number that the term is, if it is written out. -/
+def Tm.num : Tm → Option W | .lit v => some v | _ => none
+
+theorem Tm.num_ok {a : Tm} {v : W} (h : a.num = some v) : a = .lit v := by
+  cases a <;> simp [Tm.num] at h; rw [h]
+
 /-- Follow e, whose variables have the values env, from σ. The result: `none`: refused; `some none`: e does not come to an end with a
 value; else the value of e and the state in which the machine goes on. L is the loop around, if `recur` may come; H is where errors go. -/
 def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Option (Option (List Tm × Sym))
@@ -938,11 +945,15 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
       match ways with
       | none => none
       | some (s, t) =>
-        match walk C H L x env s, walk C H L y env t with
-        | some none, r => r
-        | r, some none => r
-        | some (some (va, a)), some (some (vb, b)) => (meet C.code a b va vb).map some
-        | _, _ => none
+        match a.num with
+        -- known already: only that way is taken
+        | some v => if v = 0 then walk C H L y env t else walk C H L x env s
+        | none =>
+          match walk C H L x env s, walk C H L y env t with
+          | some none, r => r
+          | r, some none => r
+          | some (some (va, a)), some (some (vb, b)) => (meet C.code a b va vb).map some
+          | _, _ => none
     | _, _ => none
   | .bind x body, env, σ =>
     match walk C H none x env σ with

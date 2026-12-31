@@ -42,6 +42,10 @@ def each (f : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32) (m : W → Bi
 def axf (E : Env) (b u v w : BitVec 32) : BitVec 32 := E.add32 (E.mul32 u w) (E.mul32 v b)
 /-- `copy`: the element of the second array. -/
 def cpf (_ v _ : BitVec 32) : BitVec 32 := v
+/-- `move`: the elements of 8 bytes a to b - 1 from y on are those that stood at the same places from x on, wherever the two parts lie. -/
+def moved (m : W → BitVec 8) (y x : W) (a b : Nat) : W → BitVec 8 := fun q => if 8 * a ≤ (q - y).toNat ∧ (q - y).toNat < 8 * b then m (x + (q - y)) else m q
+/-- `fill`: the elements of 8 bytes a to b - 1 from y on are v. -/
+def filled (m : W → BitVec 8) (y v : W) (a b : Nat) : W → BitVec 8 := fun q => if 8 * a ≤ (q - y).toNat ∧ (q - y).toNat < 8 * b then (v >>> (8 * ((q - y).toNat % 8))).setWidth 8 else m q
 
 /-- The product of the elements j of a and b, in 32 bits. -/
 def term (m : W → BitVec 8) (a b : W) (j : Nat) : BitVec 32 := (m (a + BitVec.ofNat 64 j)).signExtend 32 * (m (b + BitVec.ofNat 64 j)).signExtend 32

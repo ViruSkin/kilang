@@ -441,7 +441,25 @@ theorem mkShr_is (hF : FactsOk ρ n F) {o : Bin} {s : Bool} (ho : (o = .shr ∧ 
       rw [← ha.2, ← hb.2]
       simp only [Bin.run, Sh.run, Tm.eval]
       exact (shr_shl_shr _ _ (by omega)).symm
-    · exact ha.bin o hb
+    · split
+      · rename_i hcd; subst hcd
+        split
+        · rename_i t ht
+          have ⟨g, hs, hc, h1, h2⟩ := low_spec ht
+          have ⟨hz, _, e⟩ := ha.parts
+          have hd : y = c := hb.2.symm
+          subst hd e
+          refine (mkExt_is hF g hz).to ?_
+          have e3 : (63 - t.top) % 64 = 63 - t.top := by omega
+          rcases ho with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+          · rw [canon_unsigned g hs]
+            simp only [Bin.run, Sh.run, Tm.eval, hc, e3]
+            rw [shl_shr _ _ (by omega)]
+            congr 4; simp only [IntTy.bits]; omega
+          · rw [canon_signed g hs]
+            simp only [Bin.run, Sh.run, Tm.eval, hc, e3]
+        · exact ha.bin o hb
+      · exact ha.bin o hb
   · rename_i z c d _
     split
     · rename_i hcd; subst hcd

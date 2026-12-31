@@ -20,7 +20,8 @@ hashes, the first 10 letters of a hash that has no name); the exit code is 1 if 
 - `(names)`, `(get ADDR [:depth D])`, `(sig ADDR)`, `(deps ADDR)`, `(dependents ADDR)`, `(find PATTERN)`,
   `(unbind NAME)`; addresses `(@ ROOT STEP...)` with a name, a hash (`#` and at least 4 letters) or `$` as root.
 - `(publish X)`, `(define X)`, `(check ADDR)`, `(bind NAME HASH)`; a `defmacro` is kept as the function `kic`
-  makes of it (as Rust keeps it, result `(macro NAME)`), and a definition that uses a macro is kept expanded.
+  makes of it (as Rust keeps it, result `(macro NAME)`), and a definition that uses a macro is kept expanded. So is `:inline true`: the
+  store keeps the function without it, and those published together with it with its body in place of the calls.
 - `(type-of ADDR)`, `(ctx ADDR)` (`kic check SOURCE LINE COL`), `(prove ADDR)` (`kic check SOURCE prove`).
 - The edits `replace`, `insert`, `delete`, `wrap`, `unwrap`, `swap`, `move`, `set-field`, `rename`, alone or in
   `(tx [:base A] EDIT...)`, where `(publish X)` may stand among them, and `(retarget OLD NEW)`. A `tx` checks what each

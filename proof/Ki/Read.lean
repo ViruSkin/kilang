@@ -726,7 +726,8 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
       | none => .unk
   | .l [] _ => .unit
   | .l (.l (.a "rgn" _ :: f :: _) _ :: xs) p => t.tyOf env (.l (f :: xs) p)
-  | .l (h :: xs) _ => match h.word, xs with
+  -- a program may have a function of its own with the name at
+  | .l (h :: xs) _ => match if h.word = "at" && t.fns.contains "at" then "" else h.word, xs with
     | "box", [x] => .own (t.tyOf env x)
     | "new", [_, x] => .ref (t.tyOf env x)
     | "unbox", [x] => match t.tyOf env x with | .own u => u | _ => .unk
@@ -737,7 +738,7 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "the", [u, _] | "cast", [u, _] | "cast%", [u, _] => typ u
     | "len", _ => .int u64
     | "at", [a, _] => match t.tyOf env a with | .ref (.own (.arr u)) => .ref u | v => (v.elem.map Ty.ref).getD .unk
-    | "get", a :: _ => ((t.tyOf env a).elem).getD .unk
+    | "get", a :: _ => match t.tyOf env a with | .ref (.own (.arr u)) | .own (.arr u) => u | v => v.elem.getD .unk
     | ".", [a, f] => match (t.fields (t.tyOf env a)).lookup f.word with
       | some u => if u.fixed then (match u with | .arr _ => .ref u | _ => u) else match u with | .ref _ => u | _ => .ref u
       | none => .unk
@@ -767,7 +768,8 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "loop", .l bs _ :: r => t.tyOf (bs.foldl (fun env x => match x with
         | .l [.a n _, e] _ => (n, { a := .lit 0, ty := t.tyOf env e }) :: env
         | _ => env) env) (r.getLastD default)
-    | w, _ =>
+    | _, _ =>
+      let w := h.word
       if (compares ++ ["and", "or", "not"]).contains w then .bool
       else if (opOf w).isSome then match xs.map (t.tyOf env) with
         | [.unk, u] => u
@@ -1070,13 +1072,13 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | .l (.l (.a "rgn" _ :: f :: _) _ :: xs) p => ex env (.l (f :: xs) p) want
   | .l (h :: xs) _ =>
   let w := h.word
-  if env.any (·.1 = w) || w = "" then
+  if (w != "len" && env.any (·.1 = w)) || w = "" then
     -- a call through a value: any function
     let ty := match t.givesAt (((env.lookup w).map (·.ty)).getD .unk) (xs.map (t.tyOf env)) with | .unk => want | u => u
     if w = "" then let _ ← value env h .unk
     let ps := t.asked (((env.lookup w).map (·.ty)).getD .unk)
     return ← through s (← xs.zipIdx.mapM fun (x, i) => value env x (ps.getD i .unk)) ty
-  match w, xs with
+  match if w = "at" && t.fns.contains w then "" else w, xs with
   | "let", [.l bs _, b] =>
     let mut e := env
     for x in bs do
@@ -1146,6 +1148,12 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
   | "set-at", [a, i, x] =>
     let v ← value env a .unk
     let i ← number env i u64
+    -- an array that is owned: its length may change, so nothing is known of it, and its check stays
+    if let .ref (.own (.arr u)) := v.ty then
+      let x ← value env x u
+      kept s.pos 's'
+      if let .name n _ := u then modify fun s => { s with whole := n :: s.whole }
+      return (← other .unit [v.a, i, x.a], .unit)
     let some u := v.ty.elem | throw s!"set-at at {s.pos}"
     let x ← value env x u
     match u with

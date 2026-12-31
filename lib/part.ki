@@ -1,0 +1,16 @@
+; part: parts of arrays of u64, moved, copied and filled, one loop of the processor for all of the elements.
+;
+;   (u64-move a 1 0 n)                       ; the first n elements of a one place up: room for a new first one
+;   (u64-copy new 0 old 0 (len old))         ; what an array holds, into another
+;   (u64-fill a i 0 n)                       ; n zeros from i on
+;
+; The program stops unless the elements named lie in the array. For other elements of 8 bytes, and for u8, u16, u32: over (slice-as u64 ...).
+
+(publish (extern u64-move :doc "a[to + k] = a[from + k] for each k below n, all as they were before, whether the two parts overlap or not. The program stops unless both lie in a."
+  :rgn (r) :in ((a (&! r (arr u64))) (to u64) (from u64) (n u64)) :out (u unit) :eff ()))
+
+(publish (extern u64-copy :doc "y[i + k] = x[j + k] for each k below n: a part of an array copied into another. The program stops unless those n elements lie in both."
+  :rgn (r s) :in ((y (&! r (arr u64))) (i u64) (x (& s (arr u64))) (j u64) (n u64)) :out (u unit) :eff ()))
+
+(publish (extern u64-fill :doc "a[i + k] = v for each k below n. The program stops unless those n elements lie in a."
+  :rgn (r) :in ((a (&! r (arr u64))) (i u64) (v u64) (n u64)) :out (u unit) :eff ()))

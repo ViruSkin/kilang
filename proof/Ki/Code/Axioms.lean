@@ -65,6 +65,12 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.vaxpby_x86
 #print axioms Ki.Vec.vaxpby_arm
 #print axioms Ki.Vec.vaxpby_rv
+#print axioms Ki.Vec.move_x86
+#print axioms Ki.Vec.move_arm
+#print axioms Ki.Vec.move_rv
+#print axioms Ki.Vec.fill_x86
+#print axioms Ki.Vec.fill_arm
+#print axioms Ki.Vec.fill_rv
 #print axioms Ki.Vec.copy_x86
 #print axioms Ki.Vec.copy_arm
 #print axioms Ki.Vec.copy_rv

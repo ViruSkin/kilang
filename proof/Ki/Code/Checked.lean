@@ -997,6 +997,21 @@ theorem ite_ok {H : Hand} {L : Option Loop} {a : Atom} {x y : Exp} {env : List T
           obtain ⟨e1, e2⟩ := hway; subst e1 e2
           constructor
           all_goals first | exact hn.1 | exact hn.2 | (split <;> first | exact hn.1 | exact hn.2)
+      split at hw
+      -- the condition is known
+      · rename_i v hv'
+        have hw0 : w = v := by have := ia.2; rw [Tm.num_ok hv'] at this; exact this.symm
+        refine Done.bind way fun t ht => ?_
+        rw [hw0] at ht ⊢
+        split at hw
+        · rename_i h0
+          simp only [h0, ite_true] at ht ⊢
+          have := ih B H L y env q r hw ht (by rw [np.2]; exact hv) (by rw [np.2]; exact hL) (by rw [np.2]; exact hO)
+          rw [np.2] at this; exact this
+        · rename_i h0
+          simp only [h0, ite_false] at ht ⊢
+          have := ih B H L x env p r hw ht (by rw [np.1]; exact hv) (by rw [np.1]; exact hL) (by rw [np.1]; exact hO)
+          rw [np.1] at this; exact this
       -- each of the ways ends as `walk` tells
       obtain ⟨rx, ry, h1, h2, h3, h4⟩ := sides hw (B := B) (ρ := ρ) (H := H) (L := L) (n := σ.n)
       refine Done.bind way fun t ht => ?_

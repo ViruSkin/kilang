@@ -116,6 +116,9 @@ processor that calls the system, and three small functions that go with it (`kic
 (extern f32-axpby :in ((y (&! (arr f32))) (i u64) (a f32) (x (& (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ())    ; y = y a + x b over n elements (module mat)
 (extern f32-vaxpby :in ((y (&! (arr f32))) (i u64) (a (& (arr f32))) (o u64) (x (& (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ())    ; y = y a + x b, a an array (module mat)
 (extern f32-copy :in ((y (&! (arr f32))) (i u64) (x (& (arr f32))) (j u64) (n u64)) :out (u unit) :eff ())    ; y = x (module mat)
+(extern u64-move :in ((a (&! (arr u64))) (to u64) (from u64) (n u64)) :out (u unit) :eff ())    ; a[to + k] = a[from + k], also where the parts overlap (module part)
+(extern u64-copy :in ((y (&! (arr u64))) (i u64) (x (& (arr u64))) (j u64) (n u64)) :out (u unit) :eff ())    ; y[i + k] = x[j + k] (module part)
+(extern u64-fill :in ((a (&! (arr u64))) (i u64) (v u64) (n u64)) :out (u unit) :eff ())    ; a[i + k] = v (module part)
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
@@ -223,6 +226,10 @@ The order of the fields is fixed; `:in ()` is written when there are no paramete
 
 The names are not declared anywhere (`:rgn (g r)` may say them, first those that only the result has). A caller writes a region only for one that no parameter tells: `(f g n)`.
 
+`:inline true` (0.89, `kic` only) writes the body of the function in the place of each call, before anything else is compiled: a small function then costs what a macro costs, and stays a function (its types are checked where it stands,
+it can be a value). Arguments are computed first, in their order, once each, as in a call; names cannot clash. What the program does is the same, so `:inline true` is never an error, but some calls stay calls: of a function with `:gen`, `:pre`, `:post`
+or `:dec`; one that gives a borrow or takes a function; one that comes back to itself through such functions; one with a `region` in it; a call whose argument for a borrow is neither a variable, nor a part of one `(. x f)`, nor a string, or that gives one variable
+for two borrows, one of them `&!`; a call where a name of the body that is not its own is a variable. A stop in such a body is reported with the line of the call. Every call takes the size of the body: for functions of a few operations.
 `:total true`, or `:total memory`, which promises more (both `kic` only), promises that the function does not stop: called where its `:pre` holds, it returns. Its `:dec`, and those of its loops, must be shown, else `E-TOTAL`. `(/ n 10)` and `(shr n 1)` are known to be less than an `n` above 0 (any number written out from 2 on, a shift from 1 on; `n` with no sign), `(+% i 1)` to be `i + 1` where `i` is below something.
 `kic` refuses it (`E-TOTAL`, with the line) if a check is left in its code (an overflow, an index, a division, a cast,
 a bound of `dot`, `split` or `slice`) — each must be shown, as in "Proofs" below; if it calls a function that is
@@ -395,6 +402,9 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 - A part of an array times a number plus a part of another times a number: `(f32-axpby y i a x j b n)` (0.84; `(import mat)`): `y[i + k] = y[i + k] * a + x[j + k] * b` for each `k` below `n`, each product and
   the sum rounded to `f32`: the same numbers as a loop over the elements gives. The parts must lie within the arrays (else a stop). `y` is a unique borrow, so `x` cannot be the same array; two parts of one are had with `split`.
 - The same with a factor of its own for each element: `(f32-vaxpby y i a o x j b n)` (0.87): `y[i + k] = y[i + k] * a[o + k] + x[j + k] * b`. `a` and `x` may be one array. And `(f32-copy y i x j n)`: `y[i + k] = x[j + k]`, a part of an array copied.
+- Parts of arrays of `u64` at once (0.89, module `part`): `(u64-move a to from n)` moves `n` elements within `a` (all as they were before, however the parts lie: room for an element in the middle, or one taken out),
+  `(u64-copy y i x j n)` copies from another array, `(u64-fill a i v n)` writes `v`. The program stops unless the parts lie in the arrays. Some three times as fast as a loop with `set-at`, also for a few elements. For other elements of 8 bytes
+  or for bytes: over `(slice-as u64 …)`.
   Both are in `mat`, with the same rules.
 - One number out of bytes that others read too: `(get-u64 b p)` (`(import bytes)`): the 8 bytes of `b` from `p` on, the low one first, with one check that they lie in `b` (else a
   stop). `b` is a shared borrow, so the branches of a `par` may read one file of weights so; `p` need not be aligned. A smaller number is a part of it (`shr`, `bit-and`), an `f64` its
@@ -577,7 +587,7 @@ A function that is given a piece of code says so with a parameter of the type `(
 - The body may be several forms done in order, as that of a function.
 - `e` may do anything that is allowed where it stands: read variables, change what a `&!` refers to, raise errors. Its effects are those of the call; the type `(fn (T…) R)` names none.
 - The name of a top-level function can be given too: `(list-sort l text-less)`.
-- To keep a closure, give it a type: see below. A bare one is no value: it can only be an argument of such a parameter; the function that has it calls it,
+- To keep a closure, also in a variable, give it a type: see below. A bare one is no value: it can only be an argument of such a parameter; the function that has it calls it,
   gives it on by its name, or uses it in a closure of its own.
 - It cannot take from around it a value that must be used exactly once (an `own`): `borrow` it first. A variable lent with `&!` in the same call cannot be used in it.
 - A closure may call the function it stands in; it cannot `recur` to a loop outside it.
@@ -828,7 +838,7 @@ type-checked (for each hole, the expected type and context are reported), but it
 | `extern` | external function/primitive with a declared (trusted) contract |
 | `:slot true` | a function whose place another one may take while the program runs (`slot!`, section 9) |
 
-Fields of `defn`: `:doc? :rgn? :gen? :in :out :eff? :total? :pre? :post? :dec? :body` (`:total`: `kic` only, see section 0).
+Fields of `defn`: `:doc? :rgn? :gen? :in :out :inline? :eff? :total? :pre? :post? :dec? :body` (`:inline`, which may stand anywhere among them, and `:total`: `kic` only, see section 0).
 Without `:eff` (`kic` only) the effects are those that the body has: the definition is kept, hashed and checked by `ki-check` with them written out.
 `:rgn` is the region parameters, `:gen` is the type parameters with a universe (`((a val))`), `:dec` is the termination measure.
 Fields of `defspec`: `:doc? :gen? :in :out :inv? :pre? :post? :dec? :body` (`:inv`: `kic` only, see below).
@@ -851,6 +861,9 @@ is not shown goes to the copy of the function with all its checks (in a `:total`
 not shown gives nothing to the callers (`kic check FILE prove` names it). So nothing is taken on trust, and inside a function the
 value may break the invariant as long as it holds again at the end and at each call that is given it. Where it is written out
 already it is not added again.
+
+So the stack of an interpreter needs no checks: with `(and (= (len (. v st)) 65536) (<= (deref (. v sp)) 60000))` for the type `vm`, `(get (. v st) (bit-and i 65535))` and `(set-at (. v st) sp x)` with `sp` just read are not checked, in any
+function that is given a `(&! vm)`. Of a value just made by `new` nothing is known: where it is made, say it once, `(if (and (= (len (. v st)) 65536) (<= (deref (. v sp)) 60000)) (run v) ...)`, and `run` and all it calls are the copies without checks.
 
 The loops of such a function have the condition too, for the same parameters: `kic` shows that it holds for the first values and at
 each `recur`, as an `:inv` of its own beside the one that is written. Where that cannot be shown (the loop breaks it for a while) it
@@ -1056,6 +1069,7 @@ and the scope of a region is lexical.
 
 **Mutable arrays.** `(new-arr r n e)` allocates in the arena an array of `n` copies of `e` and returns
 `(&! r (arr T))`; `(set-at a i e)` writes an element; `(get a i)` and `(len a)` also work through `&!`.
+A large array (256 KiB or more) of zeros, `u64` or `u8`, takes no memory until it is written: its pages come from the system as they are touched; the zero may be one that is known only when the program runs (0.89).
 A write out of bounds is a `bounds` proof obligation, like a read. For proofs, the length of such an array
 is constant, and the elements are treated as unknown at every read.
 
@@ -1402,6 +1416,7 @@ The output of a check is a list of `diag`. The format is the same for all errors
 - `:hint` is a string: with an error of parentheses, or a list with too few or too many parts, the place where a `)` is likely missing or one too many, by the indentation of the lines (`kic` only).
 - `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
 - The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-IMPORT-*` (modules of a file), `E-STORE-*` (store conflicts).
+- An unknown name or a wrong number of arguments: when the first is met, all others of these in the program and its modules are looked for and reported at once (0.89).
 - Errors do not cascade. `kic` names one error in the body of a function, then takes that body for one of the right type and goes on with the other functions, so one answer, of `kic check` or of a build, has the first error of each. An error outside
   the bodies (a type, a head, a macro, a parenthesis) ends the list, and so do 15 seconds.
 

@@ -155,13 +155,15 @@ theorem sum_same (E : Vec.Env) (b : Bool) {j : Job} {M : Mach} {as : List W} (h 
 
 theorem writes_reads {j : Job} {as : List W} : ∀ p ∈ j.writes as, p ∈ j.reads m as := by
   unfold Job.writes; split
-  iterate 3 (· intro p hp; rw [List.mem_singleton] at hp; subst hp; simp [Job.reads])
+  iterate 5 (· intro p hp; rw [List.mem_singleton] at hp; subst hp; simp [Job.reads])
   · intro p hp; cases hp
 theorem makes_out (E : Vec.Env) {j : Job} {as : List W} {x : W} (h : ∀ p ∈ j.writes as, ∀ n < p.2, x ≠ p.1 + BitVec.ofNat 64 n) : j.makes E m as x = m x := by
   unfold Job.makes; split
   · exact axpby_out E (h (_, _) (List.mem_singleton.2 rfl))
   · exact each_out _ (h (_, _) (List.mem_singleton.2 rfl))
   · exact each_out _ (h (_, _) (List.mem_singleton.2 rfl))
+  · exact ite_eq_right fun g => h (_, _) (List.mem_singleton.2 rfl) _ g.2 (by bv_omega)
+  · exact ite_eq_right fun g => h (_, _) (List.mem_singleton.2 rfl) _ g.2 (by bv_omega)
   · rfl
 theorem makes_same (E : Vec.Env) {j : Job} {as : List W} (h : Alike j m m' as) {x : W} (e : m' x = m x) : j.makes E m' as x = j.makes E m as x := by
   unfold Alike at h
@@ -172,6 +174,15 @@ theorem makes_same (E : Vec.Env) {j : Job} {as : List W} (h : Alike j m m' as) {
     exact each_congr _ h.1 h.2.1 h.2.2 e
   · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
     exact each_congr _ h.1 h.2 h.2 e
+  · rename_i y x n
+    simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
+    unfold Vec.moved
+    split
+    · rename_i g; have := h.2 _ g.2; rwa [BitVec.ofNat_toNat, BitVec.setWidth_eq] at this
+    · exact e
+  · unfold Vec.filled; split
+    · rfl
+    · exact e
   · exact e
 
 /-- The same for a piece, whatever it is for. -/

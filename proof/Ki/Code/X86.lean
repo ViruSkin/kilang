@@ -460,6 +460,8 @@ def floats : List FloatOp := [
   ⟨"axpby", [6, 7, 8, 0, 3], 63, false, "660f6ed0660f6edb660f70d200660f70db004983f80472200f10060f59c20f100f0f59cb0f58c10f11064883c6104883c7104983e804ebda4d85c0742c8b06660f6ec08b07660f6ec8f30f59c2f30f59cbf30f58c1660f7ec089064883c6044883c7044983e801ebcf"⟩,
   ⟨"vaxpby", [6, 7, 8, 0, 3], 63, false, "660f6edb660f70db004983f80472270f10060f10100f59c20f100f0f59cb0f58c10f11064883c6104883c7104883c0104983e804ebd34d85c074368b0e660f6ec18b08660f6ed18b0f660f6ec9f30f59c2f30f59cbf30f58c1660f7ec1890e4883c6044883c7044883c0044983e801ebc5"⟩,
   ⟨"copy", [6, 7, 8], 63, false, "4983f80472140f10070f11064883c6104883c7104983e804ebe64d85c074128b0f890e4883c6044883c7044983e801ebe9"⟩,
+  ⟨"move", [6, 7, 8], 63, false, "4889f04829f848c1e8034c39c072194d85c0742331c0488b0cc748890cc648ffc04c39c072f0eb0f4a8b4cc7f84a894cc6f849ffc875f1"⟩,
+  ⟨"fill", [6, 8, 0], 63, false, "4d85c0740a4a8944c6f849ffc875f6"⟩,
   ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b93f000000833b00750bb901000000870b85c9745e4883c31041ffc975e74c8b63084d85e4753f31ffbe00100000ba0300000041ba2200000049c7c0ff\
     ffffffb8090000000f054885c078254989c431c0f04c0fb16308740d4c89e74989c4b80b0000000f054c89e341b9ff000000eb9431db4885db740d4c8b63084d85e40f8550010000\
     be0b00000048c1e62b41ba2240000049c7c0ffffffff4531c931ff31d2b8090000000f054885c07919b80100000048c1e02b4829c675e2be0100000048c1e622eb1e4889c7b80b00\
@@ -642,6 +644,8 @@ def arms : List FloatOp := [
   ⟨"arm axpby", [6, 7, 8, 0, 3], 63, false, "020c044e230c044e9f1000f1630100544000c03d6100c03d00dc226e21dc236e00d4214e4000803d4240009163400091841000d1f5ffff17c40100b4470040b9e000271e670040b9e100271e0008221e2108231e0028211e0700261e470000b94210009163100091840400d1f3ffff17"⟩,
   ⟨"arm vaxpby", [6, 7, 8, 0, 3], 63, false, "230c044e9f1000f1a30100544000c03d0200c03d6100c03d00dc226e21dc236e00d4214e4000803d424000916340009100400091841000d1f3ffff17240200b4470040b9e000271e070040b9e200271e670040b9e100271e0008221e2108231e0028211e0700261e470000b9421000916310009100100091840400d1f0ffff17"⟩,
   ⟨"arm copy", [6, 7, 8], 63, false, "9f1000f1e30000546000c03d4000803d4240009163400091841000d1f9ffff17e40000b4670040b9470000b94210009163100091840400d1faffff17"⟩,
+  ⟨"arm move", [6, 7, 8], 63, false, "400003cb00fc43d31f0004eb03010054010080d23f0004eb22010054607861f8407821f821040091fbffff17840400d1607864f8407824f8a4ffffb5"⟩,
+  ⟨"arm fill", [6, 8, 0], 63, false, "840000b4840400d1407824f8fdffff17"⟩,
   ⟨"arm box-take", [6, 7], 63, false, "49d03bd5290540f92a4940f9ca0000b4206963f8800000b40a0040f92a6923f813000014204140f9000100b58007c0d20a06c0d22bfd60d36b0000b50000a8d20a00a6d22a4500f9\
      2a4540f90a000acb5f0102eb82000054LLLLLLLLa80b80d2TTTTTTTT000002cb204100f9"⟩,
   ⟨"arm box-give", [3, 7], 63, false, "49d03bd5290540f92a4940f90a0100b52a4102912b610e915f8d00f85f010bebc3ffff542a0080d22a4900f92a6963f82a0000f9216923f8"⟩,
@@ -802,6 +806,8 @@ def rvs : List FloatOp := [
   ⟨"rv axpby", [6, 7, 8, 0, 3], 63, false, "530105f0d38105f0630607020720060087a0060053702010d3f03010537010002720060013064600938646001307f7ff6ff09ffd"⟩,
   ⟨"rv vaxpby", [6, 7, 8, 0, 3], 63, false, "d38105f0630a0702072006000721050087a0060053702010d3f0301053701000272006001306460093864600130545001307f7ff6ff01ffd"⟩,
   ⟨"rv copy", [6, 7, 8], 63, false, "630e070007a006002720060013064600938646001307f7ff6ff09ffe"⟩,
+  ⟨"rv move", [6, 7, 8], 63, false, "3305d640135535006360e5026300070403b506002330a60093868600130686001307f7ff6ff09ffe131537003306a600b386a600938686ff130686ff03b506002330a6001307f7ffe31607fe"⟩,
+  ⟨"rv fill", [6, 8, 0], 63, false, "630a07002330a600130686001307f7ff6ff01fff"⟩,
   ⟨"rv box-take", [6, 7], 63, false, "8332820003b30209630e0300b383d20003b50300630805000333050023b063006f00000503b5020863140502370500403703003093d30202638a03001305f0001315250213033000\
      1313430223b4620803b38208330365406378c300LLLLLLLL9308d005TTTTTTTT3305c54023b0a208"⟩,
   ⟨"rv box-give", [3, 7], 63, false, "8332820003b302096310030213830209938382391303830023300300e36c73fe1303100023b86208b383d20003b3030023b0650023b0b300"⟩,
@@ -891,16 +897,17 @@ def pieceOut (k : Nat) (w : W) : W :=
 
 /-! What the pieces for `dot` and for printing come to. That their instructions do so is proved in `Real.lean`. -/
 
-/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, of `q6k` and of `q1k`, weights of one bit, of `q20`, Q2_0, by themselves), or new elements of an array (`axpby`, `vaxpby`, `copy`), or a line for the standard output. -/
+/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, of `q6k` and of `q1k`, weights of one bit, of `q20`, Q2_0, by themselves), or new elements of an array (`axpby`, `vaxpby`, `copy`, `move`, `fill`), or a line for the standard output. -/
 inductive Mach where
   | x86 | arm | rv
   deriving DecidableEq, Repr
 inductive Job where
-  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | q1k | q20 | axpby | vaxpby | copy | str | u64 | i64
+  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | q1k | q20 | axpby | vaxpby | copy | move | fill | str | u64 | i64
   deriving DecidableEq, Repr
 def jobs : List (String × Mach × Job) :=
   [("dot-i8", .x86, .i8), ("dot-f32", .x86, .f32), ("dot-f64", .x86, .f64), ("dot-q8", .x86, .q8), ("dot-q4", .x86, .q4), ("dot-gguf", .x86, .gguf), ("dot-q2k", .x86, .q2k), ("dot-q45k", .x86, .q45k), ("dot-q6k", .x86, .q6k), ("dot-q1k", .x86, .q1k), ("dot-q20", .x86, .q20), ("axpby", .x86, .axpby), ("arm axpby", .arm, .axpby), ("rv axpby", .rv, .axpby),
    ("vaxpby", .x86, .vaxpby), ("arm vaxpby", .arm, .vaxpby), ("rv vaxpby", .rv, .vaxpby), ("copy", .x86, .copy), ("arm copy", .arm, .copy), ("rv copy", .rv, .copy),
+   ("move", .x86, .move), ("arm move", .arm, .move), ("rv move", .rv, .move), ("fill", .x86, .fill), ("arm fill", .arm, .fill), ("rv fill", .rv, .fill),
    ("print-str", .x86, .str), ("print-u64", .x86, .u64), ("print-i64", .x86, .i64),
    ("arm dot-i8", .arm, .i8), ("arm dot-f32", .arm, .f32), ("arm dot-f64", .arm, .f64), ("arm dot-q8", .arm, .q8), ("arm dot-q4", .arm, .q4), ("arm dot-gguf", .arm, .gguf),
    ("arm print-str", .arm, .str), ("arm print-u64", .arm, .u64), ("arm print-i64", .arm, .i64),
@@ -925,6 +932,8 @@ def Job.reads (m : W → BitVec 8) : Job → List W → List (W × Nat)
   | .axpby, [y, x, n, _, _] => [(y, 4 * n.toNat), (x, 4 * n.toNat)]
   | .vaxpby, [y, x, n, p, _] => [(y, 4 * n.toNat), (x, 4 * n.toNat), (p, 4 * n.toNat)]
   | .copy, [y, x, n] => [(y, 4 * n.toNat), (x, 4 * n.toNat)]
+  | .move, [y, x, n] => [(y, 8 * n.toNat), (x, 8 * n.toNat)]
+  | .fill, [y, n, _] => [(y, 8 * n.toNat)]
   | .str, [s] => [(s, 8), (s + 8, (Vec.ld m s 8).toNat)]
   | _, _ => []
 /-- What else must hold of the words: the type of a GGUF file is 2, 3 or 8, and the block has its size; a string is shorter than 2^62; the elements that `axpby`, `vaxpby` and `copy` change and those that they only read
@@ -961,12 +970,16 @@ def Job.writes : Job → List W → List (W × Nat)
   | .axpby, [y, _, n, _, _] => [(y, 4 * n.toNat)]
   | .vaxpby, [y, _, n, _, _] => [(y, 4 * n.toNat)]
   | .copy, [y, _, n] => [(y, 4 * n.toNat)]
+  | .move, [y, _, n] => [(y, 8 * n.toNat)]
+  | .fill, [y, n, _] => [(y, 8 * n.toNat)]
   | _, _ => []
 /-- The memory after it. -/
 def Job.makes (E : Vec.Env) (m : W → BitVec 8) : Job → List W → W → BitVec 8
   | .axpby, [y, x, n, a, b] => Vec.axpby E m y x (a.setWidth 32) (b.setWidth 32) n.toNat
   | .vaxpby, [y, x, n, p, b] => Vec.each (Vec.axf E (b.setWidth 32)) m y x p n.toNat
   | .copy, [y, x, n] => Vec.each Vec.cpf m y x x n.toNat
+  | .move, [y, x, n] => Vec.moved m y x 0 n.toNat
+  | .fill, [y, n, v] => Vec.filled m y v 0 n.toNat
   | _, _ => m
 /-- The bytes that go to the standard output. -/
 def Job.text (m : W → BitVec 8) : Job → List W → Option (List (BitVec 8))

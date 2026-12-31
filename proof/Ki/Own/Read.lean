@@ -689,7 +689,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
   | .l (.l (.a "rgn" _ :: f :: rs) _ :: xs) p => call c (.l (f :: xs) p) (some (rs.map S.word)) want
   | .l (h :: xs) _ =>
   let w := h.word
-  if w = "" || (c.vars.lookup w).isSome then
+  if w = "" || w != "len" && (c.vars.lookup w).isSome then
     return ← place c h fun c p => do
       let go := fun (c : C) (l : Nat) (t : T) => do
         let .fn k := t | fail s "a call of what is no function"
@@ -704,7 +704,8 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
       match p.t, p.way with
       | .own (.fn k), [] => withRefV s c p fun c l => go c l (.fn k)
       | _, _ => withRefV s c p fun c l => do go c l (← p.ty s).inner
-  match w, xs with
+  -- a program may have a function of its own with this name
+  match if w = "at" && (← read).fns.contains w then "" else w, xs with
   | "let", [.l bs _, b] =>
     let rec go2 (c : C) : List S → M X
       | [] => ex c b want

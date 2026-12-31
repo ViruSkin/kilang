@@ -38,7 +38,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   as the Rust implementation, the first error of each function ("After an error", below) and all the effects that are not declared (`E-EFF-UNDECLARED`).
 - **After an error.** A report stops `kic` wherever in the compiler the error is found. If it is in the body of a function, `kic` first writes to a file with no name (`O_TMPFILE` in `/tmp`, file 3) what it reported and where that body is, and
   becomes itself again (`os-exec` of `/proc/self/exe`, file 4, without the first argument: so it knows that it goes on). The bodies in the list are then read as `?`, of any type and without effects, and what was reported is not reported again (`go-on`,
-  `go-start`). After 15 seconds, or where there is no `/proc` or `O_TMPFILE`, it stops at that error, as before.
+  `go-start`). For an unknown name and a wrong number of arguments a look at the whole text finds all the others first (`go-names`, `gn-look`; only then, so a program without errors does not depend on it),
+  and one start leaves out all their functions. After 15 seconds, or where there is no `/proc` or `O_TMPFILE`, it stops at that error, as before.
 - Proves what it can (bounds, overflow, conditions, lemmas) and keeps run-time checks for the rest.
 - I/O is `print-str`, `print-u64` and `print-i64` (the string or the number and a new line, to stdout; with no
   operating system to the UART), and four external functions to reach the system: `os-call`, `os-place`, `os-start`, `os-cpu` (SPEC.md, "Input and output"). A file is mapped into memory as an array with the form `map-file` (`fstat`, `mmap`; see
@@ -101,6 +102,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - `(oom)`: the word 0 with the type 97. What an `oom` that is caught holds is not told and never read.
 - `f32-axpby y i a x j b n` (`prim`, word 5: a name of 9 letters, known where it is declared `extern`, `call-word`): the checks, then a loop known by its bytes (`axpby` in `X86.lean`), four elements at a time with SSE2 and NEON, one at a time on RISC-V.
 - `f32-vaxpby y i a o x j b n` (word 6) and `f32-copy y i x j n` (word 9): the same, a check for each array and then a loop (`vaxpby`, `copy`).
+- `u64-move`, `u64-copy`, `u64-fill`: the same way; the loop of a move goes up or down, as the parts lie.
   AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
   not saved on the stack, as those of a call.
@@ -256,9 +258,14 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   function whose `:post` is not shown cannot be a value of a function type with `:post` (the units that call such
   values were compiled before, trusting it). Not for `arm64-virt` and `riscv64-virt` yet. A change of one small function of `kic`
   compiles some twenty units again in a second instead of all in twenty.
+- **`:inline true`** (`inl-note`, `inl-pass`): a step of its own on the text, after the macros are expanded and before anything is read. `inl-note` finds the functions, those that lead to no circle, and which may be written
+  in place (`inl-may`, `inl-free`: the names of the body that it does not bind may be names of nothing that another such body binds); `inl-pass` replaces the calls (`inl-fits`, `inl-write`), pass by pass until none is left. A parameter `x` becomes `x%N` as
+  a name of a macro does: `(let ((x%N (the T a))) …)`, for a borrow `(borrow a x%N …)`. In `:pre`, `:post`, `:inv`, `:dec`, `assert` and definitions other than functions the calls stay. Each is noted in the map of the expansions, so an error is shown at the call.
+  In a library (`lib`) such a function keeps its text, as a macro does.
 - **Again: only what changed.** `kic TARGET SOURCE OUT again` builds the same program as without `again`, byte for byte, and keeps what it
   found beside it in `OUT.kept`; the next time it compiles only the functions that changed and those that depend on what changed in them,
   and says how many it took over. A kernel of 300 KB is built again in half a second instead of nine, kic itself in three instead of fifteen.
+  `kic TARGET SOURCE OUT times` (a full build) says how long each phase took and which 30 functions took the longest, and how many bounds their proofs looked at.
   `again names` puts the names into the program too; `again why` says of each function that was compiled why it was not taken over. Macros, the functions they call when they are expanded, and functions with type parameters are compiled each time.
   A function is taken over if its text is the same, so are the heads of the functions it names and the types, specs and lemmas they need
   (`ag-choose`), and what was learned of those functions is what it was: effects left out, whether `:post` was shown, recursion

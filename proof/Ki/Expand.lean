@@ -388,6 +388,7 @@ partial def tmpl (env : Env) (fx : Bool) (s : S) : M S := do
   match s with
   | .a w p => do let D ← read; let st ← get; return if mine D w then .a s!"{w}%{st.id}" p else s
   | .l [.a "unq" _, e] _ => putArg (← ev env fx none e)
+  | .l [.a "." d, x, f@(.l (.a "unq" _ :: _) _)] p => return .l [.a "." d, ← tmpl env fx x, ← tmpl env fx f] p
   | .l [.a "." d, x, f] p => return .l [.a "." d, ← tmpl env fx x, f] p
   | .l xs p =>
     let ys ← xs.mapM fun x => do
@@ -849,6 +850,126 @@ partial def ev (env : Env) (fx : Bool) (want : Option S) (s : S) : M V := do
 
 end
 
+
+/-! Functions with `:inline true`, written in place of their calls. The rules are those of `inl-may`, `inl-free`, `inl-fits` and `inl-write` in `compiler/kic.ki`. -/
+
+/-- All the words of the tree, strings left out. -/
+partial def wordsOf : S → List String
+  | .a w _ => if w.startsWith "\"" then [] else [w]
+  | .l xs _ => xs.flatMap wordsOf
+
+def inlined (d : S) : Bool := d.head = "defn" && (field d ":inline").isSome
+
+/-- The first word of a form: itself, or that of the list. -/
+def first (s : S) : List String := match s with
+  | .a w _ => if w.startsWith "\"" then [] else [w]
+  | .l (.a w _ :: _) _ => if w.startsWith "\"" then [] else [w]
+  | _ => []
+/-- Every word that stands where the form binds a name, wherever: by `let`, `loop`, `fn`, a borrow, a slice, a pattern, `catch`, a parameter. -/
+partial def binders : S → List String
+  | .a .. => []
+  | .l xs p =>
+    let here : List String := match (S.l xs p).head with
+      | "let" | "loop" | "fn" | "forall" | "exists" | "obtain" | "intro" => match (xs.drop 1).head? with
+        | some (.l ks _) => ks.flatMap first
+        | some x => first x
+        | none => []
+      | "catch" => match (xs.drop 1).head? with
+        | some (.l ks _) => (ks.head?.map fun k => match k with | .a .. => first k | _ => []).getD []
+        | some x => first x
+        | none => []
+      | "borrow" | "borrow!" | "slice" | "slice-as" | "slice2" | "split" => (xs.drop 1).flatMap fun x => match x with | .a .. => first x | _ => []
+      | "match" => (xs.drop 2).flatMap fun x => match x with
+        | .l (p@(.a ..) :: _) _ => first p
+        | .l (.l ps _ :: _) _ => (ps.drop 1).flatMap wordsOf
+        | _ => []
+      | _ => []
+    let ins := (xs.zip (xs.drop 1)).flatMap fun (k, v) => if k.word = ":in" then v.kids.flatMap first else []
+    here ++ ins ++ xs.flatMap binders
+/-- The names the form binds. -/
+def binds (s : S) : List String := (binders s).filter fun w => !badName w
+/-- The names of the definitions in the form. -/
+partial def names : S → List String
+  | .a .. => []
+  | .l xs p =>
+    (match (S.l xs p).head with
+      | "defn" | "deftype" | "extern" | "defspec" | "deflemma" | "defind" => ((xs.drop 1).head?.map first).getD []
+      | _ => []) ++ xs.flatMap names
+
+/-- The words of a form, keywords and the names of fields in `(. x f)` left out. -/
+partial def uses : S → List String
+  | .a w _ => if w.startsWith "\"" || w.startsWith ":" then [] else [w]
+  | .l [.a "." _, x, .a ..] _ => uses x
+  | .l xs _ => xs.flatMap uses
+
+/-- The words of the body of `d` that it does not bind, and its name: at a place where one of them is a variable a call stays. -/
+def frees (d : S) : List String :=
+  let own := Std.HashSet.ofList (binds d)
+  ((d.kids[1]?).getD default).word :: ((bodyOf d).flatMap uses).filter fun w => !own.contains w
+
+/-- May the calls of `d` be written in place? `later`: the functions with `:inline true` that lead back to such a one; `vars`: the names that the bodies of such functions bind, `defs`: of the program's definitions. -/
+def inlMay (vars defs : Std.HashSet String) (later : List String) (d : S) : Bool := Id.run do
+  let some (.l ins _) := field d ":in" | return false
+  let some out@(.l ..) := field d ":out" | return false
+  let body := bodyOf d
+  if (field d ":inline").map (·.word) ≠ some "true" || body.isEmpty || expands d then return false
+  if [":gen", ":pre", ":post", ":dec", ":tag", ":univ"].any fun k => (field d k).isSome then return false
+  if (body.headD default).head.startsWith "%" then return false
+  if (wordsOf out).any fun w => w = "&" || w = "&!" || w = "fn" then return false
+  if vars.contains (((d.kids[1]?).getD default).word) then return false
+  let params := ins.flatMap first
+  let regions := ((field d ":rgn").map fun r => r.kids.flatMap first).getD []
+  let own := Std.HashSet.ofList (binds d)
+  let free := (body.flatMap uses).all fun w =>
+    w ≠ "region" && w ≠ "device" && !regions.contains w && (params.contains w ||
+      (!later.contains w && !(if own.contains w then defs.contains w else vars.contains w)))
+  return free && params.all (fun p => !defs.contains p && !p.contains '%') && ins.all fun p => match p with
+    | .l (_ :: t@(.l ..) :: _) _ => t.head = "&" || t.head = "&!"
+    | .l (_ :: .a t _ :: _) _ => !t.startsWith "\""
+    | _ => false
+/-- The variable that `a` is or is a part of. -/
+partial def baseOf : S → Option String
+  | .a w _ => if w.startsWith "\"" || badName w || w.startsWith ":" then none else some w
+  | .l [.a "." _, x, _] _ => baseOf x
+  | _ => none
+/-- The same with that variable named `v`. -/
+partial def onBase (v : String) : S → S
+  | .a _ p => .a v p
+  | .l (.a "." d :: x :: r) p => .l (.a "." d :: onBase v x :: r) p
+  | s => s
+partial def ownNames (ps : List String) (id : Nat) : S → S
+  | .a w p => if ps.contains w then .a s!"{w}%{id}" p else .a w p
+  | .l [.a "." d, x, f@(.a ..)] p => .l [.a "." d, ownNames ps id x, f] p
+  | .l xs p => .l (xs.map (ownNames ps id)) p
+def isStr : S → Bool | .a w _ => w.startsWith "\"" | _ => false
+/-- The call of `d` with the arguments `as` in place, as expansion `id`; none if it stays a call. -/
+def inPlace (d : S) (as : List S) (id : Nat) : Option S := do
+  let ps := ((field d ":in").map S.kids).getD []
+  if ps.length ≠ as.length then none
+  let name (p : S) := (p.kids.headD default).word
+  let ty (p : S) := p.kids.getD 1 default
+  let brw (p : S) := !(ty p).kids.isEmpty
+  let xs := ps.zip as
+  let refs := xs.filter fun (p, a) => brw p && !isStr a
+  if refs.any fun (_, a) => (baseOf a).isNone then none
+  let vs := refs.map fun (p, a) => ((baseOf a).getD "", (ty p).head = "&!")
+  if vs.zipIdx.any fun ((v, u), i) => (vs.take i).any fun (w, t) => v = w && (u || t) then none
+  let w (s : String) : S := .a s 0
+  let l (xs : List S) : S := .l xs 0
+  let nums := ["u64", "u32", "u16", "u8", "i64", "i32", "i16", "i8", "f64", "f32", "bool"]
+  let own (p : S) := w s!"{name p}%{id}"
+  let ys := (bodyOf d).map (ownNames (ps.map name) id)
+  let b := match ys with | [y] => y | ys => l (w "do" :: ys)
+  let rt := ((field d ":out").map (·.kids.getD 1 default)).getD default
+  let b := if nums.contains rt.word then l [w "the", rt, b] else b
+  let b := (xs.filter fun (p, _) => brw p).foldr (fun (p, a) b =>
+    if isStr a then l [w "let", l [l [own p, a]], b] else
+    let h := w (if (ty p).head = "&!" then "borrow!" else "borrow")
+    match a with
+    | .a .. => l [h, a, own p, b]
+    | _ => let v := s!"{name p}%{id}v"; l [h, w ((baseOf a).getD ""), w v, l [w "let", l [l [own p, onBase v a]], b]]) b
+  return (xs.filter fun (p, _) => !brw p).foldr (fun (p, a) b => l [w "let", l [l [own p, if nums.contains (ty p).word then l [w "the", ty p, a] else a]], b]) b
+
 /-- The tree with every call of a macro in it replaced by its expansion, and that expanded again. A function over trees is data. -/
 partial def expand (s : S) : M S := do
   match s with
@@ -860,5 +981,47 @@ partial def expand (s : S) : M S := do
     return .l (.a w q :: (← xs.mapM expand)) p
   | .l xs p => return .l (← xs.mapM expand) p
   | s => return s
+
+/-- The tree, its macros expanded, with the calls of the functions `m` (each with its `frees`) written in place where `vars`, the names that the definition around binds, has none of these, and those in what is written, where code stands (`code`: not in conditions); `:inline true` is left out. -/
+partial def inline (m : Std.HashMap String (S × List String)) (vars : Std.HashSet String) (s : S) (code : Bool := true) : StateM Nat S := do
+  match s with
+  | .l (.a w q :: xs) p =>
+    if w = "defn" && expands s then return s
+    let code := code && !["assert", "admit", "use", "defspec", "deflemma", "defind", "deftype", "extern"].contains w
+    let mut ys := []
+    let mut cond := false
+    let mut skip := false
+    for x in xs do
+      if skip then skip := false; continue
+      if w = "defn" && x.word = ":inline" then skip := true; continue
+      ys := (← inline m vars x (code && !cond)) :: ys
+      cond := x.word.startsWith ":" && x.word ≠ ":body"
+    ys := ys.reverse
+    if code then if let some (d, fs) := m.get? w then if !fs.any vars.contains then
+      let id ← get
+      if let some t := inPlace d ys id then
+        set (id + 1)
+        return ← inline m vars t
+    return .l (.a w q :: ys) p
+  | .l xs p => return .l (← xs.mapM fun x => inline m vars x code) p
+  | s => return s
+
+/-- The definitions of the program, macros expanded, with the calls of its functions with `:inline true` written in place. -/
+def inlineAll (ds : List S) (id : Nat) : List S :=
+  let inl := ds.filter inlined
+  if inl.isEmpty then ds else
+  let name (d : S) := ((d.kids[1]?).getD default).word
+  let vars := Std.HashSet.ofList (inl.flatMap fun d => (bodyOf d).flatMap binds)
+  let defs := Std.HashSet.ofList (ds.flatMap names)
+  -- the functions that lead, by functions with `:inline true`, to no circle: round by round
+  let all := Std.HashSet.ofList (inl.map name)
+  let deps := inl.map fun d =>
+    let ps := (((field d ":in").map S.kids).getD []).flatMap first
+    (name d, ((bodyOf d).flatMap uses).filter fun w => all.contains w && !ps.contains w)
+  let later := (inl.foldl (fun left _ =>
+    let names := Std.HashSet.ofList (left.map (·.1))
+    left.filter fun (_, ws) => ws.any names.contains) deps).map (·.1)
+  let m := inl.foldl (fun m d => if !later.contains (name d) && inlMay vars defs later d then m.insert (name d) (d, frees d) else m) {}
+  ((ds.mapM fun d => inline m (Std.HashSet.ofList (binds d)) d).run id).1
 
 end Ki.Expand

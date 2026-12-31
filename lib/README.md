@@ -23,6 +23,7 @@ definition in it is named with the module's name in front.
 | `nums` | arrays of `f64` as vectors — `nums-of` (from text), `nums-new`, `nums-range`, `nums-copy`, `nums-sum`, `nums-dot`, `nums-norm`, `nums-add`, `nums-mul`, `nums-scale`, `nums-map`, `nums-running`, `nums-most`, `nums-least`, `nums-sort`, `nums-text` |
 | `par` | `par-raise`: two things at the same time, as `par`, whose errors are raised when both are done |
 | `mat` | `f32-axpby` (`y = y a + x b` over parts of arrays of `f32`, four at a time), `f32-vaxpby` (the same with an array for `a`), `f32-copy`; matrices of `f64` — `mat-of` (from text), `mat-mul`, `mat-add`, `mat-flip`, `mat-solve`, `mat-inverse`, `mat-det`, `mat-fit` (least squares), `mat-eigen` (symmetric), `mat-text` |
+| `part` | `u64-move`, `u64-copy`, `u64-fill`: parts of arrays of `u64` moved within one, copied into another, filled, by one loop of the processor |
 | `stat` | statistics — `stat-mean`, `stat-var`, `stat-dev`, `stat-median`, `stat-quantile`, `stat-corr`, `stat-line` (the line through points), `stat-counts` |
 | `rand` | random numbers, not for keys — `rand-new` (from a seed), `rand-u64`, `rand-below`, `rand-f64`, `rand-between`, `rand-normal`, `rand-shuffle` |
 | `date` | days and times — `date-parse`, `date-make`, `date-parts`, `date-add`, `date-add-months`, `date-weekday`, `date-weekday-name`, `date-now`, `date-add-time` |
