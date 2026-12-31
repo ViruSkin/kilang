@@ -34,6 +34,15 @@ def axpby (E : Env) (m : W → BitVec 8) (y x : W) (a b : BitVec 32) : Nat → W
   | 0 => m
   | n + 1 => axpby E (st4 m y (E.add32 (E.mul32 (ld m y 4) a) (E.mul32 (ld m x 4) b))) (y + 4) (x + 4) a b n
 
+/-- The first of n elements from y on becomes f of itself and of those at x and p; then the next. -/
+def each (f : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (y x p : W) : Nat → W → BitVec 8
+  | 0 => m
+  | n + 1 => each f (st4 m y (f (ld m y 4) (ld m x 4) (ld m p 4))) (y + 4) (x + 4) (p + 4) n
+/-- `vaxpby`, as SPEC.md has it: an element times its own number of the third array plus that of the second times b, each product and the sum rounded. -/
+def axf (E : Env) (b u v w : BitVec 32) : BitVec 32 := E.add32 (E.mul32 u w) (E.mul32 v b)
+/-- `copy`: the element of the second array. -/
+def cpf (_ v _ : BitVec 32) : BitVec 32 := v
+
 /-- The product of the elements j of a and b, in 32 bits. -/
 def term (m : W → BitVec 8) (a b : W) (j : Nat) : BitVec 32 := (m (a + BitVec.ofNat 64 j)).signExtend 32 * (m (b + BitVec.ofNat 64 j)).signExtend 32
 /-- The sum of the products of the first n elements from a and from b on. -/

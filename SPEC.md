@@ -101,7 +101,7 @@ not written any more is given on as it is where a shared one is asked for (`(& r
 
 A refused definition stops `kic` with its report (exit code 1). An abort exits with code 3, an error that `main` raises with code 1. A program built by `kic` says on the
 error stream where it aborted: `ki: stopped (exit 3) at line N` (the line of the innermost form, as reports count lines;
-` of a module` follows when it is in a module), or `ki: out of memory (exit 3) at line N` (memory, or threads that
+` of the module NAME` follows when it is in one; ` of a module` where the name is not known, as in code of a library compiled with `lib`), or `ki: out of memory (exit 3) at line N` (memory, or threads that
 cannot be made). A function marked `:total true` has no stop of the first kind (see "Defining a function").
 
 **Input and output.** The language knows no operating system: no files, no network, no clock. It has one way out, the instruction of the
@@ -114,6 +114,8 @@ processor that calls the system, and three small functions that go with it (`kic
 (extern os-cpu :in () :out (c u64) :eff ())                              ; the processor: 0 AArch64, 1 RISC-V, 2 x86-64
 (extern get-u64 :in ((b (& (arr u8))) (p u64)) :out (n u64) :eff ())    ; the number whose 8 bytes lie in b from p on, the low one first (module bytes)
 (extern f32-axpby :in ((y (&! (arr f32))) (i u64) (a f32) (x (& (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ())    ; y = y a + x b over n elements (module mat)
+(extern f32-vaxpby :in ((y (&! (arr f32))) (i u64) (a (& (arr f32))) (o u64) (x (& (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ())    ; y = y a + x b, a an array (module mat)
+(extern f32-copy :in ((y (&! (arr f32))) (i u64) (x (& (arr f32))) (j u64) (n u64)) :out (u unit) :eff ())    ; y = x (module mat)
 (extern print-u64 :in ((x u64)) :out (u unit) :eff (io))                ; the number and a newline, to stdout
 (extern print-i64 :in ((x i64)) :out (u unit) :eff (io))
 (extern print-str :in ((s (& str))) :out (u unit) :eff (io))            ; the string and a newline
@@ -391,6 +393,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
 - A part of an array times a number plus a part of another times a number: `(f32-axpby y i a x j b n)` (0.84; `(import mat)`): `y[i + k] = y[i + k] * a + x[j + k] * b` for each `k` below `n`, each product and
   the sum rounded to `f32`: the same numbers as a loop over the elements gives. The parts must lie within the arrays (else a stop). `y` is a unique borrow, so `x` cannot be the same array; two parts of one are had with `split`.
+- The same with a factor of its own for each element: `(f32-vaxpby y i a o x j b n)` (0.87): `y[i + k] = y[i + k] * a[o + k] + x[j + k] * b`. `a` and `x` may be one array. And `(f32-copy y i x j n)`: `y[i + k] = x[j + k]`, a part of an array copied.
+  Both are in `mat`, with the same rules.
 - One number out of bytes that others read too: `(get-u64 b p)` (`(import bytes)`): the 8 bytes of `b` from `p` on, the low one first, with one check that they lie in `b` (else a
   stop). `b` is a shared borrow, so the branches of a `par` may read one file of weights so; `p` need not be aligned. A smaller number is a part of it (`shr`, `bit-and`), an `f64` its
   bits (`bits-f64`).
@@ -449,7 +453,7 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   16 bytes of bits, the lowest of a byte first; a bit 1 is the weight 1, a bit 0 the weight -1, and
   `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `q * b`. Type 42, Q2_0
   (since 0.86, on x86-64 only), has blocks of 18 bytes for 64 weights, 2 parts of 32, so `n` is a multiple of 64: `d`, then 16
-  bytes with 2 bits a weight: weight `j` is in byte `j / 4`, from bit `2 (j mod 4)`, less 1 (so -1, 0 or 1); summed as type 41.
+  bytes with 2 bits a weight: weight `j` is in byte `j / 4`, from bit `2 (j mod 4)`, less 1 (so -1, 0, 1 or 2; files use the first three); summed as type 41.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,

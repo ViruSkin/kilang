@@ -1,6 +1,7 @@
 # stop-init of kic.ki: after the start-up of a program (with an operating system), rt_sigaction makes the handler
 # below the one of SIGTRAP, then a jump to main (the slot, filled in by patch-main). A stop of the program is a trap
 # that tells its line (emit4, xa, xstop-raw): the handler writes "ki: stopped (exit 3) at line N" and exits with 3.
+# Of a module: which one, it finds in the table that mod-table of kic.ki writes after the code.
 # The handler of every program begins with x_trap, a_trap or r_trap of guard.s, before the line is taken: in a guard it goes on there instead.
 # Three parts, assembled and turned into words as dot.s is:
 #   a.s  llvm-mc -triple=aarch64
@@ -62,6 +63,20 @@ handler:
     tbz x19, #1, 4f
     adr x1, m_mod
     mov x2, #12
+    adr x10, handler - 828
+    ldr x11, [x10, #8]
+    lsr x11, x11, #8
+    cbz x11, 6f
+    add x11, x11, x10
+    sub x9, x9, x10
+5:  ldr w12, [x11], #4
+    cmp x12, x9
+    b.hi 6f
+    ldr w1, [x11], #4
+    add x1, x1, x10
+    ldr w2, [x1], #4
+    b 5b
+6:
     mov x0, #2
     mov x8, #64
     svc #0
@@ -103,6 +118,7 @@ slot:
     .word 0
     .word 0
 handler:
+    ld s5, 176(a2)
     ld t2, 256(a2)
     srli t2, t2, 12
     srli s2, t2, 16
@@ -111,13 +127,13 @@ handler:
     and s3, t2, t3
 L2:
     auipc a1, 0
-    addi a1, a1, 196
+    addi a1, a1, 256
     li a2, 20
     andi t4, s2, 1
     beqz t4, 3f
 L4:
     auipc a1, 0
-    addi a1, a1, 196
+    addi a1, a1, 256
     li a2, 26
 3:  li a0, 2
     li a7, 64
@@ -125,7 +141,7 @@ L4:
     beqz s3, 5f
 L6:
     auipc a1, 0
-    addi a1, a1, 194
+    addi a1, a1, 254
     li a2, 9
     li a0, 2
     li a7, 64
@@ -148,8 +164,25 @@ L6:
     beqz t4, 5f
 L8:
     auipc a1, 0
-    addi a1, a1, 115
+    addi a1, a1, 175
     li a2, 12
+LB:
+    auipc t0, 0
+    addi t0, t0, -1044
+    ld t1, 8(t0)
+    srli t1, t1, 8
+    beqz t1, 11f
+    add t1, t1, t0
+    sub s5, s5, t0
+10: lwu t2, 0(t1)
+    bltu s5, t2, 11f
+    lwu a1, 4(t1)
+    add a1, a1, t0
+    lwu a2, 0(a1)
+    addi a1, a1, 4
+    addi t1, t1, 8
+    j 10b
+11:
     li a0, 2
     li a7, 64
     ecall
@@ -191,6 +224,7 @@ slot:
     .byte 0,0,0,0,0,0,0,0,0
 handler:
     mov r12, [rdx+104]
+    mov r14, [rdx+168]
     mov r13, r12
     shr r13, 16
     and r12d, 0xffff
@@ -230,6 +264,23 @@ handler:
     jz 4f
     lea rsi, [rip + m_mod]
     mov edx, 12
+    # which one: base + the number at 8 of the file, shifted by 8, is a table of pairs of 4 bytes: from which address on (less base), and where the text for it is: how long, then its bytes
+    lea rdi, [rip + handler - 948]
+    mov r9, [rdi+8]
+    shr r9, 8
+    jz 6f
+    add r9, rdi
+    sub r14, rdi
+5:  mov eax, [r9]
+    cmp rax, r14
+    ja 6f
+    mov esi, [r9+4]
+    add rsi, rdi
+    mov edx, [rsi]
+    add rsi, 4
+    add r9, 8
+    jmp 5b
+6:
     mov edi, 2
     mov eax, 1
     syscall
@@ -308,6 +359,20 @@ handler:
     tbz x19, #1, 4f
     adr x1, m_mod
     mov x2, #12
+    adr x10, handler - 828
+    ldr x11, [x10, #8]
+    lsr x11, x11, #8
+    cbz x11, 6f
+    add x11, x11, x10
+    sub x9, x9, x10
+5:  ldr w12, [x11], #4
+    cmp x12, x9
+    b.hi 6f
+    ldr w1, [x11], #4
+    add x1, x1, x10
+    ldr w2, [x1], #4
+    b 5b
+6:
     mov x0, #2
     mov x8, #64
     svc #0
@@ -352,6 +417,7 @@ slot:
     .word 0
     .word 0
 handler:
+    ld s5, 176(a2)
     ld t2, 256(a2)
     srli t2, t2, 12
     srli s2, t2, 16
@@ -360,19 +426,19 @@ handler:
     and s3, t2, t3
 L2:
     auipc a1, 0
-    addi a1, a1, 224
+    addi a1, a1, 284
     li a2, 20
     andi t4, s2, 1
     beqz t4, 3f
 L4:
     auipc a1, 0
-    addi a1, a1, 224
+    addi a1, a1, 284
     li a2, 26
 3:  andi t4, s2, 4
     beqz t4, 9f
 L10:
     auipc a1, 0
-    addi a1, a1, 251
+    addi a1, a1, 311
     li a2, 33
 9:  li a0, 2
     li a7, 64
@@ -380,7 +446,7 @@ L10:
     beqz s3, 5f
 L6:
     auipc a1, 0
-    addi a1, a1, 202
+    addi a1, a1, 262
     li a2, 9
     li a0, 2
     li a7, 64
@@ -403,8 +469,25 @@ L6:
     beqz t4, 5f
 L8:
     auipc a1, 0
-    addi a1, a1, 123
+    addi a1, a1, 183
     li a2, 12
+LB:
+    auipc t0, 0
+    addi t0, t0, -1064
+    ld t1, 8(t0)
+    srli t1, t1, 8
+    beqz t1, 11f
+    add t1, t1, t0
+    sub s5, s5, t0
+10: lwu t2, 0(t1)
+    bltu s5, t2, 11f
+    lwu a1, 4(t1)
+    add a1, a1, t0
+    lwu a2, 0(a1)
+    addi a1, a1, 4
+    addi t1, t1, 8
+    j 10b
+11:
     li a0, 2
     li a7, 64
     ecall
@@ -450,6 +533,7 @@ slot:
     .byte 0,0,0,0,0,0,0,0,0
 handler:
     mov r12, [rdx+104]
+    mov r14, [rdx+168]
     mov r13, r12
     shr r13, 16
     and r12d, 0xffff
@@ -493,6 +577,23 @@ handler:
     jz 4f
     lea rsi, [rip + m_mod]
     mov edx, 12
+    # which one: base + the number at 8 of the file, shifted by 8, is a table of pairs of 4 bytes: from which address on (less base), and where the text for it is: how long, then its bytes
+    lea rdi, [rip + handler - 948]
+    mov r9, [rdi+8]
+    shr r9, 8
+    jz 6f
+    add r9, rdi
+    sub r14, rdi
+5:  mov eax, [r9]
+    cmp rax, r14
+    ja 6f
+    mov esi, [r9+4]
+    add rsi, rdi
+    mov edx, [rsi]
+    add rsi, 4
+    add r9, 8
+    jmp 5b
+6:
     mov edi, 2
     mov eax, 1
     syscall

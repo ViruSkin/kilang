@@ -28,6 +28,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   definition as written with its macros expanded. `kis` runs all of these.
 - The code of a program for Linux and its memory are two segments: the code can be read and run, not written, and the memory (from 0x7ff000 up)
   read and written, not run. No program changes its own code, or runs its data: one that tries (`device`) is stopped by the processor.
+- `kic version` says which version it is.
 - Runs a program at once: `kic run prog.ki ARGS…` compiles it for the machine kic runs on (as its own ELF file
   says), writes it to `/tmp/kic-run-…`, removes the file and runs it from the open file (`execveat`): the program
   is given `prog.ki` as its name and `ARGS…`, and its exit code is that of `kic run`.
@@ -44,12 +45,15 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   SPEC §0, Arrays).
 - **A stop says where:** a program that stops (an overflow, an index out of bounds, a division by zero, a cast out of
   range, `oom` it does not handle, memory for struct and enum values used up) writes to the error stream
-  `ki: stopped (exit 3) at line N` (or `ki: out of memory (exit 3) at line N`), and ` of a module` after it when the line is
+  `ki: stopped (exit 3) at line N` (or `ki: out of memory (exit 3) at line N`), and ` of the module NAME` after it when the line is
   in a module's file, and ends with exit code 3. The line is that of the innermost form being compiled where the check
   is, counted as the reports of errors count it (in the source as written, before macros). How: each check ends in a
   trap (`brk` / `ebreak` / `int3`) with the line in a register (`emit4`, `xa`, `xstop-raw`), and the start-up
   (`stop-init`, after it: `patch-main`) makes a handler of SIGTRAP that writes the message. Not with no operating
   system: there a stop is the exit with 3 as before.
+  Which module: `stop-info` notes where the stops of another module begin (`mod-note`), and `mod-table` writes after the code
+  a table of these offsets with the text for each; the number at 8 of the file, shifted by 8, is where it lies. The handler looks
+  for the address of the trap in it. Without a table (libraries, `kic STORE … link`) it says ` of a module`.
   A stop for want of a resource is said as `out of memory`: memory, a `par` with no operating system or no room
   for the memory of its branch, a `split` with no room for the parts or whose `mremap` fails. With no operating system a stop
   exits with 94 (the handler there knows no 93): memory (`room-chk`) is still not counted against `:total`, but `par`
@@ -96,6 +100,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   that of `x` lies in the place of the length of `a`, which the checks read. No memory, no call of the system. The code is told in `ki-check code` step by step.
 - `(oom)`: the word 0 with the type 97. What an `oom` that is caught holds is not told and never read.
 - `f32-axpby y i a x j b n` (`prim`, word 5: a name of 9 letters, known where it is declared `extern`, `call-word`): the checks, then a loop known by its bytes (`axpby` in `X86.lean`), four elements at a time with SSE2 and NEON, one at a time on RISC-V.
+- `f32-vaxpby y i a o x j b n` (word 6) and `f32-copy y i x j n` (word 9): the same, a check for each array and then a loop (`vaxpby`, `copy`).
   AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
   not saved on the stack, as those of a call.

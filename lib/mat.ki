@@ -16,6 +16,12 @@
 (publish (extern f32-axpby :doc "y[i + k] = y[i + k] a + x[j + k] b for each k below n, over f32. The program stops unless those n numbers lie in both."
   :rgn (r s) :in ((y (&! r (arr f32))) (i u64) (a f32) (x (& s (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ()))
 
+(publish (extern f32-vaxpby :doc "y[i + k] = y[i + k] a[o + k] + x[j + k] b for each k below n, over f32. The program stops unless those n numbers lie in all three."
+  :rgn (r s t) :in ((y (&! r (arr f32))) (i u64) (a (& t (arr f32))) (o u64) (x (& s (arr f32))) (j u64) (b f32) (n u64)) :out (u unit) :eff ()))
+
+(publish (extern f32-copy :doc "y[i + k] = x[j + k] for each k below n, over f32: a part of an array copied. The program stops unless those n numbers lie in both."
+  :rgn (r s) :in ((y (&! r (arr f32))) (i u64) (x (& s (arr f32))) (j u64) (n u64)) :out (u unit) :eff ()))
+
 (publish (defn mat-new :doc "A matrix of zeros." :rgn (r) :in ((rows u64) (cols u64)) :out (m (&! r mat)) :eff ((alloc r) (err oom))
   :body (let d (new-arr r (* rows cols) (the f64 0.0))) (new r (mat d rows cols))))
 

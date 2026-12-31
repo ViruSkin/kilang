@@ -1705,6 +1705,32 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let at' (a o : Atom) : M Atom := do if (← read).arm then from' a o 2 else from1 a (← op .wmul o (lit 4))
     let _ ← push (← floatOp "axpby" [← at' y i, ← at' x j, n, a, b] s.pos)
     return { x := .ret [], ty := .unit }
+  | "f32-vaxpby", [y, i, a, o, x, j, b, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let (a, _) ← elem env a
+    let o ← number env o (.int u64)
+    let (x, _) ← elem env x
+    let j ← number env j (.int u64)
+    let b ← number env b f32
+    let n ← number env n (.int u64)
+    inside j n (← push (.load u64 x))
+    inside o n (← push (.load u64 a))
+    inside i n (← push (.load u64 y))
+    let at' (a o : Atom) : M Atom := do if (← read).arm then from' a o 2 else from1 a (← op .wmul o (lit 4))
+    let _ ← push (← floatOp "vaxpby" [← at' y i, ← at' x j, n, ← at' a o, b] s.pos)
+    return { x := .ret [], ty := .unit }
+  | "f32-copy", [y, i, x, j, n] =>
+    let (y, _) ← elem env y
+    let i ← number env i (.int u64)
+    let (x, _) ← elem env x
+    let j ← number env j (.int u64)
+    let n ← number env n (.int u64)
+    inside j n (← push (.load u64 x))
+    inside i n (← push (.load u64 y))
+    let at' (a o : Atom) : M Atom := do if (← read).arm then from' a o 2 else from1 a (← op .wmul o (lit 4))
+    let _ ← push (← floatOp "copy" [← at' y i, ← at' x j, n] s.pos)
+    return { x := .ret [], ty := .unit }
   -- the bits of a number with a point are what is held of it
   | "f64-bits", [x] => return { x := .ret [← number env x f64], ty := .int u64 }
   | "bits-f64", [x] => return { x := .ret [← number env x (.int u64)], ty := f64 }

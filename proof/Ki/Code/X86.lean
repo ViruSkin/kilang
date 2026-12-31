@@ -458,6 +458,8 @@ def floats : List FloatOp := [
      0f57ffb80000807766440f6ec04885f60f84a000000031d24531c04531db4489d9c1e902488d0cd10fb6440f024489d983e10301c9d3e883e00383e801430fbe0c1c0fafc14101c041ffc34183fb2075cdf3410f2ac00fb7070fbfd825ff7f\
      0000c1e00d660f6ee8f3410f59e83d0000800f72090d0000807f660f6ee881e300000080660f6ef30f56eef30f59c5f3410f5902f30f58f84983c4204983c204ffc283fa020f856effffff4883c71248ffcee957ffffff660f7ef8"⟩,
   ⟨"axpby", [6, 7, 8, 0, 3], 63, false, "660f6ed0660f6edb660f70d200660f70db004983f80472200f10060f59c20f100f0f59cb0f58c10f11064883c6104883c7104983e804ebda4d85c0742c8b06660f6ec08b07660f6ec8f30f59c2f30f59cbf30f58c1660f7ec089064883c6044883c7044983e801ebcf"⟩,
+  ⟨"vaxpby", [6, 7, 8, 0, 3], 63, false, "660f6edb660f70db004983f80472270f10060f10100f59c20f100f0f59cb0f58c10f11064883c6104883c7104883c0104983e804ebd34d85c074368b0e660f6ec18b08660f6ed18b0f660f6ec9f30f59c2f30f59cbf30f58c1660f7ec1890e4883c6044883c7044883c0044983e801ebc5"⟩,
+  ⟨"copy", [6, 7, 8], 63, false, "4983f80472140f10070f11064883c6104883c7104983e804ebe64d85c074128b0f890e4883c6044883c7044983e801ebe9"⟩,
   ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b93f000000833b00750bb901000000870b85c9745e4883c31041ffc975e74c8b63084d85e4753f31ffbe00100000ba0300000041ba2200000049c7c0ff\
     ffffffb8090000000f054885c078254989c431c0f04c0fb16308740d4c89e74989c4b80b0000000f054c89e341b9ff000000eb9431db4885db740d4c8b63084d85e40f8550010000\
     be0b00000048c1e62b41ba2240000049c7c0ffffffff4531c931ff31d2b8090000000f054885c07919b80100000048c1e02b4829c675e2be0100000048c1e622eb1e4889c7b80b00\
@@ -638,6 +640,8 @@ def arms : List FloatOp := [
   ⟨"arm dot-q4", [6, 7, 28, 24, 9], 31, false, "e703271e450300b44004c13c6210c1ace5e5004f011c254e00040c6f05e5004f2184256e0084256e25c0220e26c0224ea328604ec368604e05c0240e06c0244ea368604ec368604e63b8b1\
      4e63d8215ec54540bc464540bca508261ea308231ee728231ea50400d1e7ffff17e000261e"⟩,
   ⟨"arm axpby", [6, 7, 8, 0, 3], 63, false, "020c044e230c044e9f1000f1630100544000c03d6100c03d00dc226e21dc236e00d4214e4000803d4240009163400091841000d1f5ffff17c40100b4470040b9e000271e670040b9e100271e0008221e2108231e0028211e0700261e470000b94210009163100091840400d1f3ffff17"⟩,
+  ⟨"arm vaxpby", [6, 7, 8, 0, 3], 63, false, "230c044e9f1000f1a30100544000c03d0200c03d6100c03d00dc226e21dc236e00d4214e4000803d424000916340009100400091841000d1f3ffff17240200b4470040b9e000271e070040b9e200271e670040b9e100271e0008221e2108231e0028211e0700261e470000b9421000916310009100100091840400d1f0ffff17"⟩,
+  ⟨"arm copy", [6, 7, 8], 63, false, "9f1000f1e30000546000c03d4000803d4240009163400091841000d1f9ffff17e40000b4670040b9470000b94210009163100091840400d1faffff17"⟩,
   ⟨"arm box-take", [6, 7], 63, false, "49d03bd5290540f92a4940f9ca0000b4206963f8800000b40a0040f92a6923f813000014204140f9000100b58007c0d20a06c0d22bfd60d36b0000b50000a8d20a00a6d22a4500f9\
      2a4540f90a000acb5f0102eb82000054LLLLLLLLa80b80d2TTTTTTTT000002cb204100f9"⟩,
   ⟨"arm box-give", [3, 7], 63, false, "49d03bd5290540f92a4940f90a0100b52a4102912b610e915f8d00f85f010bebc3ffff542a0080d22a4900f92a6963f82a0000f9216923f8"⟩,
@@ -796,6 +800,8 @@ def rvs : List FloatOp := [
   ⟨"rv dot-q4", [6, 7, 27, 2, 9], 31, false, "d30100f0638a070613080001130500008348060093f2f800938282ff83830600b38272023b05550093d84800938888ff83830601b38878023b05150113061600938616001308f8ffe31408\
      fc93860601537005d087200f0007210300d3f0201053f00010d3f10100130f4f00130343009387f7ff6ff01ff9538501e01315050213550502"⟩,
   ⟨"rv axpby", [6, 7, 8, 0, 3], 63, false, "530105f0d38105f0630607020720060087a0060053702010d3f03010537010002720060013064600938646001307f7ff6ff09ffd"⟩,
+  ⟨"rv vaxpby", [6, 7, 8, 0, 3], 63, false, "d38105f0630a0702072006000721050087a0060053702010d3f0301053701000272006001306460093864600130545001307f7ff6ff01ffd"⟩,
+  ⟨"rv copy", [6, 7, 8], 63, false, "630e070007a006002720060013064600938646001307f7ff6ff09ffe"⟩,
   ⟨"rv box-take", [6, 7], 63, false, "8332820003b30209630e0300b383d20003b50300630805000333050023b063006f00000503b5020863140502370500403703003093d30202638a03001305f0001315250213033000\
      1313430223b4620803b38208330365406378c300LLLLLLLL9308d005TTTTTTTT3305c54023b0a208"⟩,
   ⟨"rv box-give", [3, 7], 63, false, "8332820003b302096310030213830209938382391303830023300300e36c73fe1303100023b86208b383d20003b3030023b0650023b0b300"⟩,
@@ -885,15 +891,16 @@ def pieceOut (k : Nat) (w : W) : W :=
 
 /-! What the pieces for `dot` and for printing come to. That their instructions do so is proved in `Real.lean`. -/
 
-/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, of `q6k` and of `q1k`, weights of one bit, of `q20`, Q2_0, by themselves), or new elements of an array (`axpby`), or a line for the standard output. -/
+/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, of `q6k` and of `q1k`, weights of one bit, of `q20`, Q2_0, by themselves), or new elements of an array (`axpby`, `vaxpby`, `copy`), or a line for the standard output. -/
 inductive Mach where
   | x86 | arm | rv
   deriving DecidableEq, Repr
 inductive Job where
-  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | q1k | q20 | axpby | str | u64 | i64
+  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | q1k | q20 | axpby | vaxpby | copy | str | u64 | i64
   deriving DecidableEq, Repr
 def jobs : List (String × Mach × Job) :=
   [("dot-i8", .x86, .i8), ("dot-f32", .x86, .f32), ("dot-f64", .x86, .f64), ("dot-q8", .x86, .q8), ("dot-q4", .x86, .q4), ("dot-gguf", .x86, .gguf), ("dot-q2k", .x86, .q2k), ("dot-q45k", .x86, .q45k), ("dot-q6k", .x86, .q6k), ("dot-q1k", .x86, .q1k), ("dot-q20", .x86, .q20), ("axpby", .x86, .axpby), ("arm axpby", .arm, .axpby), ("rv axpby", .rv, .axpby),
+   ("vaxpby", .x86, .vaxpby), ("arm vaxpby", .arm, .vaxpby), ("rv vaxpby", .rv, .vaxpby), ("copy", .x86, .copy), ("arm copy", .arm, .copy), ("rv copy", .rv, .copy),
    ("print-str", .x86, .str), ("print-u64", .x86, .u64), ("print-i64", .x86, .i64),
    ("arm dot-i8", .arm, .i8), ("arm dot-f32", .arm, .f32), ("arm dot-f64", .arm, .f64), ("arm dot-q8", .arm, .q8), ("arm dot-q4", .arm, .q4), ("arm dot-gguf", .arm, .gguf),
    ("arm print-str", .arm, .str), ("arm print-u64", .arm, .u64), ("arm print-i64", .arm, .i64),
@@ -916,14 +923,18 @@ def Job.reads (m : W → BitVec 8) : Job → List W → List (W × Nat)
   | .q20, [a, b, sb, n] => [(a, 18 * n.toNat), (b, 64 * n.toNat), (sb, 8 * n.toNat)]
   | .q1k, [a, b, sb, n] => [(a, 18 * n.toNat), (b, 128 * n.toNat), (sb, 16 * n.toNat)]
   | .axpby, [y, x, n, _, _] => [(y, 4 * n.toNat), (x, 4 * n.toNat)]
+  | .vaxpby, [y, x, n, p, _] => [(y, 4 * n.toNat), (x, 4 * n.toNat), (p, 4 * n.toNat)]
+  | .copy, [y, x, n] => [(y, 4 * n.toNat), (x, 4 * n.toNat)]
   | .str, [s] => [(s, 8), (s + 8, (Vec.ld m s 8).toNat)]
   | _, _ => []
-/-- What else must hold of the words: the type of a GGUF file is 2, 3 or 8, and the block has its size; a string is shorter than 2^62; the elements that `axpby` changes and those that it adds
+/-- What else must hold of the words: the type of a GGUF file is 2, 3 or 8, and the block has its size; a string is shorter than 2^62; the elements that `axpby`, `vaxpby` and `copy` change and those that they only read
 lie apart (its caller holds the first as nobody else does). -/
 def Job.takes (m : W → BitVec 8) : Job → List W → Bool
   | .gguf, [_, _, _, _, size, ty] => (ty = 2 || ty = 3 || ty = 8) && size = Vec.gsize ty.toNat
   | .str, [s] => (Vec.ld m s 8).toNat < 2 ^ 62
   | .axpby, [y, x, n, _, _] => decide (4 * n.toNat ≤ (x - y).toNat) && decide (4 * n.toNat ≤ (y - x).toNat)
+  | .copy, [y, x, n] => decide (4 * n.toNat ≤ (x - y).toNat) && decide (4 * n.toNat ≤ (y - x).toNat)
+  | .vaxpby, [y, x, n, p, _] => (decide (4 * n.toNat ≤ (x - y).toNat) && decide (4 * n.toNat ≤ (y - x).toNat)) && (decide (4 * n.toNat ≤ (p - y).toNat) && decide (4 * n.toNat ≤ (y - p).toNat))
   | _, _ => true
 /-- The sum. The two operands of some multiplications stand the other way round on some machines (`swap`), which can only change which NaN comes of two. `soft`: this processor
 makes 32 bits of the scales of a GGUF file by a multiplication, not by its instruction; on x86-64 that is its own choice, on RISC-V it is always so. -/
@@ -948,10 +959,14 @@ def Job.sum (E : Vec.Env) (soft : Bool) (m : W → BitVec 8) : Mach → Job → 
 /-- The bytes that it changes: where, and how many. -/
 def Job.writes : Job → List W → List (W × Nat)
   | .axpby, [y, _, n, _, _] => [(y, 4 * n.toNat)]
+  | .vaxpby, [y, _, n, _, _] => [(y, 4 * n.toNat)]
+  | .copy, [y, _, n] => [(y, 4 * n.toNat)]
   | _, _ => []
 /-- The memory after it. -/
 def Job.makes (E : Vec.Env) (m : W → BitVec 8) : Job → List W → W → BitVec 8
   | .axpby, [y, x, n, a, b] => Vec.axpby E m y x (a.setWidth 32) (b.setWidth 32) n.toNat
+  | .vaxpby, [y, x, n, p, b] => Vec.each (Vec.axf E (b.setWidth 32)) m y x p n.toNat
+  | .copy, [y, x, n] => Vec.each Vec.cpf m y x x n.toNat
   | _, _ => m
 /-- The bytes that go to the standard output. -/
 def Job.text (m : W → BitVec 8) : Job → List W → Option (List (BitVec 8))

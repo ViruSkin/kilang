@@ -58,6 +58,18 @@ theorem axpby_congr (E : Vec.Env) {a b : BitVec 32} : ∀ {n : Nat} {m m' : W �
     have s : ∀ (v : BitVec 32) {z : W}, m' z = m z → Vec.st4 m' y v z = Vec.st4 m y v z := fun v z hz => by simp only [Vec.st4, hz]
     rw [Vec.axpby, Vec.axpby, Vec.ld_congr (a := y) (n := 4) fun i hi => h1 i (by omega), Vec.ld_congr (a := x) (n := 4) fun i hi => h2 i (by omega)]
     exact axpby_congr E (fun i hi => s _ (by rw [four_on]; exact h1 _ (by omega))) (fun i hi => s _ (by rw [four_on]; exact h2 _ (by omega))) (s _ h)
+theorem each_out (f : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32) {q : W} : ∀ {n : Nat} {m : W → BitVec 8} {y x p : W}, (∀ i < 4 * n, q ≠ y + BitVec.ofNat 64 i) → Vec.each f m y x p n q = m q
+  | 0, _, _, _, _, _ => rfl
+  | n + 1, m, y, x, p, h => by
+    rw [Vec.each, each_out f fun i hi => by rw [four_on]; exact h _ (by omega)]
+    exact st4_out fun i hi => h i (by omega)
+theorem each_congr (f : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32) : ∀ {n : Nat} {m m' : W → BitVec 8} {y x p : W}, (∀ i < 4 * n, m' (y + BitVec.ofNat 64 i) = m (y + BitVec.ofNat 64 i)) →
+    (∀ i < 4 * n, m' (x + BitVec.ofNat 64 i) = m (x + BitVec.ofNat 64 i)) → (∀ i < 4 * n, m' (p + BitVec.ofNat 64 i) = m (p + BitVec.ofNat 64 i)) → ∀ {q : W}, m' q = m q → Vec.each f m' y x p n q = Vec.each f m y x p n q
+  | 0, _, _, _, _, _, _, _, _, _, h => h
+  | n + 1, m, m', y, x, p, h1, h2, h3, q, h => by
+    have s : ∀ (v : BitVec 32) {z : W}, m' z = m z → Vec.st4 m' y v z = Vec.st4 m y v z := fun v z hz => by simp only [Vec.st4, hz]
+    rw [Vec.each, Vec.each, Vec.ld_congr (a := y) (n := 4) fun i hi => h1 i (by omega), Vec.ld_congr (a := x) (n := 4) fun i hi => h2 i (by omega), Vec.ld_congr (a := p) (n := 4) fun i hi => h3 i (by omega)]
+    exact each_congr f (fun i hi => s _ (by rw [four_on]; exact h1 _ (by omega))) (fun i hi => s _ (by rw [four_on]; exact h2 _ (by omega))) (fun i hi => s _ (by rw [four_on]; exact h3 _ (by omega))) (s _ h)
 
 /-- The bytes that piece job j looks at are the same in m and m'. -/
 def Alike (j : Job) (m m' : W → BitVec 8) (as : List W) : Prop := ∀ p ∈ j.reads m as, ∀ n < p.2, m' (p.1 + BitVec.ofNat 64 n) = m (p.1 + BitVec.ofNat 64 n)
@@ -143,17 +155,23 @@ theorem sum_same (E : Vec.Env) (b : Bool) {j : Job} {M : Mach} {as : List W} (h 
 
 theorem writes_reads {j : Job} {as : List W} : ∀ p ∈ j.writes as, p ∈ j.reads m as := by
   unfold Job.writes; split
-  · intro p hp; rw [List.mem_singleton] at hp; subst hp; simp [Job.reads]
+  iterate 3 (· intro p hp; rw [List.mem_singleton] at hp; subst hp; simp [Job.reads])
   · intro p hp; cases hp
 theorem makes_out (E : Vec.Env) {j : Job} {as : List W} {x : W} (h : ∀ p ∈ j.writes as, ∀ n < p.2, x ≠ p.1 + BitVec.ofNat 64 n) : j.makes E m as x = m x := by
   unfold Job.makes; split
   · exact axpby_out E (h (_, _) (List.mem_singleton.2 rfl))
+  · exact each_out _ (h (_, _) (List.mem_singleton.2 rfl))
+  · exact each_out _ (h (_, _) (List.mem_singleton.2 rfl))
   · rfl
 theorem makes_same (E : Vec.Env) {j : Job} {as : List W} (h : Alike j m m' as) {x : W} (e : m' x = m x) : j.makes E m' as x = j.makes E m as x := by
   unfold Alike at h
   unfold Job.makes; split
   · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
     exact axpby_congr E h.1 h.2 e
+  · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
+    exact each_congr _ h.1 h.2.1 h.2.2 e
+  · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
+    exact each_congr _ h.1 h.2 h.2 e
   · exact e
 
 /-- The same for a piece, whatever it is for. -/
