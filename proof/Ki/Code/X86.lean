@@ -286,6 +286,7 @@ much memory and give the sum. `dot-q8` and `dot-q4`: the addresses of the elemen
 `dot-q2k`: the same for the type 10, Q2_K, whose blocks are of 256 numbers in 84 bytes: the three addresses and the number of blocks.
 `dot-q45k`: the same for the types 12, Q4_K, of 144 bytes, and 13, Q5_K, of 176: at last how many bytes the fifth bits take, 0 or 32.
 `dot-q6k`: the same as `dot-q2k` for the type 14, Q6_K, of 210 bytes.
+`dot-q1k`: for the type 41, weights of one bit, blocks of 18 bytes for 128 numbers.
 The first of them that runs (but `dot-f32` and `dot-f64`) asks the processor what it can do and keeps that in the 4 bytes at 0x7ffffc, which are no memory of the program.
 
 `par-start`, `par-cells` (where the memory for the cells of `box` of a is), `par-done` and `par-wait` are what `(par a b)` has for threads. What is said of them is what they do when no thread is to be had:
@@ -444,6 +445,12 @@ def floats : List FloatOp := [
      f877e9060100000f57ffb80000807766440f6ec04885f60f84ec00000031d24531c04531db89d083e004c1e00489d183e101c1e1054801c84c01d80fb6040789d183e10201c9d3e883e00f4189c189d083e004498d04c30fb6840780000000\
      89d183e10301c9d3e8c1e00483e0304409c883e820430fbe0c1c0fafc14489d9c1e904488d0c510fbe8c0fc00000000fafc14101c041ffc34183fb207588f3410f2ac00fb787d00000000fbfd825ff7f0000c1e00d660f6ee8f3410f59e83d\
      0000800f72090d0000807f660f6ee881e300000080660f6ef30f56eef30f59c5f3410f5902f30f58f84983c4204983c204ffc283fa080f8525ffffff4881c7d200000048ffcee90bffffff660f7ef8"⟩,
+  ⟨"dot-q1k", [7, 12, 10, 6], 31, false, "8b0425fcff7f0085c0754a41b801000000b8010000000fa281e10000001881f900000018752431c90f01d083e00683f8067517b80700000031c90fa2f7c320000000740641b80200000044890425fcff7f004489c083f8020f85de000000c5\
+     c057ff48b80102040810204080c461f96ec0c4427d59c0b801010101c5796ec8c4427d58c9b802020202c5796ed0c4427d58d24885f60f84950000000fb707c5f96ee8c4e27913ed31d2c4e27d32449702c5ff70c000c5fe70c000c5ed71f0\
+     08c5fdebc2c4c17ddbc0c4c17d74c0c4c17ddbc2c4c17e6f0c24c4e27d04c1c4e23504c9c5fdf9c1c4c16d71d108c5fdf5c2c4e37d39c101c5f9fec1c4e27902c0c4e27902c0c5f85bc0c5fa59c5c4c17a5902c5c258f84983c4204983c204\
+     ffc283fa0475854883c71248ffcee962ffffffc5f97ef8c5f877e9ba0000000f57ffb80000807766440f6ec04885f60f84a000000031d24531c04531db4489d9c1e903488d0c910fb6440f024489d983e107d3e883e00101c083e801430fbe\
+     0c1c0fafc14101c041ffc34183fb2075cdf3410f2ac00fb7070fbfd825ff7f0000c1e00d660f6ee8f3410f59e83d0000800f72090d0000807f660f6ee881e300000080660f6ef30f56eef30f59c5f3410f5902f30f58f84983c4204983c204\
+     ffc283fa040f856effffff4883c71248ffcee957ffffff660f7ef8"⟩,
   ⟨"par-start", [2], 63, false, "48895424f8bb1000800041b940000000b901000000870b85c9740b4883c31041ffc975ec31db4885db740d4c8b63084d85e40f8550010000be0b00000048c1e62b41ba2240000049c7c0ffffffff4531\
     c931ff31d2b8090000000f054885c07919b80100000048c1e02b4829c675e2be0100000048c1e622eb1e4889c7b80b0000000f054889f148c1e92b83c11bbe0100000048d3e6eb364889f048c1e81f83\
     f801762a48c1e60831ff31d2b8090000000f054885c078104889c7b80b0000000f0548c1ee08eb0648c1ee09ebca31ffba03000000b8090000000f054885c0791148d1ee4889f048c1e81c75e1e9ca01\
@@ -863,15 +870,15 @@ def pieceOut (k : Nat) (w : W) : W :=
 
 /-! What the pieces for `dot` and for printing come to. That their instructions do so is proved in `Real.lean`. -/
 
-/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, and of `q6k` by themselves), or a line for the standard output. -/
+/-- The machine that a piece is for, and what the piece does: a sum (the elements are i8, f32, f64, blocks of `q8`, of `q4`, of a GGUF file, among them those of `q2k`, of `q45k`, Q4_K and Q5_K, of `q6k` and of `q1k`, weights of one bit, by themselves), or a line for the standard output. -/
 inductive Mach where
   | x86 | arm | rv
   deriving DecidableEq, Repr
 inductive Job where
-  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | str | u64 | i64
+  | i8 | f32 | f64 | q8 | q4 | gguf | q2k | q45k | q6k | q1k | str | u64 | i64
   deriving DecidableEq, Repr
 def jobs : List (String × Mach × Job) :=
-  [("dot-i8", .x86, .i8), ("dot-f32", .x86, .f32), ("dot-f64", .x86, .f64), ("dot-q8", .x86, .q8), ("dot-q4", .x86, .q4), ("dot-gguf", .x86, .gguf), ("dot-q2k", .x86, .q2k), ("dot-q45k", .x86, .q45k), ("dot-q6k", .x86, .q6k),
+  [("dot-i8", .x86, .i8), ("dot-f32", .x86, .f32), ("dot-f64", .x86, .f64), ("dot-q8", .x86, .q8), ("dot-q4", .x86, .q4), ("dot-gguf", .x86, .gguf), ("dot-q2k", .x86, .q2k), ("dot-q45k", .x86, .q45k), ("dot-q6k", .x86, .q6k), ("dot-q1k", .x86, .q1k),
    ("print-str", .x86, .str), ("print-u64", .x86, .u64), ("print-i64", .x86, .i64),
    ("arm dot-i8", .arm, .i8), ("arm dot-f32", .arm, .f32), ("arm dot-f64", .arm, .f64), ("arm dot-q8", .arm, .q8), ("arm dot-q4", .arm, .q4), ("arm dot-gguf", .arm, .gguf),
    ("arm print-str", .arm, .str), ("arm print-u64", .arm, .u64), ("arm print-i64", .arm, .i64),
@@ -891,6 +898,7 @@ def Job.reads (m : W → BitVec 8) : Job → List W → List (W × Nat)
   | .q2k, [a, b, sb, n] => [(a, 84 * n.toNat), (b, 256 * n.toNat), (sb, 32 * n.toNat)]
   | .q45k, [a, b, sb, n, h] => [(a, (h.toNat + 144) * n.toNat), (b, 256 * n.toNat), (sb, 32 * n.toNat)]
   | .q6k, [a, b, sb, n] => [(a, 210 * n.toNat), (b, 256 * n.toNat), (sb, 32 * n.toNat)]
+  | .q1k, [a, b, sb, n] => [(a, 18 * n.toNat), (b, 128 * n.toNat), (sb, 16 * n.toNat)]
   | .str, [s] => [(s, 8), (s + 8, (Vec.ld m s 8).toNat)]
   | _, _ => []
 /-- What else must hold of the words: the type of a GGUF file is 2, 3 or 8, and the block has its size; a string is shorter than 2^62. -/
@@ -913,6 +921,7 @@ def Job.sum (E : Vec.Env) (soft : Bool) (m : W → BitVec 8) : Mach → Job → 
   | .x86, .q2k, [a, b, sb, n] => some (Vec.wide (Vec.dotk E (if soft then Vec.soft E else E.htof) (fun x y => E.mul32 y x) m a b sb n.toNat))
   | .x86, .q45k, [a, b, sb, n, h] => some (Vec.wide (Vec.dotk5 E (if soft then Vec.soft E else E.htof) (fun x y => E.mul32 y x) h m a b sb n.toNat))
   | .x86, .q6k, [a, b, sb, n] => some (Vec.wide (Vec.dotk6 E (if soft then Vec.soft E else E.htof) (fun x y => E.mul32 y x) m a b sb n.toNat))
+  | .x86, .q1k, [a, b, sb, n] => some (Vec.wide (Vec.dotk1 E (if soft then Vec.soft E else E.htof) (fun x y => E.mul32 y x) m a b sb n.toNat))
   | .arm, .gguf, [a, b, sb, n, _, ty] => some (Vec.wide (Vec.dotg E E.htof E.mul32 ty.toNat m a b sb n.toNat))
   | .rv, .gguf, [a, b, sb, n, _, ty] => some (Vec.wide (Vec.dotg E (Vec.soft' E) E.mul32 ty.toNat m a b sb n.toNat))
   | _, _, _ => none
@@ -926,7 +935,7 @@ def Job.text (m : W → BitVec 8) : Job → List W → Option (List (BitVec 8))
 /-- The 4 bytes at 0x7ffffc, where the loops for x86-64 keep what the processor can do. They are kept apart from the memory of a program, which
 is `Mem`: that a loop writes there is not said in `step` (`Real.lean` says it). -/
 def cell (x : W) : Bool := (x - 0x7ffffc).toNat < 4
-def cells (k : Nat) : Bool := match jobOf k with | some (.x86, .i8) | some (.x86, .q8) | some (.x86, .q4) | some (.x86, .gguf) | some (.x86, .q2k) | some (.x86, .q45k) | some (.x86, .q6k) => true | _ => false
+def cells (k : Nat) : Bool := match jobOf k with | some (.x86, .i8) | some (.x86, .q8) | some (.x86, .q4) | some (.x86, .gguf) | some (.x86, .q2k) | some (.x86, .q45k) | some (.x86, .q6k) | some (.x86, .q1k) => true | _ => false
 
 /-- The memory after piece k, whose stack lies from lo up to hi. -/
 def Mem.after (m : Mem) (k lo hi : Nat) : Mem :=

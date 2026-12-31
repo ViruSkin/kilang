@@ -22,6 +22,7 @@ import Ki.Code.DotGgufRv
 import Ki.Code.DotQ2k
 import Ki.Code.DotQ45k
 import Ki.Code.DotQ6k
+import Ki.Code.DotQ1
 import Ki.Code.DotI8Arm
 import Ki.Code.DotI8Rv
 import Ki.Code.DotF32
@@ -55,6 +56,7 @@ import Ki.Code.DotF64Rv
 #print axioms Ki.Vec.dot_q2k_x86
 #print axioms Ki.Vec.dot_q45k_x86
 #print axioms Ki.Vec.dot_q6k_x86
+#print axioms Ki.Vec.dot_q1k_x86
 #print axioms Ki.Vec.new_array
 #print axioms Ki.Vec.free_array
 #print axioms Ki.Vec.grow_array

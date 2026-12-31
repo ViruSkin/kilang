@@ -166,7 +166,7 @@ leave) are in `SPEC.md` section 6.
 - `kic` keeps every variable on the stack and checks every index it cannot prove. For hot loops, prove the
   bounds (above), and prefer the built-in vector forms: `(dot a b)` over `f32` or `i8`, `(dot a i b j n)` over
   parts, and `(dot a i sa si b j sb sj n)` for Q8_0 (`a` of `i8`) and Q4_0 (`a` of `u8`) blocks of 32 with scales,
-  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K).
+  `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K, 41 one bit).
 - Threads: `(par a b)` runs both branches together (each `unit`, no memory taken, no errors raised). To give the
   two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied.
 - Code that may be wrong or never end: `(try (guard steps mem e) (catch (why u64) …))`: `why` is 1 a stop (index, overflow, …), 2 memory,
@@ -176,6 +176,7 @@ leave) are in `SPEC.md` section 6.
   later is taken in with `(load-fn T bytes)` (SPEC.md, section 9).
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
+  `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).
 - `(get-u64 bytes p)` (`(import bytes)`) is the 8 bytes from `p` on as a number, of shared bytes too; `bytes-copy`, `bytes-move` copy 8 at a time.
 
 ## Where to look

@@ -95,6 +95,8 @@ structure C where
   rgns : List (String × Nat) := []
   /-- how many regions are open -/
   d : Nat := 0
+  /-- structs taken apart while a part of them is lent (`slice`, `split`): the variable each was, what its parts are called, their types, and where they begin (the first is the last variable) -/
+  opened : List (Nat × List String × List T × Nat) := []
 
 /-- An expression and its type; none: it never gives a value. -/
 abbrev X := E × Option T
@@ -795,17 +797,17 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
   | "borrow!", [p, .a b _, e] => lend c p b true e want
   | "slice", [a, o, n, .a r _, e] => place c a fun c p => do
     let u := (← p.ty s) matches .ref true ..
-    val c o (some u64) fun c i _ => val c n (some u64) fun c j _ => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t =>
+    val c o (some u64) fun c i _ => val c n (some u64) fun c j _ => openTo s c p fun c p => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t =>
       leafE c (.slice (c.ix l) (c.ix i) (c.ix j)) fun c m => ex (c.add r { l := m, t }) e want
   | "slice-as", [u, a, o, n, .a w _, e] => place c a fun c p => do
     let u ← ty { ts := c.tys } u
     let q := (← p.ty s) matches .ref true ..
-    val c o (some u64) fun c i _ => val c n (some u64) fun c j _ => withRef s c p q fun c l t => peel a c l t T.isArr fun c l t => match t with
+    val c o (some u64) fun c i _ => val c n (some u64) fun c j _ => openTo s c p fun c p => withRef s c p q fun c l t => peel a c l t T.isArr fun c l t => match t with
       | .ref q r _ => let t : T := .ref q r (.arr u); leafE c (.prim .viewAs [c.ix l, c.ix i, c.ix j] t) fun c m => ex (c.add w { l := m, t }) e want
       | _ => fail s "slice-as"
   | "split", [a, n, .a x _, .a y _, e] => place c a fun c p => do
     let u := (← p.ty s) matches .ref true ..
-    val c n (some u64) fun c k _ => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t =>
+    val c n (some u64) fun c k _ => openTo s c p fun c p => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t =>
       do
         let c' := c.up 2
         let (e, te) ← ex ((c'.add x { l := c'.n - 1, t }).add y { l := c'.n - 2, t }) e want
@@ -876,6 +878,9 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
     let (eb, _) ← ex deep b (some .unit)
     -- whose a variable is: that of the branch that names it
     let who := c.vars.map fun (w, v) => (c.ix v.l, a.words.contains w, b.words.contains w)
+    -- (a part of a struct taken apart: that of the branch that names the field)
+    let parts := c.opened.flatMap fun (_, fs, _, top) => fs.zipIdx.map fun (f, j) => (c.ix (top - j), a.words.contains f, b.words.contains f)
+    let who := who ++ parts
     let any := fun i => who.any fun (j, x, _) => i = j && x
     let bny := fun i => who.any fun (j, _, y) => i = j && y
     let all := List.range c.n
@@ -1149,7 +1154,15 @@ partial def place (c : C) (s : S) (k : C → Pl → M X) : M X := do
   | .a w _ => match c.vars.lookup w with
     | some v => if v.kind = .cell then k c ⟨v.l, .own v.t, [], false⟩ else other
     | none => other
-  | .l [.a "." _, a, .a f _] _ => place c a fun c p => k c { p with way := p.way ++ [.field f] }
+  | .l [.a "." _, a, .a f _] _ => place c a fun c p =>
+    let whole := k c { p with way := p.way ++ [.field f] }
+    -- a part of a struct that is taken apart is a variable of its own
+    if p.way.isEmpty then match c.opened.find? (·.1 = p.l) with
+      | some (_, fs, ts, top) => match fs.idxOf? f with
+        | some j => k c ⟨top - j, ts.getD j default, [], false⟩
+        | none => whole
+      | none => whole
+    else whole
   | .l [.a "at" _, a, i] _ => place c a fun c p => do val c i (some u64) (hs := if ← early a { p with way := p.way ++ [.at 0] } false then [{ p with whole := true }] else []) fun c m _ => k c { p with way := p.way ++ [.at m] }
   | .l [.a "deref" _, a] _ => place c a k
   | _ => other
@@ -1161,6 +1174,26 @@ partial def withRefV (s : S) (c : C) (p : Pl) (k : C → Nat → M X) : M X := d
     let (e, _) ← withRef s c p false fun c l _ => fitE s c (.load (c.ix l)) t none
     bindE c e k
   | _, _ => fail s "a value"
+
+/-- The place p, which is lent for what k does; if it is a field, the structs it is a part of are taken apart, and their other parts may be used there. -/
+partial def openTo (s : S) (c : C) (p : Pl) (k : C → Pl → M X) : M X := do
+  let fields := p.way.all fun | .field _ => true | _ => false
+  let own := match p.t with | .own _ | .ref true .. => true | _ => false
+  if p.way.isEmpty || !fields || !own then return ← k c p
+  let rec go (c : C) (key l : Nat) (t : T) : List Stp → M X
+    | .field f :: way => peel s c l t T.isData fun c l t => do
+      let .ref u r (.data d rs) := t | fail s "a field"
+      let some (n, _) := (← get).dataOf[d]? | fail s "a field"
+      let fs := (((← read).types.get? n).map fieldsOf).getD []
+      let some j := fs.idxOf? f | fail s s!"the field {f}"
+      let ts := ((((← get).datas[d]?).bind (·[0]?)).getD []).map fun t => T.ref u r (t.sub rs)
+      let c' := c.up ts.length
+      let top := c'.n - 1
+      let (e, te) ← go { c' with opened := (key, fs, ts, top) :: c'.opened } (top - j) (top - j) (ts.getD j default) way
+      let u' := te.getD .unit
+      return (.sw true d (c.ix l) (.arm (endAs u' e) .nil) (.halt u') u', te)
+    | _ => k c ⟨l, t, [], false⟩
+  withRef s c { p with way := [] } true fun c l t => go c p.l l t p.way
 
 /-- Memory of a region may run out. -/
 partial def memory (s : S) (c : C) (k : C → M X) : M X := leafE c (.prim .coin [] .bool) fun c l => do

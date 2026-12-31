@@ -1399,22 +1399,23 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       inside o (← push (.arith .wmul u64 .kept k z)) (← push (.load u64 a))
       floatOp "dot-gguf" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k, z, t] s.pos
     if (← read).arm then return { x := ← old, ty := f32 }
-    -- the K-quants: blocks of 256 numbers in `size` bytes, a scale of b for each 32
+    -- the K-quants and the weights of one bit: blocks of 2^lg numbers in `size` bytes, a scale of b for each 32
+    let c41 ← push (.cmp .eq u64 t (lit 41))
     let c14 ← push (.cmp .eq u64 t (lit 14))
     let c13 ← push (.cmp .eq u64 t (lit 13))
     let c12 ← push (.cmp .eq u64 t (lit 12))
     let c10 ← push (.cmp .eq u64 t (lit 10))
-    let ks (name : String) (size : Nat) (more : List Atom) : M Exp := do
+    let ks (name : String) (size : Nat) (more : List Atom) (lg : Nat := 8) : M Exp := do
       let (x, _) ← closed do
-        run (.ite (← push (.arith .band u64 .kept n (lit 255))) .halt (.ret []))
+        run (.ite (← push (.arith .band u64 .kept n (lit (2 ^ lg - 1)))) .halt (.ret []))
         inside j n (← push (.load u64 b))
         inside sj (← push (.arith .shr u64 .kept n (lit 5))) (← push (.load u64 sb))
-        let k ← push (.arith .shr u64 .kept n (lit 8))
+        let k ← push (.arith .shr u64 .kept n (lit lg))
         inside o (← push (.arith .wmul u64 .kept k (lit size))) (← push (.load u64 a))
         return (← floatOp name ([← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k] ++ more) s.pos, ())
       return x
     let (y, _) ← closed do return (← old, ())
-    return { x := .ite c14 (← ks "dot-q6k" 210 []) (.ite c12 (← ks "dot-q45k" 144 [lit 0]) (.ite c13 (← ks "dot-q45k" 176 [lit 32]) (.ite c10 (← ks "dot-q2k" 84 []) y))), ty := f32 }
+    return { x := .ite c41 (← ks "dot-q1k" 18 [] 7) (.ite c14 (← ks "dot-q6k" 210 []) (.ite c12 (← ks "dot-q45k" 144 [lit 0]) (.ite c13 (← ks "dot-q45k" 176 [lit 32]) (.ite c10 (← ks "dot-q2k" 84 []) y)))), ty := f32 }
   | "dot", [a, i, sa, si, b, j, sb, sj, n] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)

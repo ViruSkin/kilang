@@ -6,7 +6,7 @@ definition in it is named with the module's name in front.
 
 | Module | What it has |
 |---|---|
-| `linux` | the calls of Linux as ordinary functions, all through `os-call` — files `os-open`, `os-read`, `os-write`, `os-close`, `os-size`, `os-rm`, `os-dents`; `os-clock`, `os-time`, `os-nap`; sockets `os-sock`, `os-serve`, `os-dial`, `os-take`; `os-arg`, `os-argc`, `os-spawn`, `os-exec`, `os-exit`; the language itself knows no system, and the modules below stand on this one |
+| `linux` | the calls of Linux as ordinary functions, all through `os-call` — files `os-open`, `os-read`, `os-write`, `os-close`, `os-size`, `os-rm`, `os-dents`; `os-advise` (which bytes of a mapped file are needed soon); `os-clock`, `os-time`, `os-nap`; sockets `os-sock`, `os-serve`, `os-dial`, `os-take`; `os-arg`, `os-argc`, `os-spawn`, `os-exec`, `os-exit`; the language itself knows no system, and the modules below stand on this one |
 | `linux-start`, `virt-start`, `rpi4-start`, `sifive-start`, `efi-start`, `bare-start` | not to be imported: what a program for a system begins with and may ask of it, as machine code; one file for each system, the last what those with no operating system have in common (docs/kic.md) |
 | `buf` | `buf`: bytes written to a file descriptor through a buffer — `buf-put`, `buf-str`, `buf-bytes`, `buf-repeat`, `buf-flush` |
 | `fmt` | numbers as text into a `buf` — `fmt-u64`, `fmt-i64`, `fmt-pad`, `fmt-hex`; and back — `fmt-parse-u64`, `fmt-parse-i64` (raise `fmt-bad`), `fmt-digits-end` |

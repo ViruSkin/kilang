@@ -381,6 +381,8 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   is. `a` is not usable in `body` (`E-LIN-BORROWED`); `body` cannot raise errors (`E-SLICE-ERR`; catch them in it with `try`)
   and `recur` cannot leave it; `r` cannot get out (`E-RGN-ESCAPE`). Only a unique borrow can be sliced: `kic` writes `n` in the
   8 bytes before element `off` while `body` runs, and puts them back after.
+  `a` may be a field of a unique borrow (since 0.83): `(slice (. d buf) 0 n h (mul h (. d w)))`. Then only this field is lent:
+  in `body` the other fields of `d` may be used, not `(. d buf)` nor `d` itself (`E-LIN-BORROWED`). So also in `slice-as` and `split`.
 - Bytes seen as numbers, without a copy: `(slice-as f32 b off n r body)` — `b : (&! g (arr u8))`, `off` in bytes, and `r : (&! ρ (arr f32))`
   is the `n` numbers that lie there (little-endian, as the machine lays them out; `off` need not be aligned). `T` is an integer or a
   float type (`E-TYPE`: a `bool` could be a byte that is neither). The rest is as for `slice`.
@@ -437,7 +439,10 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   210 bytes: 128 bytes of halves, 64 bytes `h` with the high 2 bits, 16 scales `c` of `i8`, one for each 16 weights, then `d`:
   with `g = p / 4` and `r = p mod 4`, the low 4 bits of weight `t` of part `p` are the low half (`r < 2`) or the high half of
   byte `64 g + 32 (r mod 2) + t`, its high 2 bits those of `h[32 g + t]` from bit `2 r`, and `q` is this number less 32. There
-  is no least value: `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `c * q * b`.
+  is no least value: `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `c * q * b`. Type 41, weights of one bit (Q1_0;
+  since 0.83, on x86-64 only), has blocks of 18 bytes for 128 weights, 4 parts of 32, so `n` is a multiple of 128: `d`, then
+  16 bytes of bits, the lowest of a byte first; a bit 1 is the weight 1, a bit 0 the weight -1, and
+  `acc = acc + sb[..] * (d * s)`, `s` the exact sum of the 32 `q * b`.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,

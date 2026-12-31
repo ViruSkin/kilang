@@ -78,6 +78,8 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   a region given by name, what lies behind a unique borrow, function types).
 - **Borrows as type arguments**: what the type parameters of a call hold is of the region 998 of its signature (`arg-rgn`, `rg-slot`), and a type parameter in a
   copy has that region too (`parse-type`, `fnty-gen`). A field that is a borrow gives that borrow (`gen-dot`, `gen-deref`, targs 1191).
+  A field lent for a body (`slice`, `slice-as`, `split`) is put in a variable without a name (`fld-take`), and noted (`fld-lend`, targs from
+  150000000): a use of its struct is then allowed where it is a field apart from all that are lent (`fld-free`, asked by `use-var`).
 - **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
   macros (`inv-pass`, before the runtime is added) writes `(f p)` into `:pre` and `:post` of the functions it concerns, and
   notes what it wrote in the map of the state as an expansion, so places in reports are those of the source. All that comes
@@ -410,6 +412,6 @@ Both refuse the same programs with the same code, except:
   a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
   check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K and Q6_K, in three loops of their own, `dot-q2k`, `dot-q45k` and `dot-q6k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`). The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K, Q6_K and weights of one bit, in four loops of their own, `dot-q2k`, `dot-q45k`, `dot-q6k` and `dot-q1k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`). The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call
   means the last one before it.

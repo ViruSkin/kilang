@@ -141,6 +141,14 @@ def k6val (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec
 def dotk6 (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
   blocks E.add32 0 (fun k => k6val E cvt mulr m (a + BitVec.ofNat 64 (k / 8) * 210) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
 
+/-! Blocks of weights of one bit, 18 bytes: a number of 16 bits, their scale, then 128 bits, the lowest of a byte first: 1 stands for 1, 0 for -1; 4 parts of 32. -/
+/-- Bit t of part c, twice: it stands for itself less 1. -/
+def k1q (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 8 := ((m (a + BitVec.ofNat 64 (2 + (4 * c + t / 8))) >>> (t % 8)) &&& 1#8) <<< 1
+def k1val (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (c : Nat) : BitVec 32 :=
+  mulr (ld m sb 4) (mulr (cvt (ld m a 2)) (E.itof (isum (fun t => ((k1q m a c t).setWidth 32 - 1#32) * w8 m b t) 32)))
+def dotk1 (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => k1val E cvt mulr m (a + BitVec.ofNat 64 (k / 4) * 18) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 4)) (4 * n)
+
 /-- The digits of n, as the characters 0 to 9. -/
 def digits (n : Nat) : List (BitVec 8) := if n < 10 then [BitVec.ofNat 8 (48 + n)] else digits (n / 10) ++ [BitVec.ofNat 8 (48 + n % 10)]
 /-- The line for a number: minus if it is below 0, its digits, the end of the line. -/

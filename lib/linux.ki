@@ -147,6 +147,16 @@
 (publish (defn os-unmap :in ((at u64) (n u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 11 215) at n 0 0 0 0)))
 (publish (defn os-save :doc "Write the n bytes of memory from at on to the file fd, from its byte off on." :in ((fd u64) (at u64) (n u64) (off u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 18 68) fd at n off 0 0)))
 
+(publish (defn os-advise
+  :doc "How the n bytes of b from off on will be used, for the system to read a mapped file (map-file) accordingly: 0 as any, 1 here and there (read nothing ahead), 2 one after the other, 3 soon: they are read from the disk at once, in large pieces, while the program goes on. It changes no byte. 0, or what is wrong: 2^64 - 22 if n bytes do not lie there or how is another number."
+  :rgn (b) :in ((b (& b (arr u8))) (off u64) (n u64) (how u64)) :out (r u64) :eff (fs)
+  :body
+  (if (or (> how 3) (> off (len b)) (> n (- (len b) off))) 18446744073709551594
+    (if (= n 0) 0
+      ; from the start of the page
+      (let ((at (os-place b off)))
+        (let ((k (bit-and at 4095))) (os-call (os-nr 28 233) (-% at k) (+% n k) how 0 0 0)))))))
+
 ; ---- the arguments, other programs, and the standard outputs
 
 (publish (defn os-peek :doc "The 8 bytes of memory at the address a." :in ((a u64)) :out (v u64) :eff (dev) :body (device d (u u64 a) (mmio-load u))))

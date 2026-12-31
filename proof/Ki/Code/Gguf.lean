@@ -283,4 +283,22 @@ theorem dotk6_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {n
   · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
   · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
 
+/-! The same for blocks of weights of one bit. -/
+theorem k1val_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {c : Nat} (hc : c < 4) (h : ∀ i < 18, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 32, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 4, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    k1val E cvt mulr m' a b sb c = k1val E cvt mulr m a b sb c := by
+  have two : ld m' a 2 = ld m a 2 := ld_congr fun i hi => h _ (by omega)
+  unfold k1val
+  rw [ld_congr h2, two, isum_congr (n := 32) (f := fun t => ((k1q m' a c t).setWidth 32 - 1#32) * w8 m' b t) (g := fun t => ((k1q m a c t).setWidth 32 - 1#32) * w8 m b t) fun t ht => by
+      simp only [k1q, w8]; rw [h _ (by omega), h1 t ht]]
+theorem dotk1_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {n : Nat} (h : ∀ i < 18 * n, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 128 * n, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 16 * n, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    dotk1 E cvt mulr m' a b sb n = dotk1 E cvt mulr m a b sb n := blocks_congr fun k hk => by
+  have off : ∀ (x : W) (q i s : Nat), x + BitVec.ofNat 64 q * BitVec.ofNat 64 s + BitVec.ofNat 64 i = x + BitVec.ofNat 64 (q * s + i) := fun x q i s => by
+    rw [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+  refine k1val_congr E cvt mulr (Nat.mod_lt _ (by decide)) (fun i hi => ?_) (fun i hi => ?_) fun i hi => ?_
+  · rw [show (18 : W) = BitVec.ofNat 64 18 from rfl, off]; exact h _ (by omega)
+  · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
+  · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
+
 end Ki.Vec
