@@ -502,6 +502,8 @@ structure Pl where
   l : Nat
   t : T
   way : List Stp := []
+  /-- the machine reads also what the value there leads to, before the operands that come after -/
+  whole : Bool := false
 
 /-- The type of part f of what t refers to. -/
 def fieldT (s : S) (t : T) (f : String) : M (Nat × T) := do
@@ -554,16 +556,23 @@ partial def early (s : S) (p : Pl) (whole : Bool) : M Bool := do
       if u != t then return true
       match u with | .ref v r (.arr a) => go (.ref v r a) way | _ => fail s "an array"
   match p.t with
-  | .ref false .. => return false
   | .own a => go (.ref true 0 a) p.way
   | t => go t p.way
-/-- What k gives, computed while each of the places is lent: nothing it does may change one of them. -/
-def held (c : C) (hs : List Pl) (k : C → M X) : M X := do
-  match hs with
+/-- What k gives, computed while each of the places is lent: nothing it does may change one of them. The way to each is gone first, as the machine does. hs: the last one first. -/
+def held (c : C) (hs : List Pl) (k : C → M X) : M X := go c hs.reverse
+where go (c : C) : List Pl → M X
   | [] => k c
-  | p :: r =>
-    let _ ← openR (c.d + 1)
-    let (e, t) ← held { c.up with d := c.d + 1 } r k
+  | p :: r => do
+    let q ← openR (c.d + 1)
+    let c' := { c.up with d := c.d + 1 }
+    let (e, t) ← match p.t with
+      | .ref _ _ a | .own a => match p.whole, p.way.getLast? with
+        -- (which element it is, is looked at last)
+        | false, some (.at _) => walk default c' c.n (.ref false q a) p.way.dropLast fun c l t => peel default c l t T.isArr fun c _ _ => go c r
+        | whole, _ => walk default c' c.n (.ref false q a) p.way fun c l t => match t with
+          | .ref _ _ (.own _) | .ref _ _ (.ref ..) => if whole then leafE c (.through (c.ix l)) fun c _ => go c r else go c r
+          | _ => go c r
+      | _ => go c' r
     return (.borrow false (c.ix p.l) e, t)
 /-- The place as a value: what it starts from is given for it. -/
 def takeRef (s : S) (c : C) (p : Pl) (k : C → Nat → T → M X) : M X := walk s c p.l p.t p.way k
@@ -638,7 +647,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
   | .a w _ =>
     if let some v := c.vars.lookup w then
       if v.kind = .plain then return ← fit s c v.l v.t want
-      if ← canCopy v.t then return ← withRef s c ⟨v.l, .own v.t, []⟩ false fun c l _ => fitE s c (.load (c.ix l)) v.t want
+      if ← canCopy v.t then return ← withRef s c ⟨v.l, .own v.t, [], false⟩ false fun c l _ => fitE s c (.load (c.ix l)) v.t want
       return ← fitE s c (.unbox (c.ix v.l)) v.t want
     if let some n := w.toInt? then
       match want with
@@ -913,7 +922,7 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
     let rs := arms.map fun a => ([S.nth a 0], ([] : List (String × Nat × T)), a.kids.getLastD default)
     let value := val c e none fun c l t => match t with
       | .ref .. => behind s c l t rs want
-      | .own _ => withRef s c ⟨l, t, []⟩ true fun c l t => behind s c l t rs want
+      | .own _ => withRef s c ⟨l, t, [], false⟩ true fun c l t => behind s c l t rs want
       | _ => rows s c [(l, t)] rs want
     if !isPlace c e then value
     else if let some { kind := .cell, .. } := c.vars.lookup e.word then value
@@ -1095,7 +1104,7 @@ partial def both (c : C) (xs : List S) (all : Bool) (want : Option T) (s : S) : 
 /-- The value of s in a variable. -/
 partial def val (c : C) (s : S) (want : Option T) (k : C → Nat → T → M X) (hs : List Pl := []) : M X := do
   if let .a w _ := s then if let some v := c.vars.lookup w then if v.kind = .plain && (want.getD v.t).bare = v.t.bare then return ← k c v.l v.t
-  let (e, t) ← held c.lone (if s matches .a .. then [] else hs) fun c => ex c s want
+  let (e, t) ← held c.lone hs fun c => ex c s want
   match t with
   | none => return (e, none)
   | some t => bindE c e fun c l => k c l t
@@ -1131,21 +1140,21 @@ partial def argVals (c : C) (xs : List (S × T × Option Bool)) (k : C → List 
       if isPlace c x then place c x fun c p => do
         let t ← p.ty x
         let .ref true .. := t | value
-        argVals c r (hs := if ← early x p true then p :: hs else hs) fun c as => k c (.lend p u :: as)
+        argVals c r (hs := if ← early x p true then { p with whole := true } :: hs else hs) fun c as => k c (.lend p u :: as)
       else value
     | none => value
 
 /-- The place s names. -/
 partial def place (c : C) (s : S) (k : C → Pl → M X) : M X := do
   let other := val c s none fun c l t => match t with
-    | .ref .. | .own _ => k c ⟨l, t, []⟩
-    | _ => leafE c (.new true none t (c.ix l)) fun c l => k c ⟨l, .own t, []⟩
+    | .ref .. | .own _ => k c ⟨l, t, [], false⟩
+    | _ => leafE c (.new true none t (c.ix l)) fun c l => k c ⟨l, .own t, [], false⟩
   match s with
   | .a w _ => match c.vars.lookup w with
-    | some v => if v.kind = .cell then k c ⟨v.l, .own v.t, []⟩ else other
+    | some v => if v.kind = .cell then k c ⟨v.l, .own v.t, [], false⟩ else other
     | none => other
   | .l [.a "." _, a, .a f _] _ => place c a fun c p => k c { p with way := p.way ++ [.field f] }
-  | .l [.a "at" _, a, i] _ => place c a fun c p => do val c i (some u64) (hs := if ← early a { p with way := p.way ++ [.at 0] } false then [p] else []) fun c m _ => k c { p with way := p.way ++ [.at m] }
+  | .l [.a "at" _, a, i] _ => place c a fun c p => do val c i (some u64) (hs := if ← early a { p with way := p.way ++ [.at 0] } false then [{ p with whole := true }] else []) fun c m _ => k c { p with way := p.way ++ [.at m] }
   | .l [.a "deref" _, a] _ => place c a k
   | _ => other
 /-- The value at a place. -/
@@ -1189,8 +1198,13 @@ partial def args (c : C) (gs : List String) (xs : List (S × S)) (o : S) (want :
         let kept := all || p.kids.length > 2 && q != "static" && mentions [q] o
         place c x fun c pl => do
           if (match pl.t with | .ref false .. => false | .ref true .. => !kept | _ => true) then
-            go9 c (← unify gs p (← pl.ty x) m) r (.lend pl (p.head = "&!") :: as) (if ← early x pl true then pl :: hs else hs)
-          else takeRef x c pl fun c l t => do go9 c (← unify gs p t m) r (.val l t :: as) hs
+            go9 c (← unify gs p (← pl.ty x) m) r (.lend pl (p.head = "&!") :: as) (if ← early x pl true then { pl with whole := true } :: hs else hs)
+          else takeRef x c pl fun c l t => do
+            let m ← unify gs p t m
+            -- (the machine reads now what it leads to)
+            match t with
+            | .ref _ _ (.own _) | .ref _ _ (.ref ..) => leafE c (.through (c.ix l)) fun c _ => go9 c m r (.val l t :: as) hs
+            | _ => go9 c m r (.val l t :: as) hs
       else
       let mut m := m
       if !known m && (untold tb c x || (tb.fns.contains x.word && (c.vars.lookup x.word).isNone)) then

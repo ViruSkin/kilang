@@ -405,7 +405,7 @@ def main (args : List String) : IO UInt32 := do
       continue
   if !rest.contains "sums" then for (n, e) in why.reverse do IO.println s!"{n}: {e}"
   if result then
-    let (n, all, no) := Join.Tool.joined forms (good.map fun (f, c) => (f.d.kids.getD 1 default |>.word, f.inst, symName f c)) code'
+    let (n, all, no) := Join.Tool.joined forms (good.map fun (f, c) => (f.d.kids.getD 1 default |>.word, f.inst, symName f c)) code' fun a bs => tab.holds a bs.length bs
     if rest.contains "join" then for x in no do IO.println s!"{x}: not joined"
     IO.println s!"from the text to the processor, one theorem: {n} functions of {all}"
   let no := (why.filter (·.2 = "NOT CONFIRMED")).length

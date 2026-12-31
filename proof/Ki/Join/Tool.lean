@@ -29,8 +29,8 @@ def lays (D : Own.Decls) : Lays := (Array.range D.datas.size).map fun k =>
 
 def deep : Nat := 100000
 
-/-- names: of the functions of the code in their order, the name in the text, the number of the copy and the name in the file. How many are joined, of how many, and which are not. -/
-def joined (forms : List S) (names : List (String × Nat × String)) (Q : List Code.Fun) : Nat × Nat × List String := Id.run do
+/-- names: of the functions of the code in their order, the name in the text, the number of the copy and the name in the file. How many are joined, of how many, and which are not. S: do these bytes lie, as a string, at this address of the file? -/
+def joined (forms : List S) (names : List (String × Nat × String)) (Q : List Code.Fun) (S : Nat → List UInt8 → Bool) : Nat × Nat × List String := Id.run do
   let (P, raws, _, st, _) := Own.Read.program forms
   let Λ := lays P.D
   let mut nums : Std.HashMap String Nat := {}
@@ -46,11 +46,11 @@ def joined (forms : List S) (names : List (String × Nat × String)) (Q : List C
   let mut again := true
   while again do
     let ps := F.map (·.1)
-    let F' := F.filter fun (p, _) => agree1 Λ ps deep P Q p
+    let F' := F.filter fun (p, _) => agree1 Λ S ps deep P Q p
     again := F'.length != F.length
     F := F'
   -- the word of the theorem
-  if !agree Λ (F.map (·.1)) deep P Q then F := []
+  if !(P.check && agree Λ S (F.map (·.1)) deep P Q) then F := []
   let yes : Std.HashSet String := Std.HashSet.ofList (F.map (·.2))
   return (F.length, names.length, (names.map (·.2.2)).filter (!yes.contains ·))
 
