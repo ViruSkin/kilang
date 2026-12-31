@@ -427,7 +427,13 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   `l`; bytes 16-79 the weights `q`, 2 bits each: weight `t` of part `p` is in byte `16 + 32 (p / 4) + t`, from bit
   `2 (p mod 4)`; then `d` and `m`, two `f16`. `n` must be a multiple of 256; `sb` has a scale for each 32 elements of `b`, as
   above. From `acc = 0`, for each part in order, `acc = acc + sb[..] * (d * s + m * u)`, `s` the exact sum of the 32 `c * q * b`,
-  `u` that of the 32 `- l * b`. `row` is `n / 256` times 84.
+  `u` that of the 32 `- l * b`. `row` is `n / 256` times 84. Types 12, Q4_K, and 13, Q5_K (since 0.81, on x86-64 only), are
+  the same but for the block, of 144 and 176 bytes: `d` and `m` come first; then 12 bytes `z` with a scale `c` and a least
+  value `l` of 6 bits for each part of 32: for `p < 4` `c` is the low 6 bits of `z[p]` and `l` those of `z[p + 4]`, for the
+  others their low 4 bits are the low and the high half of `z[p + 4]` and their high 2 bits the top bits of `z[p - 4]` and of
+  `z[p]`; then, in Q5_K only, 32 bytes `h`; then 128 bytes of halves: weight `t` of part `p` is the low half (`p` even) or the
+  high half (`p` odd) of byte `32 (p / 2) + t`, in Q5_K with 16 added if bit `p` of `h[t]` is set. `s` is `c` times the exact
+  sum of the 32 `q * b`, `u` is `- l` times the sum of the 32 `b`.
   Over `f64`, `i8` and `u8`, with five, eight and nine operands only in `kic` (the Rust
   implementation, frozen at 0.7, has `(dot a b)` over `f32`).
 - Two things at the same time: `(par a b)` runs `a` and `b` (each of type `unit`) together, `a` in a thread of its own,

@@ -115,6 +115,22 @@ def kval (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 
 def dotk (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
   blocks E.add32 0 (fun k => kval E cvt mulr m (a + BitVec.ofNat 64 (k / 8) * 84) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
 
+/-! Blocks of Q4_K (144 bytes, h = 0) and Q5_K (176 bytes, h = 32): two numbers of 16 bits, 12 bytes with 8 scales and 8 least values of 6 bits each, for Q5_K 32 bytes with the fifth
+bits, then 128 bytes of halves; 256 numbers in 8 parts of 32. -/
+/-- Number t of part c: its half byte, and for Q5_K 16 more if bit c of byte t of the fifth bits is set. -/
+def k5q (h : W) (m : W → BitVec 8) (a : W) (c t : Nat) : BitVec 8 :=
+  ((m (a + h + BitVec.ofNat 64 (16 + 32 * (c / 2) + t)) >>> (4 * (c % 2))) &&& 15#8) ||| (((m (a + BitVec.ofNat 64 (16 + t)) >>> c) <<< 4) &&& ((h >>> 1).setWidth 8 &&& 16#8))
+/-- The scale of part c and its least value. -/
+def k5scale (m : W → BitVec 8) (a : W) (c : Nat) : BitVec 8 :=
+  if c < 4 then m (a + BitVec.ofNat 64 (4 + c)) &&& 63#8 else (m (a + BitVec.ofNat 64 (8 + c)) &&& 15#8) ||| ((m (a + BitVec.ofNat 64 c) >>> 6) <<< 4)
+def k5least (m : W → BitVec 8) (a : W) (c : Nat) : BitVec 8 :=
+  if c < 4 then m (a + BitVec.ofNat 64 (8 + c)) &&& 63#8 else (m (a + BitVec.ofNat 64 (8 + c)) >>> 4) ||| ((m (a + BitVec.ofNat 64 (4 + c)) >>> 6) <<< 4)
+def k5val (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (h : W) (m : W → BitVec 8) (a b sb : W) (c : Nat) : BitVec 32 :=
+  mulr (ld m sb 4) (E.add32 (mulr (cvt (ld m a 2)) (E.itof ((k5scale m a c).setWidth 32 * isum (fun t => (k5q h m a c t).setWidth 32 * w8 m b t) 32)))
+    (mulr (cvt (ld m (a + 2) 2)) (E.itof (- ((k5least m a c).setWidth 32 * isum (w8 m b) 32)))))
+def dotk5 (E : Env) (cvt : BitVec 16 → BitVec 32) (mulr : BitVec 32 → BitVec 32 → BitVec 32) (h : W) (m : W → BitVec 8) (a b sb : W) (n : Nat) : BitVec 32 :=
+  blocks E.add32 0 (fun k => k5val E cvt mulr h m (a + BitVec.ofNat 64 (k / 8) * (h + 144)) (b + BitVec.ofNat 64 k * 32) (sb + BitVec.ofNat 64 k * 4) (k % 8)) (8 * n)
+
 /-- The digits of n, as the characters 0 to 9. -/
 def digits (n : Nat) : List (BitVec 8) := if n < 10 then [BitVec.ofNat 8 (48 + n)] else digits (n / 10) ++ [BitVec.ofNat 8 (48 + n % 10)]
 /-- The line for a number: minus if it is below 0, its digits, the end of the line. -/

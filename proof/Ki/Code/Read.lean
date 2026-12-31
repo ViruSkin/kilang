@@ -1399,6 +1399,8 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       inside o (← push (.arith .wmul u64 .kept k z)) (← push (.load u64 a))
       floatOp "dot-gguf" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k, z, t] s.pos
     if (← read).arm then return { x := ← old, ty := f32 }
+    let c13 ← push (.cmp .eq u64 t (lit 13))
+    let c12 ← push (.cmp .eq u64 t (lit 12))
     -- Q2_K: blocks of 256 in 84 bytes, a scale of b for each 32
     let c ← push (.cmp .eq u64 t (lit 10))
     let (x, _) ← closed do
@@ -1409,7 +1411,17 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       inside o (← push (.arith .wmul u64 .kept k (lit 84))) (← push (.load u64 a))
       return (← floatOp "dot-q2k" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k] s.pos, ())
     let (y, _) ← closed do return (← old, ())
-    return { x := .ite c x y, ty := f32 }
+    -- Q4_K and Q5_K: blocks of 256 in 144 bytes, and h more for the fifth bits
+    let k45 (h : Nat) : M Exp := do
+      let (x, _) ← closed do
+        run (.ite (← push (.arith .band u64 .kept n (lit 255))) .halt (.ret []))
+        inside j n (← push (.load u64 b))
+        inside sj (← push (.arith .shr u64 .kept n (lit 5))) (← push (.load u64 sb))
+        let k ← push (.arith .shr u64 .kept n (lit 8))
+        inside o (← push (.arith .wmul u64 .kept k (lit (144 + h)))) (← push (.load u64 a))
+        return (← floatOp "dot-q45k" [← from1 a o, ← from1 b j, ← from1 sb (← op .wmul sj (lit 4)), k, lit h] s.pos, ())
+      return x
+    return { x := .ite c12 (← k45 0) (.ite c13 (← k45 32) (.ite c x y)), ty := f32 }
   | "dot", [a, i, sa, si, b, j, sb, sj, n] =>
     let (a, u) ← elem env a
     let i ← number env i (.int u64)

@@ -6,21 +6,21 @@ set_option maxRecDepth 4000
 namespace Ki.Vec
 
 /-- What a way through the loop does with part j of a block: `D` is what it holds of the block, `K` what it keeps all the time. -/
-def Part (c : Code) (E : Env) (cvt : BitVec 16 → BitVec 32) (bd ex : Nat) (lst : List Nat) (K : State → Prop) (D : (W → BitVec 8) → W → State → Prop) : Prop :=
+def Part (c : Code) (E : Env) (V : (W → BitVec 8) → W → W → W → Nat → BitVec 32) (Z : W) (bd ex : Nat) (lst : List Nat) (K : State → Prop) (D : (W → BitVec 8) → W → State → Prop) : Prop :=
   ∀ s j, j < 8 → s.pc = bd → s.r 2 = BitVec.ofNat 64 j → K s → D s.mem (s.r 7) s → ∃ t, Go c s t ∧ Same lst s t ∧ K t ∧ t.r 12 = s.r 12 + 32 ∧ t.r 10 = s.r 10 + 4 ∧
-    lane 32 (t.v 7) 0 = E.add32 (lane 32 (s.v 7) 0) (kval E cvt (fun x y => E.mul32 y x) s.mem (s.r 7) (s.r 12) (s.r 10) j) ∧
+    lane 32 (t.v 7) 0 = E.add32 (lane 32 (s.v 7) 0) (V s.mem (s.r 7) (s.r 12) (s.r 10) j) ∧
     (j + 1 < 8 → t.pc = bd ∧ t.r 2 = BitVec.ofNat 64 (j + 1) ∧ t.r 7 = s.r 7 ∧ t.r 6 = s.r 6 ∧ D t.mem (t.r 7) t) ∧
-    (j + 1 = 8 → t.r 6 = s.r 6 - 1 ∧ (s.r 6 - 1 = 0 → t.pc = ex) ∧ (s.r 6 - 1 ≠ 0 → t.pc = bd ∧ t.r 2 = 0 ∧ t.r 7 = s.r 7 + 84 ∧ D t.mem (t.r 7) t))
+    (j + 1 = 8 → t.r 6 = s.r 6 - 1 ∧ (s.r 6 - 1 = 0 → t.pc = ex) ∧ (s.r 6 - 1 ≠ 0 → t.pc = bd ∧ t.r 2 = 0 ∧ t.r 7 = s.r 7 + Z ∧ D t.mem (t.r 7) t))
 
-structure Parts (E : Env) (cvt : BitVec 16 → BitVec 32) (bd ex : Nat) (lst : List Nat) (K : State → Prop) (D : (W → BitVec 8) → W → State → Prop) (s : State) (k : Nat) (u : State) : Prop where
+structure Parts (E : Env) (V : (W → BitVec 8) → W → W → W → Nat → BitVec 32) (Z : W) (bd ex : Nat) (lst : List Nat) (K : State → Prop) (D : (W → BitVec 8) → W → State → Prop) (s : State) (k : Nat) (u : State) : Prop where
   same : Same lst s u
   keep : K u
   p12 : u.r 12 = s.r 12 + BitVec.ofNat 64 k * 32
   p10 : u.r 10 = s.r 10 + BitVec.ofNat 64 k * 4
   acc : lane 32 (u.v 7) 0 = blocks E.add32 (lane 32 (s.v 7) 0)
-    (fun k => kval E cvt (fun x y => E.mul32 y x) s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * 84) (s.r 12 + BitVec.ofNat 64 k * 32) (s.r 10 + BitVec.ofNat 64 k * 4) (k % 8)) k
+    (fun k => V s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * Z) (s.r 12 + BitVec.ofNat 64 k * 32) (s.r 10 + BitVec.ofNat 64 k * 4) (k % 8)) k
   cnt : u.r 6 = BitVec.ofNat 64 ((s.r 6).toNat - k / 8)
-  more : k < 8 * (s.r 6).toNat → u.pc = bd ∧ u.r 2 = BitVec.ofNat 64 (k % 8) ∧ u.r 7 = s.r 7 + BitVec.ofNat 64 (k / 8) * 84 ∧ D u.mem (u.r 7) u
+  more : k < 8 * (s.r 6).toNat → u.pc = bd ∧ u.r 2 = BitVec.ofNat 64 (k % 8) ∧ u.r 7 = s.r 7 + BitVec.ofNat 64 (k / 8) * Z ∧ D u.mem (u.r 7) u
   last : k = 8 * (s.r 6).toNat → u.pc = ex
 
 theorem next (x : W) (k : Nat) (y : W) : x + BitVec.ofNat 64 k * y + y = x + BitVec.ofNat 64 (k + 1) * y := by
@@ -29,20 +29,20 @@ theorem next (x : W) (k : Nat) (y : W) : x + BitVec.ofNat 64 k * y + y = x + Bit
   simp
 
 /-- All the parts of all the blocks. -/
-theorem parts {c : Code} {E : Env} {cvt : BitVec 16 → BitVec 32} {bd ex : Nat} {lst : List Nat} {K : State → Prop} {D : (W → BitVec 8) → W → State → Prop} (h : Part c E cvt bd ex lst K D)
+theorem parts {c : Code} {E : Env} {V : (W → BitVec 8) → W → W → W → Nat → BitVec 32} {Z : W} {bd ex : Nat} {lst : List Nat} {K : State → Prop} {D : (W → BitVec 8) → W → State → Prop} (h : Part c E V Z bd ex lst K D)
     (s : State) (hp : s.pc = bd) (h2 : s.r 2 = 0) (h6 : s.r 6 ≠ 0) (hK : K s) (hD : D s.mem (s.r 7) s) :
     ∃ t, Go c s t ∧ t.pc = ex ∧ Same lst s t ∧ lane 32 (t.v 7) 0 = blocks E.add32 (lane 32 (s.v 7) 0)
-      (fun k => kval E cvt (fun x y => E.mul32 y x) s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * 84) (s.r 12 + BitVec.ofNat 64 k * 32) (s.r 10 + BitVec.ofNat 64 k * 4) (k % 8)) (8 * (s.r 6).toNat) := by
+      (fun k => V s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * Z) (s.r 12 + BitVec.ofNat 64 k * 32) (s.r 10 + BitVec.ofNat 64 k * 4) (k % 8)) (8 * (s.r 6).toNat) := by
   have hn := (s.r 6).isLt
   have pos : 0 < (s.r 6).toNat := by
     rcases Nat.eq_zero_or_pos (s.r 6).toNat with e | e
     · exact absurd (BitVec.eq_of_toNat_eq (by rw [e]; rfl)) h6
     · exact e
-  obtain ⟨t, g, ht⟩ := loop (Parts E cvt bd ex lst K D s) (8 * (s.r 6).toNat) (by
+  obtain ⟨t, g, ht⟩ := loop (Parts E V Z bd ex lst K D s) (8 * (s.r 6).toNat) (by
     intro k u hk hu
     obtain ⟨a1, a2, a3, a4⟩ := hu.more hk
     obtain ⟨t, g, b1, b2, b3, b4, b5, b6, b7⟩ := h u (k % 8) (Nat.mod_lt _ (by decide)) a1 a2 hu.keep a4
-    have acc : lane 32 (t.v 7) 0 = blocks E.add32 (lane 32 (s.v 7) 0) (fun k => kval E cvt (fun x y => E.mul32 y x) s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * 84) (s.r 12 + BitVec.ofNat 64 k * 32)
+    have acc : lane 32 (t.v 7) 0 = blocks E.add32 (lane 32 (s.v 7) 0) (fun k => V s.mem (s.r 7 + BitVec.ofNat 64 (k / 8) * Z) (s.r 12 + BitVec.ofNat 64 k * 32)
         (s.r 10 + BitVec.ofNat 64 k * 4) (k % 8)) (k + 1) := by
       rw [b5, hu.acc, hu.same.mem, a3, hu.p12, hu.p10]; rfl
     have p12 : t.r 12 = s.r 12 + BitVec.ofNat 64 (k + 1) * 32 := by rw [b3, hu.p12, next]
@@ -130,15 +130,26 @@ theorem words_lane (z : Nat → BitVec 8) {k : Nat} (hk : k < 16) : lane 16 (wor
 
 theorem scale16 : ∀ b : BitVec 8, (b.setWidth 16 &&& 15#16).signExtend 32 = (b &&& 15#8).setWidth 32 := by decide +kernel
 theorem least16 : ∀ b : BitVec 8, (0#16 - b.setWidth 16 >>> 4).signExtend 32 = - (b >>> 4).setWidth 32 := by decide +kernel
+theorem small31 (u y : BitVec 8) (h : u.toNat ≤ 31) : -3968 ≤ (u.toNat : Int) * y.toInt ∧ (u.toNat : Int) * y.toInt ≤ 3968 := by
+  have h1 := y.toInt_lt; have h2 := y.le_toInt
+  have : ((u.toNat : Int) * y.toInt).natAbs ≤ 31 * 128 := by rw [Int.natAbs_mul]; exact Nat.mul_le_mul (by omega) (by omega)
+  omega
+/-- Two products added in 16 bits: with weights below 32 nothing is cut off. -/
+theorem pair31 (u u' y y' : BitVec 8) (h : u.toNat ≤ 31) (h' : u'.toNat ≤ 31) :
+    (BitVec.ofInt 16 (max (-32768) (min 32767 ((u.toNat : Int) * y.toInt + (u'.toNat : Int) * y'.toInt)))).signExtend 32 =
+      u.setWidth 32 * y.signExtend 32 + u'.setWidth 32 * y'.signExtend 32 := by
+  have a1 := small31 u y h; have a2 := small31 u' y' h'
+  have e1 : max (-32768) (min 32767 ((u.toNat : Int) * y.toInt + (u'.toNat : Int) * y'.toInt)) = (u.toNat : Int) * y.toInt + (u'.toNat : Int) * y'.toInt := by omega
+  rw [e1, sext_ofInt _ (by omega) (by omega), zext_int, zext_int, sext_int, sext_int, ← BitVec.ofInt_mul, ← BitVec.ofInt_mul, ← BitVec.ofInt_add]
 theorem le3 : ∀ b : BitVec 8, (b &&& 3#8).toNat ≤ 15 := by decide +kernel
 
 /-- The eight lanes of `pmaddwd` over what `pmaddubsw` leaves: the sum of 32 products, each times what stands in the word of its pair. -/
-theorem eight (x y z : BitVec 256) (u b : Nat → BitVec 32) (c : Nat → BitVec 32) (hx : ∀ i < 32, (lane 8 x i).toNat ≤ 15) (hu : ∀ i < 32, (lane 8 x i).setWidth 32 = u i)
+theorem eight (x y z : BitVec 256) (u b : Nat → BitVec 32) (c : Nat → BitVec 32) (hx : ∀ i < 32, (lane 8 x i).toNat ≤ 31) (hu : ∀ i < 32, (lane 8 x i).setWidth 32 = u i)
     (hb : ∀ i < 32, (lane 8 y i).signExtend 32 = b i) (hz : ∀ k < 16, (lane 16 z k).signExtend 32 = c (k / 8)) :
     (lane 32 (madd 8 (maddub x y) z) 0 + lane 32 (madd 8 (maddub x y) z) 1) + (lane 32 (madd 8 (maddub x y) z) 2 + lane 32 (madd 8 (maddub x y) z) 3) +
       (lane 32 (madd 8 (maddub x y) z) 4 + lane 32 (madd 8 (maddub x y) z) 5) + (lane 32 (madd 8 (maddub x y) z) 6 + lane 32 (madd 8 (maddub x y) z) 7) = isum (fun t => c (t / 16) * (u t * b t)) 32 := by
   have w : ∀ k < 16, (lane 16 (maddub x y) k).signExtend 32 * (lane 16 z k).signExtend 32 = quad (fun t => c (t / 16) * (u t * b t)) k := fun k hk => by
-    rw [maddub, lane_mk (by decide) _ hk (by omega), pair1 _ _ _ _ (hx _ (by omega)) (hx _ (by omega)), hz k hk, hu _ (by omega), hu _ (by omega), hb _ (by omega), hb _ (by omega)]
+    rw [maddub, lane_mk (by decide) _ hk (by omega), pair31 _ _ _ _ (hx _ (by omega)) (hx _ (by omega)), hz k hk, hu _ (by omega), hu _ (by omega), hb _ (by omega), hb _ (by omega)]
     simp only [quad]
     rw [show 2 * k / 16 = k / 8 by omega, show (2 * k + 1) / 16 = k / 8 by omega, BitVec.mul_comm, BitVec.mul_add]
   have m : ∀ j < 8, lane 32 (madd 8 (maddub x y) z) j = quad (fun t => c (t / 16) * (u t * b t)) (2 * j) + quad (fun t => c (t / 16) * (u t * b t)) (2 * j + 1) := fun j hj => by
@@ -163,7 +174,7 @@ theorem at8 : ∀ j < 8, (BitVec.ofNat 64 (j + 1) = 8#64) = (j + 1 = 8) := fun j
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 theorem ones8 : ∀ i < 32, (1#8).toNat ≤ 15 := fun _ _ => by decide
 
-theorem part_avx (E : Env) : Part (qkx E) E E.htof 0xb6 0x162 [0, 2, 6, 7, 10, 12] KA (DA E) := by
+theorem part_avx (E : Env) : Part (qkx E) E (kval E E.htof fun x y => E.mul32 y x) 84 0xb6 0x162 [0, 2, 6, 7, 10, 12] KA (DA E) := by
   intro s j hj hp h2 hK hD
   obtain ⟨k8, k9, k10, k11⟩ := hK
   obtain ⟨d5, d6⟩ := hD
@@ -193,7 +204,7 @@ theorem part_avx (E : Env) : Part (qkx E) E E.htof 0xb6 0x162 [0, 2, 6, 7, 10, 1
   have Z : ∀ i, t3.mem (t3.r 7 + t3.r 2 * 2 + BitVec.ofNat 64 i) = s.mem (s.r 7 + BitVec.ofNat 64 (2 * j + i)) := fun i => by
     rw [m3, M2, r3, R2 7 (by decide), R2 2 (by decide), h2, at2 j hj, BitVec.add_assoc, ← BitVec.ofNat_add]
   have S1 := eight (t2.v 0) (mk 8 32 fun i => t2.mem (t2.r 12 + BitVec.ofNat 64 i)) (t4.v 3) (kq s.mem (s.r 7) j) (w8 s.mem (s.r 12))
-    (fun h => (s.mem (s.r 7 + BitVec.ofNat 64 (2 * j + h)) &&& 15#8).setWidth 32) (fun i hi => by rw [Q i hi]; exact le3 _) (fun i hi => by rw [Q i hi]; rfl) Y (fun k hk => by
+    (fun h => (s.mem (s.r 7 + BitVec.ofNat 64 (2 * j + h)) &&& 15#8).setWidth 32) (fun i hi => by rw [Q i hi]; exact Nat.le_trans (le3 _) (by decide)) (fun i hi => by rw [Q i hi]; rfl) Y (fun k hk => by
       rw [a4, and_lanes _ _ hk, words_lane _ hk, V3 10 (by decide), k10 k hk, scale16, Z])
   have S2 := eight (t2.v 9) (mk 8 32 fun i => t2.mem (t2.r 12 + BitVec.ofNat 64 i)) (t4.v 2) (fun _ => 1#32) (w8 s.mem (s.r 12))
     (fun h => - (s.mem (s.r 7 + BitVec.ofNat 64 (2 * j + h)) >>> 4).setWidth 32) (fun i hi => by rw [V2 9 (by decide), k9 i hi]; decide) (fun i hi => by rw [V2 9 (by decide), k9 i hi]; rfl) Y (fun k hk => by
@@ -313,7 +324,7 @@ theorem nums (E : Env) (j : Nat) (hj : j < 8) (s : State) (hp : s.pc = 0x18f) (h
   · rw [r7 8 (by decide), r6 8 (by decide), a5.2, low_wide', w, k, low_wide', R1 8 (by decide), hu.a]; rfl
   · rw [r7 9 (by decide), a6, low_wide', a5.1, low_wide', w, r5 3 (by decide), z, low_byte8, high4, r5 9 (by decide), R1 9 (by decide), hu.b, BitVec.sub_eq_add_neg]; rfl
 
-theorem part_plain (E : Env) : Part (qkx E) E (soft E) 0x186 0x284 [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12] (fun s => lane 32 (s.v 8) 0 = 0x77800000#32) (fun _ _ _ => True) := by
+theorem part_plain (E : Env) : Part (qkx E) E (kval E (soft E) fun x y => E.mul32 y x) 84 0x186 0x284 [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12] (fun s => lane 32 (s.v 8) 0 = 0x77800000#32) (fun _ _ _ => True) := by
   intro s j hj hp h2 k8 _
   obtain ⟨t0, g0, p0, z0, r0, m0, v0⟩ := qkx_e2 E s hp
   obtain ⟨t1, g1, n1⟩ := nums E j hj t0 p0 ((r0 2 (by decide)).trans h2) z0.1 z0.2.1 z0.2.2

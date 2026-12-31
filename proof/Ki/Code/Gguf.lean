@@ -233,4 +233,34 @@ theorem dotk_congr (E : Env) (cvt mulr) {m m' : W → BitVec 8} {a b sb : W} {n 
   · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
   · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
 
+/-! The same for blocks of Q4_K and Q5_K. -/
+theorem k5val_congr (E : Env) (cvt mulr) (h : W) {m m' : W → BitVec 8} {a b sb : W} {c : Nat} (hc : c < 8) (h0 : ∀ i < h.toNat + 144, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 32, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 4, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    k5val E cvt mulr h m' a b sb c = k5val E cvt mulr h m a b sb c := by
+  have two : ld m' (a + 2) 2 = ld m (a + 2) 2 := ld_congr fun i hi => by
+    rw [show (2 : W) = BitVec.ofNat 64 2 from rfl, BitVec.add_assoc, ← BitVec.ofNat_add]; exact h0 _ (by omega)
+  have q : ∀ t < 32, k5q h m' a c t = k5q h m a c t := fun t ht => by
+    have e : a + h + BitVec.ofNat 64 (16 + 32 * (c / 2) + t) = a + BitVec.ofNat 64 (h.toNat + (16 + 32 * (c / 2) + t)) := by rw [BitVec.ofNat_add h.toNat, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_assoc]
+    unfold k5q; rw [e, h0 _ (by omega), h0 _ (by omega)]
+  have s1 : k5scale m' a c = k5scale m a c := by unfold k5scale; rw [h0 _ (by omega), h0 _ (by omega), h0 _ (by omega)]
+  have s2 : k5least m' a c = k5least m a c := by unfold k5least; rw [h0 _ (by omega), h0 _ (by omega)]
+  unfold k5val
+  rw [ld_congr h2, ld_congr (m' := m') (m := m) (a := a) (n := 2) fun i hi => h0 i (by omega), two, s1, s2,
+    isum_congr (n := 32) (f := fun t => (k5q h m' a c t).setWidth 32 * w8 m' b t) (g := fun t => (k5q h m a c t).setWidth 32 * w8 m b t) fun t ht => by simp only [w8]; rw [q t ht, h1 t ht],
+    isum_congr (n := 32) (f := w8 m' b) (g := w8 m b) fun t ht => by simp only [w8]; rw [h1 t ht]]
+theorem dotk5_congr (E : Env) (cvt mulr) {h : W} {m m' : W → BitVec 8} {a b sb : W} {n : Nat} (h0 : ∀ i < (h.toNat + 144) * n, m' (a + BitVec.ofNat 64 i) = m (a + BitVec.ofNat 64 i))
+    (h1 : ∀ i < 256 * n, m' (b + BitVec.ofNat 64 i) = m (b + BitVec.ofNat 64 i)) (h2 : ∀ i < 32 * n, m' (sb + BitVec.ofNat 64 i) = m (sb + BitVec.ofNat 64 i)) :
+    dotk5 E cvt mulr h m' a b sb n = dotk5 E cvt mulr h m a b sb n := blocks_congr fun k hk => by
+  have off : ∀ (x : W) (q i s : Nat), x + BitVec.ofNat 64 q * BitVec.ofNat 64 s + BitVec.ofNat 64 i = x + BitVec.ofNat 64 (q * s + i) := fun x q i s => by
+    rw [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+  refine k5val_congr E cvt mulr h (Nat.mod_lt _ (by decide)) (fun i hi => ?_) (fun i hi => ?_) fun i hi => ?_
+  · rw [show h + 144 = BitVec.ofNat 64 (h.toNat + 144) by rw [BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]; rfl, off]
+    refine h0 _ ?_
+    have : k / 8 + 1 ≤ n := by omega
+    calc k / 8 * (h.toNat + 144) + i < (k / 8 + 1) * (h.toNat + 144) := by rw [Nat.add_mul]; omega
+      _ ≤ n * (h.toNat + 144) := Nat.mul_le_mul_right _ this
+      _ = _ := Nat.mul_comm _ _
+  · rw [show (32 : W) = BitVec.ofNat 64 32 from rfl, off]; exact h1 _ (by omega)
+  · rw [show (4 : W) = BitVec.ofNat 64 4 from rfl, off]; exact h2 _ (by omega)
+
 end Ki.Vec

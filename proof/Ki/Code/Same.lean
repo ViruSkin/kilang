@@ -107,6 +107,8 @@ theorem sum_same (E : Vec.Env) (b : Bool) {j : Job} {M : Mach} {as : List W} (h 
   · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
     rw [Vec.dotk_congr _ _ _ h.1 h.2.1 h.2.2]
   · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
+    rw [Vec.dotk5_congr _ _ _ h.1 h.2.1 h.2.2]
+  · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
     rw [gguf_same _ _ _ h.1 h.2.1 h.2.2]
   · simp only [Job.reads, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at h
     rw [gguf_same _ _ _ h.1 h.2.1 h.2.2]
