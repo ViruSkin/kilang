@@ -200,7 +200,7 @@ def bodyOf (d : S) : List S := (d.kids.dropWhile fun x => x.word != ":body").dro
 def expands (d : S) : Bool := d.head = "defmacro" || ((field d ":eff").map fun e => e.kids.any (·.word = "expand")).getD false
 
 /-- The words of the language: a template does not make them its own (SPEC.md, section 7). -/
-def words : Std.HashSet String := Std.HashSet.ofList (("let do if cond when else live-at the cast cast% recur new new-arr arr-of map-file set-at box unbox borrow borrow! slice slice-as split dot par deref set! swap! grow! . get len raise assert admit use unfold intro inst witness obtain forall exists rgn hole match loop region device try quote quasi unq unq* + - * / mod +% -% *% < <= > >= = != and or not bit-and bit-or bit-xor shl shr mmio-load mmio-store i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit int str oom never tree arr own & &! -> refine heap fs net io clock rand div dyn admit expand dev alloc err mmio defn defspec deflemma extern deftype defmacro slot true false _ static val aff lin struct enum catch @ $").splitOn " ")
+def words : Std.HashSet String := Std.HashSet.ofList (("let do if cond when else live-at the cast cast% recur new new-arr arr-of map-file set-at box unbox borrow borrow! slice slice-as slice2 split dot par deref set! swap! grow! . get len raise assert admit use unfold intro inst witness obtain forall exists rgn hole match loop region device try quote quasi unq unq* + - * / mod +% -% *% < <= > >= = != and or not bit-and bit-or bit-xor shl shr mmio-load mmio-store i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 bool unit int str oom never tree arr own & &! -> refine heap fs net io clock rand div dyn admit expand dev alloc err mmio defn defspec deflemma extern deftype defmacro slot true false _ static val aff lin struct enum catch @ $").splitOn " ")
 
 /-- Can the word not be the name of a definition? -/
 def badName (w : String) : Bool :=
@@ -712,6 +712,15 @@ partial def ev (env : Env) (fx : Bool) (want : Option S) (s : S) : M V := do
       if n.toNat > cs.size then no "the program would stop here"
       let l ← newArr (cs.extract 0 n.toNat); let r ← newArr (cs.extract n.toNat cs.size)
       body (((xs.getD 3 default).word, ← cell r) :: (e3.word, ← cell l) :: env) fx want (xs.drop 4)
+    | "slice2" => do
+      let cs ← slots env (← ev env fx none e1)
+      let num (j : Nat) : M Nat := do match ← ev env fx none (xs.getD j default) with | .num _ n => return n.toNat | _ => no k
+      let i ← num 1; let n ← num 2; let j ← num 4; let m ← num 5
+      if i + n > cs.size || j + m > cs.size || j < i + n then no "the program would stop here"
+      let z ← match ← load (cs[0]!) with | .num t _ => pure (size t) | _ => no k
+      if (j - (i + n)) * z < 8 then no "the program would stop here"
+      let x ← newArr (cs.extract i (i + n)); let y ← newArr (cs.extract j (j + m))
+      body (((xs.getD 6 default).word, ← cell y) :: (e3.word, ← cell x) :: env) fx want (xs.drop 7)
     | "par" => do let _ ← ev env fx none e1; ev env fx none e2
     | "dot" => do
       let vs ← args env fx [] xs

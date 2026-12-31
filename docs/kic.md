@@ -92,6 +92,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - Numbers with a point have eight externs that are each one instruction: `f64-bits`, `bits-f64`, `f32-bits`,
   `bits-f32` (none: a number is held as its bits), `f64-sqrt`, `f32-sqrt`, `f64-fma`, `f32-fma` (on x86-64 FMA3).
 - `get-u64 b p` (`prim`): two checks, that `p` is at most the length and that 8 bytes are left, then one load. It is told in `ki-check code` step by step, not known by its bytes.
+- `slice2` (`gen-slice2`): as `slice` twice (`part-chk`, `part-in`, `part-out` are shared), and before that the check that `j - i - n` elements are 8 bytes or more. The length of `y` is written first and put back last: where `i` is 0
+  that of `x` lies in the place of the length of `a`, which the checks read. No memory, no call of the system. The code is told in `ki-check code` step by step.
+- `(oom)`: the word 0 with the type 97. What an `oom` that is caught holds is not told and never read.
 - `f32-axpby y i a x j b n` (`prim`, word 5: a name of 9 letters, known where it is declared `extern`, `call-word`): the checks, then a loop known by its bytes (`axpby` in `X86.lean`), four elements at a time with SSE2 and NEON, one at a time on RISC-V.
   AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
@@ -414,6 +417,6 @@ Both refuse the same programs with the same code, except:
   a condition, so other programs are compiled as before. `ki-check` without `code` has means of its own and does not confirm every
   check left out this way: it names those as unconfirmed. Rust's `W-PROOF-UNPROVED` of a check also has `:goal` and `:known`; `kic` reports only the steps.
 - A macro used where a `let` binds a name: Rust expands it there, `kic` does not.
-- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K, Q6_K and weights of one bit, in four loops of their own, `dot-q2k`, `dot-q45k`, `dot-q6k` and `dot-q1k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`). The Rust
+- **Only in `kic`**: `(dot …)` over `i8`, `(dot a i b j n)` and `(dot a i sa si b j sb sj n)` (blocks of 32 with scales: Q8_0, and Q4_0 when `a` is of `u8`, two weights in a byte), `(dot f o t b j sb sj n)` (blocks of a GGUF file as they are: Q4_0, Q4_1, Q8_0, and on x86-64 Q2_K, Q4_K, Q5_K, Q6_K and weights of one bit, in four loops of their own, `dot-q2k`, `dot-q45k`, `dot-q6k` and `dot-q1k`, chosen before the other), `(split a k l r body)` (`E-SPLIT`), `(slice2 a i n x j m y body)`, `(oom)`. The Rust
   implementation, frozen at 0.7, refuses them. Two functions of one name in a program are `E-NAME-TWICE`; there a call
   means the last one before it.

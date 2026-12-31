@@ -136,8 +136,8 @@ structure R where
   ty : Ty
   ar : Bool := false
 
-/-- Is it a struct or an enum? -/
-def isName : Ty → Bool | .name "float32" _ | .name "float16" _ => false | .name _ _ => true | _ => false
+/-- Is it a struct or an enum? (Not of oom, which says nothing: a word.) -/
+def isName : Ty → Bool | .name "float32" _ | .name "float16" _ | .name "oom" _ => false | .name _ _ => true | _ => false
 
 /-- A type of functions: whether they have `:pre` and may raise errors is kept beside the result. -/
 def fnTy (ps : List Ty) (out : Ty) (pre raises heap : Bool) : Ty :=
@@ -176,7 +176,7 @@ partial def resolve (types : Std.HashMap String S) (sub : List (String × Ty) :=
   | .fn ps (.name w [o, e, h]) => .fn (ps.map (resolve types sub)) (.name w [resolve types sub o, e, h])
   | .name n as => match if as.isEmpty then sub.lookup n else none with
     | some t => t
-    | none => if n = "float32" || n = "float16" then .name n [] else match types.get? n with
+    | none => if n = "float32" || n = "float16" || n = "oom" then .name n [] else match types.get? n with
       | none => .unk
       | some d => match d.field ":body" with
         | some b =>
@@ -288,6 +288,7 @@ partial def lay (types : Std.HashMap String S) (t : Ty) : Option (Nat × Nat) :=
   | .float => some (8, 8)
   | .name "float32" _ => some (4, 4)
   | .name "float16" _ => some (2, 2)
+  | .name "oom" _ => some (8, 8)
   | .ref _ | .arr _ | .own _ | .fn .. => some (8, 8)
   | .name n as => do
     let (en, vs) ← shape types n as
@@ -1319,6 +1320,36 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let v ← value ((r, { a := some p, ty := .ref (.arr u) }) :: env) b want
     if v.ty != .never then run (.store u64 p old)
     return { x := .ret v.a.toList, ty := v.ty }
+  | "slice2", [a, i, n, .a x _, j, m, .a y _, b] =>
+    -- two parts of a, 8 bytes or more between them: before each its length lies meanwhile, that of y first
+    let i ← number env i (.int u64)
+    let n ← number env n (.int u64)
+    let j ← number env j (.int u64)
+    let m ← number env m (.int u64)
+    let (a, u) ← elem env a
+    let z ← size u s.pos
+    let within (o n : Atom) : M Unit := do
+      let l ← push (.load u64 a)
+      must (← push (.cmp .ge u64 l n))
+      must (← push (.cmp .ge u64 (← push (.arith .wsub u64 .kept l n)) o))
+    within i n
+    within j m
+    must (← push (.cmp .ge u64 j i))
+    let d ← push (.arith .wsub u64 .kept j i)
+    must (← push (.cmp .ge u64 d n))
+    must (← push (.cmp .ge u64 (← push (.arith .wsub u64 .kept d n)) (lit (if z = 0 then 1 else (z + 7) / z))))
+    let q ← before a j z
+    let oldq ← push (.load u64 q)
+    run (.store u64 q m)
+    let p ← before a i z
+    let oldp ← push (.load u64 p)
+    run (.store u64 p n)
+    let v ← value ((y, { a := some q, ty := .ref (.arr u) }) :: (x, { a := some p, ty := .ref (.arr u) }) :: env) b want
+    if v.ty != .never then
+      run (.store u64 p oldp)
+      run (.store u64 q oldq)
+    return { x := .ret v.a.toList, ty := v.ty }
+  | "oom", [] => return { x := .ret [lit 0], ty := .name "oom" [] }
   | "split", [a, k, .a l _, .a r _, b] =>
     let k ← number env k (.int u64)
     let (a, u) ← elem env a

@@ -1,0 +1,18 @@
+; par: an error out of a branch of (par a b).
+;
+;   (par-raise oom (fill x) (fill y))      ; as (par (fill x) (fill y)), but the branches may raise oom
+;
+; Both branches run to their end. If a raised the error, it is raised then; if only b did, that of b.
+; The type T of the error is one that can be copied (numbers, structs and enums of them, oom). For errors of two
+; types a branch catches one itself, or both are made one: (enum (a ...) (b ...)).
+
+(publish (deftype par-err :doc "what a branch of par-raise came to: no error, or one" :gen ((t val)) :body (enum (fine) (bad t))))
+
+(publish (defmacro par-raise :doc "(par-raise T a b): a and b at the same time, as (par a b); an error of type T that one of them raises is raised when both are done, that of a if both do."
+  :in ((t (syn type)) (a (syn expr)) (b (syn expr))) :out (syn expr)
+  :body (quasi (let ((ea (the (par-err (unq t)) par-err.fine)) (eb (the (par-err (unq t)) par-err.fine)))
+    (do
+      (borrow! ea pa (borrow! eb pb
+        (par (try (unq a) (catch (e (unq t)) (set! pa (par-err.bad e))))
+             (try (unq b) (catch (e (unq t)) (set! pb (par-err.bad e)))))))
+      (match ea ((par-err.bad e) (raise e)) ((par-err.fine) (match eb ((par-err.bad e) (raise e)) ((par-err.fine) ())))))))))

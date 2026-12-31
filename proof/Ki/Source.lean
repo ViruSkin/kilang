@@ -66,6 +66,7 @@ partial def canon (s : S) : S :=
     | "borrow" | "borrow!" | "obtain" => keep 2
     | "slice" | "split" => keep 4
     | "slice-as" => keep 5
+    | "slice2" => keep 7
     | "fn" | "forall" | "exists" => keep 1
     | "match" => .l (.a k q :: canon e :: (xs.drop 1).map (arms 1)) p
     | "try" => .l (.a k q :: canon e :: (xs.drop 1).map (arms 2)) p
@@ -213,6 +214,10 @@ partial def rel (s t : S) : R Unit := do
       rel e (ys.getD 0 default); under (patNames (xs.getD 1 default)) (rels (xs.drop 1) (ys.drop 1))
     | "slice", "slice" => do if xs.length ≠ ys.length then bad s t else rels (xs.take 3) (ys.take 3); under [(xs.getD 3 default).word] (rels (xs.drop 3) (ys.drop 3))
     | "slice-as", "slice-as" => do if xs.length ≠ ys.length then bad s t else rels (xs.take 4) (ys.take 4); under [(xs.getD 4 default).word] (rels (xs.drop 4) (ys.drop 4))
+    | "slice2", "slice2" => do
+      if xs.length ≠ ys.length then bad s t
+      rels (xs.take 3 ++ (xs.drop 4).take 2) (ys.take 3 ++ (ys.drop 4).take 2)
+      under [(xs.getD 3 default).word, (xs.getD 6 default).word] (rels (xs.drop 7) (ys.drop 7))
     | "split", "split" => do if xs.length ≠ ys.length then bad s t else rels (xs.take 2) (ys.take 2); under [(xs.getD 2 default).word, (xs.getD 3 default).word] (rels (xs.drop 2) (ys.drop 2))
     | "match", "match" => do
       if xs.length ≠ ys.length then bad s t

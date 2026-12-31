@@ -128,7 +128,7 @@ no `split`, no recursion but inside a `guard`, `oom` caught or declared, calls o
 
 An error is a value of a declared type, raised with `raise` (the effect `(err T)`); `try` with
 `catch` removes the effect. Running out of memory in a region is the error `oom`. A branch of `par`, the body of
-`split` and of `slice` cannot raise: catch inside them.
+`split` and of `slice` cannot raise: catch inside them. `(par-raise oom a b)` (`(import par)`) raises the error of a branch when both are done; `(raise (oom))` raises `oom`.
 
 ## Proofs (optional)
 
@@ -168,7 +168,8 @@ leave) are in `SPEC.md` section 6.
   parts, and `(dot a i sa si b j sb sj n)` for Q8_0 (`a` of `i8`) and Q4_0 (`a` of `u8`) blocks of 32 with scales,
   `(dot f o t b j sb sj n)` for blocks of a GGUF file as they are (`t` 2 Q4_0, 3 Q4_1, 8 Q8_0; on x86-64 only 10 Q2_K, 12 Q4_K, 13 Q5_K, 14 Q6_K, 41 one bit).
 - Threads: `(par a b)` runs both branches together (each `unit`, no memory taken, no errors raised). To give the
-  two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied.
+  two branches parts of one array use `(split a k l r (par ...))`; large parts are not copied where the system can move pages. `(slice2 a i n x j m y (par ...))` never copies: `x` is `n`
+  elements from `i`, `y` is `m` from `j`; lay the array out so that 8 bytes or more lie between the two (2 elements of `f32`).
 - Code that may be wrong or never end: `(try (guard steps mem e) (catch (why u64) …))`: `why` is 1 a stop (index, overflow, …), 2 memory,
   3 steps, 4 stack. `e` only computes: no `io`, and it changes nothing made outside it (`E-GUARD`).
 - Changes that are undone if something fails, and data that outlives the program: `(with-live T "path" x body)` of `lib/live.ki`.

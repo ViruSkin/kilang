@@ -745,11 +745,12 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "if", [_, a, b] => match t.tyOf env a with | .unk | .never => t.tyOf env b | u => u
     | "do", _ => t.tyOf env (xs.getLastD default)
     | "raise", _ | "recur", _ | "hole", _ => .never
+    | "oom", [] => typ (.a "oom" 0)
     | "borrow", [p, .a b _, e] | "borrow!", [p, .a b _, e] =>
       t.tyOf ((b, { a := .lit 0, ty := match t.tyOf env p with | .ref u => .ref u | .own u => .ref u | u => .ref u }) :: env) e
     | "slice", [a, _, _, .a r _, e] => t.tyOf ((r, { a := .lit 0, ty := t.tyOf env a }) :: env) e
     | "slice-as", [u, _, _, _, .a r _, e] => t.tyOf ((r, { a := .lit 0, ty := .ref (.arr (typ u)) }) :: env) e
-    | "split", [a, _, .a l _, .a r _, e] =>
+    | "slice2", [a, _, _, .a l _, _, _, .a r _, e] | "split", [a, _, .a l _, .a r _, e] =>
       let u := t.tyOf env a
       t.tyOf ((l, { a := .lit 0, ty := u }) :: (r, { a := .lit 0, ty := u }) :: env) e
     | "device", [_, .l [.a u _, ty, _] _, e] => t.tyOf ((u, { a := .lit 0, ty := .ref (typ ty) }) :: env) e
@@ -1223,6 +1224,16 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     let _ ← number env off u64
     let n ← number env n u64
     part env v.a .tt [(r, n)] (.ref (.arr (typ u))) e want
+  | "slice2", [a, i, n, .a x _, j, m, .a y _, e] =>
+    let v ← value env a .unk
+    let i ← number env i u64
+    let n ← number env n u64
+    let j ← number env j u64
+    let m ← number env m u64
+    if !v.ty.fixed then throw s!"slice2 at {s.pos}"
+    let l ← push (.len v.a)
+    part env v.a (.and (.not (.le j.num (.add i.num n.num))) (.le (.add j.num m.num) l.num)) [(x, n), (y, m)] v.ty e want
+  | "oom", [] => return (← other (typ (.a "oom" 0)), typ (.a "oom" 0))
   | "split", [a, k, .a l _, .a r _, e] =>
     let v ← value env a .unk
     let k ← number env k u64

@@ -805,6 +805,19 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
     val c o (some u64) fun c i _ => val c n (some u64) fun c j _ => openTo s c p fun c p => withRef s c p q fun c l t => peel a c l t T.isArr fun c l t => match t with
       | .ref q r _ => let t : T := .ref q r (.arr u); leafE c (.prim .viewAs [c.ix l, c.ix i, c.ix j] t) fun c m => ex (c.add w { l := m, t }) e want
       | _ => fail s "slice-as"
+  -- the array in two at j, then a part of each; that it stops where the two do not lie 8 bytes apart is left open (a coin)
+  | "slice2", [a, i, n, .a x _, j, m, .a y _, e] => place c a fun c p => do
+    let u := (← p.ty s) matches .ref true ..
+    val c i (some u64) fun c i _ => val c n (some u64) fun c n _ => val c j (some u64) fun c j _ => val c m (some u64) fun c m _ =>
+      leafE c (.lit 64 false 0) fun c z => leafE c (.prim .coin [] .bool) fun c w =>
+        openTo s c p fun c p => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t => do
+          let c' := c.up 2
+          let (e, te) ← leafE c' (.slice (c'.ix (c'.n - 1)) (c'.ix i) (c'.ix n)) fun d x' => leafE d (.slice (d.ix (c'.n - 2)) (d.ix z) (d.ix m)) fun d y' =>
+            ex ((d.add x { l := x', t }).add y { l := y', t }) e want
+          return (.ite (c.ix w) (.halt (te.getD .unit)) (.split (c.ix l) (c.ix j) e), te)
+  | "oom", [] => do
+    let .data o _ ← named {} s "oom" [] | fail s "oom"
+    fitE s c (.mk o [] 0 []) (.data o []) want
   | "split", [a, n, .a x _, .a y _, e] => place c a fun c p => do
     let u := (← p.ty s) matches .ref true ..
     val c n (some u64) fun c k _ => openTo s c p fun c p => withRef s c p u fun c l t => peel a c l t T.isArr fun c l t =>

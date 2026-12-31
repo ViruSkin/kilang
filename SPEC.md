@@ -452,9 +452,9 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   and is done when both are. They share nothing that either changes: a variable that is a unique borrow (`&!`) or is
   not a value (an owned array, a linear value) is used by one branch only, unless both only lend it shared
   (`E-LIN-REUSE`); a shared borrow (`&`) and numbers are read by both. Results come back through `&!` arrays given to
-  them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`, or through the two parts of one array (`split`, below).
+  them: `(borrow! x xq (borrow! y yq (par (fill xq) (fill yq))))`, or through the two parts of one array (`split`, `slice2`, below).
   A branch takes memory in regions of its own, opened in it or in what it calls (since 0.18, in `kic`); not in a region
-  of outside (`(alloc r)`), and it cannot raise errors (`E-PAR`; catch them in it with `try`, `oom` too), and `recur`
+  of outside (`(alloc r)`), and it cannot raise errors (`E-PAR`; catch them in it with `try`, `oom` too, or use `par-raise`, see Errors), and `recur`
   cannot leave it; `io` from both comes in no fixed order. A stop (an index out of an array, memory that is not there) in either stops the program. One `par` may hold
   others through calls. The Rust implementation runs
   `a`, then `b` (one of the ways they may run); `kic` keeps up to 64 worker threads (Linux `clone`, each with a stack
@@ -472,6 +472,11 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
   ends): its whole pages, when they are 64 KiB or more, are moved there and back (`mremap`), so that only the bytes of
   the two pages at its ends are copied, and a split costs a few microseconds whatever its size; a smaller `r` (or with
   no `mremap`) is a copy, copied back at the end. Only in `kic`.
+- Two parts of one array at the same time, never copied: `(slice2 a i n x j m y body)` (0.85) — while `body` runs, `x` is the `n` elements of `a` from `i` on and `y` the `m` from `j` on,
+  each a unique borrow of its own, as the parts of `split`: `(slice2 s 0 k x (+ k 2) k y (par (step x) (step y)))`. The length of an array lies in the 8 bytes before its elements, so between the end of `x` and `y`
+  at least 8 bytes of `a` must lie that are in neither: 1 element of 8 bytes, 2 of 4, 8 of 1. They are as they were when `body` ends, as are all elements outside the parts. A part beyond `(len a)`, `y` before the end of
+  `x`, or less than 8 bytes between them is an abort. Leave that room when you lay out an array that threads share (a row of `n + 2` numbers `f32` for `n`): then it is parted on any system in a few instructions, whatever its size.
+  The rules for `body`, `a` and a field for `a` are those of `slice`. More than two parts: a `slice2` of a part.
 - A table written out: `(arr-of i8 -127 -104 1 13)` is an array of type `(& static (arr i8))`, kept in the program and never
   changed (no `heap`, no region). Its elements are numbers (or `true`/`false` for `bool`) that fit the type; `f32` and
   `f64` take numbers with a point. A function gives it a name: `(defn grid :in () :out (t (& static (arr i8))) :eff () :body (arr-of i8 …))`.
@@ -489,7 +494,10 @@ Memory is taken in a region: `(region g …)` opens a region; on exit it is free
 An error is a value of a declared type; a function that can raise it (itself or through a call)
 has the effect `(err T)`. `try` with `catch` removes the effect. Out-of-memory is the error `oom`.
 The error type is any declared type, including an empty struct `(struct)`. `raise` fits in place of a
-value of any type (for example, an `if` branch of type `u64`).
+value of any type (for example, an `if` branch of type `u64`). `(oom)` is the error `oom` as a value (0.85), so that a program can raise it itself: `(raise (oom))`.
+
+An error out of a branch of `par`: `(import par)`, then `(par-raise T a b)` runs `a` and `b` as `(par a b)` does, and both to their end; an error of the type `T` that `a` raised is raised then, or else that of `b`:
+`(par-raise oom (fill x) (fill y))`. `T` is a type whose values can be copied. It is a macro of the library: each branch catches its error into a variable of its own.
 
 **A computation that may be stopped.** `(guard steps mem e)` is the value of `e`, a computation that may be wrong, or never end: code just
 written, or given by someone else. Where `e` would stop the program, takes too long or too much, all it took is given back and the error of
@@ -785,7 +793,7 @@ Definition forms use named fields in a fixed order:
 |---|---|
 | `(let x e)` in a body | `(let ((x e)) …)` around the rest of the body; `()` if nothing follows |
 | `(let x e a…)` | `(let ((x e)) a…)` |
-| several forms as a body (`:body`, `let`, `loop`, `region`, `borrow`, `borrow!`, `slice`, `slice-as`, `split`, `catch`, an arm of `match`) | `(do …)` of them |
+| several forms as a body (`:body`, `let`, `loop`, `region`, `borrow`, `borrow!`, `slice`, `slice-as`, `slice2`, `split`, `catch`, an arm of `match`) | `(do …)` of them |
 | `(cond (c a…) … (else z…))` | `(if c (do a…) …)`; `()` for a missing `else` |
 | `(when c a…)` | `(if c (do a…) ())` |
 | `(if c a (let x e) b…)` | `(if c a (let ((x e)) b…))` |
@@ -871,7 +879,7 @@ outlive the struct:
 |---|---|
 | Basics | literal, variable, `#hash`, `(f a…)`, `((rgn f r…) a…)`, `(let ((x e)…) body)`, `(do e…)`, `(if c a b)`, `(match e (pat body)…)`, `(the T e)`, `(cast T e)` |
 | Loops | `(loop ((x init)…) :inv? p :dec? (m…) body)`, `(recur e…)`; without `:dec` the loop gets the `div` effect |
-| Memory | `(region r body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(at a i)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
+| Memory | `(region r body)`, `(device d (u T address) body)`, `(new r e)`, `(new-arr r n e)`, `(arr-of T x…)`, `(map-file r fd off n)`, `(set-at a i e)`, `(at a i)`, `(box e)`, `(unbox e)`, `(drop e)`, `(borrow x b body)`, `(borrow! x b body)`, `(slice a off n b body)`, `(slice-as T a off n b body)`, `(slice2 a i n x j m y body)`, `(split a k l r body)`, `(deref b)`, `(set! b e)`, `(swap! b e)`, `(grow! (. b f) n e)`, `(box (new-arr n e))`, `(grow! a n e)`, `(guard steps mem e)`, `(. b field)`, `(get a i)`, `(len a)` |
 | Errors | `(raise e)`, `(try e (catch (x E) h)…)` |
 | Proofs | `(assert p)`, `(use lemma a…)`, `(unfold (f a…))`, `(intro ((x T)…) body)`, `(inst fact a…)`, `(witness e…)`, `(obtain ((x T)…) fact body)`, `(admit p)` |
 | Meta (only in macros) | `(quote t)`, `(quasi t)`, `(unq e)`, `(unq* e)` |
@@ -1253,7 +1261,7 @@ inference, the agent. The code generator is trusted (see section 11).
   expanded; its value is a tree that takes the place of the call. It is checked as the body of
   `(defn name :in ((x tree)…) :out (out% tree) :eff (div heap (err oom) expand) :body e)`, before any expansion, and it may use all of the language
   and call any function of the program or of a module: arrays, regions, `box` and owned values, strings, numbers with a point, closures and functions held
-  in a value, `raise` and `try`, `grow!`, `split`, `par` (its branches one after the other), generic functions. A value computed then is the one the
+  in a value, `raise` and `try`, `grow!`, `split`, `slice2`, `par` (its branches one after the other), generic functions. A value computed then is the one the
   program would compute: the same widths, wrapping and rounding; what stops a program (an index past the end, an overflow, a division by 0) is
   `E-MACRO-EVAL`. The same function works at expansion and in the program:
   ~~~lisp
