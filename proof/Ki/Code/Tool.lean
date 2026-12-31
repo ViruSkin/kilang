@@ -72,10 +72,11 @@ def sweep (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : Array (Nat × Ins
   let mut strs : List Nat := []
   let mut p := lo
   let mut was := 0
-  while p < hi do
+  -- the places past 2^48 are those of a jump by a table (`tableStep`)
+  while p < hi || p ≥ 2 ^ 48 do
     match code p with
     | some (i, nx) =>
-      ins := ins.push (p, i)
+      ins := ins.push (p % 2 ^ 48, i)
       let q := p
       p := nx
       if let .jmp t := i then if q < was && was < t && was < nx + 64 then strs := was :: strs; p := t

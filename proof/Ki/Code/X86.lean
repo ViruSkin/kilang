@@ -1278,8 +1278,50 @@ def looks (b : ByteArray) (i : Nat) (h : List Char) : Bool :=
 
 def shOf : Nat → Option Sh | 4 => some .shl | 5 => some .shr | 7 => some .sar | _ => none
 
+/-- A jump by a table, as kic writes it for a `match` over numbers:
+`lea rcx, [t]; cmp rax, n; mov edx, n; cmovb rdx, rax; movsxd rdx, [rcx + rdx * 4]; add rdx, rcx; jmp rdx`, and the table t right after it: n + 1 words of 4 bytes, each how
+far its place is from t, the last for every rax from n on. The bytes at p, if they are that: n and t. -/
+def tableAt (b : ByteArray) (base p : Nat) : Option (Nat × Nat) := do
+  if p < base then none
+  let i := p - base
+  if !(looks b i "488d0d190000004881f8".toList && looks b (i + 14) "ba".toList && looks b (i + 19) "480f42d0486314914801caffe2".toList) then none
+  let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + ((← b[i + j]?).toNat)) 0
+  let n ← imm (i + 10) 4
+  if n = 0 || n ≥ 2 ^ 21 || (← imm (i + 15) 4) ≠ n then none
+  return (n, p + 32)
+
+/-- The words of that table, those that are not as the last one is, with their numbers: in the order of the places they lead to, as the arms of the `match` stand. -/
+def tableOf (b : ByteArray) (base n t : Nat) : Option (List (Nat × Nat) × Nat) := do
+  let word (k : Nat) : Option Nat := [3, 2, 1, 0].foldlM (fun v j => do return v * 256 + (← b[t - base + 4 * k + j]?).toNat) 0
+  let d ← word n
+  let ws ← (List.range n).mapM fun k => do return (k, ← word k)
+  return ((ws.filter (·.2 ≠ d)).mergeSort (·.2 ≤ ·.2), d)
+
+/-- What a jump by a table does, as instructions one after another, at places p + 2^48 s that no program has: for each number k of the table that has a place of its own
+`cmp rax, k`, a jump on to the next if it is not that, and else what the instructions of the processor leave: rcx = t, rdx = the word, `add rdx, rcx`, and the jump there. After
+them the same with the last word, for every other rax. After it comes what follows the table. The registers and the flags are left as the processor leaves them. -/
+def tableStep (b : ByteArray) (base p s n t : Nat) : Option (Ins × Nat) := do
+  let at' (s : Nat) : Nat := p + 2 ^ 48 * s
+  let (ws, d) ← tableOf b base n t
+  let k := s / 6
+  if k > ws.length then none
+  let v := (ws[k]?).getD (n, d)
+  let off : W := (BitVec.ofNat 32 v.2).signExtend 64
+  let go := Int.ofNat t + off.toInt
+  if go < 0 then none
+  match s % 6 with
+  | 0 => return (if k = ws.length then .nop else .alui .cmp 0 (BitVec.ofNat 64 v.1), at' (s + 1))
+  | 1 => return (if k = ws.length then .nop else .jcc .ne (at' (s + 5)), at' (s + 1))
+  | 2 => return (.imm 1 (BitVec.ofNat 64 t), at' (s + 1))
+  | 3 => return (.imm 2 off, at' (s + 1))
+  | 4 => return (.alu .add 2 1, at' (s + 1))
+  | _ => return (.jmp go.toNat, if k = ws.length then t + 4 * (n + 1) else at' (s + 1))
+
 /-- The instruction that begins at p (the file is loaded at base, its bytes are b), and where the next one begins. -/
 def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
+  let s := p / 2 ^ 48
+  if let some (n, t) := tableAt b base (p % 2 ^ 48) then return ← tableStep b base (p % 2 ^ 48) s n t
+  if s > 0 then none
   if p < base then none
   let at' (i : Nat) : Option Nat := (b[i]?).map UInt8.toNat
   let imm (i n : Nat) : Option Nat := (List.range n).foldrM (fun j v => do return v * 256 + (← at' (i + j))) 0

@@ -259,6 +259,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **Again: only what changed.** `kic TARGET SOURCE OUT again` builds the same program as without `again`, byte for byte, and keeps what it
   found beside it in `OUT.kept`; the next time it compiles only the functions that changed and those that depend on what changed in them,
   and says how many it took over. A kernel of 300 KB is built again in half a second instead of nine, kic itself in three instead of fifteen.
+  `again names` puts the names into the program too; `again why` says of each function that was compiled why it was not taken over. Macros, the functions they call when they are expanded, and functions with type parameters are compiled each time.
   A function is taken over if its text is the same, so are the heads of the functions it names and the types, specs and lemmas they need
   (`ag-choose`), and what was learned of those functions is what it was: effects left out, whether `:post` was shown, recursion
   (`ag-check`, after the passes; where it is not, their callers are compiled too). In its code only the calls, the addresses and the lines
@@ -341,6 +342,15 @@ or puts off, by what it noted of the last few instructions (`vbits` 40 to 66, de
 
 Nothing is taken back from before a place a jump leads to (`win-cut`). On AArch64 and RISC-V the first six variables of a function are in registers (`rslot`); on x86-64 all are in the frame: there are two
 registers to spare, and with the variables of a loop in them it was no faster on a Zen 3, which keeps such places in registers itself. `ki-check code` compares all of this with the source like any code.
+
+On x86-64 also (`vbits` 5000 to 5907):
+
+- A value that is saved while something else is computed goes to the stack at first (`push rax`, with room after it). Where it is needed again, if a register of `r12`, `r10`, `r9`, `r8` was not named since,
+  the `push` becomes a `mov` into that register and nothing is read from memory (`tp-before`, `tp-regs`). A call, a piece of code whose registers are not known and numbers with a point keep it on the stack (`tp-off`).
+- What variable `rax` holds is noted (`hand-note`): loaded again right after it was stored or compared, it costs nothing.
+- The offset of a field and the head of an array are in the address of the instruction that loads.
+- A `match` over integers with four arms or more whose patterns are numbers, the greatest of them below 64 + 8 times their count, jumps by a table that lies in the code after the jump (`sw-arms`, `sw-head`, `sw-rest`):
+  one comparison, one load. The numbers may stand in any order; what no arm takes goes to the default. `ki-check` reads the table as the chain of comparisons it stands for.
 
 ## Limits
 

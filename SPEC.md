@@ -256,7 +256,7 @@ not `(+ (f x) 1)`). An operand of `or` may rely on those before it being false, 
 | your own name | a type from `deftype`; with parameters — `(opt u64)` |
 
 No conversion is made by itself: a `u8` is no `u64` (`(cast u64 (get s i))` for a byte of a string that is counted with), an integer is no `f64`
-(`(cast f64 n)`), and a literal of an `f64` has a point: `(* x 2.0)`, not `(* x 2)`. `(= c 65)` with `c : u8` is right: a literal takes the type of the other side.
+(`(cast f64 n)`), and a literal of an `f64` has a point or a power of ten: `(* x 2.0)`, `(the f64 1e21)`, not `(* x 2)`. `(= c 65)` with `c : u8` is right: a literal takes the type of the other side.
 
 ### Number literals
 
@@ -325,7 +325,8 @@ by an old function (`E-TYPE-MISMATCH`). Two `defspec` of one name in a program a
 - Construct: `(point 1 2)`, `(shape.circle 5)`, `(shape.rect 2 3)`, `shape.empty` (without parentheses), `(opt.some x)`, `opt.none`.
   If the variant's type is not visible from the place, state it: `(the (opt u64) opt.none)`.
 - What `kic` can take is bounded by the memory of the machine, not by the language; its tables are listed in docs/kic.md ("Limits"): 65535 fields, parameters and variables of a `loop`, a value of 16 MiB, a million variables in a function (past them `E-LIMIT`, which says what to do). A type or a function may have as many type parameters.
-- A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`.
+- A number is a pattern too, also with a minus: `(match x (-1 a) (0 b) (_ c))`; it must fit the type of `x`. With four numbers or more that lie close together, from 0 on,
+  it is one jump by a table on x86-64: the way to write the loop of an interpreter.
 - Take apart with `match`; it must list all variants (or have `_`):
   `(match s ((shape.circle r) (* 3 (* r r))) ((shape.rect w h) (* w h)) (shape.empty 0))`.
 - A **struct field** is read like this: by value — `(match p ((point x y) x))`; through a borrow —
