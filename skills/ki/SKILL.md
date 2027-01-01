@@ -181,7 +181,8 @@ leave) are in `SPEC.md` section 6.
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
   `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).
 - `(f32-axpby y i a x j b n)` (`(import mat)`) is `y[i + k] = y[i + k] a + x[j + k] b` for `k` below `n`: several times quicker than the loop.
-  `(f32-vaxpby y i a o x j b n)` is the same with `a[o + k]` for `a`; `(f32-copy y i x j n)` copies `n` numbers of `x` from `j` on to `y` from `i` on.
+  `(f32-vaxpby y i a o x j b n)` is the same with `a[o + k]` for `a`; `(f32-copy y i x j n)` copies `n` numbers of `x` from `j` on to `y` from `i` on;
+  `(f32-exps y i x j n w)` is `y[i + k] = e^x[j + k]`, `w` 192 numbers of room for work; one number: `(f32-exp x)` of `float`.
 - Parts of arrays of `u64` (module `part`): `(u64-move a to from n)` within one array, `(u64-copy y i x j n)` from another, `(u64-fill a i v n)`. Use them instead of a loop of `set-at`.
 - `:inline true` after the name of a `defn` writes a small function in place of its calls: no need of a macro for speed. Not with `:pre`, `:post`, `:dec`, `:gen`, a borrow as result.
 - `(get-u64 bytes p)` (`(import bytes)`) is the 8 bytes from `p` on as a number, of shared bytes too; `bytes-copy`, `bytes-move` copy 8 at a time.

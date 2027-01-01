@@ -161,7 +161,7 @@ theorem dot_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : N
   obtain ⟨v', b, g', pv, h1, h2, h3⟩ := loop_sums hl G
   obtain rfl := go_one g g' (by rw [hv]; exact loop_ends hl) (by rw [pv]; exact loop_ends hl)
   rw [← words_of hj a, sum_same _ _ al] at h2
-  refine piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨b, ?_⟩, fun x hx h _ => ((h3 x (by rw [← cells_of hj]; exact hx) h).trans (a.mem x hx)).trans (congrFun (loop_made hj hl _ _) x).symm⟩
+  refine piece_real hc low a z (job_late hj) (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨b, ?_⟩, fun x hx h _ => ((h3 x (by rw [← cells_of hj]; exact hx) h).trans (a.mem x hx)).trans (congrFun (loop_made hj hl _ _) x).symm⟩
   unfold Right
   simp only [hj, Option.bind_some, h2]
   exact (sum_out hj h2).symm
@@ -262,7 +262,7 @@ theorem move_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {e : 
   obtain ⟨v', g', pv, h1, h2⟩ := move_runs hl G
   obtain rfl := go_one g g' (by rw [hv]; exact move_ends hl) (by rw [pv]; exact move_ends hl)
   rw [← words_of hj a, mu] at h2
-  refine piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨false, ?_⟩, fun x _ _ _ => ?_⟩
+  refine piece_real hc low a z (job_late hj) (fun h => by rw [hw] at h; cases h) ⟨h1, ⟨false, ?_⟩, fun x _ _ _ => ?_⟩
   · unfold Right
     simp only [hj, Option.bind_some, move_sum hl]
     exact ⟨_, (full_out _ i ((job_facts hj).2.2.1.trans (move_top hl))).symm⟩
@@ -334,7 +334,7 @@ theorem print_follows {M : Mach} {j : Job} {u v : Vec.State} {l : Vec.Code} {o :
   rw [hcell] at G
   obtain ⟨pv, hn, hsp, hall, text, ht, P⟩ := prints hl G D
   rw [← words_of hj a, text_same al] at ht
-  refine .inr ⟨piece_real hc low a z (fun h => by rw [hw] at h; cases h) ⟨fun q h1 h2 => ?_, ⟨false, ?_⟩, fun x _ h _ => ?_⟩, text, ?_, P.part, P.whole⟩
+  refine .inr ⟨piece_real hc low a z (job_late hj) (fun h => by rw [hw] at h; cases h) ⟨fun q h1 h2 => ?_, ⟨false, ?_⟩, fun x _ h _ => ?_⟩, text, ?_, P.part, P.whole⟩
   · by_cases h : q = M.sp
     · subst h; have := P.sp; rw [hsp] at this; exact this
     · refine P.keeps q fun hq => ?_

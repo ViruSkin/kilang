@@ -1094,6 +1094,12 @@ def Bin.run (o : Bin) (a b : W) : W :=
 /-- The registers that a piece of `pieces` leaves as they were. -/
 def held (x : Reg) : Bool := x.val = 4 || x.val = 5 || 13 ≤ x.val && x.val ≤ 21
 
+/-- Those that piece i leaves: the operations of x86-64 on numbers with a point and the instructions for AES (4 to 73), and that from 64 bits to 32 (3), leave r8 to r11 too, for no instruction of theirs names them. -/
+def keeps (i : Nat) (x : Reg) : Bool := held x || (3 ≤ i && i < 74 && 8 ≤ x.val && x.val ≤ 11)
+
+/-- 73 is the last of these. -/
+theorem keeps_last : (floats[69]?).map (·.name) = some "ne-f32-lit" := rfl
+
 noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
   match code s.pc with
   | none => .bad
@@ -1189,13 +1195,13 @@ noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : Sta
         match s.mem.sys nr a b c d with
         | none => .bad
         | some (w, m) => .next { s with pc := nx, r := put s.r 0 w, mem := m }
-    -- the answer is in rax; rsp, rbp and r13 to r15 are as they were; it takes up to 256 bytes of the stack
+    -- the answer is in rax; rsp, rbp, r13 to r15 and, for some, r8 to r11 (`keeps`) are as they were; it takes up to 256 bytes of the stack
     | .piece i =>
       if (s.r 4).toNat < k.lim + 256 then .fault else
       if k.top < (s.r 4).toNat ∨ k.calm i s.mem ((pieceRegs i).map s.r) = false then .bad else
       let m := s.mem.asked i ((pieceRegs i).map s.r)
       .next { pc := nx, fl := none
-              r := fun x => if x = 0 then pieceOut i (m.gives i ((pieceRegs i).map s.r)) else if held x then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
+              r := fun x => if x = 0 then pieceOut i (m.gives i ((pieceRegs i).map s.r)) else if keeps i x then s.r x else m.io.left m.io.did (BitVec.ofNat 64 x.val)
               mem := { m with byte := fun x => if k.lim ≤ x.toNat ∧ x.toNat < (s.r 4).toNat then (m.io.left m.io.did x).setWidth 8 else m.after i k.lim k.top ((pieceRegs i).map s.r) x } }
     | .movs =>
       if k.faultsIn (s.r 7) (s.r 1).toNat || k.faultsIn (s.r 6) (s.r 1).toNat then .fault else

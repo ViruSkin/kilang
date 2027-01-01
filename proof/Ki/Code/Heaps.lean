@@ -174,7 +174,7 @@ theorem heap_follows {M : Mach} {h : Cells} {u v : Vec.State} (hc : code s.pc = 
     | grow => exact this
   obtain ⟨P', far⟩ := Vec.hold P r.asked d mv
   rw [mt]
-  refine ⟨piece_real hc low a z (fun _ => j1) ⟨p, ⟨false, ?_⟩, fun x _ h1 h2 => ?_⟩, P'⟩
+  refine ⟨piece_real hc low a z (wild_late j2) (fun _ => j1) ⟨p, ⟨false, ?_⟩, fun x _ h1 h2 => ?_⟩, P'⟩
   · unfold Right
     simp only [j1, Option.bind_none]
     exact ⟨_, (full_out _ i j3).symm⟩

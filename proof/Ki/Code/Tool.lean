@@ -101,9 +101,33 @@ def regsOf : Ins → List Nat
   | .svc => [0]
   | _ => []
 
+/-- x86-64: the variables of the frame that are in the registers 8 to 11 too (`twinOf`): from which place of the code on, which. They are loaded together, at the beginning of a function and after each call, r11 first,
+then r10, r9 and r8 as far as there are so many; a function of the program may hold others (closures), each with its own. -/
+def ownOf (ins : Array (Nat × Ins)) : Array (Nat × List Nat) := Id.run do
+  let at' (i : Nat) (r : Nat) : Option Nat := match ins[i]? with
+    | some (_, .load 8 _ d { base := 5, index := none, disp }) => if d.val = r && 0 ≤ disp.toInt && disp.toInt % 8 = 0 then some (1000 + 16 * (disp.toNat / 8) + r) else none
+    | _ => none
+  let mut out : Array (Nat × List Nat) := #[]
+  for h : i in [0:ins.size] do
+    let (p, x) := ins[i]
+    if let .push d := x then if d.val = 5 then out := out.push (p, [])
+    if let some a := at' i 11 then
+      let rest := match at' (i + 1) 10 with
+        | none => []
+        | some b => match at' (i + 2) 9 with
+          | none => [b]
+          | some c => match at' (i + 3) 8 with | none => [b, c] | some d => [b, c, d]
+      -- a function called by its address has that in r11
+      match ins[i + 1 + rest.length]? with
+      | some (_, .callr _) => pure ()
+      | _ => out := out.push (p, a :: rest)
+  return out
+
+def ownAt (own : Array (Nat × List Nat)) (p : Nat) : List Nat := ((own.toList.takeWhile (·.1 ≤ p)).getLast?.map (·.2)).getD []
+
 /-- Hints: the places jumped back to, each with the slots written and the registers changed before the last jump back to it, and whether a
 loop surely begins there: a jump from before goes there, or there is no other loop in it. -/
-def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List Int × List Nat × Bool) := Id.run do
+def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) (twins : Bool) : List (Nat × List Int × List Nat × Bool) := Id.run do
   let ins := (sweep code lo hi).1
   let mut back : Std.HashMap Nat Nat := {}
   -- the jump back to the second branch of a `par`, some instructions after its end, makes no loop
@@ -136,6 +160,7 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
   -- where a jump from before goes
   let mut ahead : Std.HashSet Nat := {}
   for (p, i) in ins do if let some t := (match i with | .jmp t | .jcc _ t | .jca _ t | .jz _ _ t => some t | _ => none) then if p < t then ahead := ahead.insert t
+  let own := if twins then ownOf ins else #[]
   let mut out := []
   for (h, l) in back.toList do
     -- the first instruction from h on
@@ -157,7 +182,7 @@ def loops (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : List (Nat × List
       | _ => pure ()
       for r in regsOf i do rs := rs.insert r
       k := k + 1
-    out := (h, ds.toList, rs.toList, inner || ahead.contains h) :: out
+    out := (h, ds.toList, ownAt own h ++ rs.toList, inner || ahead.contains h) :: out
   return out
 
 /-- The same for a guard at i: its body begins after the nop that follows `guardEnter`, and its errors go to its `guardLand`. -/
@@ -273,7 +298,7 @@ partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List T
       let b := ((σ.reg 5).bind Tm.off).getD 0
       let sp := ((σ.reg 4).bind Tm.off).getD 0
       let ns := fresh [tu64, tu64] σ.n
-      let l : Loop := { σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]? else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else none
+      let l : Loop := { σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]? else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else twinOf (some b) (C.changes q) (σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o) r.val
                                fl := none
                                frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o
                                low := σ.low, n := σ.n + 2, facts := σ.facts }, n := σ.n, ts := [tu64, tu64] }
@@ -354,12 +379,12 @@ def main (args : List String) : IO UInt32 := do
     let t0 ← IO.monoMsNow
     let a := syms.getD (symName f c) 0
     let z := (ends.find? (a < ·)).getD (base + elf.size)
-    for (h, w) in loops code a z do hints := hints.insert h w
+    for (h, w) in loops code a z (!arm) do hints := hints.insert h w
     let ins := (sweep code a z).1
     for (q, w) in tries ins do
       caught := caught.insert q w
       let rs := (ins.toList.flatMap fun (p, i) => if q ≤ p && p < w.1 then (regsOf i).filter (16 ≤ ·) else []).eraseDups
-      lost := lost.insert w.1 ((lost.getD w.1 [] ++ rs).eraseDups)
+      lost := lost.insert w.1 ((lost.getD w.1 [] ++ rs ++ if arm then [] else ownAt (ownOf ins) w.1).eraseDups)
     for (_, i) in ins do if let .imm _ v := i then consts := consts.insert v.toNat
     let frame := ((ins.toList.takeWhile fun (_, i) => match i with | .mov 5 4 => false | _ => true).foldl (fun (n, was) (_, i) => match i with
       | .alui .sub 4 v => (n + v.toNat, 0) | .bini .sub 4 4 v => (if v = 16 || rv && v = 48 then n else n + v.toNat, 0)

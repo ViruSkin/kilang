@@ -347,13 +347,17 @@ or puts off, by what it noted of the last few instructions (`vbits` 40 to 66, de
 - A right operand that is a number stands in the instruction, if it fits (`bin-side`, `imm-op`, `sh-imm`); so does the size of an element of 1, 2, 4 or 8 bytes in its address (`arr-at`).
 - The condition of an `if` that is a comparison is the jump itself (`cmp-op`, `if-cut`, `jump-if`). In `and` and `or` it is a value, as a jump there leads into the next one.
 
-Nothing is taken back from before a place a jump leads to (`win-cut`). On AArch64 and RISC-V the first six variables of a function are in registers (`rslot`); on x86-64 all are in the frame: there are two
-registers to spare, and with the variables of a loop in them it was no faster on a Zen 3, which keeps such places in registers itself. `ki-check code` compares all of this with the source like any code.
+Nothing is taken back from before a place a jump leads to (`win-cut`). On AArch64 and RISC-V the first six variables of a function are in registers (`rslot`); on x86-64 all are in the frame, and up to
+four of them in registers too (below). `ki-check code` compares all of this with the source like any code.
 
 On x86-64 also (`vbits` 5000 to 5907):
 
 - A value that is saved while something else is computed goes to the stack at first (`push rax`, with room after it). Where it is needed again, if a register of `r12`, `r10`, `r9`, `r8` was not named since,
   the `push` becomes a `mov` into that register and nothing is read from memory (`tp-before`, `tp-regs`). A call, a piece of code whose registers are not known and numbers with a point keep it on the stack (`tp-off`).
+- Up to four variables of a function are in `r11`, `r10`, `r9`, `r8` as well as in the frame (`cv-start` to `cv-hop`, `vbits` 5910 on): those that are loaded most often, a load in a loop counting 8 times more, and at least four times more
+  often than there are calls; what is stored to a variable that is not one of a loop counts against it. A load is then a `mov` between registers; a store goes to both places; after a call all are loaded again. So nothing else in `kic` knows of it, a stop or a handler
+  finds everything in the frame, and an argument may go into such a register just before a call. The choice is made from the pass before, so the first pass has none. The gain is not the load, which the processor makes cheap, but that what one
+  round of a loop leaves to the next no longer goes through memory: the benchmarks of two interpreters of some 9000 lines run 1.05 to 1.5 times faster on a Zen 3, a program with many calls (`kic` itself) 1.02 times.
 - What variable `rax` holds is noted (`hand-note`): loaded again right after it was stored or compared, it costs nothing.
 - The offset of a field and the head of an array are in the address of the instruction that loads.
 - A `match` over integers with four arms or more whose patterns are numbers, the greatest of them below 64 + 8 times their count, jumps by a table that lies in the code after the jump (`sw-arms`, `sw-head`, `sw-rest`):

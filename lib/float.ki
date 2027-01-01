@@ -52,6 +52,17 @@
           (let ((r (f64-fma (- 0.0 k) (bits-f64 4461442080421002358) (f64-fma (- 0.0 k) (bits-f64 4604418534311723008) x))))
             (float-scale (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (f64-fma (bits-f64 4460272573143870729) r (bits-f64 4477122120089393304)) r (bits-f64 4493156764026750180)) r (bits-f64 4508805057796939612)) r (bits-f64 4523617214285662004)) r (bits-f64 4537941361671905306)) r (bits-f64 4551452160554016794)) r (bits-f64 4564047942368979991)) r (bits-f64 4575957461383581969)) r (bits-f64 4586165620538955093)) r (bits-f64 4595172819793696085)) r (bits-f64 4602678819172646912)) r 1.0) r 1.0) (cast i64 k)))))))))
 
+(publish (defn f32-exp :doc "e^x over f32, within one unit of the last place: computed in f64 by a polynomial of degree 6 (2e-9 of the value), then rounded. Some times faster than float-exp." :in ((x f32)) :out (r f32) :eff ()
+  :body
+  ; past these ends the answer is 0 or infinity all the same; what is not a number stays so
+  (let z (cast f64 (if (< x (the f32 -110.0)) (the f32 -110.0) (if (> x (the f32 90.0)) (the f32 90.0) x))))
+  ; x = k log 2 + r: with 1.5 2^52 added, k is in the low bits of t
+  (let t (f64-fma z 1.4426950408889634 6755399441055744.0))
+  (let r (f64-fma (- 6755399441055744.0 t) 0.6931471805599453 z))
+  (let q (* r r))
+  (cast f32 (* (f64-fma (f64-fma (f64-fma 0.001383684030164149 q (f64-fma 0.008374824022198893 r 0.04166822610741278)) q (f64-fma 0.1666642007261027 r 0.49999992075435634)) q (f64-fma 1.0000000363446138 r 1.00000000055459))
+               (bits-f64 (shl (+% (f64-bits t) 1023) 52))))))
+
 (publish (defn float-log :doc "The natural logarithm: not a number below 0, minus infinity at 0." :in ((x f64)) :out (r f64) :eff ()
   :body
   (if (or (!= x x) (float-is-inf x)) (if (< x 0.0) (float-nan) x)

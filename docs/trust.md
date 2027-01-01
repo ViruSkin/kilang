@@ -221,6 +221,7 @@ What a confirmed function still takes on trust:
   type, and that its three errors are raised;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
+- the operations of x86-64 on numbers with a point and the instructions for AES, known by their bytes, taken to do what they are for, to leave `r8` to `r11`, `r13` to `r15` as they were (none of these bytes names them: `keeps` in `X86.lean`);
 - a short piece known by its bytes, taken to do what it is for: a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
 - `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines
   (`proof/Ki/Code/Writes.lean`, `Print*.lean`): **whatever part the kernel takes each time, and however often it has no room, the bytes that it takes are, one after another, the string and the end of the line, or the

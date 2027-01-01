@@ -22,6 +22,45 @@
 (publish (extern f32-copy :doc "y[i + k] = x[j + k] for each k below n, over f32: a part of an array copied. The program stops unless those n numbers lie in both."
   :rgn (r s) :in ((y (&! r (arr f32))) (i u64) (x (& s (arr f32))) (j u64) (n u64)) :out (u unit) :eff ()))
 
+(publish (defn f32-exps :doc "y[i + k] = e^x[j + k] for each k below n, over f32, within two units of the last place: 64 at a time, about twice as fast as one by one by the loops above. w is room for work, 192 numbers at least; what is in it after is not said."
+  :rgn (r s t) :in ((y (&! r (arr f32))) (i u64) (x (& s (arr f32))) (j u64) (n u64) (w (&! t (arr f32)))) :out (u unit) :eff (div)
+  :body
+  (do
+    ; w: from 0 on ones, from 64 on r, from 128 on k + 1.5 2^23
+    (loop ((q (the u64 0))) (when (< q 64) (set-at w q (the f32 1.0)) (recur (+ q 1))))
+    (loop ((p (the u64 0)))
+      (when (< p n)
+        (let m (if (< (- n p) 64) (- n p) 64))
+        (let yi (+ i p)) (let xj (+ j p))
+        ; x = k log 2 + r, log 2 in two parts
+        (f32-copy y yi x xj m)
+        (borrow y yq (f32-copy w 64 yq yi m))
+        (borrow w wq (f32-copy y yi wq 0 m))
+        (borrow w wq (f32-axpby y yi (the f32 12582912.0) wq 64 (the f32 1.4426950408889634) m))
+        (borrow y yq (f32-copy w 128 yq yi m))
+        (borrow w wq (f32-axpby y yi (the f32 1.0) wq 0 (the f32 -12582912.0) m))
+        (borrow y yq (f32-axpby w 64 (the f32 1.0) yq yi (the f32 -0.693145751953125) m))
+        (borrow y yq (f32-axpby w 64 (the f32 1.0) yq yi (the f32 -0.00000142860682030941723212) m))
+        (borrow w wq
+          (do
+            (f32-copy y yi wq 64 m)
+            (f32-axpby y yi (the f32 0.001383684030164149) wq 0 (the f32 0.008374824022198893) m)
+            (f32-vaxpby y yi wq 64 wq 0 (the f32 0.04166822610741278) m)
+            (f32-vaxpby y yi wq 64 wq 0 (the f32 0.1666642007261027) m)
+            (f32-vaxpby y yi wq 64 wq 0 (the f32 0.49999992075435634) m)
+            (f32-vaxpby y yi wq 64 wq 0 (the f32 1.0) m)
+            (f32-vaxpby y yi wq 64 wq 0 (the f32 1.0) m)))
+        ; times 2^k; near the ends of the type, and what is not a number, one by one
+        (loop ((q (the u64 0)))
+          (when (< q m)
+            (let v (get x (+ xj q)))
+            (set-at y (+ yi q)
+              (if (and (< v (the f32 87.0)) (> v (the f32 -87.0)))
+                (bits-f32 (+% (f32-bits (get y (+ yi q))) (shl (f32-bits (get w (+ 128 q))) 23)))
+                (f32-exp v)))
+            (recur (+ q 1))))
+        (recur (+ p m)))))))
+
 (publish (defn mat-new :doc "A matrix of zeros." :rgn (r) :in ((rows u64) (cols u64)) :out (m (&! r mat)) :eff ((alloc r) (err oom))
   :body (let d (new-arr r (* rows cols) (the f64 0.0))) (new r (mat d rows cols))))
 

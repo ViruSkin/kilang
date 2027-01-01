@@ -1323,15 +1323,16 @@ theorem leaves_ok {H : Hand} {e a : Tm} {we wa : W} (h : Rep B ρ σ s m) (ie : 
     · exact absurd hl (by simp)
 
 /-- After a call: what lies above the stack pointer is as it was. -/
-theorem back_ok {ρ' : Names} {σ1 τ : Sym} {t t1 t2 : State} {m' : Mem} {o : Int} {bp : Tm} {nx : Nat} {names : List Tm} {r0 r3 r14 r15 : Option Tm}
+theorem back_ok {ρ' : Names} {σ1 τ : Sym} {t t1 t2 : State} {m' : Mem} {o : Int} {bp : Tm} {nx : Nat} {names : List Tm} {r0 r3 r14 r15 : Option Tm} {mid : Bool}
     (h1 : Rep B ρ τ t m) (h2 : Rep B ρ σ1 t1 m) (n1 : σ1.n = τ.n) (hbp : τ.reg 5 = some bp) (ho : (B.k.lim : Int) ≤ B.sp.toNat + (o - 8)) (ho' : o ≤ 0)
     (ag : Agree τ.n ρ ρ') (q1 : t2.pc = nx) (q2 : t2.r 4 = t.r 4) (q3 : Same t2 t)
     (hr0 : ∀ u, r0 = some u → Is ρ' (τ.n + names.length) u (t2.r 0)) (hr3 : ∀ u, r3 = some u → Is ρ' (τ.n + names.length) u (t2.r 3))
     (hr14 : ∀ u, r14 = some u → Is ρ' (τ.n + names.length) u (t2.r 14))
     (hr15 : ∀ u, r15 = some u → Is ρ' (τ.n + names.length) u (t2.r 15))
     {lo : Nat} (hlo : (lo : Int) ≤ B.sp.toNat + o) (q8 : ∀ x : W, lo ≤ x.toNat → x.toNat < B.k.top → t2.mem x = t1.mem x)
-    (q9 : ∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → t2.mem x = m' x) (q10 : t2.mem.io = m'.io) :
-    Rep B ρ' (σ1.back τ o bp nx names r0 r3 r14 r15) t2 m' := by
+    (q9 : ∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → t2.mem x = m' x) (q10 : t2.mem.io = m'.io)
+    (hmid : mid = true → ∀ r : Reg, 8 ≤ r.val → r.val ≤ 11 → t2.r r = t.r r := by intro e; exact absurd e (by simp)) :
+    Rep B ρ' (σ1.back τ o bp nx names r0 r3 r14 r15 mid) t2 m' := by
   have hr := B.room; have htop := B.top; have hlow := B.low
   have hle : τ.n ≤ τ.n + names.length := Nat.le_add_right _ _
   have ea := at_nat B (o := o - 8) (by omega) (by omega)
@@ -1360,6 +1361,9 @@ theorem back_ok {ρ' : Names} {σ1 τ : Sym} {t t1 t2 : State} {m' : Mem} {o : I
       split at e
       · rename_i hr'
         rw [q3.2 r' hr'.1 hr'.2]; exact ag.is hle (h1.regs r' u e)
+      split at e
+      · rename_i hr'
+        rw [hmid hr'.1 r' hr'.2.1 hr'.2.2]; exact ag.is hle (h1.regs r' u e)
       · exact absurd e (by simp)
     fl := by intro _ _ _ e; exact absurd e (by simp [Sym.back])
     frame := by
@@ -1478,9 +1482,9 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
         have ol : τ.low - guard ≤ o := by simpa [Sym.near] using ol
         have ho0 : ((t.r 4).toNat : Int) = B.sp.toNat + o := by rw [hat]; exact at_nat B (by omega) (by omega)
         refine Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) (back_ok (r0 := some v) (r3 := none) (r14 := τ.reg 14) (r15 := τ.reg 15) (names := [v]) (nx := nx) (m' := (m.asked k ws).after k B.k.lim B.k.top ws)
-          (o := o) (lo := (t.r 4).toNat) h1 h1 rfl hbp (by omega) (by omega) ag rfl (by simp [show held 4 = true by decide]) ⟨by simp [show held 5 = true by decide], fun r r1 r2 => by
+          (o := o) (lo := (t.r 4).toNat) h1 h1 rfl hbp (by omega) (by omega) ag rfl (by simp [keeps, show held 4 = true by decide]) ⟨by simp [keeps, show held 5 = true by decide], fun r r1 r2 => by
             have : r ≠ 0 := by intro e; subst e; exact absurd r1 (by decide)
-            have hh : held r = true := by simp only [held]; simp; omega
+            have hh : keeps k r = true := by simp only [keeps, held]; simp; omega
             simp only [this, ite_false, hh, ite_true]⟩
           (by intro u e; cases e; simp only [ite_true, hgiv]; exact i1) (by intro _ e; exact absurd e (by simp))
           (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 14 u e)) (by intro u e; exact ag.is (Nat.le_succ _) (h1.regs 15 u e))
@@ -1489,7 +1493,12 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
             intro x hx
             have := B.k.lim
             have g : ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < (t.r 4).toNat) := by omega
-            simp only [g, ite_false]; exact after_out hans hsee hio (h1.out x hx) hx) (by rw [after_io]; exact hio)) (.cons i1 .nil)
+            simp only [g, ite_false]; exact after_out hans hsee hio (h1.out x hx) hx) (by rw [after_io]; exact hio)
+          (by
+            intro e r r1 r2
+            have r0 : r ≠ 0 := by intro e; subst e; exact absurd r1 (by decide)
+            have hh : keeps k r = true := by simp only [keeps]; simp at e ⊢; omega
+            simp only [r0, ite_false, hh, ite_true])) (.cons i1 .nil)
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 
@@ -1732,7 +1741,7 @@ theorem called_ok (hC : checkCode C = true) {H : Hand} {L : Option Loop} {g p nx
               fresh_are rfl (by show [tu64.canon e, tu64.canon a] = [e, a]; rw [show tu64.canon e = e from canon64 _ _, show tu64.canon a = a from canon64 _ _]) u64_good (Nat.le_refl _)
             have ie : Is (named ρ σ.n [e, a]) (σ.n + 2) (.sym σ.n tu64) e := by cases ifr with | cons x _ => exact x
             have ia : Is (named ρ σ.n [e, a]) (σ.n + 2) (.sym (σ.n + 1) tu64) a := by cases ifr with | cons _ y => cases y with | cons y _ => exact y
-            have K := back_ok (r0 := none) (r3 := (fresh [tu64, tu64] σ.n)[0]?) (r14 := (fresh [tu64, tu64] σ.n)[1]?) (r15 := none) (o := o) (lo := (s1.r 4).toNat) (names := fresh [tu64, tu64] σ.n) (nx := nx)
+            have K := back_ok (mid := false) (r0 := none) (r3 := (fresh [tu64, tu64] σ.n)[0]?) (r14 := (fresh [tu64, tu64] σ.n)[1]?) (r15 := none) (o := o) (lo := (s1.r 4).toNat) (names := fresh [tu64, tu64] σ.n) (nx := nx)
               h1 h2 n1 hbp (by omega) (by omega) ag (q1.trans pcv) (q2.trans b4) (same _ q3) (by intro _ e; exact absurd e (by simp))
               (by intro u e; cases e; rw [q4]; exact ie) (by intro u e; cases e; rw [q5]; exact ia) (by intro _ e; exact absurd e (by simp)) hlo (by intro x x1 x2; rw [em]; exact q8 x x1 x2) q9 q10
             have ⟨j1, _, j2⟩ := jumps_ok K ie hj2
@@ -1754,7 +1763,7 @@ theorem called_ok (hC : checkCode C = true) {H : Hand} {L : Option Loop} {g p nx
           have K : ∀ r3, (∀ u, r3 = some u → Is (named ρ σ.n outs) (σ.n + (fresh d.outs σ.n).length) u (t2.r 3)) →
               Rep B (named ρ σ.n outs) (σ1.back σ o bp nx (fresh d.outs σ.n) (if d.heap ∧ d.outs.length = 1 then none else (fresh d.outs σ.n)[0]?) r3
                 ((σ.reg 14).map fun x => mkAdd x (.lit (BitVec.ofNat 64 d.grow))) (if d.heap then (fresh d.outs σ.n)[d.outs.length - 1]? else σ.reg 15)) t2 m' := fun r3 hr3 =>
-            back_ok (o := o) (lo := (s1.r 4).toNat) h1 h2 n1 hbp (by omega) (by omega) ag (q1.trans pcv) (q2.trans b4) (same _ q3)
+            back_ok (mid := false) (o := o) (lo := (s1.r 4).toNat) h1 h2 n1 hbp (by omega) (by omega) ag (q1.trans pcv) (q2.trans b4) (same _ q3)
               (by
                 intro u e
                 split at e

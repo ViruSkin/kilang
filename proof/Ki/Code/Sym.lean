@@ -754,21 +754,33 @@ def placesOf (σ : Sym) (ws : List Int) (rs : List Nat) (vs : List Tm) : List In
 /-- The last of the variables that begins with v. -/
 def lastOf (v : Tm) (vs inits : List Tm) : Option Tm := ((inits.zip vs).reverse.find? (·.1 == v)).map (·.2)
 
+/-- x86-64: what register i holds if it has the variable of a place of the frame: 1000 + 16 k + i among rs says that it is the place k from b on. -/
+def twinOf (b : Option Int) (rs : List Nat) (frame : List (Int × Tm)) (i : Nat) : Option Tm :=
+  if i < 8 || 11 < i then none else
+  match b, rs.find? fun n => 1000 ≤ n && (n - 1000) % 16 == i with
+  | some b, some n => (frame.find? (·.1 == b + 8 * (((n - 1000) / 16 : Nat) : Int))).map (·.2)
+  | _, _ => none
+
 /-- The state at the head of a loop entered in σ: what the loop writes is not known, but for its variables. If r14 or r15 holds what one of
-them begins with, it is where that memory is free, and each round has its own; so is a register that holds a variable with no slot. -/
+them begins with, it is where that memory is free, and each round has its own; so is a register that holds a variable with no slot.
+x86-64: a variable of the frame may be in one of the registers 8 to 11 too; 1000 + 16 k + i among rs says that i is that of the place k. -/
 def headOf (σ : Sym) (ws : List Int) (rs : List Nat) (slots : List (Option Int)) (vs inits : List Tm) : Sym :=
+  let frame := (slots.zip vs).filterMap (fun (o, v) => o.map (·, v)) ++ σ.frame.filter fun (o, _) => !ws.contains o
+  let twin := fun (v : Option Tm) (i : Nat) =>
+    if v.isNone || twinOf ((σ.reg 5).bind Tm.off) rs σ.frame i != v then none else twinOf ((σ.reg 5).bind Tm.off) rs frame i
   { pc := σ.pc
     regs := σ.regs.zipIdx.map fun (v, i) =>
       if i = 4 ∨ i = 5 then v
       else if 16 ≤ i ∧ i ≤ 21 then
         if rs.contains i then ((heldsOf σ rs 15 inits).zip vs).findSome? fun (j, x) => if j = some i then some x else none else v
       else if i = 14 ∨ i = 15 then v.map fun v => (lastOf v vs inits).getD v
+      else if let some x := twin v i then some x
       else if rs.contains i then
         let free := (((slots.zip (heldsOf σ rs 15 inits)).zip (vs.zip inits)).filter fun ((o, j), _, x) => o.isNone && j.isNone && σ.regs[14]? != some (some x) && σ.regs[15]? != some (some x)).map (·.2)
         v.bind fun v => lastOf v (free.map (·.1)) (free.map (·.2))
       else v
     fl := none
-    frame := (slots.zip vs).filterMap (fun (o, v) => o.map (·, v)) ++ σ.frame.filter fun (o, _) => !ws.contains o
+    frame
     low := σ.low, n := σ.n + vs.length, facts := σ.facts }
 
 def Tm.old (n : Nat) : Tm → Bool
@@ -832,10 +844,10 @@ def leaves (C : Ctx) (H : Hand) (σ : Sym) (e a : Tm) : Bool :=
     | none => false
 
 /-- After a call from σ, which goes on at nx: of the registers only these are known. σ1: with the place to return to in the stack. -/
-def Sym.back (σ1 σ : Sym) (o : Int) (bp : Tm) (nx : Nat) (names : List Tm) (r0 r3 r14 r15 : Option Tm) : Sym :=
+def Sym.back (σ1 σ : Sym) (o : Int) (bp : Tm) (nx : Nat) (names : List Tm) (r0 r3 r14 r15 : Option Tm) (mid : Bool := false) : Sym :=
   { pc := nx
     regs := (List.finRange 33).map fun (r : Reg) => if r = 15 then r15 else if r = 14 then r14 else if r = 5 then some bp else if r = 4 then σ.reg 4
-      else if r = 3 then r3 else if r = 0 then r0 else if 16 ≤ r.val ∧ r.val ≤ 21 then σ.reg r else none
+      else if r = 3 then r3 else if r = 0 then r0 else if 16 ≤ r.val ∧ r.val ≤ 21 then σ.reg r else if mid = true ∧ 8 ≤ r.val ∧ r.val ≤ 11 then σ.reg r else none
     fl := none, frame := σ1.frame.filter fun (p, _) => decide (o ≤ p)
     low := σ1.low, n := σ.n + names.length, facts := σ.facts }
 
@@ -983,7 +995,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
       | some o, some bp =>
         if k = k' ∧ (o ≤ 0 ∧ σ.near o = true) ∧ (pieceRegs k).map σ.reg = vs.map some then
           let v := Tm.sym σ.n (pieceTy k)
-          some (some ([v], σ.back σ o bp nx [v] (some v) none (σ.reg 14) (σ.reg 15))) else none
+          some (some ([v], σ.back σ o bp nx [v] (some v) none (σ.reg 14) (σ.reg 15) (3 ≤ k && k < 74))) else none
       | _, _ => none
     | _, _ => none
   | .sys nr a b c d, env, σ =>
@@ -1059,7 +1071,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
         let ns := fresh [tu64, tu64] σ.n
         let l : Loop := {
           σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]?
-                     else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else none
+                     else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else twinOf ((σ.reg 5).bind Tm.off) (C.changes q) (σ.frame.filter fun (o, _) => decide (sp ≤ o) && !ws.contains o) r.val
                  fl := none
                  frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !ws.contains o
                  low := σ.low, n := σ.n + 2, facts := σ.facts }
