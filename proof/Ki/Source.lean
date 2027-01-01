@@ -31,6 +31,15 @@ def norm (x : String) : String :=
   | some b => "\x02" ++ toString b
   | none => match wholeOf x with | some n => toString n | none => x
 
+/-- A type as it is written, a space between its parts. -/
+partial def flat : S → String
+  | .a x _ => x
+  | .l xs _ => "(" ++ " ".intercalate (xs.map flat) ++ ")"
+
+/-- The number of a type in the file of a `load-fn` (`ty-hash` in kic.ki). -/
+def keyOf (t : S) : Nat :=
+  (flat t).toUTF8.foldl (fun h c => (h ^^^ c.toNat) * 1099511628211 % 2 ^ 64) 14695981039346656037 ||| 1
+
 mutual
 partial def seq (xs : List S) : S :=
   match xs with
@@ -70,6 +79,7 @@ partial def canon (s : S) : S :=
     | "fn" | "forall" | "exists" => keep 1
     | "match" => .l (.a k q :: canon e :: (xs.drop 1).map (arms 1)) p
     | "try" => .l (.a k q :: canon e :: (xs.drop 1).map (arms 2)) p
+    | "load-key" => if xs.length = 1 then .l [w "the", w "u64", w (toString (keyOf e))] p else .l (.a k q :: xs.map canon) p
     | "publish" => canon e
     | "defn" =>
       let (a, b) := xs.span fun x => x.word != ":body"

@@ -443,6 +443,7 @@ Both refuse the same programs with the same code, except:
   `kic` has no representation for them. Arrays of arrays in code are refused by `kic` (`E-TYPE`).
 - **`:hint`** in a report, a string: where a parenthesis is likely missing or one too many. It is found by the indentation of the lines, in
   the form of the top that is wrong; `:line` and `:column` stay where Rust says them.
+  `shut-hint` does so for text whose parentheses agree in number: a line in the column of a `(` still open. `say-fn-differ` says in what two function types differ.
 - **Warnings** (`W-…`) are given by `kic check` only, not by a build.
 - **Store operations** are not `kic`'s: `kis` (docs/kis.md) does them; `kic` reports `E-OP-UNKNOWN`.
 - **Products in proofs.** The Rust prover knows `x·y ≥ 0` and that a product grows with a factor. `kic` brings terms with `*` to polynomials

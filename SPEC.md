@@ -1414,6 +1414,8 @@ The output of a check is a list of `diag`. The format is the same for all errors
   the names of that place, the first part that does not follow; `:part`, when the goal is a `defspec` applied, the part of its body that does not; `:known` what is known there of the variables and lengths in the goal; `:fix` what to write,
   mostly a condition to be copied into `:pre`. There is no `:fixes`, `:missing` or `:counterexample`.
 - `:hint` is a string: with an error of parentheses, or a list with too few or too many parts, the place where a `)` is likely missing or one too many, by the indentation of the lines (`kic` only).
+  With other errors too, if the lines of the definition show that a `)` stands in the wrong place though their number is right; and where two function types differ only in their
+  effects, errors or regions, what the difference is. In a function type of a report `r1`, `r2`… are its own region parameters, in the order of its parameters.
 - `:counterexample` is given when the solver has found a model; `:missing` is given when the goal is outside the decidable fragment (with an indication of which fact is missing: `(unfold (count a 0 x))`, `(inst …)`).
 - The catalog of codes is closed and versioned together with the language. Groups: `E-SHAPE-*` (form schema), `E-NAME-*`, `E-TYPE-*`, `E-EFF-*`, `E-LIN-*`, `E-RGN-*`, `E-PROOF-*`, `E-TERM-*`, `E-MACRO-*`, `E-IMPORT-*` (modules of a file), `E-STORE-*` (store conflicts).
 - An unknown name or a wrong number of arguments: when the first is met, all others of these in the program and its modules are looked for and reported at once (0.89).
@@ -1532,6 +1534,21 @@ The file says which library it was made with and the type of its function; they 
 goes to the address given to `kic` (a multiple of 4096; each piece one of its own), into memory of its own that is run and not written; 2: something is there already. `T` names types of the
 library only (`E-SLOT`). `load-fn` may stand in the library itself: the library asked for is then that of the program it is part of. Loaded code stays until the program ends. Its author is trusted as the program is: the file is machine code, and `load-fn` looks at what it was made for, not
 at what it does.
+
+`(load-key T)` is the number that stands for the type `T` in such a file, a `u64` known when the program is compiled. A program that makes machine code
+itself writes the file with it. The file is a head of 64 bytes, numbers of 8 bytes with the lowest byte first, and then the code:
+
+| At | What |
+|---|---|
+| 0 | `0x3165646f6363696b`, the letters `kiccode1` |
+| 8 | the length of the file with its head; the array may be longer |
+| 16 | the number of the library the program was made `with`. Without a library: 1 on AArch64, 2 on RISC-V, 3 on x86-64, and 16 more if the program has a `guard`. With one: the same 8 bytes of any file `kic` makes with that library |
+| 24 | `(load-key T)` |
+| 32 | the address where the file is to lie, its head too: a multiple of 4096 where nothing is yet |
+| 40 | the address of the code that is called once, when the file is taken in, and returns the address of the function |
+| 48, 56 | 0 |
+
+`kic` does not see what such code does. It may change the elements of an array it is given, but it must not put another array in the place of one in a field, nor change the length of one.
 
 ---
 

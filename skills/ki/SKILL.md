@@ -17,7 +17,7 @@ heading rather than reading it whole. This page adds what you would otherwise le
 2. `kic check prog.ki` prints nothing and exits with 0 when every definition checks with no warning. Otherwise it
    prints `(rejected :diags ((diag :code E-... :line L :column C :msg ...)))` or `(report ...)` for warnings.
    It names the first error of each function, in one answer; none follows from another, so fix them all and check again.
-   For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
+   For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write. Other errors may have it too, when the lines say that a `)` stands in the wrong place.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
    A long program is built faster with `kic TARGET prog.ki OUT again`: from the second time on only what changed is compiled (it keeps `OUT.kept`);
    `again names why` puts names into it and says why a function was compiled anew. `kic … times` in its place builds all and says which functions took the longest;
@@ -178,7 +178,7 @@ leave) are in `SPEC.md` section 6.
   3 steps, 4 stack. `e` only computes: no `io`, and it changes nothing made outside it (`E-GUARD`).
 - Changes that are undone if something fails, and data that outlives the program: `(with-live T "path" x body)` of `lib/live.ki`.
 - Replace a function while the program runs: `(defn f … :eff (dyn) :slot true :body …)`, then `(slot! f g)` with `g` of the same type; code compiled
-  later is taken in with `(load-fn T bytes)` (SPEC.md, section 9).
+  later is taken in with `(load-fn T bytes)`. A program that makes machine code itself writes that file itself: `(load-key T)` and the head of the file are in SPEC.md, section 9.
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
   `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).
