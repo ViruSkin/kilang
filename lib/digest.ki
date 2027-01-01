@@ -1,0 +1,210 @@
+; digest: the digests of sha, and MD5 and SHA-224, of what comes piece by piece; HMAC over any of them.
+;
+;   (let d (digest-new g digest-kind.sha-256))
+;   (digest-add d part) (digest-add d more)     ; as often as there is more; only what does not fill a block is kept
+;   (base-hex g (digest-end g d))               ; the digest; d is as new again
+;
+;   (digest-of g digest-kind.md5 "abc")         ; at once
+;   (let m (mac-new g digest-kind.sha-256 key)) ; HMAC: then mac-add and mac-end, in the same way
+;   (digest-set d from)                         ; d goes on from where from is: for a beginning that many have in common
+;
+; MD5 and SHA-1 are broken as protections: only for what asks for them.
+
+(import bytes sha)
+
+(publish (deftype digest-kind :doc "Which digest: 16, 20, 28, 32, 48 and 64 bytes." :body (enum (md5) (sha-1) (sha-224) (sha-256) (sha-384) (sha-512))))
+(publish (deftype digest :doc "A digest on its way. kind: 0 to 5, as in digest-kind; n: how many bytes came; h: the state; b: the bytes of a block not full yet; w: room for the words of a block."
+  :body (struct (kind u64) (n u64) (h (arr u64)) (b (arr u8)) (w (arr u64)))))
+
+(publish (defn digest-no :doc "The kind as a number." :in ((k digest-kind)) :out (n u64) :eff ()
+  :body (match k (digest-kind.md5 0) (digest-kind.sha-1 1) (digest-kind.sha-224 2) (digest-kind.sha-256 3) (digest-kind.sha-384 4) (digest-kind.sha-512 5))))
+(publish (defn digest-size :doc "How many bytes the digest of kind k has." :in ((k u64)) :out (n u64) :eff () :body (cond ((= k 0) 16) ((= k 1) 20) ((= k 2) 28) ((= k 3) 32) ((= k 4) 48) (else 64))))
+(publish (defn digest-block :doc "How many bytes a block of kind k has." :in ((k u64)) :out (n u64) :eff () :body (if (>= k 4) 128 64)))
+
+(publish (defn digest-iv-224 :doc "What SHA-224 begins with." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64 3238371032 914150663 812702999 4144912697 4290775857 1750603025 1694076839 3204075428)))
+(publish (defn digest-md5-k :doc "The constants of the 64 steps of MD5." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64
+    3614090360 3905402710 606105819 3250441966 4118548399 1200080426 2821735955 4249261313 1770035416 2336552879 4294925233 2304563134 1804603682
+    4254626195 2792965006 1236535329 4129170786 3225465664 643717713 3921069994 3593408605 38016083 3634488961 3889429448 568446438 3275163606
+    4107603335 1163531501 2850285829 4243563512 1735328473 2368359562 4294588738 2272392833 1839030562 4259657740 2763975236 1272893353 4139469664
+    3200236656 681279174 3936430074 3572445317 76029189 3654602809 3873151461 530742520 3299628645 4096336452 1126891415 2878612391 4237533241
+    1700485571 2399980690 4293915773 2240044497 1873313359 4264355552 2734768916 1309151649 4149444226 3174756917 718787259 3951481745)))
+
+(publish (defn digest-start
+  :doc "d is as new: nothing came yet."
+  :rgn (r) :in ((d (&! r digest))) :out (u unit) :eff (div)
+  :body
+  (let k (deref (. d kind)))
+  (set! (. d n) 0)
+  (if (< k 2)
+    (do (set-at (. d h) 0 1732584193) (set-at (. d h) 1 4023233417) (set-at (. d h) 2 2562383102) (set-at (. d h) 3 271733878) (set-at (. d h) 4 3285377520))
+    (loop ((i (the u64 0)))
+      (when (< i 8)
+        (set-at (. d h) i (cond ((= k 2) (get (digest-iv-224) i)) ((= k 3) (shr (get (sha-iv) i) 32)) ((= k 4) (get (sha-iv-384) i)) (else (get (sha-iv) i))))
+        (recur (+ i 1)))))))
+
+(publish (defn digest-new
+  :doc "A digest of the kind k in the region r, of which nothing came yet."
+  :rgn (r) :in ((k digest-kind)) :out (d (&! r digest)) :eff (div (alloc r) (err oom))
+  :body
+  (let d (new r (digest (digest-no k) 0 (new-arr r 8 (the u64 0)) (new-arr r 128 (the u8 0)) (new-arr r 80 (the u64 0)))))
+  (digest-start d)
+  d))
+
+(publish (defn digest-md5-block
+  :doc "One block of MD5: its 16 words are w[0..16), the low byte first; h, 4 words, goes on by it."
+  :rgn (r q) :in ((h (&! r (arr u64))) (w (& q (arr u64)))) :out (u unit) :eff (div)
+  :body
+  (let k (digest-md5-k))
+  (loop ((i (the u64 0)) (a (get h 0)) (b (get h 1)) (c (get h 2)) (d (get h 3)))
+    (cond
+      ((< i 16)
+        (let t (bit-and (+% (+% a (bit-xor d (bit-and b (bit-xor c d)))) (+% (get k i) (get w i))) 4294967295)) (let a (bit-and (+% b (bit-or (shl t 7) (shr t 25))) 4294967295))
+        (let t (bit-and (+% (+% d (bit-xor c (bit-and a (bit-xor b c)))) (+% (get k (+% i 1)) (get w (+% i 1)))) 4294967295)) (let d (bit-and (+% a (bit-or (shl t 12) (shr t 20))) 4294967295))
+        (let t (bit-and (+% (+% c (bit-xor b (bit-and d (bit-xor a b)))) (+% (get k (+% i 2)) (get w (+% i 2)))) 4294967295)) (let c (bit-and (+% d (bit-or (shl t 17) (shr t 15))) 4294967295))
+        (let t (bit-and (+% (+% b (bit-xor a (bit-and c (bit-xor d a)))) (+% (get k (+% i 3)) (get w (+% i 3)))) 4294967295)) (let b (bit-and (+% c (bit-or (shl t 22) (shr t 10))) 4294967295))
+        (recur (+ i 4) a b c d))
+      ((< i 32)
+        (let t (bit-and (+% (+% a (bit-xor c (bit-and d (bit-xor b c)))) (+% (get k i) (get w (bit-and (+% (*% 5 i) 1) 15)))) 4294967295)) (let a (bit-and (+% b (bit-or (shl t 5) (shr t 27))) 4294967295))
+        (let t (bit-and (+% (+% d (bit-xor b (bit-and c (bit-xor a b)))) (+% (get k (+% i 1)) (get w (bit-and (+% (*% 5 (+% i 1)) 1) 15)))) 4294967295)) (let d (bit-and (+% a (bit-or (shl t 9) (shr t 23))) 4294967295))
+        (let t (bit-and (+% (+% c (bit-xor a (bit-and b (bit-xor d a)))) (+% (get k (+% i 2)) (get w (bit-and (+% (*% 5 (+% i 2)) 1) 15)))) 4294967295)) (let c (bit-and (+% d (bit-or (shl t 14) (shr t 18))) 4294967295))
+        (let t (bit-and (+% (+% b (bit-xor d (bit-and a (bit-xor c d)))) (+% (get k (+% i 3)) (get w (bit-and (+% (*% 5 (+% i 3)) 1) 15)))) 4294967295)) (let b (bit-and (+% c (bit-or (shl t 20) (shr t 12))) 4294967295))
+        (recur (+ i 4) a b c d))
+      ((< i 48)
+        (let t (bit-and (+% (+% a (bit-xor b (bit-xor c d))) (+% (get k i) (get w (bit-and (+% (*% 3 i) 5) 15)))) 4294967295)) (let a (bit-and (+% b (bit-or (shl t 4) (shr t 28))) 4294967295))
+        (let t (bit-and (+% (+% d (bit-xor a (bit-xor b c))) (+% (get k (+% i 1)) (get w (bit-and (+% (*% 3 (+% i 1)) 5) 15)))) 4294967295)) (let d (bit-and (+% a (bit-or (shl t 11) (shr t 21))) 4294967295))
+        (let t (bit-and (+% (+% c (bit-xor d (bit-xor a b))) (+% (get k (+% i 2)) (get w (bit-and (+% (*% 3 (+% i 2)) 5) 15)))) 4294967295)) (let c (bit-and (+% d (bit-or (shl t 16) (shr t 16))) 4294967295))
+        (let t (bit-and (+% (+% b (bit-xor c (bit-xor d a))) (+% (get k (+% i 3)) (get w (bit-and (+% (*% 3 (+% i 3)) 5) 15)))) 4294967295)) (let b (bit-and (+% c (bit-or (shl t 23) (shr t 9))) 4294967295))
+        (recur (+ i 4) a b c d))
+      ((< i 64)
+        (let t (bit-and (+% (+% a (bit-xor c (bit-or b (bit-xor d 4294967295)))) (+% (get k i) (get w (bit-and (*% 7 i) 15)))) 4294967295)) (let a (bit-and (+% b (bit-or (shl t 6) (shr t 26))) 4294967295))
+        (let t (bit-and (+% (+% d (bit-xor b (bit-or a (bit-xor c 4294967295)))) (+% (get k (+% i 1)) (get w (bit-and (*% 7 (+% i 1)) 15)))) 4294967295)) (let d (bit-and (+% a (bit-or (shl t 10) (shr t 22))) 4294967295))
+        (let t (bit-and (+% (+% c (bit-xor a (bit-or d (bit-xor b 4294967295)))) (+% (get k (+% i 2)) (get w (bit-and (*% 7 (+% i 2)) 15)))) 4294967295)) (let c (bit-and (+% d (bit-or (shl t 15) (shr t 17))) 4294967295))
+        (let t (bit-and (+% (+% b (bit-xor d (bit-or c (bit-xor a 4294967295)))) (+% (get k (+% i 3)) (get w (bit-and (*% 7 (+% i 3)) 15)))) 4294967295)) (let b (bit-and (+% c (bit-or (shl t 21) (shr t 11))) 4294967295))
+        (recur (+ i 4) a b c d))
+      (else
+        (set-at h 0 (bit-and (+% (get h 0) a) 4294967295)) (set-at h 1 (bit-and (+% (get h 1) b) 4294967295))
+        (set-at h 2 (bit-and (+% (get h 2) c) 4294967295)) (set-at h 3 (bit-and (+% (get h 3) d) 4294967295)))))))
+
+(publish (defn digest-blocks
+  :doc "The m blocks of s from p on, which have to be all there, go into the state h of kind k; w is an array of 80."
+  :rgn (r q a) :in ((k u64) (h (&! r (arr u64))) (w (&! q (arr u64))) (s (& a str)) (p u64) (m u64)) :out (u unit) :eff (div)
+  :body
+  (let size (the u64 (if (>= k 4) 8 4)))
+  (loop ((i (the u64 0)) (p p))
+    (when (< i m)
+      (if (= k 0)
+        (do
+          (loop ((j (the u64 0)))
+            (when (< j 8)
+              (let x (get-u64 s (+% p (* 8 j))))
+              (set-at w (* 2 j) (bit-and x 4294967295)) (set-at w (+ (* 2 j) 1) (shr x 32))
+              (recur (+ j 1))))
+          (digest-md5-block h w))
+        (do (sha-words s p size w) (cond ((= k 1) (sha-block-1 h w)) ((< k 4) (sha-block-32 h w)) (else (sha-block-64 h w)))))
+      (recur (+ i 1) (+% p (* 16 size)))))))
+
+(publish (defn digest-add
+  :doc "s comes next."
+  :rgn (r a) :in ((d (&! r digest)) (s (& a str))) :out (u unit) :eff (div)
+  :body
+  (let k (deref (. d kind)))
+  (let size (digest-block k))
+  (let had (mod (deref (. d n)) size))
+  (let l (len s))
+  (set! (. d n) (+% (deref (. d n)) l))
+  ; first what fills the block that was begun
+  (let took (the u64 (if (= had 0) 0 (if (< (- size had) l) (- size had) l))))
+  (bytes-move s 0 (. d b) had took)
+  (when (and (> had 0) (= (+ had took) size)) (digest-blocks k (. d h) (. d w) (. d b) 0 1))
+  (let m (/ (- l took) size))
+  (digest-blocks k (. d h) (. d w) s took m)
+  ; what is left begins another, if the one before is done
+  (when (or (= had 0) (= (+ had took) size))
+    (let p (+ took (* m size)))
+    (bytes-move s p (. d b) 0 (- l p)))))
+
+(publish (defn digest-end
+  :doc "The digest of all that came, a string in the region r; then d is as new."
+  :rgn (r q) :in ((d (&! q digest))) :out (s (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (let k (deref (. d kind)))
+  (let size (digest-block k))
+  (let n (deref (. d n)))
+  (let word (the u64 (if (>= k 4) 8 4)))
+  ; a byte 128, zeros, and the length in bits in the last two words
+  (let had (mod n size))
+  (loop ((i had)) (when (< i size) (set-at (. d b) i (if (= i had) 128 0)) (recur (+ i 1))))
+  (when (> (+ (+ had 1) (* 2 word)) size)
+    (digest-blocks k (. d h) (. d w) (. d b) 0 1)
+    (loop ((i (the u64 0))) (when (< i size) (set-at (. d b) i 0) (recur (+ i 1)))))
+  (loop ((i (the u64 0)))
+    (when (< i 8)
+      (set-at (. d b) (if (= k 0) (+ (- size 8) i) (- (- size 1) i)) (cast% u8 (shr (*% n 8) (* 8 i))))
+      (recur (+ i 1))))
+  (when (>= k 4) (set-at (. d b) 119 (cast% u8 (shr n 61))))
+  (digest-blocks k (. d h) (. d w) (. d b) 0 1)
+  (let out (new-arr r (digest-size k) (the u8 0)))
+  (loop ((i (the u64 0)))
+    (when (< i (len out))
+      (let j (mod i word))
+      (set-at out i (cast% u8 (shr (get (. d h) (/ i word)) (* 8 (if (= k 0) j (- (- word 1) j))))))
+      (recur (+ i 1))))
+  (digest-start d)
+  out))
+
+(publish (defn digest-set
+  :doc "d goes on from where from is, which stays as it is."
+  :rgn (r q) :in ((d (&! r digest)) (from (& q digest))) :out (u unit) :eff (div)
+  :body
+  (let k (deref (. from kind)))
+  (let n (deref (. from n)))
+  (set! (. d kind) k)
+  (set! (. d n) n)
+  (loop ((i (the u64 0))) (when (< i 8) (let x (get (. from h) i)) (set-at (. d h) i x) (recur (+ i 1))))
+  (bytes-move (. from b) 0 (. d b) 0 128)))
+
+(publish (defn digest-of
+  :doc "The digest of s, a string in the region r."
+  :rgn (r a) :in ((k digest-kind) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body (region g (let d (digest-new g k)) (digest-add d s) (digest-end r d))))
+
+(publish (deftype mac :doc "An HMAC on its way: in is the digest of what comes, in0 and out0 are as the key leaves the inner and the outer one." :body (struct (in digest) (in0 digest) (out0 digest))))
+
+(publish (defn mac-new
+  :doc "HMAC with the key over the digest of kind k, in the region r: nothing came yet."
+  :rgn (r a) :in ((k digest-kind) (key (& a str))) :out (m (&! r mac)) :eff (div (alloc r) (err oom))
+  :body
+  (let no (digest-no k))
+  (let m (new r (mac (digest no 0 (new-arr r 8 (the u64 0)) (new-arr r 128 (the u8 0)) (new-arr r 80 (the u64 0)))
+                     (digest no 0 (new-arr r 8 (the u64 0)) (new-arr r 128 (the u8 0)) (new-arr r 80 (the u64 0)))
+                     (digest no 0 (new-arr r 8 (the u64 0)) (new-arr r 128 (the u8 0)) (new-arr r 80 (the u64 0))))))
+  (region g
+    (let size (digest-block no))
+    (let x (new-arr g size (the u8 0)))
+    (let y (new-arr g size (the u8 0)))
+    (if (> (len key) size) (do (let s (digest-of g k key)) (sha-key x y size s)) (sha-key x y size key))
+    (digest-start (. m in0)) (digest-start (. m out0))
+    (digest-add (. m in0) x) (digest-add (. m out0) y))
+  (mac-start m)
+  m))
+
+(publish (defn mac-start :doc "m is as new: the key stays, nothing came yet." :rgn (r) :in ((m (&! r mac))) :out (u unit) :eff (div)
+  :body (digest-set (. m in) (. m in0))))
+(publish (defn mac-add :doc "s comes next." :rgn (r a) :in ((m (&! r mac)) (s (& a str))) :out (u unit) :eff (div) :body (digest-add (. m in) s)))
+(publish (defn mac-end
+  :doc "The HMAC of all that came, a string in the region r; then m is as new, with the same key."
+  :rgn (r q) :in ((m (&! q mac))) :out (s (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (let out (region g
+    (let a (digest-end g (. m in)))
+    (digest-set (. m in) (. m out0))
+    (digest-add (. m in) a)
+    (digest-end r (. m in))))
+  (mac-start m)
+  out))
+(publish (defn mac-of
+  :doc "The HMAC of s with the key over the digest of kind k, a string in the region r."
+  :rgn (r a b) :in ((k digest-kind) (key (& a str)) (s (& b str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body (region g (let m (mac-new g k key)) (mac-add m s) (mac-end r m))))

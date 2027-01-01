@@ -177,6 +177,87 @@
   ; clock_nanosleep(1, 0, [s, ns], 0)
   :body (os-asked (os-nr 230 115) 2 1 0 0 0 s ns)))
 
+(publish (defn os-random
+  :doc "Fill buf with random bytes of the system, fit for keys. Result: 0, or 2^64 - the error, and then buf is not to be used."
+  :rgn (b) :in ((buf (&! b (arr u8)))) :out (r u64) :eff (fs div)
+  ; it may give fewer than are asked for; 4: a signal came first
+  :body (loop ((at (the u64 0)))
+    (if (>= at (len buf)) 0
+      (do
+        (let k (os-call (os-nr 318 278) (os-place buf at) (- (len buf) at) 0 0 0 0))
+        (if (<= k (- (len buf) at)) (recur (+ at k)) (if (= k 18446744073709551612) (recur at) k)))))))
+
+(publish (defn os-poll-all
+  :doc "Wait until one of the open files fds is ready for what want says of it, or ms milliseconds are over (0: only look; 2^64 - 1: for ever). want: 1 to read, 4 to write, 5 both, 0 neither.
+  got says what came: these, and 8 an error, 16 the other side has gone, 32 no such file is open; 0 nothing. Result: how many are ready, 0 if the time was over, 2^64 - the error (4: a signal came first).
+  want and got are as long as fds."
+  :rgn (a b c) :in ((fds (& a (arr u64))) (want (& b (arr u64))) (got (&! c (arr u64))) (ms u64)) :out (r u64) :eff (fs div)
+  :body
+  (let n (len fds))
+  (if (or (!= (len want) n) (!= (len got) n) (> n 1048576)) 18446744073709551594
+    (try (region g
+        (let b (new-arr g (+ (* 8 n) 16) (the u8 0)))
+        (loop ((i (the u64 0)))
+          (when (< i n)
+            (let x (bit-or (bit-and (get fds i) 4294967295) (shl (bit-and (get want i) 65535) 32)))
+            (loop ((j (the u64 0))) (when (< j 8) (set-at b (+ (* 8 i) j) (cast% u8 (shr x (* 8 j)))) (recur (+ j 1))))
+            (recur (+ i 1))))
+        (loop ((j (the u64 0))) (when (< j 8)
+          (set-at b (+ (* 8 n) j) (cast% u8 (shr (/ ms 1000) (* 8 j)))) (set-at b (+ (+ (* 8 n) 8) j) (cast% u8 (shr (* 1000000 (mod ms 1000)) (* 8 j)))) (recur (+ j 1))))
+        ; ppoll(the files, how many, how long, no signals, 8)
+        (let r (os-call (os-nr 271 73) (os-place b 0) n (if (= ms 18446744073709551615) 0 (os-place b (* 8 n))) 0 8 0))
+        (loop ((i (the u64 0))) (when (< i n)
+          (set-at got i (if (> r n) 0 (bit-or (cast u64 (get b (+ (* 8 i) 6))) (shl (cast u64 (get b (+ (* 8 i) 7))) 8)))) (recur (+ i 1))))
+        r)
+      (catch (e oom) 18446744073709551604)))))
+
+(publish (defn os-poll
+  :doc "Wait until there is something to read in the open file fd (its end too), or ms milliseconds are over (0: only look; 2^64 - 1: for ever). Result: 1 there is, 0 the time was over, 2^64 - the error (4: a signal came first)."
+  :in ((fd u64) (ms u64)) :out (r u64) :eff (fs div)
+  :body
+  (try (region g (let f (new-arr g 1 fd)) (let w (new-arr g 1 (the u64 1))) (let got (new-arr g 1 (the u64 0))) (os-poll-all f w got ms))
+    (catch (e oom) 18446744073709551604))))
+
+; ---- a terminal
+
+(publish (defn os-term
+  :doc "How the terminal fd is set, 36 bytes, into b: to set it so again (os-term-set). Result: 0, or 2^64 - the error (25: it is no terminal)."
+  :rgn (b) :in ((fd u64) (b (&! b (arr u8)))) :out (r u64) :eff (fs)
+  :body (if (< (len b) 36) 18446744073709551594 (os-call (os-nr 16 29) fd 21505 (os-place b 0) 0 0 0))))
+
+(publish (defn os-term-set
+  :doc "Set the terminal fd as b says, which os-term has filled: at once. Result: 0, or 2^64 - the error."
+  :rgn (b) :in ((fd u64) (b (& b (arr u8)))) :out (r u64) :eff (fs)
+  :body (if (< (len b) 36) 18446744073709551594 (os-call (os-nr 16 29) fd 21506 (os-place b 0) 0 0 0))))
+
+(publish (defn os-raw
+  :doc "From now on the terminal fd gives each key as it is pressed, does not show it, and makes no signal of Ctrl-C and its like. Keep what os-term says before, and set it back at the end. Result: 0, or 2^64 - the error (25: it is no terminal)."
+  :in ((fd u64)) :out (r u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 64 (the u8 0)))
+      (let r (os-term fd b))
+      (if (!= r 0) r
+        (do
+          ; off: BRKINT ICRNL INPCK ISTRIP IXON, and ECHO ICANON IEXTEN ISIG; on: CS8; a read waits for one byte
+          (let i (bit-and (os-word-at b 0) 4294967295)) (let c (bit-and (os-word-at b 8) 4294967295)) (let l (bit-and (os-word-at b 12) 4294967295))
+          (os-word b 0 4 (bit-and i 4294965965))
+          (os-word b 8 4 (bit-or c 48))
+          (os-word b 12 4 (bit-and l 4294934516))
+          (set-at b 22 0) (set-at b 23 1)
+          (os-term-set fd b))))
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-window
+  :doc "How large the window of the terminal fd is: its columns + 65536 times its rows; 0 if it is no terminal or that is not known."
+  :in ((fd u64)) :out (r u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 8 (the u8 0)))
+      (let r (os-call (os-nr 16 29) fd 21523 (os-place b 0) 0 0 0))
+      (if (!= r 0) 0 (do (let x (os-word-at b 0)) (bit-or (bit-and (shr x 16) 65535) (shl (bit-and x 65535) 16)))))
+    (catch (e oom) 0))))
+
 (publish (defn os-hold
   :doc "A write to a connection that the other side has closed is an error from now on and does not end the program (SIGPIPE)."
   :in () :out (r u64) :eff (fs)
