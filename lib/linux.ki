@@ -90,6 +90,7 @@
 (publish (defn os-exit :in ((code u64)) :out (u unit) :eff (fs) :total true :body (do (let r (os-call (os-nr 231 94) code 0 0 0 0 0)) ())))
 (publish (defn os-seek :doc "The next read or write is at byte at." :in ((fd u64) (at u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 8 62) fd at 0 0 0 0)))
 (publish (defn os-cut :doc "The file has n bytes from now on." :in ((fd u64) (n u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 77 46) fd n 0 0 0 0)))
+(publish (defn os-sync :doc "What was written to the file is on the disk when this comes back. Result: 0, or 2^64 - the error." :in ((fd u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 74 82) fd 0 0 0 0 0)))
 (publish (defn os-lock :doc "0 if the lock on the file is now had, until it is closed; else another has it." :in ((fd u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 73 32) fd 6 0 0 0 0)))
 (publish (defn os-take :doc "The next connection of the listening socket fd." :in ((fd u64)) :out (c u64) :eff (fs) :total true :body (os-call (os-nr 43 202) fd 0 0 0 0 0)))
 
@@ -291,6 +292,40 @@
   :in ((fd u64) (sa u64)) :out (r u64) :eff (fs)
   :body (do (let h (os-hold)) (os-asked (os-nr 42 203) 1 fd 0 16 0 sa 0))))
 
+(publish (defn os-shut
+  :doc "Nothing more is written to the connection fd: the other side reads to the end and sees it, and may still answer. Result: 0, or 2^64 - the error."
+  :in ((fd u64)) :out (r u64) :eff (fs) :total true :body (os-call (os-nr 48 210) fd 1 0 0 0 0)))
+
+(publish (defn os-no-wait
+  :doc "With on, no call on the open file fd waits from now on: os-read, os-write and os-take do what can be done at once, or give 2^64 - 11, and os-dial gives 2^64 - 115 and goes on by itself. os-poll-all says when there is more: want 4 is there when a connection is made or has failed, and os-fault says which. With on false they wait again."
+  :in ((fd u64) (on bool)) :out (r u64) :eff (fs) :total true
+  :body
+  (let f (os-call (os-nr 72 25) fd 3 0 0 0 0))
+  (if (> f 9223372036854775807) f (os-call (os-nr 72 25) fd 4 (bit-or (bit-and f 18446744073709549567) (if on 2048 0)) 0 0 0))))
+
+(publish (defn os-fault
+  :doc "What has gone wrong with the socket fd since this was asked last: 0 nothing, or the error (111: nobody listens there, 110: no answer came)."
+  :in ((fd u64)) :out (e u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 16 (the u8 0)))
+      (os-word b 8 4 4)
+      (let r (os-call (os-nr 55 209) fd 1 4 (os-place b 0) (os-place b 8) 0))
+      (if (!= r 0) (-% 0 r) (os-n4 b 0)))
+    (catch (e oom) 12))))
+
+(publish (defn os-side
+  :doc "The address of a side of the socket fd, its first 8 bytes (sockaddr_in), as os-serve and os-dial take them: with far of the other side, else of this one. 0 if it has none, or not one of IPv4."
+  :in ((fd u64) (far bool)) :out (sa u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 40 (the u8 0)))
+      (os-word b 32 4 32)
+      (let r (os-call (if far (os-nr 52 205) (os-nr 51 204)) fd (os-place b 0) (os-place b 32) 0 0 0))
+      (let sa (os-word-at b 0))
+      (if (or (!= r 0) (!= (bit-and sa 65535) 2)) 0 sa))
+    (catch (e oom) 0))))
+
 (publish (defn os-limit
   :doc "No wait on this socket is longer than s seconds, to connect, read or write; 0: no limit."
   :in ((fd u64) (s u64)) :out (r u64) :eff (fs)
@@ -350,39 +385,117 @@
 (publish (defn os-become :doc "The number at is the open file fd from now on; nothing for an fd of 2^64 - 1." :in ((fd u64) (at u64)) :out (r u64) :eff (fs) :total true
   :body (if (= fd 18446744073709551615) fd (os-call (os-nr 292 24) fd at 0 0 0 0))))
 
+(publish (defn os-argv
+  :doc "The addresses of the n texts of b, a 0 byte after each, as Linux takes arguments: 8 bytes each and a 0 after the last, in the region r. If b holds fewer, those it has."
+  :rgn (r b) :in ((b (& b (arr u8))) (n u64)) :out (a (&! r (arr u8))) :eff ((alloc r) (err oom) div)
+  :body
+  (let m (loop ((i (the u64 0)) (k (the u64 0))) (if (>= i (len b)) k (recur (+ i 1) (if (= (get b i) 0) (+% k 1) k)))))
+  (let c (if (< n m) n m))
+  (let a (new-arr r (+ 8 (* 8 c)) (the u8 0)))
+  (loop ((i (the u64 0)) (k (the u64 0)) (new true))
+    (when (and (< i (len b)) (< k c))
+      (when new (loop ((j (the u64 0)) (v (os-place b i))) (when (< j 8) (set-at a (+ (* k 8) j) (cast% u8 v)) (recur (+ j 1) (shr v 8)))))
+      (if (= (get b i) 0) (recur (+ i 1) (+% k 1) true) (recur (+ i 1) k false))))
+  a))
+
+(publish (defn os-none :doc "A 0 byte alone: for os-launch, no dir or no environment." :in () :out (b (& static (arr u8))) :eff () :total true :body (arr-of u8 0)))
+
+(publish (defn os-launch
+  :doc "Start a program and go on at once. cmd: its path, then its arguments, n texts in all, a 0 byte after each (an argument may be empty).
+  env: its environment, ne texts NAME=value, a 0 byte after each; ne 2^64 - 1: that of this program. dir: the directory it begins in, a 0 byte at its end; (os-none): that of this program.
+  It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. It gets no other open file of this one.
+  Result: its number, for os-wait, os-kill and os-proc, or 2^64 - the error that kept it from starting (2: there is no such program, or no dir). Each one started must be waited for once (os-wait), or a trace of it stays."
+  :rgn (p q d) :in ((cmd (& p (arr u8))) (n u64) (env (& q (arr u8))) (ne u64) (dir (& d (arr u8))) (in u64) (out u64) (err u64)) :out (pid u64) :eff (fs dev div)
+  :body
+  (if (or (= n 0) (not (os-ends cmd)) (not (os-ends dir)) (and (!= ne 18446744073709551615) (> ne 0) (not (os-ends env)))) 18446744073709551594
+    (try (region g
+        (let argv (os-argv g cmd n))
+        (let envv (os-argv g env (if (= ne 18446744073709551615) 0 ne)))
+        (let ep (if (= ne 18446744073709551615) (os-env) (os-place envv 0)))
+        (let zero (new-arr g 32 (the u8 0)))
+        ; the error of a start that fails comes back through a pipe, which a start that goes well closes
+        (let b (new-arr g 8 (the u8 0)))
+        (let t (os-pipe g))
+        (if (!= (deref (. t err)) 0) (-% 0 (deref (. t err)))
+          (do
+            ; clone(SIGCHLD): the child is a copy of this program
+            (let pid (os-call (os-nr 56 220) 17 0 0 0 0 0))
+            (if (= pid 0)
+              (do
+                ; copies above 2 first: one of the three may itself be 0, 1 or 2; so may the pipe
+                (let w (os-copy (deref (. t to))))
+                (let a (os-copy in)) (let c (os-copy out)) (let e (os-copy err))
+                (let bad (if (and (> a 18446744073709547520) (!= in 18446744073709551615)) a (if (and (> c 18446744073709547520) (!= out 18446744073709551615)) c (if (and (> e 18446744073709547520) (!= err 18446744073709551615)) e (the u64 0)))))
+                (let x (os-become a 0)) (let y (os-become c 1)) (let z (os-become e 2))
+                ; a write nobody reads ends a program, unless it says otherwise (os-hold is ours, not its); no open file above 2 goes along (close_range)
+                (let s (os-call (os-nr 13 134) 13 (os-place zero 0) 0 8 0 0))
+                (let o (os-call 436 3 4294967295 4 0 0 0))
+                (let h (if (and (> (len dir) 0) (= (get dir 0) 0)) 0 (os-call (os-nr 80 49) (os-place dir 0) 0 0 0 0 0)))
+                (let r (if (!= bad 0) bad (if (!= h 0) h (os-call (os-nr 59 221) (os-place cmd 0) (os-place argv 0) ep 0 0 0))))
+                (os-word b 0 8 r)
+                (let k (os-write w b 0 8))
+                (os-exit 127) 127)
+              (do
+                (os-close (deref (. t to)))
+                (let k (if (> pid 9223372036854775807) 0 (loop () (let k (os-read (deref (. t from)) b 0 8)) (if (= k 18446744073709551612) (recur) k))))
+                (os-close (deref (. t from)))
+                (if (!= k 8) pid
+                  (do (let r (os-wait pid true)) (os-word-at b 0))))))))
+      (catch (e oom) 18446744073709551604)))))
+
+(publish (deftype os-tube
+  :doc "A pipe: what is written to the open file to is read from the open file from. err is 0, or the error and then there is no pipe."
+  :body (struct (err u64) (from u64) (to u64))))
+
+(publish (defn os-pipe
+  :doc "A new pipe, an os-tube in the region r. Give one end to a program (os-launch), close it here, and use the other: from is at its end when every to is closed. A write that nobody reads any more is an error of os-write (32)."
+  :rgn (r) :in () :out (t (& r os-tube)) :eff (fs (alloc r) (err oom))
+  :body
+  (region g
+    (let b (new-arr g 8 (the u8 0)))
+    (let h (os-hold))
+    (let e (os-call (os-nr 293 59) (os-place b 0) 524288 0 0 0 0))
+    (if (!= e 0) (new r (os-tube (-% 0 e) 0 0)) (new r (os-tube 0 (os-n4 b 0) (os-n4 b 4)))))))
+
+(publish (defn os-wait
+  :doc "How the program pid, started by os-launch, ended; with wait, when it has ended. Result: its exit code (0 to 255), 256 + the signal that ended it, 512 if it still runs (only without wait), or 2^64 - the error (10: no such program of ours, or waited for before)."
+  :in ((pid u64) (wait bool)) :out (r u64) :eff (fs div)
+  :body
+  (if (or (= pid 0) (> pid 2147483647)) 18446744073709551606
+    (try (region g
+        (let st (new-arr g 8 (the u8 0)))
+        (loop ()
+          (let r (os-call (os-nr 61 260) pid (os-place st 0) (if wait 0 1) 0 0 0))
+          (let v (os-word-at st 0))
+          (cond ((= r 18446744073709551612) (recur))
+                ((> r 9223372036854775807) r)
+                ((= r 0) 512)
+                ((= (bit-and v 127) 0) (bit-and (shr v 8) 255))
+                (else (+ 256 (bit-and v 127))))))
+      (catch (e oom) 18446744073709551604)))))
+
+(publish (defn os-kill
+  :doc "Send the signal sig to the program pid (15: please end, 9: end at once, 2: as Ctrl-C does, 0: only ask whether it is there). Result: 0, or 2^64 - the error (3: there is none)."
+  :in ((pid u64) (sig u64)) :out (r u64) :eff (fs) :total true
+  ; 0 and numbers below it mean many programs at once
+  :body (if (or (= pid 0) (> pid 2147483647)) 18446744073709551613 (os-call (os-nr 62 129) pid sig 0 0 0 0))))
+
+(publish (defn os-proc
+  :doc "An open file that stands for the program pid: for os-poll-all there is something to read in it when the program has ended. Close it after. Result: its number, or 2^64 - the error."
+  :in ((pid u64)) :out (fd u64) :eff (fs) :total true :body (os-call 434 pid 0 0 0 0 0)))
+
 (publish (defn os-run
-  :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end. It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. What it wrote is read after it from an os-ram: os-seek to 0, then os-read. Result: its exit code, 128 and the signal, or 255."
+  :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end. It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. What it wrote is read after it from an os-ram: os-seek to 0, then os-read. Result: its exit code, 128 and the signal, 127 if it cannot be started, or 255. With os-launch and os-wait the program runs beside this one, and more can be said and told."
   :rgn (p) :in ((cmd (& p (arr u8))) (in u64) (out u64) (err u64)) :out (r u64) :eff (fs dev div)
   :body
-  (try (region g
-      ; how many texts there are, and is there an empty one at the end?
-      (let n (loop ((i (the u64 0)) (k (the u64 0)) (new true))
-        (cond ((>= i (len cmd)) 0) ((= (get cmd i) 0) (if new k (recur (+ i 1) k true))) (else (recur (+ i 1) (if new (+% k 1) k) false)))))
-      (if (= n 0) 255
-        (do
-          (let argv (new-arr g (+ 8 (* 8 n)) (the u8 0)))
-          (loop ((i (the u64 0)) (k (the u64 0)) (new true))
-            (when (and (< i (len cmd)) (< k n))
-              (if (= (get cmd i) 0) (recur (+ i 1) k true)
-                (do (if new (loop ((j (the u64 0)) (v (os-place cmd i))) (when (< j 8) (set-at argv (+ (* k 8) j) (cast% u8 v)) (recur (+ j 1) (shr v 8)))) ()) (recur (+ i 1) (if new (+% k 1) k) false)))))
-          ; clone(SIGCHLD): the child is a copy of this program
-          (let pid (os-call (os-nr 56 220) 17 0 0 0 0 0))
-          (cond
-            ((= pid 0)
-              (do
-                ; copies above 2 first: one of the three may itself be 0, 1 or 2
-                (let a (os-copy in)) (let b (os-copy out)) (let c (os-copy err))
-                (let x (os-become a 0)) (let y (os-become b 1)) (let z (os-become c 2))
-                (let r (os-call (os-nr 59 221) (os-place cmd 0) (os-place argv 0) (os-env) 0 0 0))
-                (os-exit 127) 127))
-            ((> pid 9223372036854775807) 255)
-            (else
-              (let st (new-arr g 8 (the u8 0)))
-              (let r (os-call (os-nr 61 260) pid (os-place st 0) 0 0 0 0))
-              (let v (os-word-at st 0))
-              (if (> r 9223372036854775807) 255
-                (if (= (bit-and v 127) 0) (bit-and (shr v 8) 255) (+ 128 (bit-and v 127)))))))))
-    (catch (e oom) 255))))
+  ; how many texts there are, and is there an empty one at the end?
+  (let n (loop ((i (the u64 0)) (k (the u64 0)) (new true))
+    (cond ((>= i (len cmd)) 0) ((= (get cmd i) 0) (if new k (recur (+ i 1) k true))) (else (recur (+ i 1) (if new (+% k 1) k) false)))))
+  (if (= n 0) 255
+    (do
+      (let pid (os-launch cmd n (os-none) 18446744073709551615 (os-none) in out err))
+      (if (> pid 9223372036854775807) (if (or (= pid 18446744073709551604) (= pid 18446744073709551605)) 255 127)
+        (do (let r (os-wait pid true)) (if (< r 256) r (if (< r 512) (- r 128) 255))))))))
 
 (publish (defn os-spawn
   :doc "Run a program and wait for it, as os-run does: cmd its path and arguments; its two outputs go to the open file out, if that is less than 2^32. Result: its exit code, 128 and the signal, or 255."

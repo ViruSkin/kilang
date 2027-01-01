@@ -87,6 +87,8 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   `(err oom)`; a `region` needs nothing, only `box` and arrays on the heap need `heap`. Each extern's declaration names its effect: `print-*` are `io`. Files, sockets, the clock and the arguments (`os-open`,
   `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `div`, for the arguments `dev`.
   Directories and the rest: `os-mkdir`, `os-rmdir`, `os-rename`, `os-stat` (an `os-info`), `os-chmod`, `os-touch`, `os-symlink`, `os-cwd`; `os-run` runs a program with its output into a file, `(os-ram)` is a file in memory for that, `file-rest` reads it.
+  A program that runs beside this one: `(os-launch cmd n env ne dir in out err)` gives its number, `os-pipe` its input and output, `os-wait` how it ended, `os-proc` a file for `os-poll-all`.
+  Sockets in one loop: `net-begin`, `os-no-wait`, `os-poll-all`; `net-shut` when all is written.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
   lends it for the call). A function that takes one: `:in ((a (& (arr T))))`.

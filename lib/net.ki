@@ -70,4 +70,32 @@
   :body
   (net-dial-in sa 0)))
 
+(publish (defn net-begin
+  :doc "Begin a connection to the address sa and come back at once; no call on it waits (os-no-wait). When os-poll-all says of it 4, net-made tells what became of it."
+  :in ((sa u64)) :out (c u64) :eff (fs (err net-fail))
+  :body
+  (let c (os-sock))
+  (when (> c 4294967295) (raise (net-fail 1)))
+  (let w (os-no-wait c true))
+  (let r (os-dial c sa))
+  (when (and (> r 4294967295) (!= r 18446744073709551501)) (os-close c) (raise (net-fail 4)))
+  c))
+
+(publish (defn net-made
+  :doc "Of a connection begun by net-begin, once os-poll-all gave 4 for it: 0 it is there, or the error (111: nobody listens, 110: no answer came); then close it."
+  :in ((c u64)) :out (e u64) :eff (fs) :body (os-fault c)))
+
+(publish (defn net-shut
+  :doc "This side has written all: the other reads to the end, and may still answer. net-close is still to be called."
+  :in ((c u64)) :out (u unit) :eff (fs) :body (let r (os-shut c)) ()))
+
+(publish (defn net-here :doc "The address of this side of a connection or a listening socket, as net-at makes them; 0 if it has none. After (net-listen (net-addr 127 0 0 1 0)) the system has chosen the port: (net-port-of (net-here s))." :in ((c u64)) :out (sa u64) :eff (fs) :body (os-side c false)))
+
+(publish (defn net-there :doc "The address of the other side of a connection; 0 if it has none." :in ((c u64)) :out (sa u64) :eff (fs) :body (os-side c true)))
+
+(publish (defn net-port-of :doc "The port of an address." :in ((sa u64)) :out (port u64) :eff () :total true :body (bit-or (shl (bit-and (shr sa 16) 255) 8) (bit-and (shr sa 24) 255))))
+
+(publish (defn net-ip-of :doc "The IPv4 address of an address, a number as net-ip gives it: a of a.b.c.d its highest byte." :in ((sa u64)) :out (ip u64) :eff () :total true
+  :body (bit-or (bit-or (shl (bit-and (shr sa 32) 255) 24) (shl (bit-and (shr sa 40) 255) 16)) (bit-or (shl (bit-and (shr sa 48) 255) 8) (shr sa 56)))))
+
 (publish (defn net-close :doc "Close a connection or a socket." :in ((fd u64)) :out (u unit) :eff (fs) :body (os-close fd)))
