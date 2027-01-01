@@ -43,7 +43,7 @@ declare effects the code does not have. If you cannot meet a contract, say which
     (let words (strs-words g (file-read g (file-arg g 1))))
     (strs-sort words)
     (let t (text-new g))
-    (loop ((i (the u64 0)) (n (the u64 1)))
+    (loop ((i 0) (n 1))
       (let w (list-get words i))
       (cond ((>= (+ i 1) (list-len words)) (text-add t w) (text-add t " ") (text-add-u64 t n))
             ((text-eq w (list-get words (+ i 1))) (recur (+ i 1) (+ n 1)))
@@ -75,8 +75,8 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   There is no limit you will meet.
 - **Any order.** Functions and types may stand in any order and name each other. Only a macro stands before its uses.
 - **A macro is Ki too**: its body may call any function of the program or a module (strings, arrays, lists, `f64`), computed while compiling. `(tree-str t)` gives the string an argument holds, `(str-tree s)` a tree from a string, `(quasi … (unq e) …)` builds the code.
-- **Literals need a type where nothing tells it.** In `let` and in the first values of `loop`, write
-  `(the u64 0)`; else `E-TYPE-LITERAL`. In `(+ x 1)` or as an argument the type is known. `true` and `false`
+- **A number takes its type from its use**: in `(+ x 1)`, as an argument, and in `let` and `loop` from what the variable meets, as in `(loop ((i 0)) ... (< i (len a)) ...)`.
+  A variable that meets only numbers written out (a counter compared with `3`) or only a `cast` needs `(the u64 0)`; else `E-TYPE-LITERAL`. `true` and `false`
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.
 - **No unary minus**: `(- 0 a)`. Negative literals are written `-4`.
 - **`if` always has an else** and takes one form in each branch; `when` and `cond` take several and need no else. In `(do e1 ... en)` every value but the last is `unit`.

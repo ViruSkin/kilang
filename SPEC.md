@@ -269,8 +269,12 @@ No conversion is made by itself: a `u8` is no `u64` (`(cast u64 (get s i))` for 
 
 A number without an annotation takes its type from the place where it stands: `(+ x 1)`, an `if` branch
 when `:out` is known, a function argument, the other branch of an `if` when that one is of an integer type:
-`(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`. Where nothing tells the type — in `let`, in the initial
-value of `loop` — an annotation is needed: `(let n (the u64 5))`, `(loop ((i (the u64 0)) (sum (the f64 0.0))) …)`. Otherwise `E-TYPE-LITERAL`.
+`(let ((y (if c 0 x))) …)` with `x : u64` makes `0` a `u64`.
+In `let` and in the initial value of `loop` the number takes the type its variable is used as: that of the other operand, of the parameter it is
+given to, of the result, of the value `recur` gives the variable. `(loop ((i 0) (s 0.0)) (if (>= i (len a)) s (recur (+ i 1) (+ s (get a i)))))` needs no
+annotation. It may be told through other variables (`(let x 3) (let y (+ x 1)) (f y)`), from inside a closure, and for an `if` or a `match` that gives a number in every case.
+The uses must agree; in a function with type parameters, in all its copies. There is no type by default: a variable that meets only numbers written out
+(`(loop ((k 0)) … (< k 3) … (recur (+ k 1)))`), or only a `cast`, needs its type: `(k (the u64 0))`. Otherwise `E-TYPE-LITERAL`.
 An integer is digits, with `-` before them or without, or `0x` and digits to the base 16 in either case: `0xf9030000`, `-0x10`. That is the same
 number as the decimal one, everywhere a number may stand; `kis` keeps and shows it as decimal. `1_000`, `1e3`, `0x` are unknown names (`E-NAME-UNBOUND`), and
 a number that does not fit its type, or is 2^64 or more, is `E-TYPE-LITERAL-RANGE` (in conditions too).
@@ -976,7 +980,7 @@ and `(+ a b)` creates the proof obligation "the result fits in the type". Wrappi
 operations `+% -% *%`. `(cast T e)` requires a proof that the value fits; `(cast% T e)` truncates.
 
 **Inference.** Top-level signatures are always written in full. Inside a body, the types of local
-variables are inferred bidirectionally; a literal without context requires `(the T e)`. Context is the expected type: the result type from `:out` (including through `if`/`match` branches), the parameter type in a call, the type of the second operand.
+variables are inferred bidirectionally; a literal in `let` or `loop` takes the type its variable is used as, and one that nothing tells requires `(the T e)`. Context is the expected type: the result type from `:out` (including through `if`/`match` branches), the parameter type in a call, the type of the second operand.
 
 **What counts as specification.** `:pre`, `:post`, `:inv`, `:dec`, the arguments of `assert`, `admit`, `unfold`, `use` and the bodies of `defspec`/`deflemma` are specification even inside a `defn`: there all integers are the mathematical `int`, `(- a b)` over unsigned values can be negative, and there are no overflow proof obligations.
 

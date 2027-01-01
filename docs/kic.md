@@ -310,6 +310,12 @@ body does to what is known of the function (`eff-more`, four words a function in
 new; then `eff-text` writes the effects in that room, and the last pass checks them as if the author had written them. A function
 that is given where a function type asks for more effects takes those (`fn-fits`). `div` is not taken in by a `:total` function, so it is reported. If the names of the effects do
 not fit in the room, the function must write its `:eff` (`E-SHAPE-FIELD`).
+Types of numbers: a value of `let` or `loop` that says nothing of its type (`lt-val`) gets room around it for `(the u64 …)` (`lt-rooms`, a pass like `inv-pass`). Before closures are taken
+out, and after each depth of them, `lt-pass` compiles the definitions that have one, for nothing but this: such a variable is of type 6, as a number written out is, and where its
+place asks for a type of number, or the other operand, the other branch or a value given by `recur` has one, that is written into the room (`lt-told`); what one
+variable learns another learns in the next round. Then all that pass found of the program is forgotten (`clo-reset`), and the program is compiled as one with the types written. What is said of a number without a type is not reported in that
+pass (`diag`): the next one reports it if nothing told. A program without such values costs nothing; `kis` with its 300 types left out takes 0.87 s in place of 0.61.
+The place `kic check FILE LINE COL` asks about is looked for through the map of the passes (`lt-place`), since they move the text of a line on.
 
 ## Closures
 

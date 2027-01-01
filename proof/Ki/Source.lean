@@ -9,6 +9,7 @@ by definition (`rel`). They are the same but for
 - the numbers in the names that templates make their own: one number of the source stands for one of the text;
 - regions that the source leaves out: of a borrow, of a type, of a signature, `((rgn f r) x)` for `(f r x)`; effects that it leaves out.
   What is written in their place is checked with the types (`ki-check types`);
+- the types of numbers that the source leaves out, of a value of `let` or `loop`: `(x 0)` for `(x (the u64 0))` (`relVal`). Those too are checked with the types;
 - conditions the text adds: the invariants of types in `:pre` and `:post`, `:tinv` of loops; they are shown or checked as any other;
 - closures. The text has functions in their place, and each is compared where the closure stands (`closure`): the function made of it is its body, with
   what it takes from around it as the first parameters, under the same names; the function it is given to is a copy that calls that one (`copyOf`). For a type
@@ -187,6 +188,21 @@ partial def conj : S → List S
 
 mutual
 
+/-- A number written out, or an `if` or a `match` that gives one in every case (`lt-leaf` in kic.ki): nothing in it says of what type it is. -/
+partial def bare (s : S) : Bool :=
+  match s with
+  | .a x _ => x.startsWith "\x02" || (wholeOf x).isSome
+  | .l [.a "if" _, _, a, b] _ => bare a && bare b
+  | .l (.a "match" _ :: _ :: as) _ => !as.isEmpty && as.all fun a => a.kids.length = 2 && bare (a.kids.getD 1 default)
+  | _ => false
+
+/-- A value of `let` or `loop`: the text says of what type a number is where the source does not. -/
+partial def relVal (s t : S) : R Unit :=
+  match t with
+  | .l [.a "the" _, .a ty _, e] _ =>
+    if bare s && ["u64", "u32", "u16", "u8", "i64", "i32", "i16", "i8", "f64", "f32"].contains ty then rel s e else rel s t
+  | _ => rel s t
+
 partial def rels (ss ts : List S) : R Unit := do for (s, t) in ss.zip ts do rel s t
 
 partial def under (xs : List String) (r : R α) : R α := withReader (fun c => { c with vars := xs ++ c.vars, clos := c.clos.filter fun x => !xs.contains x.1 }) r
@@ -208,13 +224,13 @@ partial def rel (s t : S) : R Unit := do
     -- names that the form gives
     match h, th.word with
     | "let", "let" => match xs, ys with
-      | [x, e, b], [y, f, d] => do rel e f; under [x.word] do rel x y; rel b d
+      | [x, e, b], [y, f, d] => do relVal e f; under [x.word] do rel x y; rel b d
       | _, _ => bad s t
     | "loop", "loop" => do
       let vs := e.kids.map pname
       let us := (ys.getD 0 default).kids
       if us.length ≠ vs.length || xs.length ≠ ys.length then bad s t
-      for (a, b) in e.kids.zip us do rel (pty a) (pty b)
+      for (a, b) in e.kids.zip us do relVal (pty a) (pty b)
       under vs do
         for (a, b) in e.kids.zip us do rel (a.kids.getD 0 default) (b.kids.getD 0 default)
         rels (xs.drop 1) (ys.drop 1)

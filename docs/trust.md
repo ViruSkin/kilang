@@ -80,7 +80,7 @@ ki-check prog.txt prog.why                      # exit 0: all confirmed; 1: a li
 `ki-check source prog.ki prog.txt LIB` (LIB: a directory of modules) answers whether that text is the program that was written. It reads the source and its modules, expands the
 macros with an evaluator of its own (`proof/Ki/Expand.lean`: all of Ki that a macro may compute, numbers with a point rounded exactly), writes the functions with `:inline true` in place of their calls (`inlineAll` there), and compares definition by
 definition (`proof/Ki/Source.lean`): each closure with the function that `kic` made of it, each copy of a function that takes closures with that function, each condition with what was
-written. A `drop%T` may do nothing but take apart and free. What the text adds and the source does not say (regions and effects left out) the check of types looks at. It is not proved: it is on trust as the
+written. A `drop%T` may do nothing but take apart and free. What the text adds and the source does not say (regions, effects and types of numbers left out) the check of types looks at. It is not proved: it is on trust as the
 reading of the text is, but shares no code with `kic`, so an error has to be made twice to be missed.
 
 What a core of Ki means is written down in `proof/Ki/Core.lean`. The theorem `checked_never_wrong` says: if the checker says yes to a
