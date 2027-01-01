@@ -296,6 +296,19 @@ theorem need_ok {H : Hand} {L : Option Loop} {chk : Chk} {a : Atom} {env : List 
       · exact Done.val (Nat.le_refl _) (.refl _ _) h .nil
   · exact absurd hw (by simp)
 
+theorem again_ok {H : Hand} {L : Option Loop} {a v : Atom} {env : List Tm} {r : Option (List Tm × Sym)}
+    (hw : walk C H L (.again a v) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) :
+    Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.again a v)) := by
+  simp only [walk, Option.map_eq_some_iff] at hw
+  obtain ⟨tv, hv', hr⟩ := hw; subst hr
+  have iv := atom_is hv hv'
+  simp only [eval]
+  split
+  · trivial
+  · split
+    · exact Done.val (Nat.le_refl _) (.refl _ _) h (.cons iv .nil)
+    · trivial
+
 theorem within_ok {H : Hand} {L : Option Loop} {chk : Chk} {a i : Atom} {env : List Tm} {r : Option (List Tm × Sym)}
     (hw : walk C H L (.within chk a i) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) :
     Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.within chk a i)) := by
@@ -1972,6 +1985,7 @@ theorem evals_step (hC : checkCode C = true) (he : EvalOk C f) (hl : LoopsOk C f
   | wrap => exact wrap_ok hw h hv
   | cmp => exact cmp_ok hw h hv
   | need => exact need_ok hw h hv
+  | again => exact again_ok hw h hv
   | within => exact within_ok hw h hv
   | load => exact load_ok hw h hv
   | store => exact store_ok hw h hv

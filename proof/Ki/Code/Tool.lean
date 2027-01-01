@@ -35,6 +35,16 @@ def freed (text : ByteArray) (t : String) : Std.HashMap (Nat × Nat) (List (Stri
         m := m.insert (p, c + 2 * g) (v :: m.getD (p, c + 2 * g) [])
   return m
 
+/-- The lines `E PLACE COPY G FIELD` and `K PLACE COPY G 0` of the list: `Tab.held`, `Tab.keep'`. -/
+def heldBy (t : String) : Std.HashMap (Nat × Nat) (List Nat) × Std.HashSet (Nat × Nat) := Id.run do
+  let mut m : Std.HashMap (Nat × Nat) (List Nat) := {}
+  let mut k : Std.HashSet (Nat × Nat) := {}
+  for l in t.splitOn "\n" do
+    if l.startsWith "E " || l.startsWith "K " then
+      if let some [p, c, g, j] := (l.splitOn " " |>.drop 1).mapM (·.toNat?) then
+        if l.startsWith "E " then m := m.insert (p, c + 2 * g) (m.getD (p, c + 2 * g) [] ++ [j]) else k := k.insert (p, c + 2 * g)
+  return (m, k)
+
 /-- The lines `G PLACE COPY G TYPES` of the list: `Tab.told'`. -/
 def toldBy (types : Std.HashMap String S) (t : String) : Std.HashMap (Nat × Nat) (List Ki.Read.Ty) := Id.run do
   let mut m : Std.HashMap (Nat × Nat) (List Ki.Read.Ty) := {}
@@ -334,7 +344,7 @@ def main (args : List String) : IO UInt32 := do
   for x in more ++ own do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "deftype" && !tab.nums.contains (d.kids.getD 1 default).word then tab := { tab with nums := tab.nums.insert (d.kids.getD 1 default).word tab.nums.size, types := tab.types.insert (d.kids.getD 1 default).word d }
-  tab := { tab with told' := toldBy tab.types lines }
+  tab := { tab with told' := toldBy tab.types lines, held := (heldBy lines).1, keep' := (heldBy lines).2 }
   for x in forms do
     let d := if x.head = "publish" then x.kids.getD 1 default else x
     if d.head = "defn" && !(genNames d).isEmpty then tab := { tab with gens := tab.gens.insert (d.kids.getD 1 default).word d }
@@ -356,6 +366,13 @@ def main (args : List String) : IO UInt32 := do
           | .ok f => defs := f :: defs; tab := { tab with fns := tab.fns.insert f.name f }
           | .error e => total := total + 1; why := (s!"{f}.{k}", e) :: why
   defs := defs.reverse
+  for f in defs do
+    for (x, (_, u)) in (((f.d.field ":in").map S.kids).getD []).zip f.params do
+      for c in [0, 1] do
+        for j in tab.held.getD ((x.kids.getD 0 default).pos, f.copy c) [] do
+          if let .ref (.name n as) := u then
+            if let some (false, [(_, fs, _)]) := shape tab.types n as then
+              if let some (g, _) := fs[j]? then tab := { tab with fixed := tab.fixed.insert (n, g) }
   -- the copies that are in the file; those that cannot be read or are not confirmed go, and with them those that call them
   let symName := fun (f : Def) (c : Nat) =>
     let n := if f.inst = 0 then f.name else s!"{(f.d.kids.getD 1 default).word}.{f.inst}"

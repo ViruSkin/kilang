@@ -362,6 +362,10 @@ On x86-64 also (`vbits` 5000 to 5907):
 - What variable `rax` holds is noted (`hand-note`): loaded again right after it was stored or compared, it costs nothing.
 - The offset of a field and the head of an array are in the address of the instruction that loads; so is the register of a variable, and what would be loaded into `rax` only to be moved on is loaded where it goes (`tp-before`, `xa`).
 - An index is compared with the length of its array in memory (`cmp-len`).
+- A `let` whose variable is never read from the frame, as its value is still in `rax` each time it is wanted, is not stored (`st-let`, `st-read`, `st-end`). Known from the pass before.
+- The address of an array in a field of a struct that a parameter refers to, `(. m h)`, is a variable too, if nothing in the program replaces an array in that field (`set!`, `grow!`, or `swap!` of a whole struct with arrays). It takes part in the
+  choice for registers; only if it is chosen is it loaded, once, where the function begins (`fa-dot`, `fa-start`, `fa-off`). Not in a unit, which does not see the rest of the program. In a small loop this leaves out one instruction in six; the time
+  of two interpreters did not change, as the processor makes such loads beside the rest.
 - An `if` on `<`, `<=`, `>`, `>=` of numbers with a point jumps on the flags of `ucomisd` (`fop`, `jump-if`): no answer 0 or 1 is made first. Where one of the two is no number the condition does not hold, as before.
 - `f64` and `f32` to a whole number without a sign: one `cvttsd2si`, and only if its answer has the sign bit the long way for numbers from 2^63 on.
 - A `match` over integers with four arms or more whose patterns are numbers, the greatest of them below 64 + 8 times their count, jumps by a table that lies in the code after the jump (`sw-arms`, `sw-head`, `sw-rest`):

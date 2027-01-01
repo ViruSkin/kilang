@@ -5106,6 +5106,89 @@ h))))))
     :pre (ok-ks ks)
     :body (let ((d (get (. ks vbits) 5914)) (b (get (. ks vbits) 5956))) (shr (the u64 (if (= d 0) 16 (if (= d 1) 128 (if (= d 2) 1024 8192)))) (if (> b 4) 4 b)))))
 
+; x86-64: the address of an array in a field of a struct that a parameter refers to, if nothing in the program replaces an array in that field (set!, grow!, and swap! of a whole struct; targs 167460000 on: 1 for a
+; field, by its number in membs, where something does, the last of them for all fields: fa-off).
+; It is the same as long as the function runs, and has a place in the frame, that of the variable without a name that stands for it (sa-hide). What reads it counts for that variable when those for registers are chosen; only if it is one of them
+; (fa-on) is it loaded at the beginning (fa-start) and read from there (fa-dot). ki-check is told where: lines E and K of why.
+(publish (defn fa-on
+    :doc "Is variable v one of those in registers here?"
+    :rgn (kz) :in ((ks (& kz kstate)) (v u64)) :out (r bool) :eff ()
+    :pre (ok-ks ks)
+    :body (and (= (get (. ks vbits) 5910) 1) (< v 1024)
+               (or (= (get (. ks vbits) 5916) (+ v 1)) (= (get (. ks vbits) 5917) (+ v 1)) (= (get (. ks vbits) 5918) (+ v 1)) (= (get (. ks vbits) 5919) (+ v 1))))))
+
+(publish (defn fa-line
+    :doc "For ki-check: a line of kind w (69 E, 75 K), the place p, which copy of the function it is, and v."
+    :rgn (kz) :in ((ks (& kz kstate)) (w u64) (p u64) (v u64)) :out (r unit) :eff (div fs io heap)
+    :body
+    (if (and (= (deref (. ks pmode)) 4) (= (deref (. ks strict)) 1) (< (deref (. ks copy)) 2) (< 1178 (len (. ks targs))))
+      (do (os-put w) (os-put 32) (digits p) (os-put 32) (digits (deref (. ks copy))) (os-put 32) (digits (if (= (deref (. ks incopy)) 1) (get (. ks targs) 1169) 0)) (os-put 32) (digits v) (os-put 10))
+      ())))
+
+(publish (defn fa-dot
+    :doc "What was written from s on gave the array in field f (by its number in membs) of the struct of variable sr (sa-hide), od arrays lie before it there; m: its address was loaded for that. If the array has a register it is that."
+    :rgn (kz) :in ((ks (&! kz kstate)) (s u64) (f u64) (sr u64) (od u64) (m u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((v (+% (+% sr od) 1)) (np (bit-and (borrow ks kq (fn-params (. kq funs) (deref (. kq curfn)))) 65535)) (fl (+ 167460000 (bit-and f 1048575))))
+      (when (and (= (deref (. ks target)) 2) (= (get (. ks vbits) 28) 0) (< v 1024) (>= sr np) (< v (deref (. ks nvar0))) (< f 1048575) (= (get (. ks targs) fl) 0) (= (get (. ks targs) 168508575) 0) (>= s (get (. ks vbits) 53)))
+        (if (borrow ks kq (fa-on kq v))
+          (do
+            ; the load of the parameter was not needed
+            (when (= m 1)
+              (loop ((k (the u64 0))) :inv (ok-ks ks)
+                (when (and (< k np) (< k 1024))
+                  (if (= (get (. ks vroot) k) sr)
+                    (let ((n (get (. ks targs) (+ 166400000 k))) (w (cv-wt ks))) (set-at (. ks targs) (+ 166400000 k) (if (< n w) 0 (- n w))))
+                    (recur (+ k 1))))))
+            (let c (get (. ks targs) 1170))
+            (borrow ks kq (fa-line kq 75 (if (= c 0) 0 (- c 1)) 0))
+            (borrow! ks kq (win-back kq s))
+            (borrow! ks kq (load kq v)))
+          (set-at (. ks targs) (+ 166400000 v) (+% (get (. ks targs) (+ 166400000 v)) (cv-wt ks))))))))
+
+(publish (defn fa-off
+    :doc "An array in field f (by its number in membs) is replaced."
+    :rgn (kz) :in ((ks (&! kz kstate)) (f u64)) :out (r unit) :eff ()
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((fl (+ 167460000 (bit-and f 1048575))))
+      (when (= (get (. ks targs) fl) 0) (set-at (. ks targs) fl 1) (set-at (. ks vbits) 5955 1)))))
+
+(publish (defn fa-start
+    :doc "The body begins: those that have registers are loaded into the frame."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((np (bit-and (borrow ks kq (fn-params (. kq funs) (deref (. kq curfn)))) 65535)) (nv (deref (. ks nvar0))))
+      (loop ((i (the u64 0))) :inv (ok-ks ks)
+        (when (< i 4)
+          (let ((v (-% (get (. ks vbits) (+ 5916 i)) 1)))
+            (when (and (< v 1024) (>= v np) (< v nv))
+              (loop ((k (the u64 0))) :inv (ok-ks ks)
+                (when (and (< k np) (< k 1024))
+                  (let ((h (get (. ks vroot) k)) (ty (borrow ks kq (var-type (. kq vars) k))))
+                    (let ((n (borrow! ks kq (sa-count kq ty 1000000000))))
+                      (if (and (!= n 0) (>= h np) (< h v) (<= (-% v h) n))
+                        ; field j is the one: v - h - 1 arrays lie before it
+                        (let ((j (loop ((j (the u64 0))) :inv (ok-ks ks) (if (or (>= j 65536) (>= (borrow! ks kq (sa-count kq ty (+ j 1))) (-% v h))) j (recur (+ j 1))))))
+                          (do
+                            (let bt (the u64 (if (>= ty 20000000) (-% ty 20000000) (-% ty 10000000))))
+                            (let ti (borrow! ks kq (type-ix kq bt)))
+                            (let fb (let ((t (borrow ks kq (td-first (. kq types) ti)))) (borrow ks kq (mb-first (. kq membs) t))))
+                            (let fo (borrow! ks kq (field-off kq bt fb j 0)))
+                            (let pn (borrow ks kq (var-name (. kq vars) k)))
+                            (borrow ks kq (fa-line kq 69 pn j))
+                            (borrow! ks kq (fr-ld kq 0 k))
+                            (if (= fo 0) () (borrow! ks kq (add-big kq 2432696320 328979 fo)))
+                            (borrow! ks kq (emit4 kq 4181721088))
+                            (borrow! ks kq (fr-st kq 0 v))))
+                        (recur (+ k 1))))))))
+            (recur (+ i 1))))))))
+
 (publish (defn cv-start
     :doc "The body of the function being compiled begins, its parameters are in the frame: the variables chosen for registers are loaded."
     :rgn (kz) :in ((ks (&! kz kstate))) :out (r unit) :eff (div fs io dev heap)
@@ -5117,14 +5200,64 @@ h))))))
         (do
           (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 3072) (set-at (. ks targs) (+ 166400000 i) 0) (recur (+ i 1))))
           (loop ((i (the u64 5910))) :inv (ok-ks ks) (when (< i 5955) (set-at (. ks vbits) i 0) (recur (+ i 1))))
-          (set-at (. ks vbits) 5956 0) (set-at (. ks vbits) 5957 0)
+          (set-at (. ks vbits) 5956 0) (set-at (. ks vbits) 5957 0) (set-at (. ks vbits) 5959 0) (set-at (. ks vbits) 5961 0)
+          (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 1024) (set-at (. ks targs) (+ 166410000 i) 0) (recur (+ i 1))))
           (let c (if (< f 2097152) (get (. ks targs) (+ 164200000 f)) 0))
           (set-at (. ks vbits) 5912 (deref (. ks outp)))
           (when (and (!= c 0) (< c 9223372036854775808))
             (set-at (. ks vbits) 5910 1)
             (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 4) (set-at (. ks vbits) (+ 5916 i) (bit-and (shr c (* 16 i)) 2047)) (recur (+ i 1))))
+            ; no register has its variable yet
+            (set-at (. ks vbits) 5911 15)
+            (borrow! ks kq (fa-start kq))
             (borrow! ks kq (cv-load kq))
             (borrow! ks kq (tp-off kq))))))))
+
+; x86-64: a let whose variable is never read from the frame (each time it is what x0 holds, hand-note) is not stored. Known from the pass before: targs 166411424 on, one place for each let (by the function and its number, vbits 5961): 1 not read, 2 read, for good.
+; 166410000 on: for each variable the place of its let, 0 if it has none; vbits 5959: 1 if an address in the frame was taken.
+(publish (defn st-read
+    :doc "Variable k is read from the frame, or from its register."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (< k 1024)
+      (let ((p (get (. ks targs) (+ 166410000 k))))
+        (when (and (!= p 0) (<= p 1048576))
+          (when (= (get (. ks targs) (+ 166411423 p)) 1) (set-at (. ks vbits) 5955 1))
+          (set-at (. ks targs) (+ 166411423 p) 2))))))
+
+(publish (defn st-let
+    :doc "The value of a let into its variable k (store), if it is ever read from there."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (!= (deref (. ks target)) 2) (>= k 1024)) (borrow! ks kq (store kq k))
+      (let ((n (+% (get (. ks vbits) 5961) 1)) (f (deref (. ks curfn))))
+        (do
+          (set-at (. ks vbits) 5961 n)
+          (let p (bit-and (+% (*% (+% (*% f 2) (deref (. ks copy))) 40503) n) 1048575))
+          (set-at (. ks targs) (+ 166410000 k) (+ p 1))
+          (if (= (get (. ks targs) (+ 166411424 p)) 1)
+            (do (borrow! ks kq (slot-note kq k)) (borrow! ks kq (hand-note kq k)))
+            (borrow! ks kq (store kq k))))))))
+
+(publish (defn st-end
+    :doc "The variables from a to b are gone."
+    :rgn (kz) :in ((ks (&! kz kstate)) (a u64) (b u64)) :out (r unit) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (when (= (deref (. ks target)) 2)
+      (loop ((i a)) :inv (ok-ks ks)
+        (when (and (< i b) (< i 1024))
+          (let ((p (get (. ks targs) (+ 166410000 i))))
+            (when (and (!= p 0) (<= p 1048576))
+              (when (= (get (. ks vbits) 5959) 1) (borrow! ks kq (st-read kq i)))
+              (when (= (get (. ks targs) (+ 166411423 p)) 0) (set-at (. ks targs) (+ 166411423 p) 1) (set-at (. ks vbits) 5955 1))))
+          (set-at (. ks targs) (+ 166410000 i) 0)
+          (recur (+ i 1)))))))
 
 (publish (defn cv-load
     :doc "Load them all."
@@ -5136,7 +5269,7 @@ h))))))
       (loop ((i (the u64 0))) :inv (ok-ks ks)
         (when (< i 4)
           (let ((v (get (. ks vbits) (+ 5916 i))))
-            (when (!= v 0) (borrow! ks kq (xls kq 13 (xr (cv-reg i)) 5 (*% 8 (-% v 1)) 16 0))))
+            (when (!= v 0) (borrow! ks kq (st-read kq (-% v 1))) (borrow! ks kq (xls kq 13 (xr (cv-reg i)) 5 (*% 8 (-% v 1)) 16 0))))
           (recur (+ i 1))))
       (set-at (. ks vbits) 5911 0)
       (set-at (. ks vbits) 5912 (deref (. ks outp))))))
@@ -5433,6 +5566,9 @@ h))))))
       (when (and cv (!= (get (. ks vbits) 5912) o)) (borrow! ks ksq (cv-ban ksq)))
       (let lost (borrow ks ksq (cv-loses ksq w)))
       (when (= (bit-and w 4290773984) 4181722016) (let ((k (bit-and (shr w 10) 4095))) (when (< k 1024) (set-at (. ks targs) (+ 166400000 k) (+% (get (. ks targs) (+ 166400000 k)) (cv-wt ks))))))
+      (when (= (bit-and w 4290773984) 4181722016) (borrow! ks ksq (st-read ksq (bit-and (shr w 10) 4095))))
+      ; an address in the frame, or a load or store there of another size: nothing is said of what is read
+      (when (or (and (= (bit-and w 520094688) 285213600) (!= (bit-and w 31) 29)) (and (= (bit-and w 167773152) 134218656) (!= (bit-and w 4290773984) 4181722016) (!= (bit-and w 4290773984) 4177527712))) (set-at (. ks vbits) 5959 1))
       ; a store counts against it: what is stored often is mostly a variable of a few lines, many of which have this place one after the other
       (when (= (bit-and w 4290773984) 4177527712) (let ((k (bit-and (shr w 10) 4095))) (when (< k 1024) (set-at (. ks targs) (+ 166401024 k) (+% (get (. ks targs) (+ 166401024 k)) (cv-wt ks))))))
       (when lost (set-at (. ks vbits) 5915 (+% (get (. ks vbits) 5915) (cv-wt ks))))
@@ -21882,7 +22018,7 @@ r)))))))))))))))))
                                       (borrow! ks ksq (let-post src ksq n))
                                       (borrow! ks ksq (let-len ksq n))
                                       (borrow! ks ksq (let-iv ksq n))
-                                      (borrow! ks ksq (store ksq n))
+                                      (borrow! ks ksq (st-let ksq n))
                                       ; a struct with arrays in it: its arrays are variables without names after n
                                       (let ((nh (borrow! ks ksq (let-struct ksq n ty ep np))))
                                         (recur (expect src pe) (+ (+ n 1) nh)))))))))))))))
@@ -21892,7 +22028,7 @@ r)))))))))))))))))
                         (let ((tg (borrow! ks ksq (g src ksq after n2))))
                           (do
                             (set! (. ks tailed) (bit-and tl 1))
-                            tg))))) (do (borrow! ks ksq (let-unknown ksq nl n2)) (if (!= (deref (. ks ty)) 5) (borrow! ks ksq (lin-close ksq nl n2 x 0)) ()) (if (= (deref (. ks ty)) 5) (set! (. ks nfact) fs0) (borrow! ks ksq (cells-let ksq fs0 na0 nl n2))) (expect src pb)))))))))))
+                            tg))))) (do (borrow! ks ksq (st-end ksq nl n2)) (borrow! ks ksq (let-unknown ksq nl n2)) (if (!= (deref (. ks ty)) 5) (borrow! ks ksq (lin-close ksq nl n2 x 0)) ()) (if (= (deref (. ks ty)) 5) (set! (. ks nfact) fs0) (borrow! ks ksq (cells-let ksq fs0 na0 nl n2))) (expect src pb)))))))))))
 
 (publish (defn gen-loop
     :doc "The form (loop ((x e) ...) :inv I body), from just after its first word (e); g is gen. tl, what tail was on entry to gen: 1 the expression gives the result of the function, 2 it is the last thing the body of a loop does (there recur may stand). The body is the last thing of this loop; let, do, if, match, borrow and the pass 2 on to their last part, nothing else does."
@@ -23314,7 +23450,7 @@ r)))))))))))))))))
     (do
       ; used where it stands (get, set-at, len, deref, set!, another field), e is only read; taken as a value, a unique e is used up; lent to a call (mode 3), so is e (lend-arg)
       (set! (. ks use) (the u64 (if (= mode 0) 0 (if (= mode 3) 3 1))))
-      (let ((pa (borrow! ks ksq (g src ksq e nl))))
+      (let ((fs7 (deref (. ks outp))) (pa (borrow! ks ksq (g src ksq e nl))) (fm7 (the u64 (if (and (!= (deref (. ks outp)) fs7) (!= (peek src e) 40)) 1 0))))
         (let ((ta (deref (. ks ty))))
           (let ((fp (skip-ws src pa)))
             (let ((fe (sym-end src fp)))
@@ -23336,7 +23472,7 @@ r)))))))))))))))))
                           (do
                             ; the address of the field: add x0, x0, #off / addi a0, a0, off
                             (let ((ffb (let ((sh10 (let ((sh11 (the u64 (if (>= bt 1000000) (get (. ks tinst) (* 4 (- bt 1000000))) (- bt 500000))))) (borrow ks ksq (td-first (. ksq types) sh11))))) (borrow ks ksq (mb-first (. ksq membs) sh10)))))
-                              (let ((fo (borrow! ks ksq (field-off ksq bt ffb k 0))))
+                              (let ((fo (do (set-at (. ks vbits) 5972 (+ ffb k)) (borrow! ks ksq (field-off ksq bt ffb k 0)))))
                                 (if (> fo 16777200)
                                   (borrow ks ksq (diag ksq 22 fp 4 0))
                                   (borrow! ks ksq (add-big ksq 2432696320 328979 fo)))))
@@ -23347,6 +23483,7 @@ r)))))))))))))))))
                                   (do
                                     (set-at (. ks targs) 469 1)
                                     (set-at (. ks targs) 468 1)
+                                    (borrow! ks ksq (fa-off ksq (get (. ksq vbits) 5972)))
                                     (borrow! ks ksq (sym-set ksq 0 0 0))
                                     (set! (. ks ty) (mk-arr (- fty 60000000) (the u64 (if (= kd 20000000) 1 0)))))
                                 (do
@@ -23354,6 +23491,7 @@ r)))))))))))))))))
                                   (borrow! ks ksq (ld-ty ksq 1))
                                   (let ((sk (deref (. ks symk))))
                                     (let ((sr (deref (. ks syma))))
+                                      (when (and (= sk 6) (!= (peek src e) 40)) (let ((od7 (borrow! ks ksq (sa-count ksq ta k)))) (borrow! ks ksq (fa-dot ksq fs7 (get (. ksq vbits) 5972) sr od7 fm7))))
                                       (if (and (= sk 6) (borrow! ks ksq (sa-known ksq sr)))
                                         ; which array it is, if the arrays of this struct are known
                                         (let ((od (borrow! ks ksq (sa-count ksq ta k))))
@@ -23370,6 +23508,7 @@ r)))))))))))))))))
                                       (do
                                         (if (= (peek64 (. ks targs) 1188) 0) (borrow ks ksq (diag ksq 13 fp fty 0)) ())
                                         (set-at (. ks targs) 469 2)
+                                        (borrow! ks ksq (fa-off ksq (get (. ksq vbits) 5972)))
                                         (if (< 1189 (len (. ks targs))) (set-at (. ks targs) 1189 (+ fty (* xk 1000000000))) ())
                                         (set! (. ks ty) (mk-arr (if (= oel 0) 1 oel) xk)))
                                       ; what the (own T) holds: ldr x0, [x0] / ld a0, 0(a0)
@@ -23562,6 +23701,8 @@ r)))))))))))))))))
             (do
               (set-at (. ks targs) 469 0) (if (< 1188 (len (. ks targs))) (set-at (. ks targs) 1188 0) ())
               (if (= tt 0) (if (= ta 6) (borrow ks ksq (diag ksq 32 (skip-ws src e) 1 0)) (borrow ks ksq (diag ksq 3 e (the u64 (if (or (is-sref ta) ow) 1000000005 1000000001)) 1000000000))) ())
+              ; a struct is replaced with the arrays in it: then no address of an array is kept in this program (fa-dot)
+              (when (and (not ow) (!= (borrow! ks ksq (sa-count ksq (+ 20000000 tt) 1000000000)) 0)) (borrow! ks ksq (fa-off ksq 1048575)))
               (borrow! ks ksq (push ksq))
               (let ((vp (skip-ws src pa)))
                 (let ((pe (let ((r9 (do (set! (. ks hint) tt) (borrow! ks ksq (g src ksq vp nl))))) (do (borrow! ks ksq (own-ok src ksq e nl ow9)) (borrow! ks ksq (own-set src ksq e nl)) r9))))
@@ -34229,7 +34370,7 @@ nf)
 (let ((frs (new-arr g 32200000 (the u64 0))))
 (let ((dist (new-arr g 2162760 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 131080 (the u64 0))))
-(let ((targs (new-arr g 166410000 (the u64 0))))
+(let ((targs (new-arr g 168508576 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 681300000 (the u64 0))))
 (let ((text2 (new-arr g 2684354560 (the u8 0))) (kept (new-arr g (if (cn-mode) 536870912 1) (the u8 0))))
@@ -34244,7 +34385,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.91.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.92.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2

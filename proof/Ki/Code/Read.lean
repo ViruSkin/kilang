@@ -71,6 +71,12 @@ structure Tab where
   rv : Bool := false
   /-- where in the text a `grow!` is of an array on the heap -/
   heaps : List Nat := []
+  /-- the arrays in fields of structs whose addresses a function keeps from its beginning on (lines E): where the name of the parameter stands, in this copy, and the number of the field;
+  and where the address is not read again (lines K) -/
+  held : Std.HashMap (Nat × Nat) (List Nat) := {}
+  keep' : Std.HashSet (Nat × Nat) := {}
+  /-- the fields of structs of which some function keeps an address so: nothing may replace the array there (`still`) -/
+  fixed : Std.HashSet (String × String) := {}
   /-- the variables that `kic` frees when an error leaves the form that begins here, in this copy of a function: the name, and how many with
   this name were made after it; the last made first -/
   cleans : Std.HashMap (Nat × Nat) (List (String × Nat)) := {}
@@ -96,6 +102,8 @@ structure St where
   loop : List Ty := []
   /-- where the memory for values of structs and enums is free, now and where the loop around began -/
   cur : Atom := .var 0
+  /-- the address of a struct, the number of bytes before a field of it, the address of the array there, read at the beginning (`Tab.held`) -/
+  kept : List ((Atom × String) × Atom) := []
   /-- of the forms around: what is freed when an error leaves them (`Tab.cleans`) -/
   lost : List (Nat × List Val) := []
   base : Atom := .var 0
@@ -1096,6 +1104,13 @@ partial def fieldAt (env : Vars) (c f : S) (p : Nat) : M (Atom × Ty) := do
   let some (u, o) := fs.lookup f.word | throw s!"the field at {p}"
   return (← plus a o, u)
 
+/-- The array in the field f of c is replaced: no function may keep its address. -/
+partial def still (env : Vars) (c f : S) (p : Nat) : M Unit := do
+  let st ← get
+  let (_, t) ← ref env c
+  set st
+  if let .name n _ := t then if (← read).fixed.contains (n, f.word) then throw s!"an array is replaced whose address is kept, at {p}"
+
 partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   match s with
   | .a w _ =>
@@ -1295,6 +1310,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     | _ => throw s!"unbox of what at {s.pos}"
   | "swap!", [p, e] =>
     let (a, t) ← own env p
+    if let .name n _ := t then if (← read).fixed.toList.any (·.1 == n) then throw s!"a struct is replaced with an array whose address is kept, at {s.pos}"
     let x ← number env e t
     let old ← held a t s.pos
     put a x t s.pos
@@ -1535,6 +1551,13 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     put (← place a i (← size u s.pos)) x u s.pos
     return { x := .ret [], ty := .unit }
   | ".", [p, f] =>
+    if (← read).keep'.contains (s.pos, (← get).copy) then
+      let (q, _) ← ref env p
+      let some v := (← get).kept.lookup (q, f.word) | throw s!"an array whose address is kept at {s.pos}"
+      let (a, u) ← fieldAt env p f s.pos
+      match u with
+      | .arr _ => return { x := .again a v, ty := .ref u }
+      | _ => throw s!"a field whose value is kept at {s.pos}"
     let (a, u) ← fieldAt env p f s.pos
     -- a field that is a reference is read; so is the address of an array
     match u with
@@ -1555,7 +1578,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     -- of a field that holds an array the address is written, and is not read before
     let (a, u) ← fieldAt env c f s.pos
     match u with
-    | .arr _ => put a (← number env x (.ref u)) (.ref u) s.pos
+    | .arr _ => still env c f s.pos; put a (← number env x (.ref u)) (.ref u) s.pos
     | .ref u | .own u => put (← push (.load u64 a)) (← number env x u) u s.pos
     | _ => put a (← number env x u) u s.pos
     return { x := .ret [], ty := .unit }
@@ -1565,6 +1588,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       grown env q e n x s.pos
       return { x := .ret [], ty := .unit }
     let .arr e := u | throw s!"grow! of what at {s.pos}"
+    still env c f s.pos
     let n ← number env n (.int u64)
     let v ← value env x e
     if v.ty != e then throw s!"the elements at {s.pos}"
@@ -1880,6 +1904,14 @@ def Tab.fn (t : Tab) (f : Def) (c : Nat) : Except String Fun := do
   let env : Vars := f.params.zipIdx.map fun ((n, u), i) => (n, { a := some (.var (i + if f.heap then 2 else 1)), ty := u })
   let grow ← if isName f.out then match lay t.types f.out with | some (n, _) => pure (room n) | none => throw "the layout of the result" else pure 0
   let whole : M (Exp × Unit) := closed do
+    for (x, (n, u)) in (((f.d.field ":in").map S.kids).getD []).zip f.params do
+      for j in t.held.getD ((x.kids.getD 0 default).pos, f.copy c) [] do
+        let .ref (.name s as) := u | throw s!"what the parameter {n} refers to"
+        let some (false, [(_, fs, _)]) := shape t.types s as | throw s!"the layout of {s}"
+        let some (g, .arr _, o) := fs[j]? | throw s!"field {j} of {s}"
+        let a ← atomOf ((env.lookup n).getD default) 0
+        let v ← push (.load u64 (← plus a o))
+        modify fun s => { s with kept := ((a, g), v) :: s.kept }
     let r ← ex env.reverse ((f.d.field ":body").getD default) f.out
     if r.ty == .never then return (r.x, ())
     if r.ty != f.out then throw "the type of the result"

@@ -213,7 +213,7 @@ the program (code taken in with `load-fn`), nothing is said of what that call co
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1533 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- Lean, and that `X86.lean` (1533 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (232) what the source means;
 - `Read.lean` (1827 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
@@ -222,6 +222,8 @@ What a confirmed function still takes on trust:
   type, and that its three errors are raised;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);
+- that an array in a field of a struct stays the same as long as a function runs that keeps its address in a register (`again` in `Low.lean`): the theorem says nothing of a program where it does not. That nothing replaces it is looked at
+  by the reader (`still` in `Read.lean`), in the functions it reads, not proved;
 - the operations of x86-64 on numbers with a point and the instructions for AES, known by their bytes, taken to do what they are for, to leave `r8` to `r11`, `r13` to `r15` as they were (none of these bytes names them: `keeps` in `X86.lean`);
 - a short piece known by its bytes, taken to do what it is for: a number of 64 bits with a point to 32. The pieces named here and below are other bytes on each machine (`floats`, `arms` and `rvs` in `X86.lean`);
 - `print-str`, `print-u64`, `print-i64`, known by their bytes: the checker shows what they are given. What they write is proved apart from it, on the three machines

@@ -944,6 +944,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
         some (some ([v], { σ.set d (some v) with n := σ.n + 1 }))
       else none
     | _, _ => none
+  | .again _ v, env, σ => (atomT env v).map fun v => some ([v], σ)
   | .store t a v, env, σ =>
     match atomT env a, atomT env v, runOn C.code 9 σ with
     | some a, some v, some (.store w p x σ) =>

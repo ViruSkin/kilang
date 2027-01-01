@@ -57,6 +57,9 @@ inductive Exp where
   | within (chk : Chk) (a i : Atom)
   | load (t : IntTy) (a : Atom)
   | store (t : IntTy) (a v : Atom)
+  /-- The word at a, which was read before and was v: nothing has changed it since. That is what the source says (the field of a struct whose array nothing in the program
+  replaces), and it is not looked at: if it is not so, nothing is said of the program. -/
+  | again (a v : Atom)
   | ite (a : Atom) (x y : Exp)
   | bind (x body : Exp)
   | loop (ts : List IntTy) (inits : List Atom) (body : Exp)
@@ -160,6 +163,8 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .load t a =>
       let p := a.eval env
       if k.owns p t.bytes ∨ (t.top = 0 ∧ 2 ≤ (ld m p 1).toNat) then .wrong else .val [t.canon (ld m p t.bytes)] m
+    | .again a v =>
+      if k.owns (a.eval env) 8 then .wrong else if ld m (a.eval env) 8 = v.eval env then .val [v.eval env] m else .wrong
     | .store t a v =>
       let p := a.eval env
       if k.owns p t.bytes then .wrong else .val [] (st m p t.bytes (v.eval env))
