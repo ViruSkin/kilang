@@ -2425,6 +2425,30 @@
       ((= a 2055) (say "a definition is expected: (defn ...), (deftype ...), (extern ...), (import ...)"))
       (else ()))))
 
+(publish (defn macro-hint
+    :doc "After the report of an unknown name at p of the source s: if it is the name of a macro that is not seen there, where that stands and what to write."
+    :rgn (s) :in ((s (& s (arr u8))) (p u64)) :out (r unit) :eff (div fs io heap)
+    :body
+    (let ((n (- (sym-end s p) p)))
+      (loop ((i (the u64 0)) (md (the u64 0)) (pm (the u64 0)) (at (the u64 0)) (am (the u64 0)))
+        ; md: the line that begins the module i is in; pm: that of p; at: the macro, am: that of it
+        (let c (peek s i))
+        (cond
+          ((= c 0)
+            (when (> at 0)
+              (say ": ") (say-text s p n)
+              (if (= pm am) (say " is a macro, and a macro stands before its uses")
+                (if (= (peek s (+ am 2)) 10) (say " is a macro of the program: a module sees only its own and those of the modules it imports")
+                  (do (say " is a macro of the module ") (say-text s (+ am 2) (- (skip-line s am) (+ am 2)))
+                    (say ", which is not imported here: (import ") (say-text s (+ am 2) (- (skip-line s am) (+ am 2))) (say ")"))))))
+          ((= c 34) (let j (str-end s i)) (recur (if (> j i) j (+ i 1)) md (if (and (<= i p) (< p j)) md pm) at am))
+          ((= c 59) (let j (skip-line s i)) (recur (if (> j i) j (+ i 1)) (if (= (peek s (+ i 1)) 1) i md) pm at am))
+          (else
+            (let q (if (= c 40) (skip-ws s (+ i 1)) 0))
+            (let x (if (and (= c 40) (= (word s q (sym-end s q)) 8030590355653420388)) (skip-ws s (sym-end s q)) 0))
+            (if (and (> x 0) (= (- (sym-end s x) x) n) (same-bytes s x s p n)) (recur (+ i 1) md (if (= i p) md pm) i md)
+              (recur (+ i 1) md (if (= i p) md pm) at am))))))))
+
 (publish (defn say-foreign
     :doc "After the report of an unknown name at p: if it is a word of other languages, what is written for it here."
     :rgn (s) :in ((s (& s (arr u8))) (p u64)) :out (r unit) :eff (div fs io heap)
@@ -2446,7 +2470,7 @@
         ((= w 15677) (say ": equal is =, not equal is !="))
         ((or (= w 2829161) (= w 6516329) (= w 12587)) (say ": (+ i 1)"))
         ((or (= w 1718185061) (= w 112602859662437) (= w 114776364119923) (= w 1702060387)) (say ": (cond (c1 e1) (c2 e2) (else e3)), or match for an enum"))
-        (else ())))))
+        (else (macro-hint s p))))))
 
 (publish (defn made-hint
     :doc "After the error of an unknown name at pos: what the message says more, if the name is one that a macro made (a name of its template, with % and a number)."
@@ -25690,6 +25714,16 @@ r)))))))))))))))))
                     (recur (+ i 1)))))
               (recur (+ j 1)))))))))
 
+(publish (defn hidden-macro
+    :doc "Is function j, called by the one being compiled, a macro (as mac-head writes it), and that no function over trees? Then it is called where it is not seen (mac-sees), for a call of one that is seen was expanded."
+    :rgn (s kz) :in ((src (& s (arr u8))) (ks (& kz kstate)) (j u64)) :out (r bool) :eff (div fs io heap)
+    :body
+    (let ((p (fn-name (. ks funs) j)))
+      (if (or (< p 6) (!= (peek src (- p 6)) 40) (!= (bit-and (get (. ks feff) (* 3 (deref (. ks curfn)))) 32) 0)) false
+        (let ((q (fn-field src (- p 6) 1953853242)))
+          (if (or (= q 0) (!= (peek src q) 40)) false
+            (let ((x (+ q 1))) (= (word src x (sym-end src x)) 628389231))))))))
+
 (publish (defn gen-call
     :doc "The form (f e ...), f a name, (rgn f r ...) or an expression whose value is a function: a system call, a new value of a struct or an enum, or a call. p is where the form begins, as where the operands begin; g is gen."
     :rgn (s kz) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (g gen-fn) (p u64) (nl u64) (hint u64) (nrg u64) (as u64)) :out (r u64) :eff (div fs io dev heap)
@@ -25720,6 +25754,7 @@ r)))))))))))))))))
                     ((callee ck ci ar rt aux)
                       (let ((tfr (+ 82000000 (* 4 (deref (. ks depth))))) (ab9 (+ 10000000 (get (. ks syms) (+ 317200000 (deref (. ks depth)))))))
                         (do
+                          (if (and (= ck 4) (= ex 0) (= rt 99) (borrow ks ksq (hidden-macro src ksq ci))) (borrow ks ksq (diag ksq 17 p1 0 0)) ())
                           ; what the type parameters of the callee are is not known yet
                                                       ; a call through a variable given a function with type parameters whose types are not known yet
                             (borrow! ks ksq (gs-open src ksq ck ex p1 e nl tfr))
@@ -28249,6 +28284,73 @@ nf)
             k
             (recur (+ h 1))))))))
 
+; Which module sees which macro: its own and those of the modules it imports, and that those import. In mt from 357400000 on: how many texts there
+; are, modules and program (0: none imported, or a library is under the program: each sees all), how many words a row has, where the source ends; for
+; each text where its line of ; and byte 1 is in orig; then a row for each, in which bit j says that it sees text j (vis-make).
+(publish (defn mod-row
+    :doc "Which text, a module or the program, has the place p of orig in it."
+    :rgn (m) :in ((mt (& m (arr u64))) (p u64)) :out (r u64) :eff (div)
+    :body
+    (loop ((a (the u64 0)) (b (get mt 357400000)))
+      (let c (/ (+ a b) 2))
+      (if (<= b (+ a 1)) a (if (<= (get mt (+ 357400003 c)) p) (recur c b) (recur a c))))))
+
+(publish (defn row-sees
+    :doc "Does the text number a see macro k (its number and one)?"
+    :rgn (m) :in ((mt (& m (arr u64))) (a u64) (k u64)) :out (r bool) :eff (div)
+    :body
+    (let ((n (get mt 357400000)))
+      (if (= n 0) true
+        (let ((b (mod-row mt (get mt (+ 1 (* 2048 (- k 1)))))))
+          (!= (bit-and (shr (get mt (+ (+ 357400003 n) (+ (* a (get mt 357400001)) (/ b 64)))) (mod b 64)) 1) 0))))))
+
+(publish (defn mac-sees
+    :doc "Is macro k (its number and one) seen at the place p of orig? What a macro wrote, past the end of the source, sees all."
+    :rgn (m) :in ((mt (& m (arr u64))) (p u64) (k u64)) :out (r bool) :eff (div)
+    :body (if (or (= (get mt 357400000) 0) (>= p (get mt 357400002))) true (row-sees mt (mod-row mt p) k))))
+
+(publish (defn vis-size
+    :doc "How many words vis-make needs."
+    :rgn (kz) :in ((ks (& kz kstate))) :out (r u64) :eff ()
+    :body
+    (if (>= 170000001 (len (. ks targs))) 8
+      (let ((n (bit-and (get (. ks targs) 170000000) 1048575)) (c (bit-and (get (. ks targs) 170000001) 1073741823)))
+        (+ (+ 8 (* 2 n)) (+ c (* n (+ 1 (/ n 64)))))))))
+
+(publish (defn vis-make
+    :doc "Fill in which text sees the macros of which (mod-row): orig is the source up to end, the imports are those imp-note noted. A module stands after those it imports, so what they see is known."
+    :rgn (s m kz) :in ((orig (& s (arr u8))) (end u64) (mt (&! m (arr u64))) (ks (& kz kstate))) :out (r unit) :eff (div)
+    :body
+    (when (< 170000001 (len (. ks targs)))
+      (let n (get (. ks targs) 170000000)) (let c (get (. ks targs) 170000001)) (let w (+ 1 (/ n 64)))
+      (let q (loop ((i (the u64 0)) (k (the u64 0)))
+        (if (or (>= i end) (= (peek orig i) 0)) k
+          (if (and (= (peek orig i) 59) (= (peek orig (+ i 1)) 1) (or (= i 0) (= (peek orig (- i 1)) 10)))
+            (do (when (< k n) (set-at mt (+ 357400003 k) i)) (recur (+ i 2) (+ k 1)))
+            (recur (+ i 1) k)))))
+      (when (and (> n 0) (= q n))
+        ; the imports of each text as a list: its head, then for each import the next
+        (let rw (+ 357400003 n)) (let hd (+ rw (* n w))) (let nx (+ hd n))
+        (loop ((i (the u64 0)))
+          (when (and (< i c) (< (+ 170000002 i) (len (. ks targs))))
+            (let a (+ hd (shr (get (. ks targs) (+ 170000002 i)) 32)))
+            (set-at mt (+ nx i) (get mt a))
+            (set-at mt a (+ i 1))
+            (recur (+ i 1))))
+        (loop ((j (the u64 0)))
+          (when (< j n)
+            (let r (+ rw (* j w)))
+            (set-at mt (+ r (/ j 64)) (shl (the u64 1) (mod j 64)))
+            (loop ((i (get mt (+ hd j))))
+              (when (and (> i 0) (< (+ 170000001 i) (len (. ks targs))))
+                (let b (+ rw (* (bit-and (get (. ks targs) (+ 170000001 i)) 4294967295) w)))
+                (loop ((x (the u64 0))) (when (< x w) (set-at mt (+ r x) (bit-or (get mt (+ r x)) (get mt (+ b x)))) (recur (+ x 1))))
+                (recur (get mt (- (+ nx i) 1)))))
+            (recur (+ j 1))))
+        (set-at mt 357400001 w)
+        (set-at mt 357400002 end)
+        (set-at mt 357400000 n)))))
+
 (publish (defn name-known
     :doc "Is the word of src from p to e the name of a macro or of a definition of the program (in mt from 1048640: the count, then the place and length of each name in orig)?"
     :rgn (s o m) :in ((src (& s (arr u8))) (p u64) (e u64) (orig (& o (arr u8))) (mt (& m (arr u64)))) :out (r bool) :eff (div)
@@ -28532,7 +28634,7 @@ nf)
     :doc "Is the word of the template from i to e a name that the template binds, made its own in each expansion? Not a keyword, a number, a word of the language, a parameter-free global: a macro or a definition of the program."
     :rgn (s m) :in ((orig (& s (arr u8))) (i u64) (e u64) (mt (& m (arr u64)))) :out (r bool) :eff (div)
     :body
-    (not (or (= (peek orig i) 58) (bad-name orig i e) (name-known orig i e orig mt)))))
+    (not (or (= (peek orig i) 58) (bad-name orig i e) (!= (def-ix orig i e orig mt) 0) (let ((k (mac-find orig i e orig mt))) (and (!= k 0) (mac-sees mt i k)))))))
 
 (publish (defn mv-list
     :doc "The value v of a macro body as a list: where its list starts in src and how many children are passed over, packed as s + 536870912 k; an error (shape) if v is neither a list nor a tree that is one. See mac-eval."
@@ -29929,7 +30031,7 @@ nf)
                     (if (or (= (word orig h he) 8030590355653420388) (and (= (word orig h he) 1852204388) (fn-fx orig i)))
                       (recur (skip-form orig i))
                       (let ((m (mac-find orig h he orig mt)))
-                        (if (and (!= m 0) (< h (get mt (+ 1 (* 2048 (- m 1))))))
+                        (if (and (!= m 0) (< h (get mt (+ 1 (* 2048 (- m 1))))) (mac-sees mt h m))
                           (diag ks 17 h 0 0)
                           (recur (+ i 1)))))))))))))))
 
@@ -30285,6 +30387,7 @@ nf)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (do (set-at ag 4000002 0)
     (loop ((i (the u64 0)) (o (the u64 0))) :inv (ok-ks ks)
       (if (or (>= i n) (= (peek src i) 0))
         o
@@ -30292,7 +30395,11 @@ nf)
           (if (= c 34)
             (let ((j (str-end src i))) (recur j (borrow! out oq (copy-into oq o src i j))))
             (if (= c 59)
-              (let ((j (skip-line src i))) (recur j (borrow! out oq (copy-into oq o src i j))))
+              (let ((j (skip-line src i)))
+                (do
+                  ; a line that begins a module, or the program after them (vis-make)
+                  (when (= (peek src (+ i 1)) 1) (set-at ag 4000002 (+ (get ag 4000002) 1)))
+                  (recur j (borrow! out oq (copy-into oq o src i j)))))
               (if (!= c 40)
                 (recur (+ i 1) (borrow! out oq (put1 oq o c)))
                 (let ((h (skip-ws src (+ i 1))))
@@ -30318,7 +30425,7 @@ nf)
               (set-at (. ks xmap) (+ x 4) o2)
               (set-at (. ks xmap) 0 (+ (get (. ks xmap) 0) 1))
               (recur qe (borrow! out oq (copy-into oq o2 src bs qe)))))))))
-(let ((m (borrow ks kq (mac-find src h he (. kq orig) mt))))
+(let ((m (let ((m (borrow ks kq (mac-find src h he (. kq orig) mt)))) (if (or (= m 0) (row-sees mt (-% (get ag 4000002) 1) m)) m 0))))
                       (if (= m 0)
                         (recur (+ i 1) (borrow! out oq (put1 oq o c)))
                         (let ((ce (skip-form src i)))
@@ -30355,7 +30462,7 @@ nf)
                                         (set-at (. ks xmap) (+ x 3) o)
                                         (set-at (. ks xmap) (+ x 4) o2)
                                         (set-at (. ks xmap) 0 (+ (get (. ks xmap) 0) 1))
-                                        (recur ce o2)))))))))))))))))))))))))
+                                        (recur ce o2))))))))))))))))))))))))))
 
 (publish (defn inl-pass
     :doc "Pass k of the expansion: the text src (up to n) is copied to out, each call of a function of il that may be written in place (inl-find, inl-fits) replaced by the text of its body in base (inl-write), and noted in the map of the state as an expansion is (see mac-pass). Conditions and what is no body of a function stay as they are; :inline true is taken out, blanks for it. Result: where the text in out ends."
@@ -30429,14 +30536,15 @@ nf)
     (if (not (borrow text s (or (has-head s end 8030590355653420388) (has-inline s end))))
       end
       (region h
-        (let ((mt (new-arr h 357400000 (the u64 0))))
+        (let ((mt (new-arr h (+ 357400000 (borrow ks kq (vis-size kq))) (the u64 0))))
           (let ((xa (new h (mstate (new-arr h 2684354560 (the u8 0)) (new-arr h 268435456 (the u64 0)) (new-arr h 268435456 (the u64 0)) (new-arr h 1073741824 (the u64 0)) (new-arr h 536870912 (the u64 0))
               (+ end 2) (+ end 2) 0 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0))))
-            (let ((ag (new-arr h 4000002 (the u64 0))))
+            (let ((ag (new-arr h 4000003 (the u64 0))))
               (let ((xb (new-arr h 536870912 (the u8 0))))
                 (do
                   ; the source as written: the templates are read from it, and it shows where an error is
                   (borrow text s (loop ((i (the u64 0))) (if (or (>= i end) (>= i (len (. ks orig)))) () (do (set-at (. ks orig) i (get s i)) (recur (+ i 1))))))
+                  (borrow! mt mq (borrow ks kq (vis-make (. kq orig) end mq kq)))
                   (borrow! text tq (borrow! mt mq (borrow ks kq (mac-collect (. kq orig) end tq mq kq))))
                   (borrow mt mq (borrow ks kq (mac-order (. kq orig) end mq kq)))
                   (loop ((i (the u64 0))) (when (< i end) (set-at (. xa tx) i (get (. ks orig) i)) (recur (+ i 1))))
@@ -31560,9 +31668,32 @@ nf)
               (recur nl2 o2 (+ files 1)))))))))
 
 
+(publish (defn imp-note
+    :doc "Note for the expansion of macros (vis-make) which modules import which: in targs at 170000000 how many texts there are (the n modules and the program, the last), then how many imports, then for each the two, by their place in the text, as 4294967296 a + b: a imports b. The program imports the first n0 of mt (imp-scan)."
+    :rgn (b kz) :in ((mt (& b (arr u64))) (n u64) (n0 u64) (ks (&! kz kstate))) :out (r unit) :eff (div)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (do
+      (let c (get mt 1048584))
+      (when (< (+% 170000002 (+% c n0)) (len (. ks targs)))
+        (set-at (. ks targs) 170000000 (+% n 1))
+        (set-at (. ks targs) 170000001 (+% c n0))
+        (loop ((i (the u64 0))) :inv (ok-ks ks)
+          (when (and (< i n0) (< (+% 170000002 i) (len (. ks targs))))
+            (set-at (. ks targs) (+% 170000002 i) (+% (*% 4294967296 n) (-% (get mt (+ 4 (* 8 i))) 1)))
+            (recur (+ i 1))))
+        (loop ((i (the u64 0))) :inv (ok-ks ks)
+          (when (and (< i c) (< (+% (+% 170000002 n0) i) (len (. ks targs))))
+            (let a (get mt (+ 1048585 (* 2 i)))) (let b (get mt (+ 1048586 (* 2 i))))
+            (set-at (. ks targs) (+% (+% 170000002 n0) i) (+% (*% 4294967296 (-% (get mt (+ 4 (* 8 a))) 1)) (-% (get mt (+ 4 (* 8 b))) 1)))
+            (recur (+ i 1))))))))
+
 (publish (defn imports
     :doc "The modules the program (text, up to end) imports, and those they import, each once: their text goes before that of the program, each after the modules it imports, and a line of ; and byte 1 begins each of them and the program (say-where). The program in inpath; a program that imports nothing stays as it is. Result: where the text ends."
-    :rgn (t a) :in ((text (&! t (arr u8))) (end u64) (inpath (& a (arr u8)))) :out (r u64) :eff (div io fs heap (err oom))
+    :rgn (t a kz) :in ((text (&! t (arr u8))) (end u64) (inpath (& a (arr u8))) (ks (&! kz kstate))) :out (r u64) :eff (div io fs heap (err oom))
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
     :body
     (region h
       (let ((nm (new-arr h 16777216 (the u8 0))))
@@ -31600,9 +31731,10 @@ nf)
                                        (if (>= j n)
                                          (let ((r (loop ((j (the u64 0))) (if (>= j n) 0 (if (= (get mt (+ 4 (* 8 j))) 0) j (recur (+ j 1)))))))
                                            (do (borrow lb s (imp-err s (+ 1 (get mt (+ 2 (* 8 r)))) 3 s 0 0)) o))
-                                         (do (set-at mt (+ 4 (* 8 j)) 1)
+                                         (do (set-at mt (+ 4 (* 8 j)) (+ c 1))
                                              (recur (borrow lb s (imp-put s (get mt (+ 2 (* 8 j))) (get mt (+ 3 (* 8 j))) text o)) (+ c 1)))))))))
                           (do
+                            (borrow mt mq (imp-note mq n n0 ks))
                             (set-at text o (the u8 59))
                             (set-at text (+ o 1) (the u8 1))
                             (set-at text (+ o 2) (the u8 10))
@@ -34817,7 +34949,7 @@ nf)
 (let ((frs (new-arr g 32200000 (the u64 0))))
 (let ((dist (new-arr g 2162760 (the u64 4611686018427387904))))
 (let ((gnames (new-arr g 131080 (the u64 0))))
-(let ((targs (new-arr g 169560000 (the u64 0))))
+(let ((targs (new-arr g 187000000 (the u64 0))))
 (let ((fcache (new-arr g 4096 (the u64 0))))
 (let ((fnty (new-arr g 681300000 (the u64 0))))
 (let ((text2 (new-arr g 2684354560 (the u8 0))) (kept (new-arr g (if (cn-mode) 536870912 1) (the u8 0))))
@@ -34832,7 +34964,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.95.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.96.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2
@@ -34884,7 +35016,7 @@ nf)
 (if (= (get (. ks vbits) 28) 3) (do (if (borrow text tq (borrow outpath op (wr-file op tq end 420))) () (fail 0)) (os-exit 0)) ())
 (if (= (get (. ks vbits) 28) 2) (do (borrow text tq (borrow inpath ip (borrow outpath op (borrow! ks ksq (ln-link ksq tq end ip op))))) (os-exit 0)) ())
 ; the functions of the runtime that the program asks for
-(let ((end1 (borrow inpath ip (imports text end ip)))) (do (borrow! text tq (borrow! ks ksq (go-start tq ksq end1))) (let ((endm (borrow! text tq (borrow! ks ksq (hex-pass tq ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1))))))))
+(let ((end1 (borrow inpath ip (borrow! ks ksq (imports text end ip ksq))))) (do (borrow! text tq (borrow! ks ksq (go-start tq ksq end1))) (let ((endm (borrow! text tq (borrow! ks ksq (hex-pass tq ksq (mac-expand tq ksq (borrow tq tw (tops-ok tw end1))))))))
 ; kic hash: the types of closures are hashed as they are written
 (let ((sto (if (cn-mode) (borrow text s (sto-any s endm)) false)))
 (let ((end2 (if sto (borrow! kept kq (borrow! ks ksq (sto-kept text kq ksq endm outpath))) (borrow! text tq (borrow! ks ksq (inv-pass tq ksq (lt-rooms tq ksq (flat-pass tq ksq (sto-pass tq ksq endm))))))))) (do

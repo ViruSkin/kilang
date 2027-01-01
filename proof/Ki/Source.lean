@@ -102,9 +102,10 @@ def tops (fs : List S) : List S := fs.flatMap fun f => match f with
   | .l (.a "import" _ :: _) _ => []
   | f => [f]
 
-partial def readAll (prog : System.FilePath) (libs : List System.FilePath) (more : List String) : IO (Except String (List S)) := do
+/-- The program, the last, its name empty, and before it the modules: of each its name, its definitions and what it imports. -/
+partial def readAll (prog : System.FilePath) (libs : List System.FilePath) (more : List String) : IO (Except String (List (String × List S × List String))) := do
   let mut done : List String := []
-  let mut out : List S := []
+  let mut out : List (String × List S × List String) := []
   let top := forms (← IO.FS.readBinFile prog)
   let names (fs : List S) := (fs.filter (·.head = "import")).flatMap fun f => (f.kids.drop 1).map S.word
   let mut todo := names top ++ more
@@ -116,8 +117,8 @@ partial def readAll (prog : System.FilePath) (libs : List System.FilePath) (more
     for d in libs do if f.isNone && (← (d / (n ++ ".ki")).pathExists) then f := some (d / (n ++ ".ki"))
     match f with
     | none => if !more.contains n then return .error s!"no module {n}"
-    | some file => let fs := forms (← IO.FS.readBinFile file); out := out ++ tops fs; todo := todo ++ names fs
-  return .ok (out ++ tops top)
+    | some file => let fs := forms (← IO.FS.readBinFile file); out := out ++ [(n, tops fs, names fs)]; todo := todo ++ names fs
+  return .ok (out ++ [("", tops top, names top)])
 
 /-! ### The comparison -/
 
@@ -514,18 +515,32 @@ def relDef (d e : S) : R Unit := do
       for (k, v) in b do if (a.lookup k).isNone && ![":rgn", ":eff"].contains k then bad (w k) v "a field that was not written"
 
 /-- The answer in lines, and whether all is well. -/
-def check (src text : List S) (more : Bool) : List String × Bool := Id.run do
+def check (files : List (String × List S × List String)) (text : List S) (more : Bool) : List String × Bool := Id.run do
+  let src := files.flatMap fun f => f.2.1
   let nameOf (d : S) := (d.kids.getD 1 default).word
   let isDef (d : S) := ["defn", "deftype", "defmacro", "extern", "defspec", "deflemma", "defind"].contains d.head || d.head.startsWith "def"
   -- the macros in the source as written; calls of them between the definitions stand for definitions
   let mut D : Defs := { all := src.foldl (fun m d => if isDef d && !(d.head = "extern" && m.contains (nameOf d)) then m.insert (nameOf d) d else m) {} }
+  -- a macro is seen in its module and where that is imported, also through others
+  let imports : Std.HashMap String (List String) := files.foldl (fun m f => m.insert f.1 f.2.2) {}
+  let mut reach : Std.HashMap String (Std.HashSet String) := {}
+  for (n, _, is) in files do
+    let mut r : Std.HashSet String := ({} : Std.HashSet String).insert n
+    let mut todo := is
+    while !todo.isEmpty do
+      let i := todo.headD ""; todo := todo.drop 1
+      if !r.contains i then r := r.insert i; todo := (imports.get? i).getD [] ++ todo
+    reach := reach.insert n r
+  let home := files.foldl (fun m f => f.2.1.foldl (fun m d => if isDef d && !m.contains (nameOf d) then m.insert (nameOf d) f.1 else m) m) ({} : Std.HashMap String String)
+  D := { D with home, reach }
   let mut st : Expand.St := { next := 1 }
   let mut out : List String := []
   let mut defs : List S := []
   let mut calls := 0
-  let mut todo := src
+  let mut todo := files.flatMap fun f => f.2.1.map fun d => (f.1, d)
   while !todo.isEmpty do
-    let d := todo.headD default; todo := todo.drop 1
+    let (from_, d) := todo.headD default; todo := todo.drop 1
+    D := { D with here := from_ }
     if d.head = "defmacro" then continue
     let (r, st') := ((expand d).run D).run st
     calls := calls + (st'.next - st.next)
@@ -535,12 +550,12 @@ def check (src text : List S) (more : Bool) : List String × Bool := Id.run do
       let why := match e with | .no w => w | .raised _ => "a raise" | .again _ => "recur"
       out := out ++ [s!"not expanded: {nameOf d}: {why}"]
     | .ok e =>
-      if !Expand.isMacro D d.head then
+      if !(Expand.isMacro D d.head && Expand.sees D d.head) then
         if isDef d then defs := e :: defs
       else
         let new := tops (if e.head = "do" then e.kids.drop 1 else [e])
         for n in new do if isDef n then D := { D with all := D.all.insert (nameOf n) n }
-        todo := new ++ todo
+        todo := new.map (fun n => (from_, n)) ++ todo
   let ds := (Expand.inlineAll defs.reverse st.next).map canon
   D := { D with all := ds.foldl (fun m d => if d.head = "extern" && ((m.get? (nameOf d)).map (·.head == "defn")).getD false then m else m.insert (nameOf d) d) D.all }
   let txts := (tops text).map canon

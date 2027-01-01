@@ -75,6 +75,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   There is no limit you will meet.
 - **Any order.** Functions and types may stand in any order and name each other. Only a macro stands before its uses.
 - **A macro is Ki too**: its body may call any function of the program or a module (strings, arrays, lists, `f64`), computed while compiling. `(tree-str t)` gives the string an argument holds, `(str-tree s)` a tree from a string, `(quasi … (unq e) …)` builds the code.
+  A macro of a module is seen only where that module is imported (directly or through another): a module that calls one must have its own `(import NAME)`.
 - **A number takes its type from its use**: in `(+ x 1)`, as an argument, and in `let` and `loop` from what the variable meets, as in `(loop ((i 0)) ... (< i (len a)) ...)`.
   A variable that meets only numbers written out (a counter compared with `3`) or only a `cast` needs `(the u64 0)`; else `E-TYPE-LITERAL`. `true` and `false`
   need nothing. `(let ((a e1) (b e2)) ...)` binds several names at once.

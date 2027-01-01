@@ -183,6 +183,11 @@ structure St where
 /-- The definitions of the program: by name the form `(defn …)`, `(deftype …)`, `(defmacro …)`, `(extern …)`…; of a variant its fields. -/
 structure Defs where
   all : Std.HashMap String S := {}
+  /-- by the name of a definition its module; by a module those whose macros it sees: itself, those it imports, and those they import -/
+  home : Std.HashMap String String := {}
+  reach : Std.HashMap String (Std.HashSet String) := {}
+  /-- the module of what is being expanded -/
+  here : String := ""
   deriving Inhabited
 
 abbrev M := ReaderT Defs (ExceptT E (StateM St))
@@ -190,6 +195,15 @@ abbrev M := ReaderT Defs (ExceptT E (StateM St))
 def no {α} (s : String) : M α := throw (.no s)
 
 def isMacro (D : Defs) (w : String) : Bool := ((D.all.get? w).map (·.head == "defmacro")).getD false
+
+/-- Is the macro `w` seen where we are? -/
+def sees (D : Defs) (w : String) : Bool :=
+  match D.reach.get? D.here, D.home.get? w with
+  | some r, some h => r.contains h
+  | _, _ => true
+
+/-- We are in the module of the definition `w`. -/
+def inHome (w : String) (D : Defs) : Defs := { D with here := (D.home.get? w).getD D.here }
 
 def field (d : S) (k : String) : Option S := ((d.kids.zip (d.kids.drop 1)).find? fun x => x.1.word = k).map (·.2)
 
@@ -372,7 +386,7 @@ def putArg (v : V) : M S := do
     | _ => return s
   | _ => return s
 
-def mine (D : Defs) (w : String) : Bool := !(w.startsWith ":" || badName w || D.all.contains w)
+def mine (D : Defs) (w : String) : Bool := !(w.startsWith ":" || badName w || (D.all.contains w && (!isMacro D w || sees D w)))
 
 def binOps : List String := ["+", "-", "*", "/", "mod", "+%", "-%", "*%", "<", "<=", ">", ">=", "=", "!=", "bit-and", "bit-or", "bit-xor", "shl", "shr"]
 def isCmp (w : String) : Bool := ["<", "<=", ">", ">=", "=", "!="].contains w
@@ -473,7 +487,7 @@ partial def call (f : V) (vs : List V) : M V := do
     for (p, v) in ps.zip vs do
       let v ← as v ((p.kids[1]?).bind numTy)
       env := ((p.kids.headD default).word, ← cell v) :: env
-    body env (expands d) ((field d ":out").bind fun o => o.kids[1]?) (bodyOf d)
+    withReader (inHome n) <| body env (expands d) ((field d ":out").bind fun o => o.kids[1]?) (bodyOf d)
   | .clo ps b env fx =>
     if ps.length ≠ vs.length then no "the arguments of a closure"
     let mut env := env
@@ -975,7 +989,7 @@ partial def expand (s : S) : M S := do
   match s with
   | .l (.a w q :: xs) p =>
     match (← read).all.get? w with
-    | some d => if d.head = "defmacro" then return ← expand (← expand1 d xs)
+    | some d => if d.head = "defmacro" && sees (← read) w then return ← expand (← expand1 d xs)
     | none => pure ()
     if w = "defn" && expands s then return s
     return .l (.a w q :: (← xs.mapM expand)) p

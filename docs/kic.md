@@ -85,6 +85,9 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   copy has that region too (`parse-type`, `fnty-gen`). A field that is a borrow gives that borrow (`gen-dot`, `gen-deref`, targs 1191).
   A field lent for a body (`slice`, `slice-as`, `split`) is put in a variable without a name (`fld-take`), and noted (`fld-lend`, targs from
   150000000): a use of its struct is then allowed where it is a field apart from all that are lent (`fld-free`, asked by `use-var`).
+- **Which macros a module sees**: `imports` notes which module imports which (`imp-note`, targs from 170000000), and before the macros are read `vis-make` makes of it a row of bits for each
+  (mt from 357400000). A call is expanded only where the macro is seen (`row-sees`; `mac-pass` counts the lines of `;` and byte 1), a word of a template is looked up from where it is written (`mac-sees`).
+  A macro stays in the text as a function over trees, so a call of one not seen finds that: `hidden-macro` reports it as an unknown name, and `macro-hint` says what to import. With a library under the program (`with LIB`) all are seen.
 - **Invariants of types** (`:inv true` of a `defspec`; SPEC, "Top-level forms"): a pass over the text after the expansion of
   macros (`inv-pass`, before the runtime is added) writes `(f p)` into `:pre` and `:post` of the functions it concerns, and
   notes what it wrote in the map of the state as an expansion, so places in reports are those of the source. All that comes

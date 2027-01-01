@@ -179,6 +179,8 @@ Every module is taken once, after the modules it imports, and all of them before
 checked as if their definitions were written above it. A name of a module is of `a-z`, `0-9` and `-`;
 definitions in a module are named with the module's name in front (`buf-put` in `buf`), for all names share one
 space. The externs a module uses are declared in it; the program may declare them again.
+A macro (published or not) is seen in its own module and in those that import it, directly or through other modules; elsewhere its name
+means nothing, and may be that of a variable. A call of one from a module that does not import it is `E-NAME-UNBOUND`, and the message names the import to add.
 
 ~~~lisp
 (import buf fmt)
@@ -1348,7 +1350,7 @@ inference, the agent. The code generator is trusted (see section 11).
 - **Order and errors.** Field order: `:doc` (optional), `:in`, `:out`, `:body`. A macro stands before its uses (`E-NAME-UNBOUND`); a template may name a later one. Errors
   of a definition: `E-MACRO-SHAPE`, `E-MACRO-NAME` (the name is taken), `E-SHAPE-NAME` (a word of the language), and those of any function; of a call: `E-MACRO-ARGS`,
   `E-MACRO-SYN`, `E-MACRO-EVAL`, `E-MACRO-FAIL`, `E-MACRO-DEPTH` (more than 10000 passes). An error inside an expansion is shown at the call, one in an argument in its own place.
-  The name of a local variable that is also the name of a macro is read as a call where it stands first in a list. The limits are in docs/kic.md.
+  The name of a local variable that is also the name of a macro seen there (see Modules) is read as a call where it stands first in a list. The limits are in docs/kic.md.
 
 ---
 
