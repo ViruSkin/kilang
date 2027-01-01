@@ -36,6 +36,36 @@
   :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs) :total true
   :body (if (os-ends path) (os-call (os-nr 263 35) 18446744073709551516 (os-place path 0) 0 0 0 0) 18446744073709551615)))
 
+(publish (defn os-mkdir
+  :doc "Make the directory path, which ends with a 0 byte, with the rights mode (511: all may do all, less what the umask of the program takes away). 0, or 2^64 - the error."
+  :rgn (p) :in ((path (& p (arr u8))) (mode u64)) :out (r u64) :eff (fs) :total true
+  :body (if (os-ends path) (os-call (os-nr 258 34) 18446744073709551516 (os-place path 0) mode 0 0 0) 18446744073709551615)))
+
+(publish (defn os-rmdir
+  :doc "Remove the directory path, which ends with a 0 byte and must be empty. 0, or 2^64 - the error (39: something is in it)."
+  :rgn (p) :in ((path (& p (arr u8)))) :out (r u64) :eff (fs) :total true
+  :body (if (os-ends path) (os-call (os-nr 263 35) 18446744073709551516 (os-place path 0) 512 0 0 0) 18446744073709551615)))
+
+(publish (defn os-rename
+  :doc "The file or directory from has the name to from now on, in one step; a file that had it is gone. Both end with a 0 byte. 0, or 2^64 - the error (18: they are on two disks)."
+  :rgn (p q) :in ((from (& p (arr u8))) (to (& q (arr u8)))) :out (r u64) :eff (fs) :total true
+  :body (if (and (os-ends from) (os-ends to)) (os-call (os-nr 316 276) 18446744073709551516 (os-place from 0) 18446744073709551516 (os-place to 0) 0 0) 18446744073709551615)))
+
+(publish (defn os-symlink
+  :doc "Make the symbolic link path, which leads to to. Both end with a 0 byte. 0, or 2^64 - the error."
+  :rgn (p q) :in ((to (& p (arr u8))) (path (& q (arr u8)))) :out (r u64) :eff (fs) :total true
+  :body (if (and (os-ends to) (os-ends path)) (os-call (os-nr 266 36) (os-place to 0) 18446744073709551516 (os-place path 0) 0 0 0) 18446744073709551615)))
+
+(publish (defn os-chmod
+  :doc "The file at path, which ends with a 0 byte, has the rights mode from now on (420: its owner writes, all read). 0, or 2^64 - the error."
+  :rgn (p) :in ((path (& p (arr u8))) (mode u64)) :out (r u64) :eff (fs) :total true
+  :body (if (os-ends path) (os-call (os-nr 268 53) 18446744073709551516 (os-place path 0) mode 0 0 0) 18446744073709551615)))
+
+(publish (defn os-cwd
+  :doc "The directory the program is in, with a 0 byte at its end, into buf. Result: how many bytes, the 0 included, or 2^64 - the error (34: buf is too short)."
+  :rgn (b) :in ((buf (&! b (arr u8)))) :out (r u64) :eff (fs) :total true
+  :body (os-call (os-nr 79 17) (os-place buf 0) (len buf) 0 0 0 0)))
+
 (publish (defn os-read
   :doc "Read up to n bytes into buf from at on. Result: how many; 0 at the end."
   :rgn (b) :in ((fd u64) (buf (&! b (arr u8))) (at u64) (n u64)) :out (r u64) :eff (fs) :total true
@@ -90,6 +120,56 @@
 (publish (defn os-size :doc "The size of an open file." :in ((fd u64)) :out (n u64) :eff (fs) :body (os-told (os-nr 5 80) fd 48 0)))
 (publish (defn os-clock :doc "A clock that only goes forward, in nanoseconds." :in () :out (ns u64) :eff (fs) :body (os-told (os-nr 228 113) 1 0 1000000000)))
 (publish (defn os-time :doc "The time of the day: nanoseconds since 1970, UTC." :in () :out (ns u64) :eff (fs) :body (os-told (os-nr 228 113) 0 0 1000000000)))
+
+; What the system says of a file, the same on every processor (statx).
+(publish (deftype os-info
+  :doc "A file: err is 0, or the error (2: there is none) and then all else is 0. mode: its rights (mode mod 4096) and its kind (mode / 4096: 4 a directory, 8 a file, 10 a link). size in bytes, blocks of 512 bytes on the disk. Times in nanoseconds since 1970, UTC (before it: 2^64 less): atime it was read, mtime written, ctime changed in any way, btime made (0 if the disk does not say)."
+  :body (struct (err u64) (mode u64) (size u64) (atime u64) (mtime u64) (ctime u64) (btime u64) (ino u64) (dev u64) (rdev u64) (links u64) (uid u64) (gid u64) (blocks u64) (block u64))))
+
+(publish (defn os-n4 :doc "The 4 bytes of b from at on as a number." :rgn (b) :in ((b (& b (arr u8))) (at u64)) :out (v u64) :eff () :total true :body (bit-and (os-word-at b at) 4294967295)))
+(publish (defn os-ns :doc "Seconds (8 bytes) and nanoseconds (4) of b from at on, in nanoseconds." :rgn (b) :in ((b (& b (arr u8))) (at u64)) :out (v u64) :eff () :total true
+  :body (+% (*% 1000000000 (os-word-at b at)) (if (<= at 200) (os-n4 b (+ at 8)) 0))))
+(publish (defn os-dev :doc "The two halves (4 bytes each) of the number of a device in b from at on, as one number: as Linux puts them together." :rgn (b) :in ((b (& b (arr u8))) (at u64)) :out (v u64) :eff () :total true
+  :body (let ((a (os-n4 b at)) (i (if (<= at 200) (os-n4 b (+ at 4)) 0)))
+    (bit-or (bit-or (bit-and i 255) (shl (bit-and a 4095) 8)) (bit-or (shl (shr i 8) 20) (shl (shr a 12) 44))))))
+
+(publish (defn os-info-at
+  :doc "What the system says of the file fd (flags 4096, path empty) or the one at path: see os-stat and os-stat-fd."
+  :rgn (r p) :in ((fd u64) (path (& p (arr u8))) (flags u64)) :out (i (& r os-info)) :eff (fs (alloc r) (err oom))
+  :body
+  (region g
+    (let b (new-arr g 256 (the u8 0)))
+    (let e (if (os-ends path) (os-call (os-nr 332 291) fd (os-place path 0) flags 4095 (os-place b 0) 0) 18446744073709551594))
+    (if (!= e 0) (new r (os-info (-% 0 e) 0 0 0 0 0 0 0 0 0 0 0 0 0 0))
+      (new r (os-info 0 (bit-and (os-n4 b 28) 65535) (os-word-at b 40) (os-ns b 64) (os-ns b 112) (os-ns b 96) (os-ns b 80) (os-word-at b 32) (os-dev b 136) (os-dev b 128) (os-n4 b 16) (os-n4 b 20) (os-n4 b 24) (os-word-at b 48) (os-n4 b 4)))))))
+
+(publish (defn os-stat
+  :doc "All about the file at path, which ends with a 0 byte, an os-info in the region r; if it is a symbolic link, about the file it leads to, or with follow false about the link."
+  :rgn (r p) :in ((path (& p (arr u8))) (follow bool)) :out (i (& r os-info)) :eff (fs (alloc r) (err oom))
+  :body (os-info-at r 18446744073709551516 path (if follow 0 256))))
+
+(publish (defn os-stat-fd
+  :doc "All about the open file fd, an os-info in the region r."
+  :rgn (r) :in ((fd u64)) :out (i (& r os-info)) :eff (fs (alloc r) (err oom))
+  :body (region g (let b (new-arr g 1 (the u8 0))) (os-info-at r fd b 4096))))
+
+(publish (defn os-touch
+  :doc "The file at path, which ends with a 0 byte, was last read at atime and written at mtime: nanoseconds since 1970. follow as in os-stat. 0, or 2^64 - the error."
+  :rgn (p) :in ((path (& p (arr u8))) (follow bool) (atime u64) (mtime u64)) :out (r u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 32 (the u8 0)))
+      (os-word b 0 8 (/ atime 1000000000)) (os-word b 8 8 (mod atime 1000000000))
+      (os-word b 16 8 (/ mtime 1000000000)) (os-word b 24 8 (mod mtime 1000000000))
+      (if (os-ends path) (os-call (os-nr 280 88) 18446744073709551516 (os-place path 0) (os-place b 0) (if follow 0 256) 0 0) 18446744073709551615))
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-ram
+  :doc "An open file that is in memory only, has no name and is gone when it is closed: for what another program says (os-run). Result: its number, or 2^64 - the error."
+  :in () :out (fd u64) :eff (fs)
+  :body
+  (try (region g (let b (new-arr g 1 (the u8 0))) (os-call (os-nr 319 279) (os-place b 0) 1 0 0 0 0))
+    (catch (e oom) 18446744073709551604))))
 
 (publish (defn os-nap
   :doc "Sleep for s seconds and ns nanoseconds."
@@ -184,27 +264,34 @@
       (os-call (os-nr 322 281) fd (os-place b 0) (+% (os-start) (*% 8 from)) (os-env) 4096 0))
     (catch (e oom) 18446744073709551604))))
 
-(publish (defn os-spawn
-  :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end; its two outputs go to the open file out, if that is less than 2^32. Result: its exit code, 128 and the signal, or 255."
-  :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs dev div)
+(publish (defn os-copy :doc "Another number, above 2, for the open file fd, which a program started by os-exec or os-run does not get; 2^64 - 1 stays." :in ((fd u64)) :out (r u64) :eff (fs) :total true
+  :body (if (= fd 18446744073709551615) fd (os-call (os-nr 72 25) fd 1030 3 0 0 0))))
+(publish (defn os-become :doc "The number at is the open file fd from now on; nothing for an fd of 2^64 - 1." :in ((fd u64) (at u64)) :out (r u64) :eff (fs) :total true
+  :body (if (= fd 18446744073709551615) fd (os-call (os-nr 292 24) fd at 0 0 0 0))))
+
+(publish (defn os-run
+  :doc "Run a program and wait for it. cmd: its path, then its arguments, a 0 byte after each, and one more at the end. It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. What it wrote is read after it from an os-ram: os-seek to 0, then os-read. Result: its exit code, 128 and the signal, or 255."
+  :rgn (p) :in ((cmd (& p (arr u8))) (in u64) (out u64) (err u64)) :out (r u64) :eff (fs dev div)
   :body
   (try (region g
       ; how many texts there are, and is there an empty one at the end?
       (let n (loop ((i (the u64 0)) (k (the u64 0)) (new true))
         (cond ((>= i (len cmd)) 0) ((= (get cmd i) 0) (if new k (recur (+ i 1) k true))) (else (recur (+ i 1) (if new (+% k 1) k) false)))))
-      (if (or (= n 0) (> n 500)) 255
+      (if (= n 0) 255
         (do
-          (let argv (new-arr g 4096 (the u8 0)))
+          (let argv (new-arr g (+ 8 (* 8 n)) (the u8 0)))
           (loop ((i (the u64 0)) (k (the u64 0)) (new true))
             (when (and (< i (len cmd)) (< k n))
               (if (= (get cmd i) 0) (recur (+ i 1) k true)
-                (do (if new (os-word argv (*% k 8) 8 (os-place cmd i)) ()) (recur (+ i 1) (if new (+% k 1) k) false)))))
+                (do (if new (loop ((j (the u64 0)) (v (os-place cmd i))) (when (< j 8) (set-at argv (+ (* k 8) j) (cast% u8 v)) (recur (+ j 1) (shr v 8)))) ()) (recur (+ i 1) (if new (+% k 1) k) false)))))
           ; clone(SIGCHLD): the child is a copy of this program
           (let pid (os-call (os-nr 56 220) 17 0 0 0 0 0))
           (cond
             ((= pid 0)
               (do
-                (when (< out 4294967296) (let r (os-call (os-nr 292 24) out 1 0 0 0 0)) (let q (os-call (os-nr 292 24) out 2 0 0 0 0)) ())
+                ; copies above 2 first: one of the three may itself be 0, 1 or 2
+                (let a (os-copy in)) (let b (os-copy out)) (let c (os-copy err))
+                (let x (os-become a 0)) (let y (os-become b 1)) (let z (os-become c 2))
                 (let r (os-call (os-nr 59 221) (os-place cmd 0) (os-place argv 0) (os-env) 0 0 0))
                 (os-exit 127) 127))
             ((> pid 9223372036854775807) 255)
@@ -215,6 +302,11 @@
               (if (> r 9223372036854775807) 255
                 (if (= (bit-and v 127) 0) (bit-and (shr v 8) 255) (+ 128 (bit-and v 127)))))))))
     (catch (e oom) 255))))
+
+(publish (defn os-spawn
+  :doc "Run a program and wait for it, as os-run does: cmd its path and arguments; its two outputs go to the open file out, if that is less than 2^32. Result: its exit code, 128 and the signal, or 255."
+  :rgn (p) :in ((cmd (& p (arr u8))) (out u64)) :out (r u64) :eff (fs dev div)
+  :body (let ((o (the u64 (if (< out 4294967296) out 18446744073709551615)))) (os-run cmd 18446744073709551615 o o))))
 
 (publish (defn os-bytes :doc "The 256 bytes, each at its own place." :in () :out (t (& static (arr u8))) :eff () :total true
   :body (arr-of u8 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255)))

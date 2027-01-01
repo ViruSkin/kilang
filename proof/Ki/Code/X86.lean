@@ -237,6 +237,8 @@ inductive Ins where
   | land
   /-- `guardStep`, `guardPar` or `guardLeave`, all of it: rcx and rdx are lost -/
   | count
+  /-- nothing is known of this register any more -/
+  | lose (d : Reg)
   /-- piece k of `pieces`, all of it -/
   | piece (k : Nat)
   -- what the words of ARM are made of
@@ -276,7 +278,7 @@ low half of a register; the code brings it to the registers of the unit for them
 this is its code: `add-f64` is `movq xmm0, rax; movq xmm1, rbx; movaps xmm2, xmm1; addsd xmm2, xmm0; movaps xmm0, xmm2; movq rax, xmm0`, and
 `-` (`subsd`), `*` (`mulsd`), `/` (`divsd`) are like it, for f32 with `movd` and `addss`; `lt` and `le` are `ucomisd xmm0, xmm1` and `seta` or
 `setae` (b above a), `gt` and `ge` `ucomisd xmm1, xmm0`, `eq` and `ne` look at the parity too, which says NaN. `u64-to-f64` halves a number
-above 2^63, turns it (`cvtsi2sd`) and doubles it. To a whole number (`cvttsd2si`) cuts towards 0; NaN gives 0, and past the ends of the type
+above 2^63, turns it (`cvtsi2sd`) and doubles it. To a whole number (`cvttsd2si`) cuts towards 0; that answer is taken at once where it is from 0 to 2^63; NaN gives 0, and past the ends of the type
 its nearest number: for the narrow types by a comparison with each end and `cmov`. The names with `-lit`: the same with a in rax and b in rbx, for a
 that is written out: b is computed first.
 
@@ -324,10 +326,10 @@ def floats : List FloatOp := [
   ⟨"sqrt-f64", [0], 63, false, "66480f6ec0f20f51c066480f7ec0"⟩,
   ⟨"fma-f64", [0, 3, 6], 63, false, "66480f6ec066480f6ecb66480f6ed6c4e2f1a9c266480f7ec0"⟩,
   ⟨"u64-to-f64", [0], 63, false, "4885c07807f2480f2ac0eb174889c148d1e989c283e2014809d1f2480f2ac1f20f58c066480f7ec0"⟩,
-  ⟨"f64-to-u8", [0], 7, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
-  ⟨"f64-to-u16", [0], 15, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffff00004839c34889c1480f42cb4889c8"⟩,
-  ⟨"f64-to-u32", [0], 31, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffffffff4839c34889c1480f42cb4889c8"⟩,
-  ⟨"f64-to-u64", [0], 63, false, "66480f6ec0660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
+  ⟨"f64-to-u8", [0], 7, false, "66480f6ec0f2480f2cc04885c0794c660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
+  ⟨"f64-to-u16", [0], 15, false, "66480f6ec0f2480f2cc04885c0794c660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffff00004839c34889c1480f42cb4889c8"⟩,
+  ⟨"f64-to-u32", [0], 31, false, "66480f6ec0f2480f2cc04885c0794c660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffffffff4839c34889c1480f42cb4889c8"⟩,
+  ⟨"f64-to-u64", [0], 63, false, "66480f6ec0f2480f2cc04885c0794c660f57d2660f2ec27a40763e48b9000000000000e04366480f6ed1660f2ec27307f2480f2cc0eb240f28d8f20f5cdaf2480f\
      2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c0"⟩,
   ⟨"i64-to-f64", [0], 63, false, "f2480f2ac066480f7ec0"⟩,
   ⟨"f64-to-i8", [0], 7, true, "66480f6ec0f2480f2cc04883f8017113660f57d2660f2ec27a07760748ffc8eb0231c04889c3b87f0000004839c34889c1480f4ccb4889c84889c348c7c080ffffff4839c34889c1480f4fcb4889c8"⟩,
@@ -352,10 +354,10 @@ def floats : List FloatOp := [
   ⟨"cpu-aes", [], 0, false, "b8010000000fa281e10200000231c081f9020000020f94c0"⟩,
   ⟨"fma-f32", [0, 3, 6], 31, false, "660f6ec0660f6ecb660f6ed6c4e271a9c2660f7ec0"⟩,
   ⟨"u64-to-f32", [0], 31, false, "4885c07807f3480f2ac0eb174889c148d1e989c283e2014809d1f3480f2ac1f30f58c0660f7ec0"⟩,
-  ⟨"f32-to-u8", [0], 7, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
-  ⟨"f32-to-u16", [0], 15, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffff00004839c34889c1480f42cb4889c8"⟩,
-  ⟨"f32-to-u32", [0], 31, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffffffff4839c34889c1480f42cb4889c8"⟩,
-  ⟨"f32-to-u64", [0], 63, false, "660f6ec00f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
+  ⟨"f32-to-u8", [0], 7, false, "660f6ec0f3480f2cc04885c079430f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u16", [0], 15, false, "660f6ec0f3480f2cc04885c079430f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffff00004839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u32", [0], 31, false, "660f6ec0f3480f2cc04885c079430f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ffffffff4839c34889c1480f42cb4889c8"⟩,
+  ⟨"f32-to-u64", [0], 63, false, "660f6ec0f3480f2cc04885c079430f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480f\
      baf83feb0b48c7c0ffffffffeb0231c0"⟩,
   ⟨"i64-to-f32", [0], 31, false, "f3480f2ac0660f7ec0"⟩,
   ⟨"f32-to-i8", [0], 7, true, "660f6ec0f3480f2cc04883f80171110f57d20f2ec27a07760748ffc8eb0231c04889c3b87f0000004839c34889c1480f4ccb4889c84889c348c7c080ffffff4839c34889c1480f4fcb4889c8"⟩,
@@ -1159,6 +1161,8 @@ noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : Sta
     -- rcx is then the place after it, r11 the flags, of which nothing is said here (it is told as an answer of the system)
     -- the tool knows neither register after it, so nothing rests on what is said of them here
     | .count => .next { s with pc := nx, r := put (put s.r 1 0) 2 0, fl := none }
+    -- here too the tool does not know the register after it, so nothing rests on the 0
+    | .lose d => .next { s with pc := nx, r := put s.r d 0 }
     | .args d => .next { s with pc := nx, r := put s.r d s.mem.io.args }
     | .fsload d o =>
       let a := s.mem.io.thread + o
@@ -1336,10 +1340,52 @@ def tableStep (b : ByteArray) (base p s n t : Nat) : Option (Ins × Nat) := do
   | 4 => return (.alu .add 2 1, at' (s + 1))
   | _ => return (.jmp go.toNat, if k = ws.length then t + 4 * (n + 1) else at' (s + 1))
 
+/-- The comparisons < <= > >= of numbers with a point that a jump follows at once: the code of the piece without its last 6 bytes, `seta cl` or `setae cl; movzx eax, cl`, and then
+`jbe` or `jb`, or `ja` or `jae`. Each with the byte of that jump, the number of the piece, and whether it is taken where the comparison does not hold: where one of the two is no number, ucomisd
+says below, so it does not hold. -/
+def fjumps : List (List Nat × Nat × Bool) :=
+  (pieces.zipIdx.drop 4).flatMap fun (bs, k) =>
+    let name := ((ops[k - 4]?).map (·.name)).getD ""
+    if !(["lt-f", "le-f", "gt-f", "ge-f"].any fun w => name.startsWith w) then [] else
+    let n := bs.length - 6
+    let c := (bs[n + 1]?).getD 0 - 0x10
+    [(bs.take n ++ [0x0f, Nat.xor c 1], k, true), (bs.take n ++ [0x0f, c], k, false)]
+
+/-- The one that stands at p: its piece, which way, where it goes and where the code goes on. -/
+def fjumpAt (b : ByteArray) (base p : Nat) : Option (Nat × Bool × Nat × Nat) := do
+  if p < base || b[p - base]? != some 0x66 then none
+  let i := p - base
+  let (bs, k, no) ← fjumps.find? fun (bs, _, _) => bs.zipIdx.all fun (x, j) => (b[i + j]?).map UInt8.toNat == some x
+  let n ← (List.range 4).foldrM (fun j v => do return v * 256 + ((← b[i + bs.length + j]?).toNat)) 0
+  let nx := p + bs.length + 4
+  let t := Int.ofNat nx + (BitVec.ofNat 32 n).toInt
+  if t < 0 then none else return (k, no, t.toNat, nx)
+
+/-- What it does, one thing after another, at places p + 2^48 s as for a table: the piece, whose answer is in rax; on, if the jump is not taken; else rax is lost (the processor has left an operand there), and the
+jump; where it is not taken rax is lost too. -/
+def fjumpStep (p s k : Nat) (no : Bool) (t nx : Nat) : Option (Ins × Nat) :=
+  let at' (s : Nat) : Nat := p + 2 ^ 48 * s
+  match s with
+  | 0 => some (.piece k, at' 1)
+  | 1 => some (.jz (!no) 0 (at' 4), at' 2)
+  | 2 => some (.lose 0, at' 3)
+  | 3 => some (.jmp t, at' 4)
+  | 4 => some (.lose 0, nx)
+  | _ => none
+
 /-- The instruction that begins at p (the file is loaded at base, its bytes are b), and where the next one begins. -/
 def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let s := p / 2 ^ 48
   if let some (n, t) := tableAt b base (p % 2 ^ 48) then return ← tableStep b base (p % 2 ^ 48) s n t
+  -- cmp rax, [rbx]; cmp rbx, [rsi]: a load into register 32, which no processor has, and a comparison with it
+  let q : Nat := p % 2 ^ 48
+  if base ≤ q && b[q - base]? == some 0x48 && b[q - base + 1]? == some 0x3b then
+    if let some (r, a) := (match b[q - base + 2]? with | some 0x03 => some ((0 : Reg), (3 : Reg)) | some 0x1e => some (3, 6) | _ => none) then
+      return ← match s with
+        | 0 => some (.load 8 false 32 { base := a, index := none, disp := 0 }, q + 2 ^ 48)
+        | 1 => some (.alu .cmp r 32, q + 3)
+        | _ => none
+  if let some (k, no, t, nx) := fjumpAt b base (p % 2 ^ 48) then return ← fjumpStep (p % 2 ^ 48) s k no t nx
   if s > 0 then none
   if p < base then none
   let at' (i : Nat) : Option Nat := (b[i]?).map UInt8.toNat

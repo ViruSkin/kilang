@@ -204,7 +204,8 @@ What it covers: whole numbers, numbers with a point, functions with type paramet
 files, `map-file`, sockets, `slice`, `slice2`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
 A `try` whose body takes memory of a region around it (`new-arr` or `grow!` there, itself or in what it calls) is not read: where that memory ends after an error is not told.
 Structs of any size `kic` takes are among them (a copy of more than 2032 bytes is a loop, told as one). What it cannot read it names, and leaves out of the count. A program can be confirmed in part; a function that calls one that is left out is
-left out too. The jump by a table that `kic` writes for a `match` on x86-64 is read from its bytes as the chain of comparisons that comes to the same place (`tableStep` in `X86.lean`), registers and flags with it;
+left out too. The jump by a table that `kic` writes for a `match` on x86-64 is read from its bytes as the chain of comparisons that comes to the same place (`tableStep` in `X86.lean`), registers and flags with it. So is a comparison of numbers with a point whose flags a jump takes (`fjumpStep`): the operation whose answer is 0 or 1, and a jump on that, after which the answer is taken for lost;
+`cmp` with a place in memory is a load into a register that no processor has and a comparison with it;
 that the processor does so belongs to what is said of the processor. It covers the same on all three machines; a program with no operating system under it is read for x86-64 only.
 
 A function with `:slot true` is confirmed too, and so is `slot!`: a call of it runs its own body, or the function of the program whose address lies in its slot. If what lies there is no function of
@@ -212,7 +213,7 @@ the program (code taken in with `load-fn`), nothing is said of what that call co
 
 What a confirmed function still takes on trust:
 
-- Lean, and that `X86.lean` (1468 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
+- Lean, and that `X86.lean` (1533 lines, a good part of them tables of bytes), with `Arm.lean` (265) or `Rv.lean` (232) for these machines, says what the processor does, `Low.lean` (227) what the source means;
 - `Read.lean` (1827 lines) and the part of `Tool.lean` that reads the file: that the text is turned into `Low` rightly;
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the

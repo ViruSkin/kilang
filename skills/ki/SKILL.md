@@ -20,7 +20,8 @@ heading rather than reading it whole. This page adds what you would otherwise le
    For an error of parentheses read `:hint`, if there is one: it names the place by the indentation of the lines, so indent as you write.
 3. `kic run prog.ki ARGS...` compiles for this machine and runs it at once; its exit code is `main`'s result.
    A long program is built faster with `kic TARGET prog.ki OUT again`: from the second time on only what changed is compiled (it keeps `OUT.kept`);
-   `again names why` puts names into it and says why a function was compiled anew. `kic … times` in its place builds all and says which functions took the longest.
+   `again names why` puts names into it and says why a function was compiled anew. `kic … times` in its place builds all and says which functions took the longest;
+   `kic … regs` says which large functions have their variables in registers on x86-64 and what keeps the others from it.
 4. `kic x86_64 prog.ki out` (or `arm64`, `riscv64`) writes an executable. No other tool is needed.
 5. Where you are unsure what a name or a node is, `kic check prog.ki LINE COL` prints what is in scope there and
    the type of the node.
@@ -84,6 +85,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   not; a loop that ends on a flag or at the end of input has no measure and needs `div`. `new-arr` needs
   `(err oom)`; a `region` needs nothing, only `box` and arrays on the heap need `heap`. Each extern's declaration names its effect: `print-*` are `io`. Files, sockets, the clock and the arguments (`os-open`,
   `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `div`, for the arguments `dev`.
+  Directories and the rest: `os-mkdir`, `os-rmdir`, `os-rename`, `os-stat` (an `os-info`), `os-chmod`, `os-touch`, `os-symlink`, `os-cwd`; `os-run` runs a program with its output into a file, `(os-ram)` is a file in memory for that, `file-rest` reads it.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`
   lends it for the call). A function that takes one: `:in ((a (& (arr T))))`.

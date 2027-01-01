@@ -125,8 +125,8 @@ processor that calls the system, and three small functions that go with it (`kic
 ~~~
 
 What a call means is known to a library. For Linux it is the module `linux`: `(import linux)` gives `os-open`, `os-read`, `os-write`, `os-close`,
-`os-size`, `os-rm`, `os-dents`, `os-seek`, `os-cut`, `os-lock`, `os-clock`, `os-time`, `os-nap`, `os-sock`, `os-serve`, `os-dial`, `os-take`, `os-limit`,
-`os-map`, `os-argc`, `os-arg`, `os-exec`, `os-spawn`, `os-put`, `os-exit`, all of them ordinary functions (`lib/linux.ki`); `file`, `net`, `date` and the others are
+`os-size`, `os-rm`, `os-mkdir`, `os-rmdir`, `os-rename`, `os-stat`, `os-chmod`, `os-touch`, `os-symlink`, `os-cwd`, `os-dents`, `os-seek`, `os-cut`, `os-lock`, `os-clock`, `os-time`, `os-nap`, `os-sock`, `os-serve`, `os-dial`, `os-take`, `os-limit`,
+`os-map`, `os-argc`, `os-arg`, `os-exec`, `os-spawn`, `os-run`, `os-put`, `os-exit`, all of them ordinary functions (`lib/linux.ki`); `file`, `net`, `date` and the others are
 built on it. Failure is a result above `i64::MAX`. Those that take an array and `at` and `n` give 2^64 - 1 and make no call if these are not within the array, and so do those that take
 a path with no 0 at its end. Another system has a module of its own with the same names. `os-call` is trusted: what the system does with an address is not
 checked by `kic`; `ki-check` takes it that any memory but the stack may have changed. What a program takes on trust (`admit`,

@@ -9,13 +9,14 @@
 (import linux text file)
 
 
-(publish (defn dir-each
-  :doc "Call f with the name of each entry of the directory path, its kind and its number (see above). The name is there only during the call: text-part copies it. Raises file-fail if the directory cannot be read."
-  :in ((path (& str)) (f (fn ((& str) u64 u64) unit))) :out (u unit)
+(publish (defn dir-list
+  :doc "As dir-each, but it raises nothing: the result is 0, or the error number of Linux (2 there is none, 13 not allowed, 20 it is not a directory)."
+  :in ((path (& str)) (f (fn ((& str) u64 u64) unit))) :out (e u64)
   :body
   (region g
-    (do
-      (let fd (file-open path 0))
+    (let z (file-path g path))
+    (let fd (os-open z 0 0))
+    (if (> fd 9223372036854775807) (-% 0 fd) (do
       (let b (new-arr g 32768 (the u8 0)))
       (let bad (loop ()
         (let n (os-dents fd b 0 (len b)))
@@ -35,7 +36,12 @@
                 (recur (+ at size))))
             (recur)))))
       (os-close fd)
-      (when (!= bad 0) (raise (file-fail (-% 0 bad))))))))
+      (-% 0 bad))))))
+
+(publish (defn dir-each
+  :doc "Call f with the name of each entry of the directory path, its kind and its number (see above). The name is there only during the call: text-part copies it. Raises file-fail if the directory cannot be read."
+  :in ((path (& str)) (f (fn ((& str) u64 u64) unit))) :out (u unit)
+  :body (let bad (dir-list path f)) (when (!= bad 0) (raise (file-fail bad)))))
 
 (publish (defn dir-join
   :doc "The path of the entry name of the directory path, in the region r: a/b."

@@ -28,11 +28,10 @@
     (let fd (os-open z flags 420))
     (if (> fd 9223372036854775807) (raise (file-fail (-% 0 fd))) fd))))
 
-(publish (defn file-read
-  :doc "All of the file, a string in the region r."
-  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail))
+(publish (defn file-rest
+  :doc "What is left to read in the open file fd, a string in the region r; then it is closed."
+  :rgn (r) :in ((fd u64)) :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail))
   :body
-  (let fd (file-open s 0))
   (let size (os-size fd))
   ; one that does not say its size (a pipe, /proc) is read to its end piece by piece, twice as much room each time
   (region g
@@ -52,6 +51,11 @@
         (let d (new-arr r n (the u8 0)))
         (loop ((i (the u64 0))) (when (< i n) (set-at d i (get b i)) (recur (+ i 1))))
         d))))))
+
+(publish (defn file-read
+  :doc "All of the file, a string in the region r."
+  :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err file-fail))
+  :body (file-rest r (file-open s 0))))
 
 (publish (defn file-fill
   :doc "Read from the open file fd until b is full or the file ends. Result: how many bytes."

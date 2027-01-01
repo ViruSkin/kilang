@@ -265,7 +265,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **Again: only what changed.** `kic TARGET SOURCE OUT again` builds the same program as without `again`, byte for byte, and keeps what it
   found beside it in `OUT.kept`; the next time it compiles only the functions that changed and those that depend on what changed in them,
   and says how many it took over. A kernel of 300 KB is built again in half a second instead of nine, kic itself in three instead of fifteen.
-  `kic TARGET SOURCE OUT times` (a full build) says how long each phase took and which 30 functions took the longest, and how many bounds their proofs looked at.
+  `kic TARGET SOURCE OUT times` (a full build) says how long each phase took and which 30 functions took the longest, and how many bounds their proofs looked at. `regs` in its place says which large functions have variables in registers on x86-64, and what keeps the others from it.
   `again names` puts the names into the program too; `again why` says of each function that was compiled why it was not taken over. Macros, the functions they call when they are expanded, and functions with type parameters are compiled each time.
   A function is taken over if its text is the same, so are the heads of the functions it names and the types, specs and lemmas they need
   (`ag-choose`), and what was learned of those functions is what it was: effects left out, whether `:post` was shown, recursion
@@ -355,11 +355,15 @@ On x86-64 also (`vbits` 5000 to 5907):
 - A value that is saved while something else is computed goes to the stack at first (`push rax`, with room after it). Where it is needed again, if a register of `r12`, `r10`, `r9`, `r8` was not named since,
   the `push` becomes a `mov` into that register and nothing is read from memory (`tp-before`, `tp-regs`). A call, a piece of code whose registers are not known and numbers with a point keep it on the stack (`tp-off`).
 - Up to four variables of a function are in `r11`, `r10`, `r9`, `r8` as well as in the frame (`cv-start` to `cv-hop`, `vbits` 5910 on): those that are loaded most often, a load in a loop counting 8 times more, and at least four times more
-  often than there are calls; what is stored to a variable that is not one of a loop counts against it. A load is then a `mov` between registers; a store goes to both places; after a call all are loaded again. So nothing else in `kic` knows of it, a stop or a handler
+  often than there are calls; what is stored to a variable that is not one of a loop counts against it, and the loads of one of a loop count twice. What stands in an `if` counts half, in two `if`s a quarter, down to a sixteenth, a load and a call alike. A few ready pieces of code (`dot` over `i8`, a thread) use
+  these registers themselves and keep a function from having any: `kic TARGET SOURCE OUT regs` says for each large function how many it has, or what keeps it from them (`cv-tell`). A load is then a `mov` between registers; a store goes to both places; after a call all are loaded again. So nothing else in `kic` knows of it, a stop or a handler
   finds everything in the frame, and an argument may go into such a register just before a call. The choice is made from the pass before, so the first pass has none. The gain is not the load, which the processor makes cheap, but that what one
   round of a loop leaves to the next no longer goes through memory: the benchmarks of two interpreters of some 9000 lines run 1.05 to 1.5 times faster on a Zen 3, a program with many calls (`kic` itself) 1.02 times.
 - What variable `rax` holds is noted (`hand-note`): loaded again right after it was stored or compared, it costs nothing.
-- The offset of a field and the head of an array are in the address of the instruction that loads.
+- The offset of a field and the head of an array are in the address of the instruction that loads; so is the register of a variable, and what would be loaded into `rax` only to be moved on is loaded where it goes (`tp-before`, `xa`).
+- An index is compared with the length of its array in memory (`cmp-len`).
+- An `if` on `<`, `<=`, `>`, `>=` of numbers with a point jumps on the flags of `ucomisd` (`fop`, `jump-if`): no answer 0 or 1 is made first. Where one of the two is no number the condition does not hold, as before.
+- `f64` and `f32` to a whole number without a sign: one `cvttsd2si`, and only if its answer has the sign bit the long way for numbers from 2^63 on.
 - A `match` over integers with four arms or more whose patterns are numbers, the greatest of them below 64 + 8 times their count, jumps by a table that lies in the code after the jump (`sw-arms`, `sw-head`, `sw-rest`):
   one comparison, one load. The numbers may stand in any order; what no arm takes goes to the default. `ki-check` reads the table as the chain of comparisons it stands for.
 
