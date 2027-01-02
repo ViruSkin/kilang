@@ -6,38 +6,97 @@
 ;   (flate-zlib g s) (flate-unzlib g z)       ; as in PNG and in HTTP's "deflate"
 ;   (flate-raw g s)  (flate-unraw g z)        ; without a head and a sum, as in a ZIP file
 ;   (flate-gunzip-most g z 1000000)     ; no more than so many bytes: for what comes from strangers
+;   (flate-made g flate-kind.gzip 9 s)  ; how hard it tries: 0 not at all, 1 quickly, 6 as the others here, 9 to the utmost
 ;
 ; Each result is a new string in the region that is given first. flate-crc32 and flate-adler32 are the sums alone.
+;
+; Piece by piece, in memory that does not grow with what goes through:
+;
+;   (let z (flate-new g flate-kind.gzip 6))
+;   (flate-add z part) (let a (flate-take h z))    ; as often as there is more; what is made so far, maybe nothing
+;   (flate-flush z)                                ; what was added so far can be read by the other side once it has all that flate-take gives now
+;   (flate-end z) (let a (flate-take h z))         ; the end
+;
+;   (let u (unflate-new g flate-kind.gzip most))   ; no more than most bytes
+;   (unflate-add u part) (let a (unflate-take h u)); raises flate-bad as above
+;   (unflate-ended u)                              ; did all of it come, with the sum at its end?
 
-(import vec)
+(import bytes part)
 
 (publish (deftype flate-bad :doc "why (see above) and at which byte" :body (struct (why u64) (at u64))))
+(publish (deftype flate-kind :doc "What stands around the blocks: nothing, the head and the sum of zlib, those of gzip." :body (enum (raw) (zlib) (gzip))))
+(publish (defn flate-no :doc "The kind as a number." :in ((k flate-kind)) :out (n u64) :eff () :body (match k (flate-kind.raw 0) (flate-kind.zlib 1) (flate-kind.gzip 2))))
 
 ; ---- the sums
+
+(publish (defn flate-crc-of :doc "What each byte does to the CRC-32." :in () :out (t (& static (arr u64))) :eff ()
+  :body (arr-of u64
+    0 1996959894 3993919788 2567524794 124634137 1886057615 3915621685 2657392035 249268274 2044508324 3772115230 2547177864
+    162941995 2125561021 3887607047 2428444049 498536548 1789927666 4089016648 2227061214 450548861 1843258603 4107580753 2211677639
+    325883990 1684777152 4251122042 2321926636 335633487 1661365465 4195302755 2366115317 997073096 1281953886 3579855332 2724688242
+    1006888145 1258607687 3524101629 2768942443 901097722 1119000684 3686517206 2898065728 853044451 1172266101 3705015759 2882616665
+    651767980 1373503546 3369554304 3218104598 565507253 1454621731 3485111705 3099436303 671266974 1594198024 3322730930 2970347812
+    795835527 1483230225 3244367275 3060149565 1994146192 31158534 2563907772 4023717930 1907459465 112637215 2680153253 3904427059
+    2013776290 251722036 2517215374 3775830040 2137656763 141376813 2439277719 3865271297 1802195444 476864866 2238001368 4066508878
+    1812370925 453092731 2181625025 4111451223 1706088902 314042704 2344532202 4240017532 1658658271 366619977 2362670323 4224994405
+    1303535960 984961486 2747007092 3569037538 1256170817 1037604311 2765210733 3554079995 1131014506 879679996 2909243462 3663771856
+    1141124467 855842277 2852801631 3708648649 1342533948 654459306 3188396048 3373015174 1466479909 544179635 3110523913 3462522015
+    1591671054 702138776 2966460450 3352799412 1504918807 783551873 3082640443 3233442989 3988292384 2596254646 62317068 1957810842
+    3939845945 2647816111 81470997 1943803523 3814918930 2489596804 225274430 2053790376 3826175755 2466906013 167816743 2097651377
+    4027552580 2265490386 503444072 1762050814 4150417245 2154129355 426522225 1852507879 4275313526 2312317920 282753626 1742555852
+    4189708143 2394877945 397917763 1622183637 3604390888 2714866558 953729732 1340076626 3518719985 2797360999 1068828381 1219638859
+    3624741850 2936675148 906185462 1090812512 3747672003 2825379669 829329135 1181335161 3412177804 3160834842 628085408 1382605366
+    3423369109 3138078467 570562233 1426400815 3317316542 2998733608 733239954 1555261956 3268935591 3050360625 752459403 1541320221
+    2607071920 3965973030 1969922972 40735498 2617837225 3943577151 1913087877 83908371 2512341634 3803740692 2075208622 213261112
+    2463272603 3855990285 2094854071 198958881 2262029012 4057260610 1759359992 534414190 2176718541 4139329115 1873836001 414664567
+    2282248934 4279200368 1711684554 285281116 2405801727 4167216745 1634467795 376229701 2685067896 3608007406 1308918612 956543938
+    2808555105 3495958263 1231636301 1047427035 2932959818 3654703836 1088359270 936918000 2847714899 3736837829 1202900863 817233897
+    3183342108 3401237130 1404277552 615818150 3134207493 3453421203 1423857449 601450431 3009837614 3294710456 1567103746 711928724
+    3020668471 3272380065 1510334235 755167117)))
+
+(publish (defn flate-crc-table
+  :doc "For flate-crc-on: t, 2048 long, gets what a byte does that 0 to 7 others follow."
+  :rgn (t) :in ((t (&! t (arr u64)))) :out (u unit) :eff (div)
+  :body
+  (u64-copy t 0 (flate-crc-of) 0 256)
+  (loop ((i (the u64 256))) (when (< i 2048) (let c (get t (- i 256))) (set-at t i (bit-xor (shr c 8) (get t (bit-and c 255)))) (recur (+ i 1))))))
+
+(publish (defn flate-crc-on
+  :doc "The CRC c (as it stands inside: every bit turned) after the bytes s[from..to) too; t as flate-crc-table makes it, or its first 256 only, for less than 8 bytes at a time."
+  :rgn (t a) :in ((t (& t (arr u64))) (c u64) (s (& a str)) (from u64) (to u64)) :out (c u64) :eff (div)
+  :body
+  (let many (if (>= (len t) 2048) (/ (-% to from) 8) 0))
+  (let c (loop ((i from) (k many) (c c))
+    (if (= k 0) c
+      (do
+        (let x (bit-xor c (get-u64 s i)))
+        (recur (+% i 8) (-% k 1)
+          (bit-xor
+            (bit-xor (bit-xor (get t (+% 1792 (bit-and x 255))) (get t (+% 1536 (bit-and (shr x 8) 255)))) (bit-xor (get t (+% 1280 (bit-and (shr x 16) 255))) (get t (+% 1024 (bit-and (shr x 24) 255)))))
+            (bit-xor (bit-xor (get t (+% 768 (bit-and (shr x 32) 255))) (get t (+% 512 (bit-and (shr x 40) 255)))) (bit-xor (get t (+% 256 (bit-and (shr x 48) 255))) (get t (shr x 56))))))))))
+  (loop ((i (+% from (*% 8 many))) (c c))
+    (if (>= i to) c (recur (+% i 1) (bit-xor (shr c 8) (get t (bit-and (bit-xor c (cast u64 (get s i))) 255))))))))
 
 (publish (defn flate-crc32
   :doc "The CRC-32 of s, as gzip, ZIP and PNG have it."
   :rgn (a) :in ((s (& a str))) :out (c u64) :eff (div (err oom))
   :body
-  (region g
-    (let t (new-arr g 256 (the u64 0)))
-    (loop ((i (the u64 0)))
-      (when (< i 256)
-        (set-at t i (loop ((k (the u64 0)) (c i)) (if (>= k 8) c (recur (+ k 1) (if (= (bit-and c 1) 1) (bit-xor (shr c 1) 3988292384) (shr c 1))))))
-        (recur (+ i 1))))
-    (loop ((i (the u64 0)) (c (the u64 4294967295)))
-      (if (>= i (len s)) (bit-xor c 4294967295)
-        (recur (+ i 1) (bit-xor (shr c 8) (get t (bit-and (bit-xor c (cast u64 (get s i))) 255)))))))))
+  (bit-xor 4294967295
+    (if (< (len s) 2000) (flate-crc-on (flate-crc-of) 4294967295 s 0 (len s))
+      (region g (let t (new-arr g 2048 (the u64 0))) (flate-crc-table t) (flate-crc-on t 4294967295 s 0 (len s)))))))
 
-(publish (defn flate-adler32
-  :doc "The Adler-32 of s, as zlib has it."
-  :rgn (a) :in ((s (& a str))) :out (c u64) :eff (div)
+(publish (defn flate-adler-on
+  :doc "The Adler-32 v after the bytes s[from..to) too."
+  :rgn (a) :in ((v u64) (s (& a str)) (from u64) (to u64)) :out (c u64) :eff (div)
   :body
-  (loop ((i (the u64 0)) (a (the u64 1)) (b (the u64 0)))
-    (if (>= i (len s)) (+% (shl b 16) a)
+  (loop ((i from) (v v))
+    (if (>= i to) v
       (do
-        (let a (mod (+% a (cast u64 (get s i))) 65521))
-        (recur (+ i 1) a (mod (+% b a) 65521)))))))
+        ; the sums of so many bytes are far below 2^64
+        (let e (if (> (-% to i) 65536) (+% i 65536) to))
+        (recur e (loop ((i i) (a (bit-and v 65535)) (b (shr v 16))) (if (>= i e) (+% (shl (mod b 65521) 16) (mod a 65521)) (do (let a (+% a (cast u64 (get s i)))) (recur (+% i 1) a (+% b a)))))))))))
+
+(publish (defn flate-adler32 :doc "The Adler-32 of s, as zlib has it." :rgn (a) :in ((s (& a str))) :out (c u64) :eff (div) :body (flate-adler-on 1 s 0 (len s))))
 
 ; ---- what both ways share: lengths 257 to 285 and distances 0 to 29, each a base and how many bits more
 
@@ -71,200 +130,398 @@
 
 ; ---- long again
 
-; what is read: in w 0 the next byte, 1 the bits that wait, 2 how many they are; 3 the most bytes that may come
-(publish (defn flate-need
-  :doc "See that at least n bits wait (n up to 32); past the end of the bytes there are none."
-  :rgn (a w) :in ((z (& a str)) (w (&! w (arr u64))) (n u64)) :out (u unit) :eff (div (err flate-bad))
+; Where the reader stands is a number of bits from the beginning of the bytes it has. If a part of the head or of a block is not all there, it raises
+; (flate-bad 1 _), and the same part is read again from its beginning when more has come.
+
+; A table of codes: 1024 places, for each 10 bits what the code they begin with says, 0 if it is longer or there is none; then how many codes have each length, 16;
+; then what each code says, in the order of the codes. What a code says: bits 0 to 3 how long it is, 4 to 7 how many bits more there are, 8 and 9: 0 a byte
+; (or a number), 1 a length or a distance, 2 the end of the block, 3 no code of this kind; from 16 on the byte or the least length or distance.
+
+(publish (deftype unflater
+  :doc "Bytes on their way to be long again. kind: 0 raw, 1 zlib, 2 gzip. step: 0 before a head, 1 before a block, 2 in one as it is, left bytes of it to come, 3 in one of codes, 4 before the end, 5 ended.
+  bp: the bit of in[0..n) it stands at; past: how many bytes came before in. out[0..made): what was made, from gone on not taken yet, from sums on not in the sum yet; begin: no distance leads before it. done: how many bytes were made and are in out no more."
+  :body (struct (kind u64) (step u64) (last bool) (left u64) (bp u64) (past u64) (most u64) (made u64) (gone u64) (sums u64) (begin u64) (done u64) (size u64) (sum u64)
+    (out (arr u8)) (lens (arr u64)) (t (arr u64)) (d (arr u64)) (crc (arr u64)))))
+(publish (deftype unflate :doc "An unflater and the bytes in[0..n) that it was given and has not used." :body (struct (u unflater) (in (arr u8)) (n u64))))
+
+(publish (defn flate-peek
+  :doc "The n bits of z from the bit p on, n up to 32; (flate-bad 1 _) if they are not all there."
+  :rgn (a) :in ((z (& a str)) (p u64) (n u64)) :out (v u64) :eff ((err flate-bad) div)
   :body
-  (loop ()
-    (when (< (get w 2) n)
-      (let i (get w 0))
-      (when (>= i (len z)) (raise (flate-bad 1 i)))
-      (set-at w 1 (bit-or (get w 1) (shl (cast u64 (get z i)) (get w 2))))
-      (set-at w 0 (+ i 1))
-      (set-at w 2 (+ (get w 2) 8))
-      (recur)))))
+  (when (> (+ p n) (* 8 (len z))) (raise (flate-bad 1 (len z))))
+  (let i (shr p 3))
+  (let x (if (<= (+ i 8) (len z)) (get-u64 z i) (loop ((k i) (x (the u64 0))) (if (>= k (len z)) x (recur (+ k 1) (bit-or x (shl (cast u64 (get z k)) (* 8 (- k i)))))))))
+  (bit-and (shr x (bit-and p 7)) (- (shl 1 n) 1))))
 
-(publish (defn flate-drop :doc "The next n bits, which wait, are done with." :rgn (w) :in ((w (&! w (arr u64))) (n u64)) :out (u unit) :eff () :body (set-at w 1 (shr (get w 1) n)) (set-at w 2 (- (get w 2) n))))
-
-(publish (defn flate-bits
-  :doc "The next n bits as a number, n up to 16."
-  :rgn (a w) :in ((z (& a str)) (w (&! w (arr u64))) (n u64)) :out (v u64) :eff (div (err flate-bad))
-  :body (flate-need z w n) (let v (bit-and (get w 1) (- (shl 1 n) 1))) (flate-drop w n) v))
+(publish (defn flate-says
+  :doc "What the symbol i says, without the length of its code; what: 0 a number, 1 a symbol of a block, 2 a distance."
+  :in ((what u64) (i u64)) :out (e u64) :eff ()
+  :body
+  (cond
+    ((= what 0) (shl i 16))
+    ((= what 1)
+      (cond ((< i 256) (shl i 16)) ((= i 256) 512) ((> i 285) 768)
+            (else (+ 256 (+ (shl (get (flate-len-base) (- i 257)) 16) (shl (get (flate-len-more) (- i 257)) 4))))))
+    ((> i 29) 768)
+    (else (+ 256 (+ (shl (get (flate-far-base) i) 16) (shl (get (flate-far-more) i) 4)))))))
 
 (publish (defn flate-table
-  :doc "For each 15 bits the symbol they begin with, times 16, and its length: from the lengths of n codes, lens[at..), into t; 0 where there is none."
-  :rgn (a l t) :in ((z (& a (arr u64))) (lens (& l (arr u64))) (at u64) (n u64) (t (&! t (arr u64)))) :out (ok bool) :eff (div (err oom))
+  :doc "The table t of the codes of n symbols with the lengths lens[at..); what: see flate-says. false if there are more codes than there is room for."
+  :rgn (l t) :in ((lens (& l (arr u64))) (at u64) (n u64) (what u64) (t (&! t (arr u64)))) :out (ok bool) :eff (div (err oom))
   :body
   (region g
-    (let codes (new-arr g (len lens) (the u64 0)))
-    (let ok (flate-codes lens at n codes))
+    (let next (new-arr g 16 (the u64 0)))
+    (u64-fill t 0 0 1040)
+    (loop ((i (the u64 0))) (when (< i n) (let k (+ 1024 (get lens (+ at i)))) (set-at t k (+ 1 (get t k))) (recur (+ i 1))))
+    (set-at t 1024 0)
+    ; next[k]: which of all the codes the next one of k bits is
+    (let ok (loop ((k (the u64 1)) (code (the u64 0)) (all (the u64 0)) (ok true))
+      (if (> k 15) ok
+        (do (let many (get t (+ 1024 k))) (set-at next k all) (recur (+ k 1) (* 2 (+ code many)) (+ all many) (and ok (<= (+ code many) (shl 1 k))))))))
     (when ok
-      (loop ((i (the u64 0))) (when (< i 32768) (set-at t i 0) (recur (+ i 1))))
       (loop ((i (the u64 0)))
         (when (< i n)
           (let k (get lens (+ at i)))
-          (when (> k 0) (loop ((c (get codes (+ at i)))) (when (< c 32768) (set-at t c (+ (* 16 i) k)) (recur (+ c (shl 1 k))))))
-          (recur (+ i 1)))))
+          (when (> k 0) (let c (get next k)) (set-at next k (+ c 1)) (set-at t (+ 1040 c) (+ k (flate-says what i))))
+          (recur (+ i 1))))
+      ; the codes in their order, up to 10 bits
+      (loop ((k (the u64 1)) (code (the u64 0)) (i (the u64 1040)))
+        (when (<= k 10)
+          (let many (get t (+ 1024 k)))
+          (loop ((j (the u64 0)))
+            (when (< j many)
+              (let e (get t (+ i j)))
+              (loop ((c (flate-turn (+ code j) k))) (when (< c 1024) (set-at t c e) (recur (+ c (shl 1 k)))))
+              (recur (+ j 1))))
+          (recur (+ k 1) (* 2 (+ code many)) (+ i many)))))
     ok)))
 
-(publish (defn flate-symbol
-  :doc "The next symbol by the table t."
-  :rgn (a w t) :in ((z (& a str)) (w (&! w (arr u64))) (t (& t (arr u64)))) :out (v u64) :eff (div (err flate-bad))
+(publish (defn flate-long
+  :doc "What the code at the lowest bits of x says, by the table t, if it is not among those of up to 10 bits; 768 if there is none."
+  :rgn (t) :in ((t (& t (arr u64))) (x u64)) :out (e u64) :eff (div)
   :body
-  ; at the end fewer than 15 bits may be left
-  (loop () (when (and (< (get w 2) 15) (< (get w 0) (len z))) (flate-need z w (+ (get w 2) 1)) (recur)))
-  (let e (get t (bit-and (get w 1) 32767)))
-  (let k (bit-and e 15))
-  (when (= e 0) (raise (flate-bad 3 (get w 0))))
-  (when (> k (get w 2)) (raise (flate-bad 1 (get w 0))))
-  (flate-drop w k)
-  (shr e 4)))
-
-(publish (defn flate-block
-  :doc "The symbols of one block onto o, by the tables of lengths and of distances."
-  :rgn (a w l d o) :in ((z (& a str)) (w (&! w (arr u64))) (t (& l (arr u64))) (d (& d (arr u64))) (o (&! o bvec))) :out (u unit) :eff (div (alloc o) (err oom) (err flate-bad))
-  :body
-  (loop ()
-    (let c (flate-symbol z w t))
-    (when (!= c 256)
-      (cond
-        ((< c 256) (when (>= (bvec-len o) (get w 3)) (raise (flate-bad 5 (get w 0)))) (bvec-push o c))
-        ((> c 285) (raise (flate-bad 3 (get w 0))))
-        (else
-          (let n (+ (get (flate-len-base) (- c 257)) (flate-bits z w (get (flate-len-more) (- c 257)))))
-          (let f (flate-symbol z w d))
-          (when (> f 29) (raise (flate-bad 3 (get w 0))))
-          (let far (+ (get (flate-far-base) f) (flate-bits z w (get (flate-far-more) f))))
-          (let had (bvec-len o))
-          (when (> far had) (raise (flate-bad 3 (get w 0))))
-          (when (> (+ had n) (get w 3)) (raise (flate-bad 5 (get w 0))))
-          (when (> (+ had n) (len (. o data))) (bvec-reserve o (+ had n)))
-          (loop ((i had)) (when (< i (+ had n)) (set-at (. o data) i (get (. o data) (- i far))) (recur (+ i 1))))
-          (set! (. o n) (+ had n))))
-      (recur)))))
+  (loop ((k (the u64 1)) (x x) (code (the u64 0)) (first (the u64 0)) (i (the u64 1040)))
+    (if (> k 15) 768
+      (do
+        (let code (+% code (bit-and x 1)))
+        (let many (get t (+% 1024 k)))
+        (if (< code (+% first many)) (get t (+% i (-% code first)))
+          (recur (+% k 1) (shr x 1) (*% 2 code) (*% 2 (+% first many)) (+% i many))))))))
 
 (publish (defn flate-lengths
-  :doc "The lengths of the codes of a block that brings its own, into lens: 288 of symbols, then 32 of distances."
-  :rgn (a w l t) :in ((z (& a str)) (w (&! w (arr u64))) (lens (&! l (arr u64))) (t (&! t (arr u64)))) :out (u unit) :eff (div (err oom) (err flate-bad))
+  :doc "The lengths of the codes of a block that brings its own, from the bit p on, into lens: 288 of symbols, then 32 of distances. t is room for a table. Result: the bit after them."
+  :rgn (a l t) :in ((z (& a str)) (p u64) (lens (&! l (arr u64))) (t (&! t (arr u64)))) :out (p u64) :eff (div (err oom) (err flate-bad))
   :body
-  (let nl (+ 257 (flate-bits z w 5)))
-  (let nd (+ 1 (flate-bits z w 5)))
-  (let nc (+ 4 (flate-bits z w 4)))
-  (when (or (> nl 286) (> nd 30)) (raise (flate-bad 3 (get w 0))))
-  (loop ((i (the u64 0))) (when (< i 320) (set-at lens i 0) (recur (+ i 1))))
-  (loop ((i (the u64 0))) (when (< i nc) (set-at lens (get (flate-order) i) (flate-bits z w 3)) (recur (+ i 1))))
-  (when (not (flate-table lens lens 0 19 t)) (raise (flate-bad 3 (get w 0))))
-  (loop ((i (the u64 0))) (when (< i 19) (set-at lens i 0) (recur (+ i 1))))
+  (let nl (+ 257 (flate-peek z p 5)))
+  (let nd (+ 1 (flate-peek z (+ p 5) 5)))
+  (let nc (+ 4 (flate-peek z (+ p 10) 4)))
+  (when (or (> nl 286) (> nd 30)) (raise (flate-bad 3 (/ p 8))))
+  (u64-fill lens 0 0 320)
+  (loop ((i (the u64 0))) (when (< i nc) (set-at lens (get (flate-order) i) (flate-peek z (+ (+ p 14) (* 3 i)) 3)) (recur (+ i 1))))
+  (when (not (flate-table lens 0 19 0 t)) (raise (flate-bad 3 (/ p 8))))
+  (u64-fill lens 0 0 19)
   ; the lengths of both kinds stand in one row
-  (loop ((i (the u64 0)) (last (the u64 0)))
-    (when (< i (+ nl nd))
-      (let c (flate-symbol z w t))
-      (when (and (= c 16) (= i 0)) (raise (flate-bad 3 (get w 0))))
-      (let v (cond ((< c 16) c) ((= c 16) last) (else 0)))
-      (let n (cond ((< c 16) (the u64 1)) ((= c 16) (+ 3 (flate-bits z w 2))) ((= c 17) (+ 3 (flate-bits z w 3))) (else (+ 11 (flate-bits z w 7)))))
-      (when (> (+ i n) (+ nl nd)) (raise (flate-bad 3 (get w 0))))
-      (loop ((k i)) (when (< k (+ i n)) (set-at lens (if (< k nl) k (+ 288 (- k nl))) v) (recur (+ k 1))))
-      (recur (+ i n) v)))))
+  (loop ((i (the u64 0)) (last (the u64 0)) (p (+ (+ p 14) (* 3 nc))))
+    (if (>= i (+ nl nd)) p
+      (do
+        ; the last bits of all may be fewer than the longest code
+        (let have (- (* 8 (len z)) p))
+        (let e (get t (flate-peek z p (if (< have 7) have 7))))
+        (when (= e 0) (raise (flate-bad (if (< have 7) 1 3) (/ p 8))))
+        (when (> (bit-and e 15) have) (raise (flate-bad 1 (len z))))
+        (let p (+ p (bit-and e 15)))
+        (let c (shr e 16))
+        (when (and (= c 16) (= i 0)) (raise (flate-bad 3 (/ p 8))))
+        (let more (cond ((< c 16) (the u64 0)) ((= c 16) 2) ((= c 17) 3) (else 7)))
+        (let v (cond ((< c 16) c) ((= c 16) last) (else 0)))
+        (let n (if (= more 0) 1 (+ (the u64 (if (= c 18) 11 3)) (flate-peek z p more))))
+        (when (> (+ i n) (+ nl nd)) (raise (flate-bad 3 (/ p 8))))
+        (loop ((k i)) (when (< k (+ i n)) (set-at lens (if (< k nl) k (+ 288 (- k nl))) v) (recur (+ k 1))))
+        (recur (+ i n) v (+ p more)))))))
 
-(publish (defn flate-read
-  :doc "The blocks of z from w 0 on, onto o, to the last one; w 0 is then the byte after them."
-  :rgn (a w o) :in ((z (& a str)) (w (&! w (arr u64))) (o (&! o bvec))) :out (u unit) :eff (div (alloc o) (err oom) (err flate-bad))
+(publish (defn flate-fixed
+  :doc "The lengths of the fixed codes into lens: 288 of symbols, 32 of distances."
+  :rgn (l) :in ((lens (&! l (arr u64)))) :out (u unit) :eff ()
+  :body (u64-fill lens 0 8 144) (u64-fill lens 144 9 112) (u64-fill lens 256 7 24) (u64-fill lens 280 8 8) (u64-fill lens 288 5 32)))
+
+(publish (defn flate-room
+  :doc "Room in out for n bytes more."
+  :rgn (o) :in ((u (&! o unflater)) (n u64)) :out (u unit) :eff ((alloc o) (err oom))
+  :body (let need (+ (deref (. u made)) n)) (let have (len (. u out))) (when (> need have) (grow! (. u out) (if (> need (* 2 have)) need (* 2 have)) 0))))
+
+(publish (defn flate-symbols
+  :doc "The symbols of a block of codes, from the bit bp on: as many as are there. Result: was the last one among them?"
+  :rgn (a o) :in ((z (& a str)) (u (&! o unflater)) (most u64)) :out (end bool) :eff (div (alloc o) (err oom) (err flate-bad))
   :body
-  (region g
-    (let lens (new-arr g 320 (the u64 0)))
-    (let t (new-arr g 32768 (the u64 0)))
-    (let d (new-arr g 32768 (the u64 0)))
-    (loop ()
-      (let last (flate-bits z w 1))
-      (let kind (flate-bits z w 2))
+  ; most: where out must end
+  (let bp (deref (. u bp)))
+  (let size (len z))
+  (let begin (deref (. u begin)))
+  (when (>= (shr bp 3) size) (raise (flate-bad 1 size)))
+  (flate-room u 300)
+  ; at: the next byte, n: how many bits wait in x
+  (loop ((at (+% 1 (shr bp 3))) (x (shr (cast u64 (get z (shr bp 3))) (bit-and bp 7))) (n (-% 8 (bit-and bp 7))) (o (deref (. u made))))
+    (let at0 at) (let n0 n)
+    ; (bits of x above the n are those that come next, so to add them again changes nothing)
+    ; 56 bits at least, or all that is left: a length and a distance take 48 at most
+    (let fast (and (< n 48) (<= (+% at 8) size)))
+    (let x (if fast (bit-or x (shl (get-u64 z at) n)) (if (>= n 48) x (loop ((at at) (n n) (x x)) (if (or (>= at size) (> n 55)) x (recur (+% at 1) (+% n 8) (bit-or x (shl (cast u64 (get z at)) n))))))))
+    (let add (if fast (shr (-% 63 n) 3) (if (>= n 48) 0 (do (let r (-% size at)) (let q (shr (-% 63 n) 3)) (if (< r q) r q)))))
+    (let at (+% at add)) (let n (+% n (*% 8 add)))
+    (let e0 (get (. u t) (bit-and x 1023)))
+    (let e (if (= e0 0) (flate-long (. u t) x) e0))
+    (let kind (bit-and (shr e 8) 3))
+    (let k (bit-and e 15))
+    (cond
+      ; what is not all there is left for the next time
+      ((or (> k n) (and (= kind 3) (< n 15))) (set! (. u bp) (-% (*% 8 at0) n0)) (set! (. u made) o) (raise (flate-bad 1 size)))
+      ((= kind 0)
+        (when (>= o most) (raise (flate-bad 5 at)))
+        (when (>= o (len (. u out))) (set! (. u made) o) (flate-room u 300))
+        (set-at (. u out) o (cast% u8 (shr e 16)))
+        (recur at (shr x k) (-% n k) (+% o 1)))
+      ((= kind 1)
+        (let more (bit-and (shr e 4) 15))
+        (let m (+% (shr e 16) (bit-and (shr x k) (-% (shl 1 more) 1))))
+        (let y (shr x (+% k more)))
+        (let f0 (get (. u d) (bit-and y 1023)))
+        (let f (if (= f0 0) (flate-long (. u d) y) f0))
+        (let j (bit-and f 15))
+        (let fm (bit-and (shr f 4) 15))
+        (let all (+% (+% k more) (+% j fm)))
+        (when (or (> all n) (and (= j 0) (< n 48))) (set! (. u bp) (-% (*% 8 at0) n0)) (set! (. u made) o) (raise (flate-bad 1 size)))
+        (when (!= (bit-and f 768) 256) (raise (flate-bad 3 at)))
+        (let far (+% (shr f 16) (bit-and (shr y j) (-% (shl 1 fm) 1))))
+        (when (> far (-% o begin)) (raise (flate-bad 3 at)))
+        (when (> (+% o m) most) (raise (flate-bad 5 at)))
+        (when (> (+% o m) (len (. u out))) (set! (. u made) o) (flate-room u 300))
+        (flate-again (. u out) o far m)
+        (recur at (shr x all) (-% n all) (+% o m)))
+      ((= kind 2) (set! (. u bp) (+% (-% (*% 8 at) n) k)) (set! (. u made) o) true)
+      (else (raise (flate-bad 3 at)))))))
+
+(publish (defn flate-again
+  :doc "The m bytes that stand far before o in b, again from o on."
+  :inline true
+  :rgn (b) :in ((b (&! b (arr u8))) (o u64) (far u64) (m u64)) :out (u unit) :eff (div)
+  :body (let e (+% o m)) (loop ((i o)) (when (< i e) (set-at b i (get b (-% i far))) (recur (+% i 1))))))
+
+(publish (defn flate-sum
+  :doc "What was made and is not in the sum yet goes into it."
+  :rgn (o) :in ((u (&! o unflater))) :out (u unit) :eff (div)
+  :body
+  (let from (deref (. u sums))) (let to (deref (. u made))) (let v (deref (. u sum))) (let kind (deref (. u kind)))
+  (let v (cond ((= kind 1) (flate-adler-on v (. u out) from to)) ((= kind 2) (flate-crc-on (. u crc) v (. u out) from to)) (else v)))
+  (set! (. u size) (+ (deref (. u size)) (- to from)))
+  (set! (. u sum) v) (set! (. u sums) to)))
+
+(publish (defn flate-head
+  :doc "The head of z at the byte i. Result: the byte after it."
+  :rgn (a) :in ((z (& a str)) (kind u64) (i u64)) :out (j u64) :eff (div (err flate-bad))
+  :body
+  (cond
+    ((= kind 0) i)
+    ((= kind 1)
+      (let h (flate-peek z (* 8 i) 8))
+      (let f (flate-peek z (+ 8 (* 8 i)) 8))
+      (when (or (!= (bit-and h 15) 8) (or (!= (mod (+ (* 256 h) f) 31) 0) (!= (bit-and f 32) 0))) (raise (flate-bad 2 i)))
+      (+ i 2))
+    (else
+      (when (!= (flate-peek z (* 8 i) 8) 31) (raise (flate-bad 2 i)))
+      (when (!= (flate-peek z (* 8 i) 24) 559903) (raise (flate-bad 2 i)))
+      (let f (flate-peek z (* 8 (+ i 3)) 8))
+      (when (> f 31) (raise (flate-bad 2 i)))
+      ; more fields, a name, a remark, a sum of the head
+      (let p (+ i 10))
+      (let p (if (= (bit-and f 4) 0) p (+ (+ p 2) (flate-peek z (* 8 p) 16))))
+      (let p (if (= (bit-and f 8) 0) p (loop ((p p)) (if (= (flate-peek z (* 8 p) 8) 0) (+ p 1) (recur (+ p 1))))))
+      (let p (if (= (bit-and f 16) 0) p (loop ((p p)) (if (= (flate-peek z (* 8 p) 8) 0) (+ p 1) (recur (+ p 1))))))
+      (let p (if (= (bit-and f 2) 0) p (+ p 2)))
+      (when (> p (len z)) (raise (flate-bad 1 (len z))))
+      p))))
+
+(publish (defn flate-step
+  :doc "The next part of z is read: a head, the head of a block, a block or as much of it as is there, the end."
+  :rgn (a o) :in ((z (& a str)) (u (&! o unflater))) :out (u unit) :eff (div (alloc o) (err oom) (err flate-bad))
+  :body
+  (let bp (deref (. u bp)))
+  (let step (deref (. u step)))
+  (let kind (deref (. u kind)))
+  (let made (deref (. u made)))
+  (let left (- (deref (. u most)) (+ (deref (. u done)) made)))
+  (cond
+    ((= step 0)
+      (let i (flate-head z kind (/ bp 8)))
+      (set! (. u sum) (cond ((= kind 1) (the u64 1)) ((= kind 2) 4294967295) (else 0)))
+      (set! (. u size) 0) (set! (. u begin) made)
+      (set! (. u bp) (* 8 i)) (set! (. u step) 1))
+    ((= step 1)
+      (let h (flate-peek z bp 3))
+      (let how (shr h 1))
       (cond
-        ((= kind 0)
-          (flate-drop w (mod (get w 2) 8))
-          (let n (flate-bits z w 16))
-          (let not-n (flate-bits z w 16))
-          (when (!= (+ n not-n) 65535) (raise (flate-bad 3 (get w 0))))
-          (when (> (+ (bvec-len o) n) (get w 3)) (raise (flate-bad 5 (get w 0))))
-          (loop ((i (the u64 0))) (when (< i n) (bvec-push o (flate-bits z w 8)) (recur (+ i 1)))))
-        ((= kind 3) (raise (flate-bad 3 (get w 0))))
+        ((= how 0)
+          (let p (* 8 (/ (+ bp 10) 8)))
+          (let n (flate-peek z p 16))
+          (when (!= (+ n (flate-peek z (+ p 16) 16)) 65535) (raise (flate-bad 3 (/ p 8))))
+          (set! (. u left) n) (set! (. u step) 2) (set! (. u bp) (+ p 32)))
+        ((= how 3) (raise (flate-bad 3 (/ bp 8))))
         (else
-          (if (= kind 2) (flate-lengths z w lens t)
-            (loop ((i (the u64 0))) (when (< i 320) (set-at lens i (cond ((< i 144) (the u64 8)) ((< i 256) 9) ((< i 280) 7) ((< i 288) 8) (else 5))) (recur (+ i 1)))))
-          (when (not (and (flate-table lens lens 0 288 t) (flate-table lens lens 288 32 d))) (raise (flate-bad 3 (get w 0))))
-          (flate-block z w t d o)))
-      (when (= last 0) (recur)))
-    ; whole bytes that wait were not used
-    (set-at w 0 (- (get w 0) (/ (get w 2) 8)))
-    (set-at w 1 0) (set-at w 2 0))))
+          (let p (if (= how 1) (do (flate-fixed (. u lens)) (+ bp 3)) (flate-lengths z (+ bp 3) (. u lens) (. u t))))
+          (when (not (and (flate-table (. u lens) 0 288 1 (. u t)) (flate-table (. u lens) 288 32 2 (. u d)))) (raise (flate-bad 3 (/ bp 8))))
+          (set! (. u step) 3) (set! (. u bp) p)))
+      (set! (. u last) (= (bit-and h 1) 1)))
+    ((= step 2)
+      (let i (/ bp 8)) (let have (- (len z) i)) (let want (deref (. u left)))
+      (let n (if (< have want) have want))
+      (when (> n left) (raise (flate-bad 5 i)))
+      (flate-room u n)
+      (bytes-move z i (. u out) made n)
+      (set! (. u made) (+ made n)) (set! (. u bp) (* 8 (+ i n))) (set! (. u left) (- want n))
+      (when (< n want) (raise (flate-bad 1 (len z))))
+      (set! (. u step) (if (deref (. u last)) 4 1)))
+    ((= step 3)
+      (let end (flate-symbols z u (+% made left)))
+      (when end (set! (. u step) (if (deref (. u last)) 4 1))))
+    ((= step 4)
+      (flate-sum u)
+      (let i (/ (+ bp 7) 8)) (let sum (deref (. u sum)))
+      (when (= kind 1)
+        (let s (flate-peek z (* 8 i) 32))
+        (let s (bit-or (bit-or (shl (bit-and s 255) 24) (shl (bit-and s 65280) 8)) (bit-or (bit-and (shr s 8) 65280) (shr s 24))))
+        (when (!= s sum) (raise (flate-bad 4 i))))
+      (when (= kind 2)
+        (let s (flate-peek z (* 8 i) 32)) (let n (flate-peek z (+ 32 (* 8 i)) 32))
+        (when (or (!= s (bit-xor sum 4294967295)) (!= n (bit-and (deref (. u size)) 4294967295))) (raise (flate-bad 4 i))))
+      (set! (. u bp) (* 8 (+ i (cond ((= kind 1) (the u64 4)) ((= kind 2) 8) (else 0)))))
+      (set! (. u step) 5))
+    ; another gzip after this one; zeros at the end are none, nor is anything after the other kinds
+    ((and (= kind 2) (!= (flate-peek z bp 8) 0)) (set! (. u step) 0))
+    (else (set! (. u bp) (* 8 (len z)))))))
 
-(publish (defn flate-done :doc "The bytes of o, a string in the region r." :rgn (r o) :in ((o (& o bvec))) :out (s (& r str)) :eff (div (alloc r) (err oom))
+(publish (defn flate-go
+  :doc "Read z as far as it goes."
+  :rgn (a o) :in ((z (& a str)) (u (&! o unflater))) :out (u unit) :eff (div (alloc o) (err oom) (err flate-bad))
   :body
-  (let n (bvec-len o))
-  (let d (new-arr r n (the u8 0)))
-  (loop ((i (the u64 0))) (when (< i n) (set-at d i (get (. o data) i)) (recur (+ i 1))))
-  d))
+  (loop ()
+    (let more (try (do (flate-step z u) true)
+      (catch (e flate-bad) (match e ((flate-bad why at) (do (when (!= why 1) (raise (flate-bad why (+ (deref (. u past)) at)))) false))))))
+    (when (and more (or (!= (deref (. u step)) 5) (< (deref (. u bp)) (* 8 (len z))))) (recur)))))
+
+(publish (defn unflate-of
+  :doc "An unflate in the region r that begins; room: how much it makes before its array has to grow."
+  :rgn (r) :in ((kind u64) (most u64) (room u64)) :out (v (&! r unflate)) :eff (div (alloc r) (err oom))
+  :body
+  (let v (new r (unflate (unflater kind 0 false 0 0 0 most 0 0 0 0 0 0 0
+    (new-arr r room (the u8 0)) (new-arr r 320 (the u64 0)) (new-arr r 1360 (the u64 0)) (new-arr r 1360 (the u64 0)) (new-arr r (if (= kind 2) 2048 0) (the u64 0))) (new-arr r 0 (the u8 0)) 0)))
+  (when (= kind 2) (flate-crc-table (. (. v u) crc)))
+  v))
 
 (publish (defn flate-as-is
-  :doc "The bytes of z, which has head bytes before its blocks and is of the kind 0 (raw), 1 (zlib) or 2 (gzip, maybe several, one after another); at most most."
+  :doc "The bytes of z, which is of the kind 0 (raw), 1 (zlib) or 2 (gzip, maybe several, one after another); at most most."
   :rgn (r a) :in ((z (& a str)) (kind u64) (most u64)) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad))
   :body
   (region g
-    (let w (new-arr g 4 (the u64 0)))
-    (set-at w 3 most)
-    (let b (new-arr g (if (< (len z) 1000000000) (+ 64 (* 3 (len z))) 64) (the u8 0)))
-    (let o (new g (bvec b 0)))
-    (loop ()
-      (let from (bvec-len o))
-      (let at (get w 0))
-      (cond
-        ((= kind 0) ())
-        ((= kind 1)
-          (let h (flate-bits z w 8))
-          (let f (flate-bits z w 8))
-          (when (or (!= (bit-and h 15) 8) (or (!= (mod (+ (* 256 h) f) 31) 0) (!= (bit-and f 32) 0))) (raise (flate-bad 2 at))))
-        (else
-          (when (or (!= (flate-bits z w 16) 35615) (!= (flate-bits z w 8) 8)) (raise (flate-bad 2 at)))
-          (let f (flate-bits z w 8))
-          (when (> f 31) (raise (flate-bad 2 at)))
-          (loop ((i (the u64 0))) (when (< i 6) (let x (flate-bits z w 8)) (recur (+ i 1))))
-          ; more fields, a name, a remark, a sum of the head
-          (when (= (bit-and f 4) 4) (loop ((n (flate-bits z w 16))) (when (> n 0) (let x (flate-bits z w 8)) (recur (- n 1)))))
-          (when (= (bit-and f 8) 8) (loop () (when (!= (flate-bits z w 8) 0) (recur))))
-          (when (= (bit-and f 16) 16) (loop () (when (!= (flate-bits z w 8) 0) (recur))))
-          (when (= (bit-and f 2) 2) (let x (flate-bits z w 16)) ())))
-      (flate-read z w o)
-      (region h
-        (let s (if (= kind 0) (new-arr h 0 (the u8 0)) (new-arr h (- (bvec-len o) from) (the u8 0))))
-        (loop ((i (the u64 0))) (when (< i (len s)) (set-at s i (get (. o data) (+ from i))) (recur (+ i 1))))
-        (cond
-          ((= kind 1)
-            (let sum (loop ((i (the u64 0)) (v (the u64 0))) (if (>= i 4) v (recur (+ i 1) (+ (* 256 v) (flate-bits z w 8))))))
-            (when (!= sum (flate-adler32 s)) (raise (flate-bad 4 (get w 0)))))
-          ((= kind 2)
-            (let a (flate-bits z w 16)) (let b (flate-bits z w 16))
-            (let c (flate-bits z w 16)) (let d (flate-bits z w 16))
-            (when (or (!= (+ a (* 65536 b)) (flate-crc32 s)) (!= (+ c (* 65536 d)) (bit-and (len s) 4294967295))) (raise (flate-bad 4 (get w 0)))))))
-      ; another gzip after this one; zeros at the end are none
-      (when (and (= kind 2) (< (get w 0) (len z))) (when (!= (get z (get w 0)) 0) (recur))))
-    (flate-done r o))))
+    (let v (unflate-of g kind most (+ 300 (* 4 (if (< (len z) 268435456) (len z) 268435456)))))
+    ; all of it is here: what is missing is an error at once
+    (loop () (when (or (!= (deref (. (. v u) step)) 5) (< (deref (. (. v u) bp)) (* 8 (len z)))) (flate-step z (. v u)) (recur)))
+    (let n (deref (. (. v u) made)))
+    (let d (new-arr r n (the u8 0)))
+    (bytes-move (. (. v u) out) 0 d 0 n)
+    d)))
 
 (publish (defn flate-gunzip-most :doc "The bytes that the gzip z holds; more than most is (flate-bad 5 _)." :rgn (r a) :in ((z (& a str)) (most u64)) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 most)))
 (publish (defn flate-gunzip :doc "The bytes that the gzip z holds." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 2 1152921504606846976)))
 (publish (defn flate-unzlib :doc "The bytes that z holds in the form of zlib." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 1 1152921504606846976)))
 (publish (defn flate-unraw :doc "The bytes that z holds, without head and sum." :rgn (r a) :in ((z (& a str))) :out (s (& r str)) :eff (div (alloc r) (err oom) (err flate-bad)) :body (flate-as-is r z 0 1152921504606846976)))
 
+(publish (defn unflate-new
+  :doc "What reads bytes of the kind k piece by piece; more than most is (flate-bad 5 _), 2^60 is as good as no bound."
+  :rgn (r) :in ((k flate-kind) (most u64)) :out (v (&! r unflate)) :eff (div (alloc r) (err oom))
+  :body (unflate-of r (flate-no k) most 65536)))
+
+(publish (defn unflate-add
+  :doc "The next bytes, as many as there are: what they come to is for unflate-take."
+  :rgn (r a) :in ((v (&! r unflate)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom) (err flate-bad))
+  :body
+  (let n (deref (. v n)))
+  (let all (+ n (len s)))
+  (when (> all (len (. v in))) (grow! (. v in) (* 2 all) 0))
+  (bytes-move s 0 (. v in) n (len s))
+  ; (no error leaves a slice: it comes out as a number)
+  (let bad (slice (. v in) 0 all z (try (do (flate-go z (. v u)) 0) (catch (e flate-bad) (match e ((flate-bad why at) (+ why (* 8 at))))) (catch (x oom) 7))))
+  (when (= bad 7) (raise (oom)))
+  (when (!= bad 0) (raise (flate-bad (mod bad 8) (/ bad 8))))
+  ; what was not used yet goes to the front
+  (let used (/ (deref (. (. v u) bp)) 8))
+  (loop ((i used)) (when (< i all) (set-at (. v in) (- i used) (get (. v in) i)) (recur (+ i 1))))
+  (set! (. v n) (- all used))
+  (set! (. (. v u) past) (+ (deref (. (. v u) past)) used))
+  (set! (. (. v u) bp) (mod (deref (. (. v u) bp)) 8))))
+
+(publish (defn unflate-take
+  :doc "What was made since the last time."
+  :rgn (g r) :in ((v (&! r unflate))) :out (s (& g str)) :eff (div (alloc g) (err oom))
+  :body
+  (let u (. v u))
+  (flate-sum u)
+  (let from (deref (. u gone))) (let to (deref (. u made)))
+  (let d (new-arr g (- to from) (the u8 0)))
+  (bytes-move (. u out) from d 0 (- to from))
+  ; only the last 32 KiB are looked back at
+  (if (< to 65536) (set! (. u gone) to)
+    (do
+      (let far (* 8 (/ (- to 32768) 8)))
+      (slice-as u64 (. u out) 0 (/ (+ to 7) 8) w (u64-move w 0 (/ far 8) (- (/ (+ to 7) 8) (/ far 8))))
+      (let n (- to far))
+      (set! (. u made) n) (set! (. u gone) n) (set! (. u sums) n)
+      (set! (. u begin) (if (> (deref (. u begin)) far) (- (deref (. u begin)) far) 0))
+      (set! (. u done) (+ (deref (. u done)) far))))
+  d))
+
+(publish (defn unflate-ended :doc "Did all of it come, with the sum at its end?" :rgn (r) :in ((v (& r unflate))) :out (b bool) :eff () :body (= (deref (. (. v u) step)) 5)))
+
 ; ---- short
 
-(publish (defn flate-put
-  :doc "The n lowest bits of v (n up to 16; v has no others) after what is written; b: 0 the bits that wait, 1 how many."
-  :rgn (o b) :in ((o (&! o bvec)) (b (&! b (arr u64))) (v u64) (n u64)) :out (u unit) :eff (div (alloc o) (err oom))
-  :body
-  (set-at b 0 (bit-or (get b 0) (shl v (get b 1))))
-  (set-at b 1 (+ (get b 1) n))
-  (loop () (when (>= (get b 1) 8) (bvec-push o (bit-and (get b 0) 255)) (set-at b 0 (shr (get b 0) 8)) (set-at b 1 (- (get b 1) 8)) (recur)))))
+; The bits are written into words of 64, out[0..no), and those that wait in bits, nb of them.
+(publish (deftype flater
+  :doc "Bytes on their way to be short. kind: 0 raw, 1 zlib, 2 gzip; level 0 to 9. What it is given stands in an array (win of flate, or the string itself) at the place p - base, p counted from the beginning of all.
+  at: the next place; from: where the block began; k: how many parts it has. wait: the byte before at is not written yet, and had, far are the match there.
+  heads: under a number made of three bytes the last place, plus 1, where they stood (its low 32 bits); before: how far before a place (its last 15 bits) those bytes stood last, 0: not near."
+  :body (struct (kind u64) (level u64) (size u64) (sum u64) (no u64) (bits u64) (nb u64)
+    (base u64) (at u64) (from u64) (k u64) (wait bool) (had u64) (far u64)
+    (out (arr u64)) (heads (arr u32)) (before (arr u16)) (parts (arr u32)) (freq (arr u64)) (codes (arr u64)) (crc (arr u64)) (sizes (arr u8)))))
+(publish (deftype flate :doc "A flater and its window: win[0..n), what it was given last." :body (struct (z flater) (win (arr u8)) (n u64))))
 
-(publish (defn flate-code-of :doc "The code whose base in the table t is the greatest that is not over v." :rgn (t) :in ((t (& t (arr u64))) (v u64)) :out (c u64) :eff (div)
-  :body (loop ((lo (the u64 0)) (hi (len t))) (if (<= (- hi lo) 1) lo (do (let m (/ (+ lo hi) 2)) (if (<= (get t m) v) (recur m hi) (recur lo m)))))))
+(publish (defn flate-put
+  :doc "The n lowest bits of v (n below 64; v has no others) after what is written."
+  :rgn (o) :in ((z (&! o flater)) (v u64) (n u64)) :out (u unit) :eff ((alloc o) (err oom))
+  :body
+  (let nb (deref (. z nb)))
+  (let bits (bit-or (deref (. z bits)) (shl v nb)))
+  (if (< (+ nb n) 64) (do (set! (. z bits) bits) (set! (. z nb) (+ nb n)))
+    (do
+      (let no (deref (. z no)))
+      (when (>= no (len (. z out))) (grow! (. z out) (+ 64 (* 2 no)) 0))
+      (set-at (. z out) no bits)
+      (set! (. z no) (+ no 1))
+      (set! (. z bits) (if (= nb 0) 0 (shr v (- 64 nb))))
+      (set! (. z nb) (- (+ nb n) 64))))))
+
+(publish (defn flate-even :doc "Zeros up to the next whole byte." :rgn (o) :in ((z (&! o flater))) :out (u unit) :eff ((alloc o) (err oom)) :body (flate-put z 0 (mod (- 64 (deref (. z nb))) 8))))
+
+(publish (defn flate-far-code
+  :doc "Which distance code far has; sizes as flate-sizes makes them."
+  :inline true
+  :rgn (t) :in ((sizes (& t (arr u8))) (far u64)) :out (c u64) :eff ()
+  :body (let d (-% far 1)) (cast u64 (get sizes (if (< d 256) (+% 259 d) (+% 515 (shr d 7)))))))
+
+(publish (defn flate-sizes
+  :doc "For each length its code less 257, then for the distances 1 to 256 their codes, then for each 128 distances more."
+  :rgn (t) :in ((t (&! t (arr u8)))) :out (u unit) :eff (div)
+  :body
+  (loop ((i (the u64 3)) (c (the u64 0))) (when (< i 259) (let c (if (and (< c 28) (<= (get (flate-len-base) (+ c 1)) i)) (+ c 1) c)) (set-at t i (cast% u8 c)) (recur (+ i 1) c)))
+  (loop ((i (the u64 1)) (c (the u64 0))) (when (< i 257) (let c (if (<= (get (flate-far-base) (+ c 1)) i) (+ c 1) c)) (set-at t (+ 258 i) (cast% u8 c)) (recur (+ i 1) c)))
+  (loop ((i (the u64 2)) (c (the u64 15))) (when (< i 256) (let c (if (and (< c 29) (<= (get (flate-far-base) (+ c 1)) (+ 1 (* 128 i)))) (+ c 1) c)) (set-at t (+ 515 i) (cast% u8 c)) (recur (+ i 1) c)))))
 
 (publish (defn flate-shape
   :doc "The best lengths, none over most, for the codes of n symbols that come freq[at..) times, into lens[at..). At least two symbols get one."
@@ -316,16 +573,31 @@
         (loop ((i (the u64 0))) (when (< i n) (when (> (get w i) 0) (set-at w i (+ 1 (/ (get w i) 2)))) (recur (+ i 1))))
         (recur))))))
 
-(publish (defn flate-write
-  :doc "One block of s[from..to), whose parts are the words parts[0..n): a byte, or a length times 65536 and the distance; freq: how often each symbol comes (288, then 32 distances); last: is it the last block?"
-  :rgn (o b a p f) :in ((o (&! o bvec)) (b (&! b (arr u64))) (s (& a str)) (from u64) (to u64) (parts (& p (arr u64))) (n u64) (freq (&! f (arr u64))) (last bool)) :out (u unit) :eff (div (alloc o) (err oom))
+(publish (defn flate-plain
+  :doc "The bytes s[i..to) as they are, in blocks of 65535 at most; last: does the last of them end it all?"
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (i u64) (to u64) (last bool)) :out (u unit) :eff (div (alloc o) (err oom))
+  :body
+  (loop ((p i))
+    (let k (if (> (- to p) 65535) 65535 (- to p)))
+    (flate-put z (if (and last (= (+ p k) to)) 1 0) 3)
+    (flate-even z)
+    (flate-put z (+ k (shl (- 65535 k) 16)) 32)
+    (let e (+ p (* 4 (/ k 4))))
+    (loop ((i p)) (when (< i e) (flate-put z (+ (+ (cast u64 (get s i)) (shl (cast u64 (get s (+ i 1))) 8)) (+ (shl (cast u64 (get s (+ i 2))) 16) (shl (cast u64 (get s (+ i 3))) 24))) 32) (recur (+ i 4))))
+    (loop ((i e)) (when (< i (+ p k)) (flate-put z (cast u64 (get s i)) 8) (recur (+ i 1))))
+    (when (< (+ p k) to) (recur (+ p k))))))
+
+(publish (defn flate-block
+  :doc "The block of the k parts there are: each a byte, or a length times 65536 and the distance. Its bytes are s[from..to), from 2^64 - 1: they are there no more. last: is it the last block?"
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (from u64) (to u64) (last bool)) :out (u unit) :eff (div (alloc o) (err oom))
   :body
   (region g
+    (let n (deref (. z k)))
     (let lens (new-arr g 339 (the u64 0)))
     (let codes (new-arr g 339 (the u64 0)))
-    (set-at freq 256 1)
-    (flate-shape freq 0 286 15 lens)
-    (flate-shape freq 288 30 15 lens)
+    (set-at (. z freq) 256 1)
+    (flate-shape (. z freq) 0 286 15 lens)
+    (flate-shape (. z freq) 288 30 15 lens)
     (let nl (loop ((k (the u64 286))) (if (and (> k 257) (= (get lens (- k 1)) 0)) (recur (- k 1)) k)))
     (let nd (loop ((k (the u64 30))) (if (and (> k 1) (= (get lens (+ 288 (- k 1))) 0)) (recur (- k 1)) k)))
     ; the row of lengths, repeats said by 16, 17 and 18: a symbol, and 32 times what follows it
@@ -345,149 +617,320 @@
     (flate-shape f2 320 19 7 lens)
     (let nc (loop ((k (the u64 19))) (if (and (> k 4) (= (get lens (+ 320 (get (flate-order) (- k 1)))) 0)) (recur (- k 1)) k)))
     ; how long the block would be with its own codes, with the fixed ones, and as it is
-    (let more (loop ((i (the u64 0)) (x (the u64 0))) (if (>= i 30) x (recur (+ i 1) (+ x (+ (if (< i 29) (* (get freq (+ 257 i)) (get (flate-len-more) i)) 0) (* (get freq (+ 288 i)) (get (flate-far-more) i))))))))
-    (let ours (loop ((i (the u64 0)) (x (+ more (+ 17 (* 3 nc))))) (if (>= i 339) x (recur (+ i 1) (+ x (* (get lens i) (if (< i 320) (get freq i) (get f2 i))))))))
+    (let more (loop ((i (the u64 0)) (x (the u64 0))) (if (>= i 30) x (recur (+ i 1) (+ x (+ (if (< i 29) (* (get (. z freq) (+ 257 i)) (get (flate-len-more) i)) 0) (* (get (. z freq) (+ 288 i)) (get (flate-far-more) i))))))))
+    (let ours (loop ((i (the u64 0)) (x (+ more (+ 17 (* 3 nc))))) (if (>= i 339) x (recur (+ i 1) (+ x (* (get lens i) (if (< i 320) (get (. z freq) i) (get f2 i))))))))
     (let ours (+ ours (+ (* 2 (get f2 336)) (+ (* 3 (get f2 337)) (* 7 (get f2 338))))))
-    (let fixed (loop ((i (the u64 0)) (x (+ more 3))) (if (>= i 320) x (recur (+ i 1) (+ x (* (get freq i) (cond ((< i 144) (the u64 8)) ((< i 256) 9) ((< i 280) 7) ((< i 288) 8) (else 5))))))))
+    (let fixed (loop ((i (the u64 0)) (x (+ more 3))) (if (>= i 320) x (recur (+ i 1) (+ x (* (get (. z freq) i) (cond ((< i 144) (the u64 8)) ((< i 256) 9) ((< i 280) 7) ((< i 288) 8) (else 5))))))))
     (let end (the u64 (if last 1 0)))
+    (let plain (if (> from to) 18446744073709551615 (+ (* 8 (- to from)) (* 40 (+ 1 (/ (- to from) 65535))))))
     (cond
-      ((and (<= (* 8 (+ 5 (- to from))) ours) (<= (* 8 (+ 5 (- to from))) fixed))
-        ; as it is, in pieces of 65535 at most
-        (loop ((p from))
-          (let k (if (> (- to p) 65535) 65535 (- to p)))
-          (flate-put o b (if (= (+ p k) to) end 0) 3)
-          (when (> (get b 1) 0) (flate-put o b 0 (- 8 (get b 1))))
-          (flate-put o b k 16) (flate-put o b (- 65535 k) 16)
-          (loop ((i p)) (when (< i (+ p k)) (bvec-push o (cast u64 (get s i))) (recur (+ i 1))))
-          (when (< (+ p k) to) (recur (+ p k)))))
+      ((and (<= plain ours) (<= plain fixed)) (flate-plain z s from to last))
       (else
         (if (<= fixed ours)
-          (do (flate-put o b (+ end 2) 3)
-              (loop ((i (the u64 0))) (when (< i 320) (set-at lens i (cond ((< i 144) (the u64 8)) ((< i 256) 9) ((< i 280) 7) ((< i 288) 8) (else 5))) (recur (+ i 1)))))
+          (do (flate-put z (+ end 2) 3) (flate-fixed lens))
           (do
-            (flate-put o b (+ end 4) 3)
-            (flate-put o b (- nl 257) 5) (flate-put o b (- nd 1) 5) (flate-put o b (- nc 4) 4)
-            (loop ((i (the u64 0))) (when (< i nc) (flate-put o b (get lens (+ 320 (get (flate-order) i))) 3) (recur (+ i 1))))
+            (flate-put z (+ end 4) 3)
+            (flate-put z (- nl 257) 5) (flate-put z (- nd 1) 5) (flate-put z (- nc 4) 4)
+            (loop ((i (the u64 0))) (when (< i nc) (flate-put z (get lens (+ 320 (get (flate-order) i))) 3) (recur (+ i 1))))
             (let ok (flate-codes lens 320 19 codes))
             (loop ((i (the u64 0)))
               (when (< i m)
                 (let c (mod (get row i) 32))
-                (flate-put o b (get codes (+ 320 c)) (get lens (+ 320 c)))
-                (when (>= c 16) (flate-put o b (/ (get row i) 32) (cond ((= c 16) (the u64 2)) ((= c 17) 3) (else 7))))
+                (flate-put z (get codes (+ 320 c)) (get lens (+ 320 c)))
+                (when (>= c 16) (flate-put z (/ (get row i) 32) (cond ((= c 16) (the u64 2)) ((= c 17) 3) (else 7))))
                 (recur (+ i 1))))))
         (let ok (and (flate-codes lens 0 288 codes) (flate-codes lens 288 32 codes)))
-        (loop ((i (the u64 0)))
-          (when (< i n)
-            (let x (get parts i))
-            (cond
-              ((< x 65536) (flate-put o b (get codes x) (get lens x)))
-              (else
-                (let k (shr x 16)) (let far (bit-and x 65535))
-                (let c (flate-code-of (flate-len-base) k))
-                (flate-put o b (get codes (+ 257 c)) (get lens (+ 257 c)))
-                (flate-put o b (- k (get (flate-len-base) c)) (get (flate-len-more) c))
-                (let d (flate-code-of (flate-far-base) far))
-                (flate-put o b (get codes (+ 288 d)) (get lens (+ 288 d)))
-                (flate-put o b (- far (get (flate-far-base) d)) (get (flate-far-more) d))))
-            (recur (+ i 1))))
-        (flate-put o b (get codes 256) (get lens 256)))))))
+        ; each code and, from bit 32 on, its length; there is room for all of the words, so out need not grow
+        (loop ((i (the u64 0))) (when (< i 320) (let k (get lens i)) (let c (get codes i)) (set-at (. z codes) i (+ c (shl k 32))) (recur (+ i 1))))
+        (let need (+ (deref (. z no)) (+ 4 (/ (if (< ours fixed) ours fixed) 64))))
+        (when (> need (len (. z out))) (grow! (. z out) (+ need (/ need 2)) 0))
+        (flate-send z n)
+        (flate-put z (get codes 256) (get lens 256))))
+    (u64-fill (. z freq) 0 0 320)
+    (set! (. z k) 0))))
 
-(publish (defn flate-match
-  :doc "How many bytes from i on are those from j on, at most 258."
-  :rgn (a) :in ((s (& a str)) (j u64) (i u64)) :out (n u64) :eff (div)
+(publish (defn flate-send
+  :doc "The n parts, by the codes in codes."
+  :rgn (o) :in ((z (&! o flater)) (n u64)) :out (u unit) :eff (div)
   :body
-  (let most (if (< (- (len s) i) 258) (- (len s) i) 258))
-  (loop ((k (the u64 0))) (if (and (< k most) (= (get s (+ i k)) (get s (+ j k)))) (recur (+ k 1)) k))))
+  (let bits0 (deref (. z bits))) (let nb0 (deref (. z nb)))
+  (loop ((i (the u64 0)) (bits bits0) (nb nb0) (no (deref (. z no))))
+    (if (>= i n) (do (set! (. z bits) bits) (set! (. z nb) nb) (set! (. z no) no))
+      (do
+        (let x (cast u64 (get (. z parts) i)))
+        (let v (if (< x 65536) (get (. z codes) x)
+          (do
+            (let k (shr x 16)) (let far (+% 1 (bit-and x 65535)))
+            (let c (cast u64 (get (. z sizes) k)))
+            (let e (get (. z codes) (+% 257 c)))
+            (let m (shr e 32))
+            (let v (+% (bit-and e 65535) (shl (-% k (get (flate-len-base) c)) m)))
+            (let m (+% m (get (flate-len-more) c)))
+            (let d (flate-far-code (. z sizes) far))
+            (let e (get (. z codes) (+% 288 d)))
+            (let v (+% v (shl (bit-and e 65535) m)))
+            (let m (+% m (shr e 32)))
+            (let v (+% v (shl (-% far (get (flate-far-base) d)) m)))
+            ; up to 48 bits, and their number above them
+            (+% v (shl (+% m (get (flate-far-more) d)) 48)))))
+        (let m (if (< x 65536) (shr v 32) (shr v 48)))
+        (let v (if (< x 65536) (bit-and v 65535) (bit-and v 281474976710655)))
+        (let bits (bit-or bits (shl v nb)))
+        (let all (+% nb m))
+        (if (< all 64) (recur (+% i 1) bits all no)
+          (do (set-at (. z out) no bits) (recur (+% i 1) (if (= nb 0) 0 (shr v (-% 64 nb))) (-% all 64) (+% no 1)))))))))
 
-(publish (defn flate-deflate
-  :doc "The blocks of s onto o: each place looks for the longest text that it repeats among the last 32 KiB, and lets it go if the next place has a longer one."
-  :rgn (o a) :in ((o (&! o bvec)) (s (& a str))) :out (u unit) :eff (div (alloc o) (err oom))
-  :body
-  (region g
-    (let n (len s))
-    (let b (new-arr g 2 (the u64 0)))
-    (let parts (new-arr g 32768 (the u64 0)))
-    (let freq (new-arr g 320 (the u64 0)))
-    ; the last place, plus 1, where three bytes with this number stood, and for each place the one before it
-    (let heads (new-arr g 32768 (the u64 0)))
-    (let before (new-arr g 32768 (the u64 0)))
-    ; had, far: the match at the place before i, if its byte still waits
-    (loop ((i (the u64 0)) (from (the u64 0)) (k (the u64 0)) (wait false) (had (the u64 0)) (far (the u64 0)))
-      (cond
-        ((or (>= k 32766) (and (>= i n) (not wait)))
-          (let to (if wait (- i 1) i))
-          (let last (and (>= i n) (not wait)))
-          (flate-write o b s from to parts k freq last)
-          (loop ((j (the u64 0))) (when (< j 320) (set-at freq j 0) (recur (+ j 1))))
-          (when (not last) (recur i to 0 wait had far)))
-        (else
-          (let old (flate-note s i heads before))
-          ; the best match at i
-          (let best (loop ((j old) (tries (the u64 (if (>= had 32) 16 128))) (best (the u64 0)))
-            (if (or (= j 0) (or (= tries 0) (or (> (+ 1 i) (+ j 32768)) (>= had 258)))) best
-              (do
-                (let k (shr best 16))
-                (let at (- j 1))
-                (let m (if (or (= k 0) (and (< (+ i k) n) (= (get s (+ at k)) (get s (+ i k))))) (flate-match s at i) 0))
-                (let next (get before (mod at 32768)))
-                (let best (if (and (> m k) (>= m 3)) (+ (shl m 16) (- i at)) best))
-                (recur (if (< next j) next 0) (- tries 1) best)))))
-          (let m (shr best 16))
-          (cond
-            ; the match before was as good: take it, and go on after it
-            ((and wait (and (>= had 3) (<= m had)))
-              (set-at parts k (+ (shl had 16) far))
-              (let c (+ 257 (flate-code-of (flate-len-base) had))) (set-at freq c (+ 1 (get freq c)))
-              (let d (+ 288 (flate-code-of (flate-far-base) far))) (set-at freq d (+ 1 (get freq d)))
-              (let next (- (+ i had) 1))
-              (loop ((j (+ i 1))) (when (< j next) (let x (flate-note s j heads before)) (recur (+ j 1))))
-              (recur next from (+ k 1) false 0 0))
-            (else
-              (when wait
-                (let c (cast u64 (get s (- i 1))))
-                (set-at parts k c)
-                (set-at freq c (+ 1 (get freq c))))
-              (let k (if wait (+ k 1) k))
-              (if (< i n) (recur (+ i 1) from k true m (bit-and best 65535)) (recur i from k false 0 0)))))))
-    (when (> (get b 1) 0) (flate-put o b 0 (- 8 (get b 1)))))))
+(publish (defn flate-three
+  :doc "The bytes of s at i and the next, three at least."
+  :inline true
+  :rgn (a) :in ((s (& a str)) (i u64)) :out (x u64) :eff ()
+  :body (if (<= (+% i 8) (len s)) (get-u64 s i) (+% (+% (cast u64 (get s i)) (shl (cast u64 (get s (+% i 1))) 8)) (shl (cast u64 (get s (+% i 2))) 16)))))
 
 (publish (defn flate-note
-  :doc "Note the place i under the number of its three bytes. Result: the place noted there before, plus 1; 0 if there is none."
-  :rgn (a h b) :in ((s (& a str)) (i u64) (heads (&! h (arr u64))) (before (&! b (arr u64)))) :out (j u64) :eff ()
+  :doc "The places from i up to e (not e itself) are noted under their three bytes; those must be there."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (i u64) (e u64) (base u64)) :out (u unit) :eff (div)
   :body
-  (if (>= (+ i 2) (len s)) 0
+  (loop ((i i))
+    (when (< i e)
+      (let h (shr (bit-and (*% (bit-and (flate-three s i) 16777215) 2654435761) 4294967295) 17))
+      (let p (+% (+% base i) 1))
+      (let d (bit-and (-% p (cast u64 (get (. z heads) h))) 4294967295))
+      (set-at (. z heads) h (cast% u32 p))
+      (set-at (. z before) (bit-and p 32767) (cast% u16 (if (> d 32767) 0 d)))
+      (recur (+% i 1))))))
+
+(publish (defn flate-look
+  :doc "From the distance d on, along before, the next place where the byte at end would be c: the distance, and 65536 times how many tries are left; 0: there is none as near as lim. (A function of its own, for the registers of its loop.)"
+  :rgn (b a) :in ((s (& a str)) (before (& b (arr u16))) (p u64) (end u64) (lim u64) (c u64) (d u64) (left u64)) :out (q u64) :eff (div)
+  :body
+  (loop ((d d) (left left))
+    (if (= c (cast u64 (get s (-% end d)))) (bit-or d (shl left 16))
+      (do
+        (let e (cast u64 (get before (bit-and (-% p d) 32767))))
+        (let f (+% d e))
+        (if (= e 0) 0 (if (> f lim) 0 (if (= left 1) 0 (recur f (-% left 1))))))))))
+
+(publish (defn flate-same
+  :doc "How many bytes from i on are those from j on, j before i; at most most, which are there."
+  :rgn (a) :in ((s (& a str)) (j u64) (i u64) (most u64)) :out (n u64) :eff (div)
+  :body
+  (let far (-% i j)) (let e (+% i most))
+  ; 8 bytes at a time
+  (let k (loop ((i i)) (if (> (+% i 8) e) i (if (= (get-u64 s i) (get-u64 s (-% i far))) (recur (+% i 8)) i))))
+  (-% (loop ((k k)) (if (>= k e) k (if (= (get s k) (get s (-% k far))) (recur (+% k 1)) k))) i)))
+
+(publish (defn flate-find
+  :doc "The best match at i, where there are n bytes in all: its length times 65536 and the distance less 1, 0 if none is longer than had. i is noted. tries: how many places it looks at, nice: what is long enough."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (i u64) (n u64) (p u64) (had u64) (tries u64) (nice u64)) :out (m u64) :eff (div)
+  :body
+  (let h (shr (bit-and (*% (bit-and (flate-three s i) 16777215) 2654435761) 4294967295) 17))
+  (let d (bit-and (-% p (cast u64 (get (. z heads) h))) 4294967295))
+  (set-at (. z heads) h (cast% u32 p))
+  (let d (if (> d 32767) 0 d))
+  (set-at (. z before) (bit-and p 32767) (cast% u16 d))
+  (let lim (if (< i 32767) i 32767))
+  (if (= tries 0) 0 (if (= d 0) 0 (if (> d lim) 0
     (do
-      (let x (+ (+ (cast u64 (get s i)) (shl (cast u64 (get s (+ i 1))) 8)) (shl (cast u64 (get s (+ i 2))) 16)))
-      (let h (shr (bit-and (*% x 2654435761) 4294967295) 17))
-      (let j (get heads h))
-      (set-at before (mod i 32768) j)
-      (set-at heads h (+ i 1))
-      j))))
+      (let most (if (< (-% n i) 258) (-% n i) 258))
+      (if (>= had most) 0
+        (loop ((d d) (left tries) (best had) (far (the u64 0)))
+          ; only where the byte that would make it longer is right need the others be looked at
+          (let end (+% i best))
+          (let q (flate-look s (. z before) p end lim (cast u64 (get s end)) d left))
+          (if (= q 0) (flate-best best far)
+            (do
+              (let d (bit-and q 65535)) (let left (shr q 16))
+              (let m (flate-same s (-% i d) i most))
+              (let better (> m best))
+              (let far (if better d far)) (let best (if better m best))
+              (let e (if better (if (>= m nice) 0 (if (= m most) (the u64 0) 1)) 1))
+              (if (= e 0) (flate-best best far)
+                (do
+                  (let e (cast u64 (get (. z before) (bit-and (-% p d) 32767))))
+                  (let f (+% d e))
+                  (if (= e 0) (flate-best best far) (if (> f lim) (flate-best best far) (if (= left 1) (flate-best best far) (recur f (-% left 1) best far))))))))))))))))
 
-(publish (defn flate-start :doc "Room for the short form of n bytes." :rgn (r) :in ((n u64)) :out (o (&! r bvec)) :eff ((alloc r) (err oom)) :body (let b (new-arr r (+ 64 (/ n 2)) (the u8 0))) (new r (bvec b 0))))
+(publish (defn flate-best :doc "A match of best bytes at the distance far, as flate-find says it; one of 3 bytes from far away is none." :inline true :in ((best u64) (far u64)) :out (m u64) :eff ()
+  :body (if (= far 0) 0 (if (and (= best 3) (> far 4096)) 0 (+% (shl best 16) (-% far 1))))))
 
-(publish (defn flate-raw :doc "s made short, without a head and a sum." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
-  :body (region g (let o (flate-start g (len s))) (flate-deflate o s) (flate-done r o))))
+(publish (defn flate-count :doc "A match of k bytes at the distance far + 1 is the next part." :inline true
+  :rgn (o) :in ((z (&! o flater)) (i u64) (k u64) (far u64)) :out (u unit) :eff ()
+  :body
+  (set-at (. z parts) i (cast% u32 (+ (shl k 16) far)))
+  (let c (+ 257 (cast u64 (get (. z sizes) k)))) (set-at (. z freq) c (+ 1 (get (. z freq) c)))
+  (let d (+ 288 (flate-far-code (. z sizes) (+ far 1)))) (set-at (. z freq) d (+ 1 (get (. z freq) d)))))
 
-(publish (defn flate-zlib :doc "s made short, in the form of zlib." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
+(publish (defn flate-run
+  :doc "Find the parts of s[..n), from where z is on. all: to the end; else so far that a match cannot reach beyond n. Each place looks for the longest text that it repeats among the last 32 KiB, and from level 4 on lets it go if the next place has a longer one."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (n u64) (all bool)) :out (u unit) :eff (div (alloc o) (err oom))
+  :body
+  (let base (deref (. z base)))
+  (let level (deref (. z level)))
+  (let limit (if all n (if (< n 300) 0 (-% n 300))))
+  ; good: with so long a match in hand a quarter of the tries; lazy: with one so long none
+  (let good (get (arr-of u64 0 4 4 4 4 8 8 8 32 32) level))
+  (let lazy (get (arr-of u64 0 4 5 6 4 16 16 32 128 258) level))
+  (let nice (get (arr-of u64 0 8 16 32 16 32 128 128 258 258) level))
+  (let chain (get (arr-of u64 0 4 8 32 16 32 128 256 1024 4096) level))
+  (let full (-% (len (. z parts)) 2))
+  ; where three bytes are no more
+  (let few (if (< n 2) 0 (-% n 2)))
+  (loop ((i (-% (deref (. z at)) base)) (wait (deref (. z wait))) (had (deref (. z had))) (far (deref (. z far))))
+    (let k (deref (. z k)))
+    (cond
+      ((>= k full)
+        (let to (if wait (-% i 1) i))
+        (let from (deref (. z from)))
+        (flate-block z s (if (< from base) 18446744073709551615 (-% from base)) to false)
+        (set! (. z from) (+% base to))
+        (recur i wait had far))
+      ((>= i limit)
+        (when (and all wait)
+          (let c (cast u64 (get s (-% i 1)))) (set-at (. z parts) k (cast% u32 c)) (set-at (. z freq) c (+% 1 (get (. z freq) c))) (set! (. z k) (+% k 1)))
+        (set! (. z wait) (and wait (not all))) (set! (. z had) had) (set! (. z far) far) (set! (. z at) (+% base i)))
+      ((< level 4)
+        (let b (if (< i few) (flate-find z s i n (+% (+% base i) 1) 2 chain nice) 0))
+        (let m (shr b 16))
+        (set! (. z k) (+% k 1))
+        (if (= m 0)
+          (do (let c (cast u64 (get s i))) (set-at (. z parts) k (cast% u32 c)) (set-at (. z freq) c (+% 1 (get (. z freq) c))) (recur (+% i 1) false 0 0))
+          (do
+            (flate-count z k m (bit-and b 65535))
+            (let e (+% i m))
+            (when (<= m lazy) (flate-note z s (+% i 1) (if (< e few) e few) base))
+            (recur e false 0 0))))
+      (else
+        (let b (if (< i few) (flate-find z s i n (+% (+% base i) 1) (if (< had 3) 2 had) (if (>= had lazy) 0 (if (>= had good) (shr chain 2) chain)) nice) 0))
+        (cond
+          ; the match before was as good: take it, and go on after it
+          ((and (>= had 3) (= b 0))
+            (flate-count z k had far)
+            (set! (. z k) (+% k 1))
+            (let e (-% (+% i had) 1))
+            (flate-note z s (+% i 1) (if (< e few) e few) base)
+            (recur e false 0 0))
+          (wait
+            (let c (cast u64 (get s (-% i 1))))
+            (set-at (. z parts) k (cast% u32 c)) (set-at (. z freq) c (+% 1 (get (. z freq) c))) (set! (. z k) (+% k 1))
+            (recur (+% i 1) true (shr b 16) (bit-and b 65535)))
+          (else (recur (+% i 1) true (shr b 16) (bit-and b 65535)))))))))
+
+(publish (defn flate-of
+  :doc "A flate in the region r that begins; n: how many bytes will come, if that is known, room: how long its window is."
+  :rgn (r) :in ((kind u64) (level u64) (n u64) (room u64)) :out (f (&! r flate)) :eff (div (alloc r) (err oom))
+  :body
+  (let level (if (> level 9) 9 level))
+  (let f (new r (flate (flater kind level 0 (the u64 (if (= kind 2) 4294967295 1)) 0 0 0 0 0 0 0 false 0 0
+    (new-arr r (+ 64 (/ n 16)) (the u64 0)) (new-arr r 32768 (the u32 0)) (new-arr r 32768 (the u16 0)) (new-arr r (if (< n 16320) (+ n 64) 16384) (the u32 0))
+    (new-arr r 320 (the u64 0)) (new-arr r 320 (the u64 0)) (new-arr r (if (= kind 2) 2048 0) (the u64 0)) (new-arr r 771 (the u8 0))) (new-arr r room (the u8 0)) 0)))
+  (flate-sizes (. (. f z) sizes))
+  (when (= kind 1) (flate-put (. f z) (cond ((< level 2) (the u64 376)) ((< level 6) 24184) ((= level 6) 40056) (else 55928)) 16))
+  (when (= kind 2)
+    (flate-crc-table (. (. f z) crc))
+    (flate-put (. f z) 559903 32) (flate-put (. f z) (+ 65280 (the u64 (cond ((= level 9) 2) ((= level 1) 4) (else 0)))) 48))
+  f))
+
+(publish (defn flate-told
+  :doc "The bytes of s go into the sum."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str))) :out (u unit) :eff (div)
+  :body
+  (let kind (deref (. z kind))) (let v (deref (. z sum)))
+  (set! (. z size) (+ (deref (. z size)) (len s)))
+  (let v (cond ((= kind 1) (flate-adler-on v s 0 (len s))) ((= kind 2) (flate-crc-on (. z crc) v s 0 (len s))) (else v)))
+  (set! (. z sum) v)))
+
+(publish (defn flate-more
+  :doc "s[..n) as far as flate-run takes it; at level 0 as it is."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str)) (n u64) (all bool)) :out (u unit) :eff (div (alloc o) (err oom))
+  :body
+  (if (> (deref (. z level)) 0) (flate-run z s n all)
+    (do
+      (let i (- (deref (. z at)) (deref (. z base))))
+      (when (> n i) (flate-plain z s i n false))
+      (let e (+ (deref (. z base)) n))
+      (set! (. z at) e) (set! (. z from) e)))))
+
+(publish (defn flate-last
+  :doc "The last block, for which all of s was looked at, and the sum."
+  :rgn (o a) :in ((z (&! o flater)) (s (& a str))) :out (u unit) :eff (div (alloc o) (err oom))
+  :body
+  (let base (deref (. z base))) (let from (deref (. z from))) (let kind (deref (. z kind)))
+  (flate-block z s (if (< from base) 18446744073709551615 (- from base)) (- (deref (. z at)) base) true)
+  (flate-even z)
+  (let v (deref (. z sum)))
+  (when (= kind 1) (flate-put z (bit-or (bit-or (shr v 24) (bit-and (shr v 8) 65280)) (bit-or (shl (bit-and v 65280) 8) (shl (bit-and v 255) 24))) 32))
+  (when (= kind 2) (flate-put z (bit-xor v 4294967295) 32) (flate-put z (bit-and (deref (. z size)) 4294967295) 32))))
+
+(publish (defn flate-get
+  :doc "The whole bytes that were written, and they are gone from z."
+  :rgn (g o) :in ((z (&! o flater))) :out (s (& g str)) :eff (div (alloc g) (err oom))
+  :body
+  (let no (deref (. z no))) (let nb (deref (. z nb))) (let bits (deref (. z bits)))
+  (let more (/ nb 8))
+  (let d (new-arr g (+ (* 8 no) more) (the u8 0)))
+  (slice-as u64 d 0 no w (u64-copy w 0 (. z out) 0 no))
+  (loop ((i (the u64 0))) (when (< i more) (set-at d (+ (* 8 no) i) (cast% u8 (shr bits (* 8 i)))) (recur (+ i 1))))
+  (set! (. z no) 0) (set! (. z nb) (mod nb 8)) (set! (. z bits) (shr bits (* 8 more)))
+  d))
+
+(publish (defn flate-short
+  :doc "s made short: kind 0 raw, 1 zlib, 2 gzip."
+  :rgn (r a) :in ((kind u64) (level u64) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
   :body
   (region g
-    (let o (flate-start g (len s)))
-    (bvec-push o 120) (bvec-push o 156)
-    (flate-deflate o s)
-    (let c (flate-adler32 s))
-    (loop ((i (the u64 0))) (when (< i 4) (bvec-push o (bit-and (shr c (- 24 (* 8 i))) 255)) (recur (+ i 1))))
-    (flate-done r o))))
+    (let f (flate-of g kind level (len s) 0))
+    (flate-told (. f z) s)
+    (flate-more (. f z) s (len s) true)
+    (flate-last (. f z) s)
+    (flate-get r (. f z)))))
 
-(publish (defn flate-gzip :doc "s made short, as gzip does it, without a name or a time." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom))
+(publish (defn flate-made :doc "s made short, of the kind k. level: 0 as it is, 1 quickly, 6 as most do it, 9 as short as it gets." :rgn (r a) :in ((k flate-kind) (level u64) (s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom)) :body (flate-short r (flate-no k) level s)))
+(publish (defn flate-raw :doc "s made short, without a head and a sum." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom)) :body (flate-short r 0 6 s)))
+(publish (defn flate-zlib :doc "s made short, in the form of zlib." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom)) :body (flate-short r 1 6 s)))
+(publish (defn flate-gzip :doc "s made short, as gzip does it, without a name or a time." :rgn (r a) :in ((s (& a str))) :out (z (& r str)) :eff (div (alloc r) (err oom)) :body (flate-short r 2 6 s)))
+
+(publish (defn flate-new
+  :doc "What makes bytes short piece by piece, in the region r: of the kind k, at the level 0 to 9 (see flate-made)."
+  :rgn (r) :in ((k flate-kind) (level u64)) :out (f (&! r flate)) :eff (div (alloc r) (err oom))
+  :body (flate-of r (flate-no k) level 65536 163840)))
+
+(publish (defn flate-add
+  :doc "The next bytes. What they come to is for flate-take, some of it only after more bytes, flate-flush or flate-end."
+  :rgn (r a) :in ((f (&! r flate)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
   :body
-  (region g
-    (let o (flate-start g (len s)))
-    (bvec-push o 31) (bvec-push o 139) (bvec-push o 8)
-    (loop ((i (the u64 0))) (when (< i 6) (bvec-push o 0) (recur (+ i 1))))
-    (bvec-push o 255)
-    (flate-deflate o s)
-    (let c (flate-crc32 s))
-    (loop ((i (the u64 0))) (when (< i 4) (bvec-push o (bit-and (shr c (* 8 i)) 255)) (recur (+ i 1))))
-    (loop ((i (the u64 0))) (when (< i 4) (bvec-push o (bit-and (shr (len s) (* 8 i)) 255)) (recur (+ i 1))))
-    (flate-done r o))))
+  (flate-told (. f z) s)
+  (loop ((i (the u64 0)))
+    (when (< i (len s))
+      (let n (deref (. f n))) (let room (- (len (. f win)) n))
+      (let k (if (< (- (len s) i) room) (- (len s) i) room))
+      (bytes-move s i (. f win) n k)
+      (set! (. f n) (+ n k))
+      (when (= k room)
+        (flate-more (. f z) (. f win) (+ n k) false)
+        ; the last 32 KiB before the place where it is go to the front
+        (let base (deref (. (. f z) base)))
+        (let past (/ (- (- (deref (. (. f z) at)) base) 32776) 8)) (let words (/ (+ (+ n k) 7) 8))
+        (slice-as u64 (. f win) 0 words w (u64-move w 0 past (- words past)))
+        (set! (. (. f z) base) (+ base (* 8 past)))
+        (set! (. f n) (- (+ n k) (* 8 past))))
+      (recur (+ i k))))))
+
+(publish (defn flate-flush
+  :doc "All that was added is written, up to a whole byte: the other side can read it. Often used it makes the result longer."
+  :rgn (r) :in ((f (&! r flate))) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let n (deref (. f n)))
+  (flate-more (. f z) (. f win) n true)
+  (when (> (deref (. (. f z) k)) 0)
+    (let base (deref (. (. f z) base))) (let from (deref (. (. f z) from)))
+    (flate-block (. f z) (. f win) (if (< from base) 18446744073709551615 (- from base)) n false)
+    (set! (. (. f z) from) (+ base n)))
+  ; an empty block of bytes as they are
+  (flate-put (. f z) 0 3) (flate-even (. f z)) (flate-put (. f z) 4294901760 32)))
+
+(publish (defn flate-end
+  :doc "The end: what flate-take gives after it is the last."
+  :rgn (r) :in ((f (&! r flate))) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (flate-more (. f z) (. f win) (deref (. f n)) true) (flate-last (. f z) (. f win))))
+
+(publish (defn flate-take :doc "What was made since the last time." :rgn (g r) :in ((f (&! r flate))) :out (s (& g str)) :eff (div (alloc g) (err oom)) :body (flate-get g (. f z))))
