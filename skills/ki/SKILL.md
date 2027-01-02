@@ -88,6 +88,7 @@ result, or that the result is made in the region the caller gives: `:out (a (&! 
   `os-read`, `os-clock`, `os-arg`, ...) are functions of the module `linux`: `(import linux)`; effects `fs`, `div`, for the arguments `dev`.
   Directories and the rest: `os-mkdir`, `os-rmdir`, `os-rename`, `os-stat` (an `os-info`), `os-chmod`, `os-touch`, `os-symlink`, `os-cwd`; `os-run` runs a program with its output into a file, `(os-ram)` is a file in memory for that, `file-rest` reads it.
   A program that runs beside this one: `(os-launch cmd n env ne dir in out err)` gives its number, `os-pipe` its input and output, `os-wait` how it ended, `os-proc` a file for `os-poll-all`.
+  `os-launch-as` gives it more open files, another name or a session of its own. Ctrl-C and other signals to this program: `(os-heed 18446744073709551615 (shl 1 2))` gives a file for `os-poll-all`, `os-heard` the signal.
   Sockets in one loop: `net-begin`, `os-no-wait`, `os-poll-all`; `net-shut` when all is written.
 - **Arrays live in regions, behind borrows.** `(region g ...)` + `(new-arr g n init)` gives `(&! g (arr T))`.
   Pass it to a reader with `(borrow a r (f r))`, to a writer with `(borrow! a w (f w))`, or directly (`(f a)`

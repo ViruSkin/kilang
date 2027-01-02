@@ -400,14 +400,15 @@
 
 (publish (defn os-none :doc "A 0 byte alone: for os-launch, no dir or no environment." :in () :out (b (& static (arr u8))) :eff () :total true :body (arr-of u8 0)))
 
-(publish (defn os-launch
-  :doc "Start a program and go on at once. cmd: its path, then its arguments, n texts in all, a 0 byte after each (an argument may be empty).
+(publish (defn os-launch-as
+  :doc "Start the program at path (a 0 byte at its end) and go on at once. cmd: what it is told: the name it is called by, then its arguments, n texts in all, a 0 byte after each (any may be empty).
   env: its environment, ne texts NAME=value, a 0 byte after each; ne 2^64 - 1: that of this program. dir: the directory it begins in, a 0 byte at its end; (os-none): that of this program.
-  It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. It gets no other open file of this one.
-  Result: its number, for os-wait, os-kill and os-proc, or 2^64 - the error that kept it from starting (2: there is no such program, or no dir). Each one started must be waited for once (os-wait), or a trace of it stays."
-  :rgn (p q d) :in ((cmd (& p (arr u8))) (n u64) (env (& q (arr u8))) (ne u64) (dir (& d (arr u8))) (in u64) (out u64) (err u64)) :out (pid u64) :eff (fs dev div)
+  files: which open files it gets: files[i] is its number i, so 0 what it reads, 1 what it writes, 2 its errors. 2^64 - 1, or past the end of files: for 0, 1 and 2 that of this program, for the others none.
+  apart: it begins a session of its own: no terminal, Ctrl-C there does not reach it, and it and those it starts can be told to end together (os-kill-all). fresh: each signal does to it what it does by itself, also those that this program was started to ignore (as sh does for &, and nohup).
+  Result: its number, for os-wait, os-kill, os-kill-all and os-proc, or 2^64 - the error that kept it from starting (2: there is no such program, or no dir). Each one started must be waited for once (os-wait), or a trace of it stays."
+  :rgn (w p q d f) :in ((path (& w (arr u8))) (cmd (& p (arr u8))) (n u64) (env (& q (arr u8))) (ne u64) (dir (& d (arr u8))) (files (& f (arr u64))) (apart bool) (fresh bool)) :out (pid u64) :eff (fs dev div)
   :body
-  (if (or (= n 0) (not (os-ends cmd)) (not (os-ends dir)) (and (!= ne 18446744073709551615) (> ne 0) (not (os-ends env)))) 18446744073709551594
+  (if (or (= n 0) (not (os-ends path)) (not (os-ends cmd)) (not (os-ends dir)) (and (!= ne 18446744073709551615) (> ne 0) (not (os-ends env)))) 18446744073709551594
     (try (region g
         (let argv (os-argv g cmd n))
         (let envv (os-argv g env (if (= ne 18446744073709551615) 0 ne)))
@@ -416,22 +417,31 @@
         ; the error of a start that fails comes back through a pipe, which a start that goes well closes
         (let b (new-arr g 8 (the u8 0)))
         (let t (os-pipe g))
+        (let many (if (> (len files) 3) (len files) 3))
+        (let held (new-arr g many (the u64 18446744073709551615)))
         (if (!= (deref (. t err)) 0) (-% 0 (deref (. t err)))
           (do
             ; clone(SIGCHLD): the child is a copy of this program
             (let pid (os-call (os-nr 56 220) 17 0 0 0 0 0))
             (if (= pid 0)
               (do
-                ; copies above 2 first: one of the three may itself be 0, 1 or 2; so may the pipe
-                (let w (os-copy (deref (. t to))))
-                (let a (os-copy in)) (let c (os-copy out)) (let e (os-copy err))
-                (let bad (if (and (> a 18446744073709547520) (!= in 18446744073709551615)) a (if (and (> c 18446744073709547520) (!= out 18446744073709551615)) c (if (and (> e 18446744073709547520) (!= err 18446744073709551615)) e (the u64 0)))))
-                (let x (os-become a 0)) (let y (os-become c 1)) (let z (os-become e 2))
-                ; a write nobody reads ends a program, unless it says otherwise (os-hold is ours, not its); no open file above 2 goes along (close_range)
-                (let s (os-call (os-nr 13 134) 13 (os-place zero 0) 0 8 0 0))
-                (let o (os-call 436 3 4294967295 4 0 0 0))
+                ; copies above all the numbers first: one of files may itself be a number that another is to have; so may the pipe
+                (let w (os-call (os-nr 72 25) (deref (. t to)) 1030 many 0 0 0))
+                (let bad (loop ((i (the u64 0)) (bad (the u64 0))) (if (>= i (len files)) bad (do
+                  (let c (if (= (get files i) 18446744073709551615) 18446744073709551615 (os-call (os-nr 72 25) (get files i) 1030 many 0 0 0)))
+                  (set-at held i c)
+                  (recur (+ i 1) (if (and (> c 18446744073709547520) (!= c 18446744073709551615)) c bad))))))
+                (loop ((i (the u64 0))) (when (< i many)
+                  (if (!= (get held i) 18446744073709551615) (do (let x (os-become (get held i) i)) ()) (when (> i 2) (os-close i)))
+                  (recur (+ i 1))))
+                ; no other open file goes along (close_range)
+                (let o (os-call 436 many 4294967295 4 0 0 0))
+                (when apart (let x (os-call (os-nr 112 157) 0 0 0 0 0 0)) ())
+                ; signals: a write nobody reads ends a program, unless it says otherwise (os-hold is ours, not its); none waits (os-heed is ours too)
+                (loop ((i (the u64 (if fresh 1 13)))) (when (<= i (the u64 (if fresh 64 13))) (let x (os-call (os-nr 13 134) i (os-place zero 0) 0 8 0 0)) (recur (+ i 1))))
+                (let s (os-call (os-nr 14 135) 2 (os-place zero 0) 0 8 0 0))
                 (let h (if (and (> (len dir) 0) (= (get dir 0) 0)) 0 (os-call (os-nr 80 49) (os-place dir 0) 0 0 0 0 0)))
-                (let r (if (!= bad 0) bad (if (!= h 0) h (os-call (os-nr 59 221) (os-place cmd 0) (os-place argv 0) ep 0 0 0))))
+                (let r (if (!= bad 0) bad (if (!= h 0) h (os-call (os-nr 59 221) (os-place path 0) (os-place argv 0) ep 0 0 0))))
                 (os-word b 0 8 r)
                 (let k (os-write w b 0 8))
                 (os-exit 127) 127)
@@ -442,6 +452,11 @@
                 (if (!= k 8) pid
                   (do (let r (os-wait pid true)) (os-word-at b 0))))))))
       (catch (e oom) 18446744073709551604)))))
+
+(publish (defn os-launch
+  :doc "os-launch-as for the common case: cmd is its path, then its arguments, n texts in all. It reads from the open file in and writes to out, and its errors to err; 2^64 - 1 for one of them: that of this program. It gets no other open file of this one."
+  :rgn (p q d) :in ((cmd (& p (arr u8))) (n u64) (env (& q (arr u8))) (ne u64) (dir (& d (arr u8))) (in u64) (out u64) (err u64)) :out (pid u64) :eff (fs dev div)
+  :body (try (region g (let f (new-arr g 3 in)) (set-at f 1 out) (set-at f 2 err) (os-launch-as cmd cmd n env ne dir f false false)) (catch (e oom) 18446744073709551604))))
 
 (publish (deftype os-tube
   :doc "A pipe: what is written to the open file to is read from the open file from. err is 0, or the error and then there is no pipe."
@@ -479,6 +494,34 @@
   :in ((pid u64) (sig u64)) :out (r u64) :eff (fs) :total true
   ; 0 and numbers below it mean many programs at once
   :body (if (or (= pid 0) (> pid 2147483647)) 18446744073709551613 (os-call (os-nr 62 129) pid sig 0 0 0 0))))
+
+(publish (defn os-kill-all
+  :doc "os-kill for the program pid, started with apart (os-launch-as), and all that it started and that did not begin a session or a group of their own."
+  :in ((pid u64) (sig u64)) :out (r u64) :eff (fs) :total true
+  ; -1 would be every program there is
+  :body (if (or (<= pid 1) (> pid 2147483647)) 18446744073709551613 (os-call (os-nr 62 129) (-% 0 pid) sig 0 0 0 0))))
+
+(publish (defn os-pid :doc "The number of this program." :in () :out (pid u64) :eff (fs) :total true :body (os-call (os-nr 39 172) 0 0 0 0 0 0)))
+
+(publish (defn os-heed
+  :doc "From now on the signals in sigs (bit s for the signal s: (shl 1 2) is Ctrl-C, 15 please end, 1 the terminal is gone, 28 its size changed) do not end this program or do anything else, but are read by os-heard from the open file that is the result. fd: 2^64 - 1, or what os-heed gave before: then sigs is what counts from now on, and a signal that is no more in it does again what it does by itself. 9 and 19 cannot be had.
+  Say it before threads are started: one that was there before does not know of it. A program that is started is not touched. Result: the open file, for os-poll-all too, or 2^64 - the error."
+  :in ((fd u64) (sigs u64)) :out (r u64) :eff (fs)
+  :body
+  (try (region g
+      (let b (new-arr g 8 (the u8 0)))
+      ; Linux counts from bit 0
+      (os-word b 0 8 (shr sigs 1))
+      ; signalfd4, closed for programs that are started, never waits; then they are held back (SIG_SETMASK)
+      (let r (os-call (os-nr 289 74) fd (os-place b 0) 8 526336 0 0))
+      (when (< r 4294967296) (let x (os-call (os-nr 14 135) 2 (os-place b 0) 0 8 0 0)) ())
+      r)
+    (catch (e oom) 18446744073709551604))))
+
+(publish (defn os-heard
+  :doc "The next signal that came to the open file fd of os-heed: its number; 0 if there is none now. One that comes again before it was read counts once."
+  :in ((fd u64)) :out (sig u64) :eff (fs)
+  :body (try (region g (let b (new-arr g 128 (the u8 0))) (let n (os-read fd b 0 128)) (if (= n 128) (bit-and (os-word-at b 0) 4294967295) 0)) (catch (e oom) 0))))
 
 (publish (defn os-proc
   :doc "An open file that stands for the program pid: for os-poll-all there is something to read in it when the program has ended. Close it after. Result: its number, or 2^64 - the error."
