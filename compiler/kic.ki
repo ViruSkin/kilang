@@ -7313,6 +7313,7 @@ h))))))
           (if (= k 5) () (do (if (= k 8) (borrow! ks ksq (pop-arg ksq 2)) ()) (if (= k 7) () (borrow! ks ksq (pop-arg ksq 1))) (borrow! ks ksq (pop-arg ksq 0))))
           (if (and (= k 5) (= tg 1)) (borrow! ks ksq (num ksq 0))
             (do
+              (let s7 (deref (. ks outp)))
               (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
               (borrow! ks ksq (emit-hex ksq
                 (if (>= k 6)
@@ -7325,7 +7326,9 @@ h))))))
                 (if (= tg 0)
                   (if (= k 1) "0000679e201c184e01e4006f2048284e0068284e0000669e" (if (= k 2) "0000679e201c184e01e4006f2048284e0000669e"
                     (if (= k 3) "0000679e2100679e00e0e10e0000669e" (if (= k 4) "0000679e2100679e00e0e10e003c184e" "000638d5001c44d31f0400f1e0979f9a"))))
-                  (if (= k 1) "3305b536" (if (= k 2) "3305b532" (if (= k 3) "3315b50a" "3335b50a"))))))))))))
+                  (if (= k 1) "3305b536" (if (= k 2) "3305b532" (if (= k 3) "3315b50a" "3335b50a"))))))))
+              ; mul-hi, bit-len and div-wide change rax, rbx, rcx, rdx; ki-check knows that they keep r8 to r11, not r12
+              (when (and (= tg 2) (>= k 6)) (borrow! ks ksq (tp-ok ksq s7 131)))))))
     (if ; f64-fma, f32-fma a b c: fmadd d0, d0, d1, d2 / fmadd.d ft0, ft0, ft1, ft2: a b + c rounded once (on x86-64 vfmadd213sd: FMA3)
       (or (= w 27423358353421926) (= w 27423358353290086))
       (do
@@ -35051,7 +35054,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.102.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.103.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2

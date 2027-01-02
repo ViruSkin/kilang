@@ -5,13 +5,13 @@
 ;   (let sig (ed25519-sign g seed message))           ; 64 bytes
 ;   (ed25519-check key message sig)                   ; true: it is so
 ;
-; How long it takes does not depend on the seed: less than 1 ms for a key, some 1.5 ms to sign or to check.
+; How long it takes does not depend on the seed: some 0.6 ms for a key, to sign or to check.
 
 (import sha file)
 
-; The work is done in one array w of numbers. A number modulo 2^255 - 19 is 10 words of it, 26 bits each, which may be below 0 or a little longer for a while (2^260 is 608 here); it has a place of 16 words and is named by the first; a point is four of them, X Y Z T
+; The work is done in one array w of numbers. A number modulo 2^255 - 19 is 5 words of it, 51 bits each, which may be a little longer for a while; it has a place of 16 words and is named by the first; a point is four of them, X Y Z T
 ; with x = X/Z, y = Y/Z, x y = T/Z. Where what is: 0 and 16 room for ed25519-power, 32 d, 48 2 d, 64 the root of -1, 80 the point p, 144 the point q, 208 to 335 eight numbers for the
-; sum of points, 336 to 415 five more, 416 bytes that are written, 448 a number of 64 bytes (from 512 on for ed25519-order), 512 the public key's part, 576 the scalar.
+; sum of points, 336 to 415 five more, 416 bytes that are written, 448 a number of 64 bytes (from 512 on for ed25519-order), 512 the public key's part, 576 the scalar, 640 to 1663 sixteen points.
 
 (publish (defn ed25519-fixed :doc "d, 2 d, the root of -1, and x and y of the point that all begins with, 16 words of 16 bits each: ed25519-limbs makes numbers of them." :in () :out (t (& static (arr i64))) :eff ()
   :body (arr-of i64 30883 4953 19914 30187 55467 16705 2637 112 59544 30585 16505 36039 65139 11119 27886 20995 61785 9906 39828 60374 45398 33411 5274 224 53552 61171 33010 6542 64743 22239 55772 9222 41136 18958 6951 50414 58488 44335 6150 12099 55207 15867 153 11085 57099 20417 9344 11139 54554 36645 11616 51542 42930 38181 51040 26924 56412 64982 57905 49316 21502 52590 14035 8553 26200 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214 26214)))
@@ -21,127 +21,75 @@
   :body (loop ((i (the u64 0))) (when (< i 16) (set-at w (+ o i) (if (= i 0) v 0)) (recur (+ i 1))))))
 (publish (defn ed25519-copy :doc "n words from a to o." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (n u64)) :out (u unit) :eff (div)
   :body (loop ((i (the u64 0))) (when (< i n) (set-at w (+ o i) (get w (+ a i))) (recur (+ i 1))))))
-(publish (defn ed25519-limbs :doc "The 16 words of 16 bits at a become the number that they are, 10 words of 26 bits." :rgn (r) :in ((w (&! r (arr i64))) (a u64)) :out (u unit) :eff (div)
+(publish (defn ed25519-limbs :doc "The 16 words of 16 bits at a become the number that they are, 5 words of 51 bits." :rgn (r) :in ((w (&! r (arr i64))) (a u64)) :out (u unit) :eff (div)
   :body
   (loop ((i (the u64 0)))
     (when (< i 16)
-      ; the word that bit 26 i is in, and the two after it
-      (let j (/ (* 26 i) 16))
-      (let x (if (>= i 10) 0
-        (bit-or (get w (+ a j)) (bit-or (if (< j 15) (shl (get w (+ a (+ j 1))) 16) 0) (if (< j 14) (shl (get w (+ a (+ j 2))) 32) 0)))))
-      (set-at w (+ a i) (bit-and (shr x (cast i64 (mod (* 26 i) 16))) 67108863))
+      ; the word that bit 51 i is in, and the three after it
+      (let j (/ (* 51 i) 16))
+      (let x (if (>= i 5) 0
+        (loop ((k (the u64 0)) (x (the u64 0))) (if (or (>= k 4) (>= (+ j k) 16)) x (recur (+ k 1) (bit-or x (shl (cast% u64 (get w (+ a (+ j k)))) (* 16 k))))))))
+      (set-at w (+ a i) (cast% i64 (bit-and (shr x (mod (* 51 i) 16)) 2251799813685247)))
       (recur (+ i 1))))))
 
-(publish (defn ed25519-add :doc "o = a + b." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+(publish (defn ed25519-add :doc "o = a + b, not carried." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 1664) (<= o 1648) (<= a 1648) (<= b 1648))
   :body
-  (set-at w o (+% (get w a) (get w b))) (set-at w (+ o 1) (+% (get w (+ a 1)) (get w (+ b 1)))) (set-at w (+ o 2) (+% (get w (+ a 2)) (get w (+ b 2))))
-  (set-at w (+ o 3) (+% (get w (+ a 3)) (get w (+ b 3)))) (set-at w (+ o 4) (+% (get w (+ a 4)) (get w (+ b 4)))) (set-at w (+ o 5) (+% (get w (+ a 5)) (get w (+ b 5))))
-  (set-at w (+ o 6) (+% (get w (+ a 6)) (get w (+ b 6)))) (set-at w (+ o 7) (+% (get w (+ a 7)) (get w (+ b 7))))
-  (set-at w (+ o 8) (+% (get w (+ a 8)) (get w (+ b 8)))) (set-at w (+ o 9) (+% (get w (+ a 9)) (get w (+ b 9))))))
-(publish (defn ed25519-sub :doc "o = a - b." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+  (set-at w o (+% (get w a) (get w b))) (set-at w (+ o 1) (+% (get w (+ a 1)) (get w (+ b 1)))) (set-at w (+ o 2) (+% (get w (+ a 2)) (get w (+ b 2)))) (set-at w (+ o 3) (+% (get w (+ a 3)) (get w (+ b 3)))) (set-at w (+ o 4) (+% (get w (+ a 4)) (get w (+ b 4))))))
+(publish (defn ed25519-sub :doc "o = a - b + 2 (2^255 - 19), so that no word falls below 0; b is a product, or 0." :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 1664) (<= o 1648) (<= a 1648) (<= b 1648))
   :body
-  (set-at w o (-% (get w a) (get w b))) (set-at w (+ o 1) (-% (get w (+ a 1)) (get w (+ b 1)))) (set-at w (+ o 2) (-% (get w (+ a 2)) (get w (+ b 2))))
-  (set-at w (+ o 3) (-% (get w (+ a 3)) (get w (+ b 3)))) (set-at w (+ o 4) (-% (get w (+ a 4)) (get w (+ b 4)))) (set-at w (+ o 5) (-% (get w (+ a 5)) (get w (+ b 5))))
-  (set-at w (+ o 6) (-% (get w (+ a 6)) (get w (+ b 6)))) (set-at w (+ o 7) (-% (get w (+ a 7)) (get w (+ b 7))))
-  (set-at w (+ o 8) (-% (get w (+ a 8)) (get w (+ b 8)))) (set-at w (+ o 9) (-% (get w (+ a 9)) (get w (+ b 9))))))
+  (set-at w o (-% (+% (get w a) 4503599627370458) (get w b))) (set-at w (+ o 1) (-% (+% (get w (+ a 1)) 4503599627370494) (get w (+ b 1)))) (set-at w (+ o 2) (-% (+% (get w (+ a 2)) 4503599627370494) (get w (+ b 2)))) (set-at w (+ o 3) (-% (+% (get w (+ a 3)) 4503599627370494) (get w (+ b 3)))) (set-at w (+ o 4) (-% (+% (get w (+ a 4)) 4503599627370494) (get w (+ b 4))))))
 
 (publish (defn ed25519-square
   :doc "o = a a: each product of two different words is there twice."
-  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (= (len w) 640) (<= o 624) (<= a 624))
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (= (len w) 1664) (<= o 1648) (<= a 1648))
   :body
-  (let a0 (get w a)) (let a1 (get w (+ a 1))) (let a2 (get w (+ a 2))) (let a3 (get w (+ a 3))) (let a4 (get w (+ a 4)))
-  (let a5 (get w (+ a 5))) (let a6 (get w (+ a 6))) (let a7 (get w (+ a 7))) (let a8 (get w (+ a 8))) (let a9 (get w (+ a 9)))
-  (let d0 (*% 2 a0)) (let d1 (*% 2 a1)) (let d2 (*% 2 a2)) (let d3 (*% 2 a3)) (let d4 (*% 2 a4))
-  (let d5 (*% 2 a5)) (let d6 (*% 2 a6)) (let d7 (*% 2 a7)) (let d8 (*% 2 a8))
-  (let t0 (*% a0 a0))
-  (let t1 (*% d0 a1))
-  (let t2 (+% (*% d0 a2) (*% a1 a1)))
-  (let t3 (+% (*% d0 a3) (*% d1 a2)))
-  (let t4 (+% (+% (*% d0 a4) (*% d1 a3)) (*% a2 a2)))
-  (let t5 (+% (+% (*% d0 a5) (*% d1 a4)) (*% d2 a3)))
-  (let t6 (+% (+% (+% (*% d0 a6) (*% d1 a5)) (*% d2 a4)) (*% a3 a3)))
-  (let t7 (+% (+% (+% (*% d0 a7) (*% d1 a6)) (*% d2 a5)) (*% d3 a4)))
-  (let t8 (+% (+% (+% (+% (*% d0 a8) (*% d1 a7)) (*% d2 a6)) (*% d3 a5)) (*% a4 a4)))
-  (let t9 (+% (+% (+% (+% (*% d0 a9) (*% d1 a8)) (*% d2 a7)) (*% d3 a6)) (*% d4 a5)))
-  (let t10 (+% (+% (+% (+% (*% d1 a9) (*% d2 a8)) (*% d3 a7)) (*% d4 a6)) (*% a5 a5)))
-  (let t11 (+% (+% (+% (*% d2 a9) (*% d3 a8)) (*% d4 a7)) (*% d5 a6)))
-  (let t12 (+% (+% (+% (*% d3 a9) (*% d4 a8)) (*% d5 a7)) (*% a6 a6)))
-  (let t13 (+% (+% (*% d4 a9) (*% d5 a8)) (*% d6 a7)))
-  (let t14 (+% (+% (*% d5 a9) (*% d6 a8)) (*% a7 a7)))
-  (let t15 (+% (*% d6 a9) (*% d7 a8)))
-  (let t16 (+% (*% d7 a9) (*% a8 a8)))
-  (let t17 (*% d8 a9))
-  (let t18 (*% a9 a9))
-  ; what is over 26 bits goes up, then the upper half, times 608, down
-  (let m1 (+% t1 (shr t0 26))) (let m2 (+% t2 (shr m1 26))) (let m3 (+% t3 (shr m2 26)))
-  (let m4 (+% t4 (shr m3 26))) (let m5 (+% t5 (shr m4 26))) (let m6 (+% t6 (shr m5 26)))
-  (let m7 (+% t7 (shr m6 26))) (let m8 (+% t8 (shr m7 26))) (let m9 (+% t9 (shr m8 26)))
-  (let m10 (+% t10 (shr m9 26))) (let m11 (+% t11 (shr m10 26))) (let m12 (+% t12 (shr m11 26)))
-  (let m13 (+% t13 (shr m12 26))) (let m14 (+% t14 (shr m13 26))) (let m15 (+% t15 (shr m14 26)))
-  (let m16 (+% t16 (shr m15 26))) (let m17 (+% t17 (shr m16 26))) (let m18 (+% t18 (shr m17 26)))
-  (let v0 (+% (bit-and t0 67108863) (*% 608 (bit-and m10 67108863))))
-  (let v1 (+% (+% (bit-and m1 67108863) (*% 608 (bit-and m11 67108863))) (shr v0 26)))
-  (let v2 (+% (+% (bit-and m2 67108863) (*% 608 (bit-and m12 67108863))) (shr v1 26)))
-  (let v3 (+% (+% (bit-and m3 67108863) (*% 608 (bit-and m13 67108863))) (shr v2 26)))
-  (let v4 (+% (+% (bit-and m4 67108863) (*% 608 (bit-and m14 67108863))) (shr v3 26)))
-  (let v5 (+% (+% (bit-and m5 67108863) (*% 608 (bit-and m15 67108863))) (shr v4 26)))
-  (let v6 (+% (+% (bit-and m6 67108863) (*% 608 (bit-and m16 67108863))) (shr v5 26)))
-  (let v7 (+% (+% (bit-and m7 67108863) (*% 608 (bit-and m17 67108863))) (shr v6 26)))
-  (let v8 (+% (+% (bit-and m8 67108863) (*% 608 (bit-and m18 67108863))) (shr v7 26)))
-  (let v9 (+% (+% (bit-and m9 67108863) (*% 608 (shr m18 26))) (shr v8 26)))
-  (let x (+% (bit-and v0 67108863) (*% 608 (shr v9 26))))
-  (set-at w o (bit-and x 67108863)) (set-at w (+ o 1) (+% (bit-and v1 67108863) (shr x 26)))
-  (set-at w (+ o 2) (bit-and v2 67108863)) (set-at w (+ o 3) (bit-and v3 67108863)) (set-at w (+ o 4) (bit-and v4 67108863)) (set-at w (+ o 5) (bit-and v5 67108863))
-  (set-at w (+ o 6) (bit-and v6 67108863)) (set-at w (+ o 7) (bit-and v7 67108863)) (set-at w (+ o 8) (bit-and v8 67108863)) (set-at w (+ o 9) (bit-and v9 67108863))))
+  (let a0 (cast% u64 (get w a))) (let e0 (shl a0 6))
+  (let a1 (cast% u64 (get w (+ a 1)))) (let e1 (shl a1 6))
+  (let a2 (cast% u64 (get w (+ a 2)))) (let e2 (shl a2 6))
+  (let a3 (cast% u64 (get w (+ a 3)))) (let e3 (shl a3 6))
+  (let a4 (cast% u64 (get w (+ a 4)))) (let e4 (shl a4 6))
+  (let c0 (shl a0 7)) (let d0 (+% a0 a0)) (let f0 (+% e0 e0))
+  (let c1 (shl a1 7)) (let d1 (+% a1 a1)) (let f1 (+% e1 e1))
+  (let c2 (shl a2 7)) (let d2 (+% a2 a2)) (let f2 (+% e2 e2))
+  (let c3 (shl a3 7)) (let d3 (+% a3 a3)) (let f3 (+% e3 e3))
+  (let c4 (shl a4 7))
+  (let t0 (+% (bit-and (*% a0 a0) 2251799813685247) (*% 19 (+% (+% (+% (+% (mul-hi f0 c4) (mul-hi f1 c3)) (bit-and (*% d1 a4) 2251799813685247)) (mul-hi e2 c2)) (bit-and (*% d2 a3) 2251799813685247)))))
+  (let t1 (+% (+% (mul-hi e0 c0) (bit-and (*% d0 a1) 2251799813685247)) (*% 19 (+% (+% (+% (mul-hi f1 c4) (mul-hi f2 c3)) (bit-and (*% d2 a4) 2251799813685247)) (bit-and (*% a3 a3) 2251799813685247)))))
+  (let t2 (+% (+% (+% (mul-hi f0 c1) (bit-and (*% d0 a2) 2251799813685247)) (bit-and (*% a1 a1) 2251799813685247)) (*% 19 (+% (+% (mul-hi f2 c4) (mul-hi e3 c3)) (bit-and (*% d3 a4) 2251799813685247)))))
+  (let t3 (+% (+% (+% (+% (mul-hi f0 c2) (bit-and (*% d0 a3) 2251799813685247)) (mul-hi e1 c1)) (bit-and (*% d1 a2) 2251799813685247)) (*% 19 (+% (mul-hi f3 c4) (bit-and (*% a4 a4) 2251799813685247)))))
+  (let t4 (+% (+% (+% (+% (+% (mul-hi f0 c3) (bit-and (*% d0 a4) 2251799813685247)) (mul-hi f1 c2)) (bit-and (*% d1 a3) 2251799813685247)) (bit-and (*% a2 a2) 2251799813685247)) (*% 19 (mul-hi e4 c4))))
+  (let t1 (+% t1 (shr t0 51)))
+  (let t2 (+% t2 (shr t1 51)))
+  (let t3 (+% t3 (shr t2 51)))
+  (let t4 (+% t4 (shr t3 51)))
+  (let t0 (+% (bit-and t0 2251799813685247) (*% 19 (shr t4 51))))
+  (set-at w o (cast% i64 (bit-and t0 2251799813685247))) (set-at w (+ o 1) (cast% i64 (+% (bit-and t1 2251799813685247) (shr t0 51)))) (set-at w (+ o 2) (cast% i64 (bit-and t2 2251799813685247))) (set-at w (+ o 3) (cast% i64 (bit-and t3 2251799813685247))) (set-at w (+ o 4) (cast% i64 (bit-and t4 2251799813685247)))))
 
 (publish (defn ed25519-mul
-  :doc "o = a b; the words of a and b may be sums or differences of two."
-  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 640) (<= o 624) (<= a 624) (<= b 624))
+  :doc "o = a b; each may be a sum or a difference. A product of two words has a low part of 51 bits and a high one (mul-hi of both, moved up by 13 bits in all), and the parts are added without anything carried; what is beyond 2^255 counts 19 times."
+  :rgn (r) :in ((w (&! r (arr i64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (= (len w) 1664) (<= o 1648) (<= a 1648) (<= b 1648))
   :body
-  (let a0 (get w a)) (let a1 (get w (+ a 1))) (let a2 (get w (+ a 2))) (let a3 (get w (+ a 3))) (let a4 (get w (+ a 4)))
-  (let a5 (get w (+ a 5))) (let a6 (get w (+ a 6))) (let a7 (get w (+ a 7))) (let a8 (get w (+ a 8))) (let a9 (get w (+ a 9)))
-  (let b0 (get w b)) (let b1 (get w (+ b 1))) (let b2 (get w (+ b 2))) (let b3 (get w (+ b 3))) (let b4 (get w (+ b 4)))
-  (let b5 (get w (+ b 5))) (let b6 (get w (+ b 6))) (let b7 (get w (+ b 7))) (let b8 (get w (+ b 8))) (let b9 (get w (+ b 9)))
-  (let t0 (*% a0 b0))
-  (let t1 (+% (*% a0 b1) (*% a1 b0)))
-  (let t2 (+% (+% (*% a0 b2) (*% a1 b1)) (*% a2 b0)))
-  (let t3 (+% (+% (+% (*% a0 b3) (*% a1 b2)) (*% a2 b1)) (*% a3 b0)))
-  (let t4 (+% (+% (+% (+% (*% a0 b4) (*% a1 b3)) (*% a2 b2)) (*% a3 b1)) (*% a4 b0)))
-  (let t5 (+% (+% (+% (+% (+% (*% a0 b5) (*% a1 b4)) (*% a2 b3)) (*% a3 b2)) (*% a4 b1)) (*% a5 b0)))
-  (let t6 (+% (+% (+% (+% (+% (+% (*% a0 b6) (*% a1 b5)) (*% a2 b4)) (*% a3 b3)) (*% a4 b2)) (*% a5 b1)) (*% a6 b0)))
-  (let t7 (+% (+% (+% (+% (+% (+% (+% (*% a0 b7) (*% a1 b6)) (*% a2 b5)) (*% a3 b4)) (*% a4 b3)) (*% a5 b2)) (*% a6 b1)) (*% a7 b0)))
-  (let t8 (+% (+% (+% (+% (+% (+% (+% (+% (*% a0 b8) (*% a1 b7)) (*% a2 b6)) (*% a3 b5)) (*% a4 b4)) (*% a5 b3)) (*% a6 b2)) (*% a7 b1)) (*% a8 b0)))
-  (let t9 (+% (+% (+% (+% (+% (+% (+% (+% (+% (*% a0 b9) (*% a1 b8)) (*% a2 b7)) (*% a3 b6)) (*% a4 b5)) (*% a5 b4)) (*% a6 b3)) (*% a7 b2)) (*% a8 b1)) (*% a9 b0)))
-  (let t10 (+% (+% (+% (+% (+% (+% (+% (+% (*% a1 b9) (*% a2 b8)) (*% a3 b7)) (*% a4 b6)) (*% a5 b5)) (*% a6 b4)) (*% a7 b3)) (*% a8 b2)) (*% a9 b1)))
-  (let t11 (+% (+% (+% (+% (+% (+% (+% (*% a2 b9) (*% a3 b8)) (*% a4 b7)) (*% a5 b6)) (*% a6 b5)) (*% a7 b4)) (*% a8 b3)) (*% a9 b2)))
-  (let t12 (+% (+% (+% (+% (+% (+% (*% a3 b9) (*% a4 b8)) (*% a5 b7)) (*% a6 b6)) (*% a7 b5)) (*% a8 b4)) (*% a9 b3)))
-  (let t13 (+% (+% (+% (+% (+% (*% a4 b9) (*% a5 b8)) (*% a6 b7)) (*% a7 b6)) (*% a8 b5)) (*% a9 b4)))
-  (let t14 (+% (+% (+% (+% (*% a5 b9) (*% a6 b8)) (*% a7 b7)) (*% a8 b6)) (*% a9 b5)))
-  (let t15 (+% (+% (+% (*% a6 b9) (*% a7 b8)) (*% a8 b7)) (*% a9 b6)))
-  (let t16 (+% (+% (*% a7 b9) (*% a8 b8)) (*% a9 b7)))
-  (let t17 (+% (*% a8 b9) (*% a9 b8)))
-  (let t18 (*% a9 b9))
-  ; what is over 26 bits goes up, then the upper half, times 608, down
-  (let m1 (+% t1 (shr t0 26))) (let m2 (+% t2 (shr m1 26))) (let m3 (+% t3 (shr m2 26)))
-  (let m4 (+% t4 (shr m3 26))) (let m5 (+% t5 (shr m4 26))) (let m6 (+% t6 (shr m5 26)))
-  (let m7 (+% t7 (shr m6 26))) (let m8 (+% t8 (shr m7 26))) (let m9 (+% t9 (shr m8 26)))
-  (let m10 (+% t10 (shr m9 26))) (let m11 (+% t11 (shr m10 26))) (let m12 (+% t12 (shr m11 26)))
-  (let m13 (+% t13 (shr m12 26))) (let m14 (+% t14 (shr m13 26))) (let m15 (+% t15 (shr m14 26)))
-  (let m16 (+% t16 (shr m15 26))) (let m17 (+% t17 (shr m16 26))) (let m18 (+% t18 (shr m17 26)))
-  (let v0 (+% (bit-and t0 67108863) (*% 608 (bit-and m10 67108863))))
-  (let v1 (+% (+% (bit-and m1 67108863) (*% 608 (bit-and m11 67108863))) (shr v0 26)))
-  (let v2 (+% (+% (bit-and m2 67108863) (*% 608 (bit-and m12 67108863))) (shr v1 26)))
-  (let v3 (+% (+% (bit-and m3 67108863) (*% 608 (bit-and m13 67108863))) (shr v2 26)))
-  (let v4 (+% (+% (bit-and m4 67108863) (*% 608 (bit-and m14 67108863))) (shr v3 26)))
-  (let v5 (+% (+% (bit-and m5 67108863) (*% 608 (bit-and m15 67108863))) (shr v4 26)))
-  (let v6 (+% (+% (bit-and m6 67108863) (*% 608 (bit-and m16 67108863))) (shr v5 26)))
-  (let v7 (+% (+% (bit-and m7 67108863) (*% 608 (bit-and m17 67108863))) (shr v6 26)))
-  (let v8 (+% (+% (bit-and m8 67108863) (*% 608 (bit-and m18 67108863))) (shr v7 26)))
-  (let v9 (+% (+% (bit-and m9 67108863) (*% 608 (shr m18 26))) (shr v8 26)))
-  (let x (+% (bit-and v0 67108863) (*% 608 (shr v9 26))))
-  (set-at w o (bit-and x 67108863)) (set-at w (+ o 1) (+% (bit-and v1 67108863) (shr x 26)))
-  (set-at w (+ o 2) (bit-and v2 67108863)) (set-at w (+ o 3) (bit-and v3 67108863)) (set-at w (+ o 4) (bit-and v4 67108863)) (set-at w (+ o 5) (bit-and v5 67108863))
-  (set-at w (+ o 6) (bit-and v6 67108863)) (set-at w (+ o 7) (bit-and v7 67108863)) (set-at w (+ o 8) (bit-and v8 67108863)) (set-at w (+ o 9) (bit-and v9 67108863))))
+  (let a0 (cast% u64 (get w a))) (let e0 (shl a0 6))
+  (let a1 (cast% u64 (get w (+ a 1)))) (let e1 (shl a1 6))
+  (let a2 (cast% u64 (get w (+ a 2)))) (let e2 (shl a2 6))
+  (let a3 (cast% u64 (get w (+ a 3)))) (let e3 (shl a3 6))
+  (let a4 (cast% u64 (get w (+ a 4)))) (let e4 (shl a4 6))
+  (let b0 (cast% u64 (get w b))) (let c0 (shl b0 7))
+  (let b1 (cast% u64 (get w (+ b 1)))) (let c1 (shl b1 7))
+  (let b2 (cast% u64 (get w (+ b 2)))) (let c2 (shl b2 7))
+  (let b3 (cast% u64 (get w (+ b 3)))) (let c3 (shl b3 7))
+  (let b4 (cast% u64 (get w (+ b 4)))) (let c4 (shl b4 7))
+  (let t0 (+% (bit-and (*% a0 b0) 2251799813685247) (*% 19 (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c4) (mul-hi e1 c3)) (bit-and (*% a1 b4) 2251799813685247)) (mul-hi e2 c2)) (bit-and (*% a2 b3) 2251799813685247)) (mul-hi e3 c1)) (bit-and (*% a3 b2) 2251799813685247)) (mul-hi e4 c0)) (bit-and (*% a4 b1) 2251799813685247)))))
+  (let t1 (+% (+% (+% (mul-hi e0 c0) (bit-and (*% a0 b1) 2251799813685247)) (bit-and (*% a1 b0) 2251799813685247)) (*% 19 (+% (+% (+% (+% (+% (+% (mul-hi e1 c4) (mul-hi e2 c3)) (bit-and (*% a2 b4) 2251799813685247)) (mul-hi e3 c2)) (bit-and (*% a3 b3) 2251799813685247)) (mul-hi e4 c1)) (bit-and (*% a4 b2) 2251799813685247)))))
+  (let t2 (+% (+% (+% (+% (+% (mul-hi e0 c1) (bit-and (*% a0 b2) 2251799813685247)) (mul-hi e1 c0)) (bit-and (*% a1 b1) 2251799813685247)) (bit-and (*% a2 b0) 2251799813685247)) (*% 19 (+% (+% (+% (+% (mul-hi e2 c4) (mul-hi e3 c3)) (bit-and (*% a3 b4) 2251799813685247)) (mul-hi e4 c2)) (bit-and (*% a4 b3) 2251799813685247)))))
+  (let t3 (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c2) (bit-and (*% a0 b3) 2251799813685247)) (mul-hi e1 c1)) (bit-and (*% a1 b2) 2251799813685247)) (mul-hi e2 c0)) (bit-and (*% a2 b1) 2251799813685247)) (bit-and (*% a3 b0) 2251799813685247)) (*% 19 (+% (+% (mul-hi e3 c4) (mul-hi e4 c3)) (bit-and (*% a4 b4) 2251799813685247)))))
+  (let t4 (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c3) (bit-and (*% a0 b4) 2251799813685247)) (mul-hi e1 c2)) (bit-and (*% a1 b3) 2251799813685247)) (mul-hi e2 c1)) (bit-and (*% a2 b2) 2251799813685247)) (mul-hi e3 c0)) (bit-and (*% a3 b1) 2251799813685247)) (bit-and (*% a4 b0) 2251799813685247)) (*% 19 (mul-hi e4 c4))))
+  (let t1 (+% t1 (shr t0 51)))
+  (let t2 (+% t2 (shr t1 51)))
+  (let t3 (+% t3 (shr t2 51)))
+  (let t4 (+% t4 (shr t3 51)))
+  (let t0 (+% (bit-and t0 2251799813685247) (*% 19 (shr t4 51))))
+  (set-at w o (cast% i64 (bit-and t0 2251799813685247))) (set-at w (+ o 1) (cast% i64 (+% (bit-and t1 2251799813685247) (shr t0 51)))) (set-at w (+ o 2) (cast% i64 (bit-and t2 2251799813685247))) (set-at w (+ o 3) (cast% i64 (bit-and t3 2251799813685247))) (set-at w (+ o 4) (cast% i64 (bit-and t4 2251799813685247)))))
 
 (publish (defn ed25519-swap
   :doc "Change the n words at a with those at b if bit is 1, and do as much if it is 0."
@@ -162,20 +110,20 @@
   ; bits 255 and up, times 19, go down to the lowest; after three times nothing is there
   (loop ((k (the u64 0)))
     (when (< k 3)
-      (let top (shr (get w 393) 21))
-      (set-at w 393 (bit-and (get w 393) 2097151))
+      (let top (shr (get w 388) 51))
+      (set-at w 388 (bit-and (get w 388) 2251799813685247))
       (loop ((i (the u64 0)) (c (*% 19 top)))
-        (when (< i 10)
+        (when (< i 5)
           (let x (+% (get w (+ 384 i)) c))
-          (set-at w (+ 384 i) (if (= i 9) x (bit-and x 67108863)))
-          (recur (+ i 1) (shr x 26))))
+          (set-at w (+ 384 i) (if (= i 4) x (bit-and x 2251799813685247)))
+          (recur (+ i 1) (shr x 51))))
       (recur (+ k 1))))
   ; as 16 words of 16 bits
   (loop ((i (the u64 0)))
     (when (< i 16)
-      (let j (/ (* 16 i) 26))
-      (let x (bit-or (get w (+ 384 j)) (if (< j 9) (shl (get w (+ 385 j)) 26) 0)))
-      (set-at w (+ 400 i) (bit-and (shr x (cast i64 (mod (* 16 i) 26))) 65535))
+      (let j (/ (* 16 i) 51)) (let b (cast i64 (mod (* 16 i) 51)))
+      (let x (bit-or (shr (get w (+ 384 j)) b) (if (< j 4) (shl (get w (+ 385 j)) (- 51 b)) 0)))
+      (set-at w (+ 400 i) (bit-and x 65535))
       (recur (+ i 1))))
   (ed25519-copy w 384 400 16)
   ; twice: the number less 2^255 - 19, and that one is taken if it is not below 0
@@ -233,19 +181,40 @@
   (ed25519-sub w 272 224 208) (ed25519-sub w 288 256 240) (ed25519-add w 304 256 240) (ed25519-add w 320 224 208)
   (ed25519-mul w p 272 288) (ed25519-mul w (+ p 16) 320 304) (ed25519-mul w (+ p 32) 304 288) (ed25519-mul w (+ p 48) 272 320)))
 
+(publish (defn ed25519-twice
+  :doc "The point at p becomes p + p."
+  :rgn (r) :in ((w (&! r (arr i64))) (p u64)) :out (u unit) :eff ()
+  :body
+  (ed25519-square w 208 p) (ed25519-square w 224 (+ p 16)) (ed25519-square w 240 (+ p 32)) (ed25519-add w 240 240 240)
+  (ed25519-add w 256 p (+ p 16)) (ed25519-square w 256 256)
+  ; each of these four is the number below 0: in the products that goes away
+  (ed25519-add w 272 208 224) (ed25519-sub w 288 272 256) (ed25519-sub w 304 208 224) (ed25519-add w 320 240 304)
+  (ed25519-mul w p 288 320) (ed25519-mul w (+ p 16) 304 272) (ed25519-mul w (+ p 32) 320 304) (ed25519-mul w (+ p 48) 288 272)))
+
 (publish (defn ed25519-times
-  :doc "The point at 80 becomes the one at 144 as many times as the 32 bytes at s say; that at 144 is used up."
+  :doc "The point at 80 becomes the one at 144 as many times as the 32 bytes at s say, four bits at a time; the same steps and the same places of memory for all. Uses 640 on, for 0 to 15 times the point, and 144."
   :rgn (r) :in ((w (&! r (arr i64))) (s u64)) :out (u unit) :eff (div)
   :body
-  (ed25519-put w 80 0) (ed25519-put w 96 1) (ed25519-put w 112 1) (ed25519-put w 128 0)
-  (loop ((i (the u64 256)))
+  (ed25519-put w 640 0) (ed25519-put w 656 1) (ed25519-put w 672 1) (ed25519-put w 688 0)
+  (ed25519-copy w 80 640 64)
+  (loop ((k (the u64 704))) (when (< k 1664) (ed25519-copy w k (- k 64) 64) (ed25519-plus w k 144) (recur (+ k 64))))
+  (loop ((i (the u64 64)))
     (when (> i 0)
       (let i (- i 1))
-      (let bit (bit-and (shr (get w (+ s (/ i 8))) (cast i64 (mod i 8))) 1))
-      (ed25519-swap w 80 144 64 bit)
-      (ed25519-plus w 144 80)
-      (ed25519-plus w 80 80)
-      (ed25519-swap w 80 144 64 bit)
+      (ed25519-twice w 80) (ed25519-twice w 80) (ed25519-twice w 80) (ed25519-twice w 80)
+      (let d (bit-and (shr (get w (+ s (/ i 2))) (if (= (bit-and i 1) 1) 4 0)) 15))
+      (ed25519-copy w 144 640 64)
+      (loop ((k (the u64 1)))
+        (when (< k 16)
+          ; all ones if k is d
+          (let m (shr (-% (bit-xor d (cast i64 k)) 1) 63))
+          (loop ((j (the u64 0)))
+            (when (< j 64)
+              (let x (get w (+ 144 j)))
+              (set-at w (+ 144 j) (bit-xor x (bit-and m (bit-xor x (get w (+ (+ 640 (* 64 k)) j))))))
+              (recur (+ j 1))))
+          (recur (+ k 1))))
+      (ed25519-plus w 80 144)
       (recur i)))))
 
 (publish (defn ed25519-base :doc "The point at 80 becomes the first point as many times as the bytes at s say." :rgn (r) :in ((w (&! r (arr i64))) (s u64)) :out (u unit) :eff (div)
@@ -347,7 +316,7 @@
 
 (publish (defn ed25519-room :doc "The array to work in." :rgn (r) :in () :out (w (&! r (arr i64))) :eff (div (alloc r) (err oom))
   :body
-  (let w (new-arr r 640 (the i64 0)))
+  (let w (new-arr r 1664 (the i64 0)))
   (loop ((i (the u64 0))) (when (< i 48) (set-at w (+ 32 i) (get (ed25519-fixed) i)) (recur (+ i 1))))
   (ed25519-limbs w 32) (ed25519-limbs w 48) (ed25519-limbs w 64)
   w))

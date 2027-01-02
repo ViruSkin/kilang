@@ -15,8 +15,8 @@
 ;
 ; These functions wait for the other side. A program that serves many connections at once and waits for none of them takes lib/tlsio.ki.
 ;
-; A server is not here, but can be written on this module: tls-state, tls-greet, tls-message, tls-note, tls-digest, tls-label, tls-key, tls-finished, tls-record, tls-send,
-; tls-put and the fields of tls are meant for that too, and keep their names and meaning; a state is made by tls-state alone, as tls may get more fields.
+; The server's side is in lib/tlsrv.ki. For another way to greet there are here: tls-state, tls-greet, tls-message, tls-note, tls-digest, tls-label, tls-key, tls-finished, tls-record, tls-send,
+; tls-put; the fields of tls are meant for that too. All of them keep their names and meaning; a state is made by tls-state alone, as tls may get more fields.
 
 (import linux aead x25519 ed25519 cert pk dns net file text vec sha bytes)
 

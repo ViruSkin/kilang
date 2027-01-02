@@ -109,7 +109,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
   not saved on the stack, as those of a call.
-- For long numbers: `mul-hi`, `bit-len` and `div-wide` (`prim-aes` too; the code: `examples/wide.s`).
+- For long numbers: `mul-hi`, `bit-len` and `div-wide` (`prim-aes` too; the code: `examples/wide.s`). They touch `rax`, `rbx` and `r12` only, so a function with them keeps its variables in registers.
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
   and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
   `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.

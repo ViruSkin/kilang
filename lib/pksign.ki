@@ -1,0 +1,287 @@
+; pksign: signatures with a secret key: RSA (2048 to 4160 bits; PKCS #1 v1.5 and PSS) and ECDSA (P-256 and P-384), which lib/pk.ki checks. For Ed25519 there is lib/ed25519.ki.
+;
+;   (let key (sign-key-of g (file-read g "key.pem")))         ; PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY, as openssl writes them, not encrypted; raises sign-bad
+;   (let sig (sign-text g key 4 text))                        ; its kind as in lib/pk.ki: 1, 2, 3 RSA PKCS #1 v1.5 with SHA-256, 384, 512; 4, 5, 6 ECDSA with them; 7, 8, 9 RSA-PSS
+;
+; The same text has always the same signature: what has to be a secret number each time is made from the key and the digest (RFC 6979), so no bad luck with random bytes can give the
+; key away. The same steps and the same places of memory for every key of a size. A signature of ECDSA is in DER, as certificates and openssl have it; (sign-raw g c sig) makes r and s,
+; one after the other, of it, as tokens (ES256, ES384) want them.
+
+(import sha text vec bytes pk modn curve)
+
+(publish (deftype sign-bad :doc "why = 1: there is no secret key in the text, or none of these kinds; 2: the kind of signature is not for this key; 3: the key is damaged: what it signs does not fit its public half" :body (struct (why u64))))
+(publish (deftype sign-key :doc "A secret key. kind: 1 RSA, key is its RSAPrivateKey in DER; 2 P-256, 3 P-384, key is the number, 32 or 48 bytes." :body (struct (kind u64) (key (arr u8)))))
+
+; ---- the key
+
+(publish (defn sign-key-of
+  :doc "The secret key in the text of a .pem file. Raises sign-bad 1."
+  :rgn (r a) :in ((s (& a str))) :out (k (&! r sign-key)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (region g
+    (let d (new-arr g (len s) (the u8 0)))
+    (let what (loop ((i (the u64 0)))
+      (if (>= i 3) (raise (sign-bad 1))
+        (do
+          (let n (sign-block s (cond ((= i 0) "PRIVATE KEY") ((= i 1) "EC PRIVATE KEY") (else "RSA PRIVATE KEY")) d))
+          (if (= n 0) (recur (+ i 1)) (+ (* 4 n) i))))))
+    (let n (shr what 2)) (let how (bit-and what 3))
+    (let b (text-part g d 0 n))
+    (when (!= (pk-der-next b 0) n) (raise (sign-bad 1)))
+    (cond
+      ((= how 2) (sign-key-rsa r b 0 n))
+      ((= how 1) (sign-key-ec r b 0 0))
+      (else
+        ; PKCS #8: a number, the kind of the key, the key in a string of bytes
+        (let alg (pk-der-kid b 0 1)) (let oid (pk-der-kid b alg 0)) (let in (pk-der-kid b 0 2)) (let p (pk-der-c b in))
+        (when (or (!= (pk-at b in) 4) (> (pk-der-next b in) n) (!= (pk-at b alg) 48) (!= (pk-der-next b p) (pk-der-next b in))) (raise (sign-bad 1)))
+        (if (pk-der-is b oid "2a864886f70d010101") (sign-key-rsa r b p (pk-der-next b in))
+          (if (pk-der-is b oid "2a8648ce3d0201") (sign-key-ec r b p (pk-der-next b oid)) (raise (sign-bad 1)))))))))
+
+(publish (defn sign-block :doc "The block of that name in s, its bytes into d: how many, 0 if there is none or it is not base64." :rgn (a n r) :in ((s (& a str)) (name (& n str)) (d (&! r (arr u8)))) :out (k u64) :eff (div (err oom))
+  :body
+  (region g
+    (let where (new-arr g 2 (the u64 0)))
+    (if (try (do (pk-pem-next s name 0 d 0 where) true) (catch (e pk-bad) false)) (do (let n (get where 0)) (if (> n (len d)) 0 n)) 0))))
+
+(publish (defn sign-key-rsa :doc "The RSAPrivateKey b[p..e)." :rgn (r a) :in ((b (& a str)) (p u64) (e u64)) :out (k (&! r sign-key)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  ; version, n, e, d, p, q, d mod p - 1, d mod q - 1, 1/q mod p
+  (let end (loop ((i (the u64 0)) (q (pk-der-c b p))) (if (>= i 9) q (if (or (>= q e) (!= (pk-at b q) 2)) (raise (sign-bad 1)) (recur (+ i 1) (pk-der-next b q))))))
+  (when (or (!= (pk-at b p) 48) (> end e)) (raise (sign-bad 1)))
+  (let key (new-arr r (- e p) (the u8 0))) (let x (bytes-copy b p e key 0))
+  (new r (sign-key 1 key))))
+
+(publish (defn sign-key-ec :doc "The ECPrivateKey at p of b; curve: where its curve is named, 0 if in it." :rgn (r a) :in ((b (& a str)) (p u64) (curve u64)) :out (k (&! r sign-key)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (let d (pk-der-kid b p 1)) (let more (pk-der-next b d))
+  (let c (if (!= curve 0) curve (if (= (pk-at b more) 160) (pk-der-c b more) (raise (sign-bad 1)))))
+  (let kind (the u64 (cond ((pk-der-is b c "2a8648ce3d030107") 2) ((pk-der-is b c "2b81040022") 3) (else 0))))
+  (when (or (= kind 0) (!= (pk-at b p) 48) (!= (pk-at b d) 4) (> more (len b))) (raise (sign-bad 1)))
+  (let nb (curve-bytes (- kind 1))) (let n (pk-der-cl b d))
+  (when (> n nb) (raise (sign-bad 1)))
+  (let key (new-arr r nb (the u8 0)))
+  (let e (bytes-copy b (pk-der-c b d) more key (- nb n)))
+  (new r (sign-key kind key))))
+
+(publish (defn sign-size :doc "How many bytes long the number n of an RSA key is." :rgn (a) :in ((k (& a sign-key))) :out (n u64) :eff (div) :body (let p (pk-der-kid (. k key) 0 1)) (- (pk-der-next (. k key) p) (pk-der-int (. k key) p))))
+
+; ---- what is for others
+
+(publish (defn sign-text
+  :doc "The signature of the text s. Raises sign-bad."
+  :rgn (r k a) :in ((key (& k sign-key)) (alg u64) (s (& a str))) :out (sig (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body (region g (sign-hash r key alg (pk-sha g (pk-sha-size alg) s)))))
+
+(publish (defn sign-hash
+  :doc "The signature of a text whose digest, by the kind of signature alg, is h. Raises sign-bad."
+  :rgn (r k a) :in ((key (& k sign-key)) (alg u64) (h (& a str))) :out (sig (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (let kind (deref (. key kind)))
+  (let ec (and (>= alg 4) (<= alg 6)))
+  (when (or (or (= alg 0) (> alg 9)) (or (!= ec (!= kind 1)) (!= (len h) (pk-sha-size alg)))) (raise (sign-bad 2)))
+  (if ec (sign-ec r (- kind 1) (. key key) h)
+    (region g
+      (let k (sign-size key))
+      (let em (if (>= alg 7) (sign-pss g key k h) (sign-pkcs1 g k h)))
+      (sign-rsa r (. key key) em)))))
+
+(publish (defn sign-raw :doc "r and s of a signature in DER, each in as many bytes as numbers of the curve c (1 P-256, 2 P-384) have." :rgn (r a) :in ((c u64) (sig (& a str))) :out (raw (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (let nb (curve-bytes c)) (let d (new-arr r (* 2 nb) (the u8 0)))
+  (loop ((i (the u64 0)))
+    (when (< i 2)
+      (let p (pk-der-kid sig 0 i)) (let from (pk-der-int sig p)) (let e (pk-der-next sig p))
+      (when (or (> e (len sig)) (> (- e from) nb)) (raise (sign-bad 1)))
+      (let x (bytes-copy sig from e d (- (* nb (+ i 1)) (- e from))))
+      (recur (+ i 1))))
+  d))
+
+; ---- ECDSA
+
+(publish (defn sign-mac :doc "HMAC with SHA-256, SHA-384 or SHA-512, by the length of the digest n." :rgn (r k a) :in ((n u64) (key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body (cond ((= n 32) (sha-hmac-256 r key s)) ((= n 48) (sha-hmac-384 r key s)) (else (sha-hmac-512 r key s)))))
+
+(publish (defn sign-ec
+  :doc "The signature by ECDSA on the curve c (1 P-256, 2 P-384) with the secret number d over the digest h, in DER. Raises sign-bad 3 if d is no key."
+  :rgn (r k a) :in ((c u64) (d (& k str)) (h (& a str))) :out (sig (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (region g
+    (let nb (curve-bytes c)) (let n (curve-words c)) (let hl (len h))
+    (let w (new-arr g (curve-room n) (the u64 0)))
+    (let hash (curve-at n 82)) (let secret (curve-at n 83)) (let k (curve-at n 84)) (let order (curve-at n 85)) (let t (curve-at n 86)) (let u (curve-at n 87)) (let x (curve-at n 20))
+    (modn-hex w n 0 (curve-hex c 1)) (modn-copy w n order 0)
+    (modn-load w n secret d 0 nb)
+    (when (or (modn-zero w n secret) (not (modn-less w n secret order))) (raise (sign-bad 3)))
+    ; the digest as a number below the order
+    (modn-load w n t h 0 (if (< hl nb) hl nb)) (modn-low w n hash t)
+    (let about (new-arr g (* 2 nb) (the u8 0)))
+    (let e (bytes-copy d 0 nb about 0)) (modn-store w n hash about nb nb)
+    ; RFC 6979: bytes that nobody can foresee who has not d, from it and the digest
+    (let v (new-arr g hl (the u8 1)))
+    (let key (new-arr g hl (the u8 0)))
+    (sign-stir key v about 0) (sign-stir key v about 1)
+    (let rs (new-arr g (* 2 nb) (the u8 0)))
+    (loop ()
+      (let b (new-arr g nb (the u8 0)))
+      (loop ((at (the u64 0)))
+        (when (< at nb)
+          (region q (bytes-move (sign-mac q hl key v) 0 v 0 hl))
+          (bytes-move v 0 b at (if (< (- nb at) hl) (- nb at) hl))
+          (recur (+ at hl))))
+      (modn-load w n k b 0 nb)
+      (let good (if (or (modn-zero w n k) (not (modn-less w n k order))) false
+        (do
+          (curve-start w n c)
+          (curve-times w n c)
+          ; modulo the order: r = x, s = (h + r d) / k
+          (modn-copy w n 0 order) (modn-start w n)
+          (modn-low w n t x) (modn-store w n t rs 0 nb)
+          (let none (modn-zero w n t))
+          (modn-in w n u t) (modn-mul w n u u secret) (modn-add w n u u hash)
+          (let e (curve-at n 1)) (let a (curve-at n 2)) (let i (curve-at n 3))
+          (modn-copy w n e 0) (set-at w e (- (get w e) 2))
+          (modn-in w n a k) (modn-power w n i a e)
+          (modn-mul w n a u i) (modn-low w n t a) (modn-store w n t rs nb nb)
+          (not (or none (modn-zero w n t))))))
+      (when (not good)
+        (sign-stir key v "" 0)
+        (recur)))
+    (let out (text-new g))
+    (bvec-push out 48) (bvec-push out 0)
+    (sign-der out rs 0 nb) (sign-der out rs nb nb)
+    (let sig (text-done r out))
+    (sign-length r sig))))
+
+(publish (defn sign-stir :doc "A step of RFC 6979: new key and v from them, the byte more and what is about." :rgn (k v a) :in ((key (&! k (arr u8))) (v (&! v (arr u8))) (about (& a str)) (more u64)) :out (u unit) :eff (div (err oom))
+  :body
+  (region g
+    (let m (text-new g)) (text-add m v) (bvec-push m more) (text-add m about)
+    (let n (len v))
+    (bytes-move (sign-mac g n key (text-done g m)) 0 key 0 n)
+    (bytes-move (sign-mac g n key v) 0 v 0 n))))
+
+(publish (defn sign-der :doc "Add the number in b[at..at+n) as an INTEGER of DER." :rgn (r a) :in ((o (&! r bvec)) (b (& a str)) (at u64) (n u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (let z (loop ((i (the u64 0))) (if (or (>= i (- n 1)) (!= (get b (+ at i)) 0)) i (recur (+ i 1)))))
+  (let pad (the u64 (if (>= (get b (+ at z)) 128) 1 0)))
+  (bvec-push o 2) (bvec-push o (+ pad (- n z)))
+  (when (= pad 1) (bvec-push o 0))
+  (text-add-part o b (+ at z) (+ at n))))
+(publish (defn sign-length :doc "s, whose second byte becomes its length without the first two, below 128." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body (let d (new-arr r (len s) (the u8 0))) (bytes-move s 0 d 0 (len s)) (set-at d 1 (cast u8 (- (len s) 2))) d))
+
+; ---- RSA
+
+(publish (defn sign-pkcs1 :doc "The digest h in k bytes as PKCS #1 v1.5 wants it: 0 1 255 ... 255 0, what digest it is, the digest." :rgn (r a) :in ((k u64) (h (& a str))) :out (em (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (let info (pk-digest-info (len h))) (let il (/ (len info) 2)) (let all (+ il (len h)))
+  (when (< k (+ all 11)) (raise (sign-bad 2)))
+  (let em (new-arr r k (the u8 255)))
+  (set-at em 0 0) (set-at em 1 1) (set-at em (- k (+ all 1)) 0)
+  (loop ((i (the u64 0))) (when (< i il) (set-at em (+ (- k all) i) (cast u8 (+ (* 16 (pk-hex (cast u64 (get info (* 2 i))))) (pk-hex (cast u64 (get info (+ (* 2 i) 1))))))) (recur (+ i 1))))
+  (bytes-move h 0 em (- k (len h)) (len h))
+  em))
+
+(publish (defn sign-pss
+  :doc "The digest h in k bytes as RSA-PSS wants it (RFC 8017), the salt as long as h and made from the key and h."
+  :rgn (r k a) :in ((key (& k sign-key)) (k u64) (h (& a str))) :out (em (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (region g
+    (let hl (len h))
+    (let top (cast u64 (get (. key key) (pk-der-int (. key key) (pk-der-kid (. key key) 0 1)))))
+    (let bits (- (+ (* 8 (- k 1)) (bit-len top)) 1))
+    (let el (/ (+ bits 7) 8)) (let from (- k el))
+    (when (< el (+ (* 2 hl) 2)) (raise (sign-bad 2)))
+    (let d (pk-der-kid (. key key) 0 3))
+    (let salt (sign-mac g hl (text-part g (. key key) (pk-der-c (. key key) d) (pk-der-next (. key key) d)) h))
+    (let m (text-new g)) (text-add m (arr-of u8 0 0 0 0 0 0 0 0)) (text-add m h) (text-add m salt)
+    (let hash (pk-sha g hl (text-done g m)))
+    (let dl (- el (+ hl 1)))
+    (let em (new-arr r k (the u8 0)))
+    (set-at em (+ from (- dl (+ hl 1))) 1)
+    (bytes-move salt 0 em (+ from (- dl hl)) hl)
+    ; the mask: digests of the hash and a number
+    (loop ((c (the u64 0)) (at (the u64 0)))
+      (when (< at dl)
+        (region q
+          (let m (text-new q)) (text-add m hash) (bvec-push m (shr c 24)) (bvec-push m (bit-and (shr c 16) 255)) (bvec-push m (bit-and (shr c 8) 255)) (bvec-push m (bit-and c 255))
+          (let x (pk-sha q hl (text-done q m)))
+          (loop ((i (the u64 0))) (when (and (< i hl) (< (+ at i) dl)) (let p (+ from (+ at i))) (set-at em p (bit-xor (get em p) (get x i))) (recur (+ i 1)))))
+        (recur (+ c 1) (+ at hl))))
+    (set-at em from (bit-and (get em from) (cast u8 (shr 255 (- (* 8 el) bits)))))
+    (bytes-move hash 0 em (+ from dl) hl)
+    (set-at em (- k 1) 188)
+    em)))
+
+(publish (defn sign-power
+  :doc "o = a to the power e, a and o in Montgomery's form, and nothing of e, a plain number of n words, is told by the time it takes or the memory it touches. Uses 17 numbers from t on."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (e u64) (t u64)) :out (u unit) :eff (div)
+  :body
+  (let pick (+ t (* 16 n)))
+  (modn-small w n t 1) (modn-in w n t t) (modn-copy w n (+ t n) a)
+  (loop ((i (the u64 2))) (when (< i 16) (modn-mul w n (+ t (* i n)) (+ t (* (- i 1) n)) a) (recur (+ i 1))))
+  (modn-copy w n o t)
+  (loop ((i (* 13 n)))
+    (when (> i 0)
+      (let i (- i 1))
+      (modn-mul w n o o o) (modn-mul w n o o o) (modn-mul w n o o o) (modn-mul w n o o o)
+      (let d (bit-and (shr (get w (+ e (/ i 13))) (* 4 (mod i 13))) 15))
+      (modn-copy w n pick t)
+      (loop ((j (the u64 1))) (when (< j 16) (modn-pick w n pick (+ t (* j n)) (-% 0 (shr (-% (bit-xor j d) 1) 63))) (recur (+ j 1))))
+      (modn-mul w n o o pick)
+      (recur i)))))
+
+(publish (defn sign-int :doc "Number i of the RSAPrivateKey key into the n words at o; how many bytes long it is." :rgn (g k) :in ((w (&! g (arr u64))) (n u64) (o u64) (key (& k str)) (i u64)) :out (k u64) :eff (div)
+  :body (let p (pk-der-kid key 0 i)) (let from (pk-der-int key p)) (let k (- (pk-der-next key p) from)) (modn-load w n o key from k) k))
+
+(publish (defn sign-half
+  :doc "w begins with the prime number ip of the RSAPrivateKey key: x = em to the power that is number ie of it, in Montgomery's form. x is the first place for numbers of w, and 20 of them are used."
+  :rgn (g k a) :in ((w (&! g (arr u64))) (n u64) (key (& k str)) (em (& a str)) (ip u64) (ie u64)) :out (u unit) :eff (div (err sign-bad))
+  :body
+  (let x (+ (modn-free n) n)) (let y (+ x n)) (let z (+ y n)) (let t (+ z n))
+  (let k (sign-int w n 0 key ip))
+  (when (or (= (bit-and (get w 0) 1) 0) (> (* 8 (len em)) (* 104 n))) (raise (sign-bad 3)))
+  (modn-start w n)
+  ; em is twice as long: y R + x, and so much modulo the prime
+  (modn-load w (* 2 n) x em 0 (len em))
+  (modn-in w n z y) (modn-low w n y z) (modn-in w n z y) (modn-low w n y z)
+  (modn-in w n z x) (modn-low w n x z)
+  (modn-add w n x x y)
+  (let e (sign-int w n y key ie))
+  (sign-power w n z x y t)
+  (modn-copy w n x z)))
+
+(publish (defn sign-rsa
+  :doc "em to the power d modulo n, for the RSAPrivateKey key: modulo each of the two primes, and from both the whole. What comes out is checked with the public half: one wrong step would tell the primes. Raises sign-bad 3 if it is wrong."
+  :rgn (r k a) :in ((key (& k str)) (em (& a str))) :out (sig (& r str)) :eff (div (alloc r) (err oom) (err sign-bad))
+  :body
+  (region g
+    (let k (len em))
+    (let n (modn-words (* 8 k)))
+    (let p (pk-der-kid key 0 4)) (let q (pk-der-kid key 0 5))
+    (let kp (- (pk-der-next key p) (pk-der-int key p))) (let kq (- (pk-der-next key q) (pk-der-int key q)))
+    (when (or (< k 256) (> k 520) (> kp k) (> kq k)) (raise (sign-bad 2)))
+    (let m (modn-words (* 8 (if (> kp kq) kp kq))))
+    (let x (+ (modn-free m) m)) (let y (+ x m)) (let z (+ y m)) (let t (+ z m))
+    (let w (new-arr g (* m 26) (the u64 0)))
+    (let b2 (new-arr g kq (the u8 0))) (let bh (new-arr g kp (the u8 0)))
+    (sign-half w m key em 5 7)
+    (modn-out w m y x t) (modn-store w m y b2 0 kq)
+    (sign-half w m key em 4 6)
+    ; h = (m1 - m2) / q modulo p; the whole is m2 + h q
+    (modn-load w m y b2 0 kq) (modn-in w m z y) (modn-low w m y z) (modn-sub w m x x y)
+    (let e (sign-int w m y key 8))
+    (modn-mul w m z x y) (modn-low w m y z) (modn-store w m y bh 0 kp)
+    (let v (new-arr g (* n 9) (the u64 0)))
+    (let a (+ (modn-free n) n)) (let b (+ a n)) (let c (+ b n)) (let d (+ c n)) (let f (+ d n))
+    (let e (sign-int v n 0 key 1)) (modn-start v n)
+    (let e (sign-int v n b key 5)) (modn-in v n b b)
+    (modn-load v n a bh 0 kp) (modn-mul v n c a b) (modn-low v n a c)
+    (modn-load v n b b2 0 kq) (modn-add v n c a b) (modn-low v n a c)
+    (let sig (new-arr r k (the u8 0)))
+    (modn-store v n a sig 0 k)
+    (modn-in v n b a) (let e (sign-int v n d key 2)) (modn-power v n c b d) (modn-out v n b c f)
+    (modn-load v n c em 0 k)
+    (when (not (modn-same v n b c)) (raise (sign-bad 3)))
+    sig)))

@@ -97,7 +97,7 @@ partial def forms (b : ByteArray) : List S := Id.run do
 def parse (b : ByteArray) : List S := (forms b).map S.made
 
 /-- A line of the list: the kind of check, its place, the copy of the function. The value: was it left out?
-Of the kind `F`: this copy of the function is in the program. -/
+Of the kind `F`: this copy of the function is in the program. Lines of other kinds (`E`, `K`) are for `ki-check code`: no checks. -/
 abbrev Claims := Std.HashMap (Char × Nat × Nat) Bool
 
 def claims (t : String) : Claims := Id.run do
@@ -105,7 +105,7 @@ def claims (t : String) : Claims := Id.run do
   for l in t.splitOn "\n" do
     match l.splitOn " " with
     | [k, p, c, _, o] =>
-      if k.length = 1 then
+      if k.length = 1 && "+-*/%gscpvF".contains k.front then
         match p.toNat?, c.toNat? with
         | some p, some c => m := m.insert (k.front, p, c) (o = "1" || m.getD (k.front, p, c) false)
         | _, _ => pure ()
@@ -734,7 +734,7 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "map-file", _ => .ref (.arr (.int ⟨7, false⟩))
     | "load-fn", u :: _ => typ u
     | "slot!", _ => .unit
-    | "fn-addr", _ => .int u64
+    | "fn-addr", _ | "mul-hi", _ | "bit-len", _ | "div-wide", _ => .int u64
     | "dot", a :: _ => if (t.tyOf env a).elem == some (.int ⟨7, true⟩) && xs.length < 9 then .int ⟨31, true⟩ else .float
     | "the", [u, _] | "cast", [u, _] | "cast%", [u, _] => typ u
     | "len", _ => .int u64
@@ -1374,6 +1374,10 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     if w = "drop" || w = "drop%" then if let [x] := xs then
       let v ← value env x .unk
       return (← other .unit [v.a], .unit)
+    -- known to kic without a declaration: a u64 of which nothing more is known
+    if ["mul-hi", "bit-len", "div-wide"].contains w then
+      let vs ← xs.mapM fun x => number env x ⟨63, false⟩
+      return (← other (.int ⟨63, false⟩) vs, .int ⟨63, false⟩)
     throw s!"the form {w} at {s.pos}"
 where
   /-- Parts of the array a as arrays of their own, if c holds; what is written to them is written to a. -/

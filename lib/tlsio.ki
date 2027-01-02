@@ -18,14 +18,20 @@
   :doc "A connection whose bytes the program carries. t: its state, without fd; hand: the greeting; host; in[p..n): what came and was not used yet; out: what is to be sent."
   :body (struct (t tls) (hand tls-hand) (host (arr u8)) (in (arr u8)) (p u64) (n u64) (out bvec))))
 
+(publish (defn tlsio-state
+  :doc "A connection on which nothing was said yet: what tlsio-new and a server (lib/tlsrv.ki) begin with."
+  :rgn (r h) :in ((host (& h str)) (step u64)) :out (x (&! r tlsio)) :eff ((alloc r) (err oom))
+  :body
+  (new r (tlsio
+    (tls 18446744073709551615 0 0 0 0 (new-arr r 16645 (the u8 0)) 0 0 (new-arr r 44 (the u8 0)) (new-arr r 44 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 65536 (the u8 0)) 0 0 0 0 (new-arr r 0 (the u8 0)) 0)
+    (tls-hand step (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) 0 false)
+    (new-arr r (len host) (the u8 0)) (new-arr r 4096 (the u8 0)) 0 0 (bvec (new-arr r 512 (the u8 0)) 0)))))
+
 (publish (defn tlsio-new
   :doc "A connection to the server of the name host, which begins: tlsio-take gives what to send first. Raises tls-fail 1 if the system gives no random bytes."
   :rgn (r h) :in ((host (& h str))) :out (x (&! r tlsio)) :eff (fs div (alloc r) (err oom) (err tls-fail))
   :body
-  (let x (new r (tlsio
-    (tls 18446744073709551615 0 0 0 0 (new-arr r 16645 (the u8 0)) 0 0 (new-arr r 44 (the u8 0)) (new-arr r 44 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 65536 (the u8 0)) 0 0 0 0 (new-arr r 0 (the u8 0)) 0)
-    (tls-hand 0 (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) 0 false)
-    (new-arr r (len host) (the u8 0)) (new-arr r 4096 (the u8 0)) 0 0 (bvec (new-arr r 512 (the u8 0)) 0))))
+  (let x (tlsio-state r host 0))
   (bytes-move host 0 (. x host) 0 (len host))
   (region g (let more (tls-first g (. x t) (. x hand) host)) (text-add (. x out) more))
   x))
@@ -42,9 +48,9 @@
       (when (>= have n) (bytes-move (. x in) p (. (. x t) rec) 0 n) (set! (. x p) (+ p n)))
       (>= have n)))))
 
-(publish (defn tlsio-give
-  :doc "The bytes s came from the server; roots: whom to trust (cert-roots, cert-pem), looked at in the greeting. Raises tls-fail: then the connection is of no more use."
-  :rgn (r a k) :in ((x (&! r tlsio)) (s (& a str)) (roots (& k str))) :out (u unit) :eff (fs div (alloc r) (err oom) (err tls-fail))
+(publish (defn tlsio-hold
+  :doc "The bytes s came: they wait in x.in to be looked at."
+  :rgn (r a) :in ((x (&! r tlsio)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
   :body
   (let p (deref (. x p)))
   (let left (- (deref (. x n)) p))
@@ -53,7 +59,13 @@
   (let all (+ left (len s)))
   (when (> all (len (. x in))) (grow! (. x in) (* 2 all) 0))
   (bytes-move s 0 (. x in) left (len s))
-  (set! (. x p) 0) (set! (. x n) all)
+  (set! (. x p) 0) (set! (. x n) all)))
+
+(publish (defn tlsio-give
+  :doc "The bytes s came from the server; roots: whom to trust (cert-roots, cert-pem), looked at in the greeting. Raises tls-fail: then the connection is of no more use."
+  :rgn (r a k) :in ((x (&! r tlsio)) (s (& a str)) (roots (& k str))) :out (u unit) :eff (fs div (alloc r) (err oom) (err tls-fail))
+  :body
+  (tlsio-hold x s)
   (loop ()
     (when (< (deref (. (. x hand) step)) 6)
       (if (tls-next (. x t))

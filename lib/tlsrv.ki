@@ -1,0 +1,344 @@
+; tlsrv: the server's side of TLS 1.3 (RFC 8446): who comes here is sure to speak with the owner of the certificate, and nobody on the way can read or change what is said.
+;
+;   (let id (tlsrv-id-of g (file-read g "cert.pem") (file-read g "key.pem")))    ; once for all connections; raises pk-bad, sign-bad
+;
+; A server that waits for one connection at a time, or has a thread for each:
+;   (let t (tlsrv-accept g fd id 0))                       ; fd from net-accept; 0: as long as it takes; raises tls-fail
+;   (tls-read t b 0 (len b)) (tls-write t "...") (tls-close t)           ; lib/tls.ki
+;
+; A program that waits for nobody and carries the bytes itself, as with lib/tlsio.ki:
+;   (let x (tlsrv-new g))
+;   (tlsrv-give x bytes)                                   ; what came from the client
+;   (when (tlsrv-asks x) (tlsrv-answer x id ""))           ; it has said whom it wants: (tlsrv-host h x), and may have named protocols: (tlsrv-speaks x "h2")
+;   (tlsio-take h x)                                       ; what is to be sent: after each of these, and after tls-fail too, which tells the client why; then close
+;   (tlsio-open x), tlsio-read, tlsio-write, tlsio-ended, tlsio-end         ; from then on all is as there
+;
+; A certificate to try it with:  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out cert.pem -days 365 -subj /CN=localhost -addext subjectAltName=DNS:localhost
+;
+; The key is RSA (2048 to 4160 bits), P-256 or P-384. It speaks TLS 1.3 only, with X25519, AES-128-GCM and ChaCha20-Poly1305: all browsers of today do. It asks for no certificate
+; of the client and gives no tickets for later sessions.
+
+(import linux file net text vec bytes sha x25519 pk cert pksign tls tlsio)
+
+(publish (deftype tlsrv-id
+  :doc "Who the server is. certs: the message Certificate as it is sent; key: the secret key of the first of them; alg, scheme: the kind of its signatures in lib/pk.ki and in TLS."
+  :body (struct (certs (arr u8)) (key sign-key) (alg u64) (scheme u64))))
+
+(publish (defn tlsrv-u24 :doc "Add v as 3 bytes, the high one first." :rgn (r) :in ((t (&! r bvec)) (v u64)) :out (u unit) :eff ((alloc r) (err oom)) :body (bvec-push t (shr v 16)) (tls-u16 t (bit-and v 65535))))
+
+(publish (defn tlsrv-id-of
+  :doc "The server whose certificates are in the text of one .pem file, its own first and then those that lead from it to a root, and the secret key in that of another. Raises pk-bad if there is no certificate, sign-bad 3 if the key is not that of the first, and as sign-key-of."
+  :rgn (r a b) :in ((certs (& a str)) (key (& b str))) :out (id (&! r tlsrv-id)) :eff (div (alloc r) (err oom) (err pk-bad) (err sign-bad))
+  :body
+  (region g
+    (let d (cert-pem g certs))
+    (when (or (= (len d) 0) (> (pk-der-next d 0) (len d))) (raise (pk-bad)))
+    (let k (sign-key-of g key))
+    (let kind (deref (. k kind)))
+    (let alg (the u64 (cond ((= kind 1) 7) ((= kind 2) 4) (else 5))))
+    (let scheme (the u64 (cond ((= kind 1) 2052) ((= kind 2) 1027) (else 1283))))
+    ; the key signs something, and the certificate says whether it was the right one
+    (let h (pk-sha g (pk-sha-size alg) "is this the key of the certificate?"))
+    (let sig (sign-hash g k alg h))
+    (when (not (pk-verify-at alg d (cert-f d 0 5) h sig 0 (len sig))) (raise (sign-bad 3)))
+    (let c (text-new g))
+    (loop ((p (the u64 0)))
+      (when (< p (len d))
+        (let e (pk-der-next d p))
+        (when (or (<= e p) (> e (len d))) (raise (pk-bad)))
+        (tlsrv-u24 c (- e p)) (text-add-part c d p e) (tls-u16 c 0)
+        (recur e)))
+    (let m (text-new g))
+    (bvec-push m 11) (tlsrv-u24 m (+ (bvec-len c) 4)) (bvec-push m 0) (tlsrv-u24 m (bvec-len c)) (text-add m (text-done g c))
+    (let all (new-arr r (bvec-len m) (the u8 0))) (let secret (new-arr r (len (. k key)) (the u8 0)))
+    (bytes-move (text-done g m) 0 all 0 (len all)) (bytes-move (. k key) 0 secret 0 (len secret))
+    (new r (tlsrv-id all (sign-key kind secret) alg scheme)))))
+
+; ---- what the client said: its message ClientHello is log[from..to)
+
+(publish (defn tlsrv-rest
+  :doc "Look at the ClientHello: is each part of it as long as it says? Where its extensions begin. Raises tls-fail 3."
+  :rgn (r) :in ((t (& r tls))) :out (p u64) :eff ((err tls-fail))
+  :body
+  (let from (deref (. t from))) (let to (deref (. t to)))
+  ; the kind and the length, an old version, 32 random bytes; a number for the session, the ciphers, ways to compress
+  (when (or (< (- to from) 42) (> (get (. t log) (+ from 38)) 32)) (raise (tls-fail 3 0)))
+  (let p (+ (+ from 39) (cast u64 (get (. t log) (+ from 38)))))
+  (when (> (+ p 2) to) (raise (tls-fail 3 0)))
+  (let p (+ (+ p 2) (tls-n16 (. t log) p)))
+  (when (> (+ p 1) to) (raise (tls-fail 3 0)))
+  (let p (+ (+ p 1) (cast u64 (get (. t log) p))))
+  ; without extensions it is a client of long ago
+  (when (> (+ p 2) to) (raise (tls-fail 4 70)))
+  (when (!= (+ (+ p 2) (tls-n16 (. t log) p)) to) (raise (tls-fail 3 0)))
+  (+ p 2)))
+
+(publish (defn tlsrv-part
+  :doc "Where the content of the extension of the ClientHello that has the number what begins, the two bytes of its length before it; 0 if there is none. Raises tls-fail 3."
+  :rgn (r) :in ((t (& r tls)) (what u64)) :out (p u64) :eff (div (err tls-fail))
+  :body
+  (let to (deref (. t to)))
+  (loop ((p (tlsrv-rest t)) (found (the u64 0)))
+    (if (>= p to) found
+      (do
+        (when (> (+ p 4) to) (raise (tls-fail 3 0)))
+        (let e (+ (+ p 4) (tls-n16 (. t log) (+ p 2))))
+        (when (> e to) (raise (tls-fail 3 0)))
+        (recur e (if (and (= found 0) (= (tls-n16 (. t log) p) what)) (+ p 4) found)))))))
+
+(publish (defn tlsrv-has
+  :doc "Is the number v one of the list of numbers of two bytes in the extension what? Before them stands how long they are, in wide bytes."
+  :rgn (r) :in ((t (& r tls)) (what u64) (wide u64) (v u64)) :out (y bool) :eff (div (err tls-fail))
+  :body
+  (let p (tlsrv-part t what))
+  (if (= p 0) false
+    (do
+      (let e (+ p (tls-n16 (. t log) (- p 2))))
+      (loop ((i (+ p wide))) (cond ((> (+ i 2) e) false) ((= (tls-n16 (. t log) i) v) true) (else (recur (+ i 2)))))))))
+
+(publish (defn tlsrv-suite
+  :doc "The cipher: the first that the client names of those that there are here, it knows which is fast for it: 1 AES-128-GCM, 2 ChaCha20-Poly1305. Raises tls-fail 4 if it names none."
+  :rgn (r) :in ((t (& r tls))) :out (kind u64) :eff (div (err tls-fail))
+  :body
+  (let from (deref (. t from)))
+  (let p (+ (+ from 39) (cast u64 (get (. t log) (+ from 38)))))
+  (let e (+ (+ p 2) (tls-n16 (. t log) p)))
+  (loop ((i (+ p 2)))
+    (if (> (+ i 2) e) (raise (tls-fail 4 40))
+      (do (let v (tls-n16 (. t log) i)) (cond ((= v 4865) 1) ((= v 4867) 2) (else (recur (+ i 2)))))))))
+
+(publish (defn tlsrv-share
+  :doc "Where the client's public key for X25519 is in the log, 32 bytes; 0 if it sent none."
+  :rgn (r) :in ((t (& r tls))) :out (p u64) :eff (div (err tls-fail))
+  :body
+  (let p (tlsrv-part t 51))
+  (if (= p 0) 0
+    (do
+      (let e (+ p (tls-n16 (. t log) (- p 2))))
+      (loop ((i (+ p 2)))
+        (if (> (+ i 4) e) 0
+          (do
+            (let n (tls-n16 (. t log) (+ i 2)))
+            (when (> (+ (+ i 4) n) e) (raise (tls-fail 3 0)))
+            (if (and (= (tls-n16 (. t log) i) 29) (= n 32)) (+ i 4) (recur (+ (+ i 4) n))))))))))
+
+(publish (defn tlsrv-host
+  :doc "The name of the host that the client wants, \"\" if it does not say: for a server of more than one. Ask when tlsrv-asks; raises tls-fail 3."
+  :rgn (g r) :in ((x (& r tlsio))) :out (name (& g str)) :eff (div (alloc g) (err oom) (err tls-fail))
+  :body
+  (let p (tlsrv-part (. x t) 0))
+  (if (= p 0) ""
+    (do
+      (let size (tls-n16 (. (. x t) log) (- p 2)))
+      (if (or (< size 5) (!= (get (. (. x t) log) (+ p 2)) 0)) ""
+        (do
+          (let n (tls-n16 (. (. x t) log) (+ p 3)))
+          (when (> (+ n 5) size) (raise (tls-fail 3 0)))
+          (text-part g (. (. x t) log) (+ p 5) (+ (+ p 5) n))))))))
+
+(publish (defn tlsrv-protocols
+  :doc "The protocols that the client would speak (ALPN), the one it likes best first, each after a byte that says how long its name is; \"\" if it names none. Ask when tlsrv-asks; raises tls-fail 3."
+  :rgn (g r) :in ((x (& r tlsio))) :out (names (& g str)) :eff (div (alloc g) (err oom) (err tls-fail))
+  :body
+  (let p (tlsrv-part (. x t) 16))
+  (if (= p 0) ""
+    (do
+      (let size (tls-n16 (. (. x t) log) (- p 2)))
+      (when (or (< size 2) (!= (+ (tls-n16 (. (. x t) log) p) 2) size)) (raise (tls-fail 3 0)))
+      (text-part g (. (. x t) log) (+ p 2) (+ p size))))))
+
+(publish (defn tlsrv-speaks
+  :doc "Does the client name this protocol, \"h2\" or \"http/1.1\", say? Then it may be given to tlsrv-answer."
+  :rgn (r a) :in ((x (& r tlsio)) (name (& a str))) :out (y bool) :eff (div (err oom) (err tls-fail))
+  :body
+  (region g
+    (let s (tlsrv-protocols g x))
+    (loop ((i (the u64 0)))
+      (if (>= i (len s)) false
+        (do
+          (let n (cast u64 (get s i)))
+          (if (and (= n (len name)) (text-is-at s (+ i 1) name)) true (recur (+ (+ i 1) n)))))))))
+
+; ---- the greeting; hand.step: 10 the client's hello is to come, 11 it is there and waits for tlsrv-answer, 12 its Finished is to come, 6 over
+
+(publish (defn tlsrv-new :doc "A connection on which a client is to speak first." :rgn (r) :in () :out (x (&! r tlsio)) :eff ((alloc r) (err oom)) :body (tlsio-state r "" 10)))
+
+(publish (defn tlsrv-asks :doc "Has the client said what it wants, and waits for tlsrv-answer? It may ask twice." :rgn (r) :in ((x (& r tlsio))) :out (y bool) :eff () :body (= (deref (. (. x hand) step)) 11)))
+
+(publish (defn tlsrv-tell
+  :doc "The greeting has failed with tls-fail why more: the client is to be told so. Nothing is said if it was the client that ended it."
+  :rgn (r) :in ((x (&! r tlsio)) (why u64) (more u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body
+  (when (and (>= why 3) (!= (deref (. (. x hand) step)) 13))
+    ; 40 no way in common, 50 a message that is wrong, 70 not this version
+    (let what (the u64 (if (= why 3) 50 (if (= more 0) 40 more))))
+    (set! (. (. x hand) step) 13)
+    (region g
+      (let m (new-arr g 2 (the u8 2))) (set-at m 1 (cast u8 what))
+      (if (= (deref (. (. x t) stage)) 0) (do (text-add (. x out) (arr-of u8 21 3 3 0 2)) (text-add (. x out) m))
+        (do (let more (tls-seal g (. x t) 21 m 0 2)) (text-add (. x out) more)))))))
+
+(publish (defn tlsrv-give
+  :doc "The bytes s came from the client. Raises tls-fail: then send what tlsio-take gives, and close."
+  :rgn (r a) :in ((x (&! r tlsio)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom) (err tls-fail))
+  :body
+  (tlsio-hold x s)
+  (tlsrv-go x)))
+
+(publish (defn tlsrv-go :doc "As far as it goes with what has come." :rgn (r) :in ((x (&! r tlsio))) :out (u unit) :eff (div (alloc r) (err oom) (err tls-fail))
+  :body
+  (try
+    (loop ()
+      (let step (deref (. (. x hand) step)))
+      (when (or (= step 10) (= step 12))
+        (if (tls-next (. x t)) (do (tlsrv-step (. x t) (. x hand)) (recur))
+          (when (tlsio-record x) (let kind (tls-open (. x t))) (tls-log (. x t) kind) (recur)))))
+    (catch (e tls-fail) (match e ((tls-fail why more) (do (tlsrv-tell x why more) (raise (tls-fail why more)))))))))
+
+(publish (defn tlsrv-step
+  :doc "The message log[from..to) of the client is the next of the greeting."
+  :rgn (r s) :in ((t (&! r tls)) (hand (&! s tls-hand))) :out (u unit) :eff (div (err oom) (err tls-fail))
+  :body
+  (let from (deref (. t from))) (let to (deref (. t to)))
+  (let kind (get (. t log) from))
+  ; after each of its messages the keys change: nothing may follow in its record
+  (when (!= to (deref (. t logn))) (raise (tls-fail 3 0)))
+  (if (= (deref (. hand step)) 10)
+    (do
+      (when (!= kind 1) (raise (tls-fail 3 0)))
+      (let p (tlsrv-rest t))
+      (when (not (tlsrv-has t 43 1 772)) (raise (tls-fail 4 70)))
+      (set! (. hand step) 11))
+    (region g
+      (when (or (!= kind 20) (not (sha-same (text-part g (. t log) (+ from 4) to) (tls-finished g (. hand its) (tls-digest g t from))))) (raise (tls-fail 3 0)))
+      (tls-key t true (. hand secret))
+      (set! (. t n) 0) (set! (. t at) 0)
+      (set! (. t stage) 2)
+      (set! (. hand step) 6)))))
+
+(publish (defn tlsrv-answer
+  :doc "The server answers as id, and will speak the protocol of that name, which the client named (tlsrv-speaks); \"\": nothing is said of it. If the client did not send what is needed, it is asked to, and tlsrv-asks is true once more when it has. Raises tls-fail, 6 if not tlsrv-asks: then send what tlsio-take gives, and close."
+  :rgn (r i a) :in ((x (&! r tlsio)) (id (& i tlsrv-id)) (protocol (& a str))) :out (u unit) :eff (fs div (alloc r) (err oom) (err tls-fail))
+  :body
+  (when (!= (deref (. (. x hand) step)) 11) (raise (tls-fail 6 0)))
+  ; the certificates go into the log too
+  (let need (+ (+ (deref (. (. x t) logn)) (len (. id certs))) 2000))
+  (when (> need (len (. (. x t) log))) (grow! (. (. x t) log) need 0))
+  (try
+    (region g (let more (tlsrv-flight g (. x t) (. x hand) id protocol)) (text-add (. x out) more))
+    (catch (e tls-fail) (match e ((tls-fail why more) (do (tlsrv-tell x why more) (raise (tls-fail why more)))))))
+  ; more may have come already
+  (tlsrv-go x)))
+
+(publish (defn tlsrv-hello
+  :doc "The message ServerHello: 32 random bytes, the client's number for the session given back, the cipher, and key, what the extension key_share says."
+  :rgn (q r a b) :in ((t (& r tls)) (random (& a str)) (key (& b str))) :out (m (& q str)) :eff (div (alloc q) (err oom))
+  :body
+  (region g
+    (let from (deref (. t from)))
+    (let sl (cast u64 (get (. t log) (+ from 38))))
+    (let m (text-new g))
+    (bvec-push m 2) (tlsrv-u24 m (+ (+ 50 sl) (len key))) (tls-u16 m 771) (text-add m random)
+    (bvec-push m sl) (text-add-part m (. t log) (+ from 39) (+ (+ from 39) sl))
+    (tls-u16 m (if (= (deref (. t kind)) 1) 4865 4867)) (bvec-push m 0)
+    (tls-u16 m (+ 10 (len key))) (tls-u16 m 43) (tls-u16 m 2) (tls-u16 m 772) (tls-u16 m 51) (tls-u16 m (len key)) (text-add m key)
+    (text-done q m))))
+
+(publish (defn tlsrv-flight
+  :doc "All that the server says in the greeting, for the ClientHello at log[from..to)."
+  :rgn (q r s i a) :in ((t (&! r tls)) (hand (&! s tls-hand)) (id (& i tlsrv-id)) (protocol (& a str))) :out (out (& q str)) :eff (fs div (alloc q) (err oom) (err tls-fail))
+  :body
+  (region g
+    (set! (. t kind) (tlsrv-suite t))
+    (when (not (tlsrv-has t 13 2 (deref (. id scheme)))) (raise (tls-fail 4 40)))
+    (let share (tlsrv-share t))
+    (let out (text-new g))
+    (if (= share 0)
+      (do
+        ; it can do X25519, but sent no key for it: it is asked to greet once more. What was said before counts as its digest from now on
+        (when (or (deref (. hand asked)) (not (tlsrv-has t 10 2 29))) (raise (tls-fail 4 40)))
+        (set! (. hand asked) true)
+        (let m (tlsrv-hello g t (arr-of u8 207 33 173 116 229 154 97 17 190 29 140 2 30 101 184 145 194 162 17 22 122 187 140 94 7 158 9 226 200 168 51 156) (arr-of u8 0 29)))
+        (let d (tls-digest g t (deref (. t to))))
+        (set! (. t logn) 0)
+        (tls-note t (arr-of u8 254 0 0 32)) (tls-note t d) (tls-note t m)
+        (bvec-push out 22) (tls-u16 out 771) (tls-u16 out (len m)) (text-add out m) (text-add out (arr-of u8 20 3 3 0 1 1))
+        (set! (. hand step) 10))
+      (do
+        (let secret (tls-random g))
+        (let public (try (x25519-public g secret) (catch (e x25519-bad) (raise (tls-fail 3 0)))))
+        (let shared (try (x25519-shared g secret (text-part g (. t log) share (+ share 32))) (catch (e x25519-bad) (raise (tls-fail 4 47)))))
+        (let key (text-new g)) (tls-u16 key 29) (tls-u16 key 32) (text-add key public)
+        (let m (tlsrv-hello g t (tls-random g) (text-done g key)))
+        (bvec-push out 22) (tls-u16 out 771) (tls-u16 out (len m)) (text-add out m)
+        ; a record that means nothing, for boxes on the way that know only older versions
+        (when (not (deref (. hand asked))) (text-add out (arr-of u8 20 3 3 0 1 1)))
+        (tls-note t m)
+        (let zero (new-arr g 32 (the u8 0)))
+        (let none (sha-256 g ""))
+        (let first-keys (sha-hmac-256 g (tls-label g (sha-hmac-256 g zero zero) "derived" none 32) shared))
+        (let said (tls-digest g t (deref (. t to))))
+        (tls-put-all (. hand its) (tls-label g first-keys "c hs traffic" said 32))
+        (tls-put-all (. hand mine) (tls-label g first-keys "s hs traffic" said 32))
+        (tls-put-all (. hand main) (sha-hmac-256 g (tls-label g first-keys "derived" none 32) zero))
+        (tls-key t true (. hand its)) (tls-key t false (. hand mine))
+        (set! (. t stage) 1)
+        ; EncryptedExtensions: the protocol; Certificate; CertificateVerify, a signature of all that was said; Finished
+        (let c (text-new g))
+        (let n (len protocol)) (let size (the u64 (if (= n 0) 0 (+ n 7))))
+        (bvec-push c 8) (tlsrv-u24 c (+ size 2)) (tls-u16 c size)
+        (when (> n 0) (tls-u16 c 16) (tls-u16 c (+ n 3)) (tls-u16 c (+ n 1)) (bvec-push c n) (text-add c protocol))
+        (text-add c (. id certs))
+        (tls-note t (text-done g c))
+        (let v (text-new g))
+        (loop ((i (the u64 0))) (when (< i 64) (bvec-push v 32) (recur (+ i 1))))
+        (text-add v "TLS 1.3, server CertificateVerify") (bvec-push v 0) (text-add v (tls-digest g t (deref (. t to))))
+        (let alg (deref (. id alg)))
+        (let sig (try (sign-text g (. id key) alg (text-done g v)) (catch (e sign-bad) (raise (tls-fail 4 80)))))
+        (let p (text-new g))
+        (bvec-push p 15) (tlsrv-u24 p (+ (len sig) 4)) (tls-u16 p (deref (. id scheme))) (tls-u16 p (len sig)) (text-add p sig)
+        (let proof (text-done g p))
+        (tls-note t proof) (text-add c proof)
+        (let f (text-new g))
+        (bvec-push f 20) (tlsrv-u24 f 32) (text-add f (tls-finished g (. hand mine) (tls-digest g t (deref (. t to)))))
+        (let end (text-done g f))
+        (tls-note t end) (text-add c end)
+        (let all (text-done g c))
+        (loop ((i (the u64 0)))
+          (when (< i (len all))
+            (let e (if (< (- (len all) i) 16384) (len all) (+ i 16384)))
+            (text-add out (tls-seal g t 22 all i e))
+            (recur e)))
+        ; the keys of what follows; the client's comes into force after its Finished
+        (let done (tls-digest g t (deref (. t to))))
+        (tls-put-all (. hand secret) (tls-label g (. hand main) "c ap traffic" done 32))
+        (tls-key t false (tls-label g (. hand main) "s ap traffic" done 32))
+        (set! (. hand step) 12)))
+    (text-done q out))))
+
+; ---- a server that waits
+
+(publish (defn tlsrv-accept
+  :doc "The greeting with the client on the open connection fd, which net-accept gave, all of it until the time until of os-clock (0: no limit): a connection for tls-read, tls-write and tls-close. Raises tls-fail; fd stays open then."
+  :rgn (r i) :in ((fd u64) (id (& i tlsrv-id)) (until u64)) :out (t (&! r tls)) :eff (fs div (alloc r) (err oom) (err tls-fail))
+  :body
+  (let t (tls-state r fd 0))
+  (set! (. t until) until)
+  (region g
+    (let x (tlsrv-new g))
+    (loop ()
+      (when (not (tlsio-open x))
+        ; one record and no more: what follows the greeting stays for tls-read
+        (tls-fill t 0 5)
+        (let n (tls-size (. t rec) 0 (deref (. (. x t) stage))))
+        (tls-fill t 5 n)
+        (let more (text-part g (. t rec) 0 (+ 5 n)))
+        (try (do (tlsrv-give x more) (when (tlsrv-asks x) (tlsrv-answer x id "")))
+          (catch (e tls-fail) (do (region h (let last (tlsio-take h x)) (when (> (len last) 0) (try (tls-put t last) (catch (e tls-fail) ())))) (raise e))))
+        (region h (let out (tlsio-take h x)) (when (> (len out) 0) (tls-put t out)))
+        (recur)))
+    ; the keys go over to t
+    (set! (. t kind) (deref (. (. x t) kind))) (set! (. t sent) (deref (. (. x t) sent))) (set! (. t got) (deref (. (. x t) got)))
+    (tls-put-all (. t rkey) (. (. x t) rkey)) (tls-put-all (. t wkey) (. (. x t) wkey)) (tls-put-all (. t rsec) (. (. x t) rsec)) (tls-put-all (. t wsec) (. (. x t) wsec))
+    (set! (. t stage) 2))
+  t))

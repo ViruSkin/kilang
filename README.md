@@ -14,7 +14,7 @@ Ki is meant both for ordinary programs (a server, a command-line utility on Linu
 bare metal; its main intended use is an agent operating system, a separate project built on top of it
 (SPEC.md, "Purpose").
 
-Version 0.102.0 — an early draft: the language and both implementations work, but much is
+Version 0.103.0 — an early draft: the language and both implementations work, but much is
 still missing (SPEC.md, section 12).
 
 ## Implementation
@@ -57,9 +57,9 @@ Download `kic` and `kis` for Linux x86-64 from [Releases](https://github.com/Vir
 them on your `PATH`:
 
 ~~~sh
-curl -L https://github.com/ViruSkin/kilang/releases/download/v0.102.0/ki-0.102.0-x86_64-linux.tar.gz | tar xz
-install -m 755 ki-0.102.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
-mkdir -p ~/.local/lib/ki && cp ki-0.102.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
+curl -L https://github.com/ViruSkin/kilang/releases/download/v0.103.0/ki-0.103.0-x86_64-linux.tar.gz | tar xz
+install -m 755 ki-0.103.0-x86_64-linux/{kic,kis,ki-check} ~/.local/bin/
+mkdir -p ~/.local/lib/ki && cp ki-0.103.0-x86_64-linux/lib/*.ki ~/.local/lib/ki/
 kic x86_64 examples/echo.ki echo    # a Linux executable, with no other tools (docs/kic.md)
 kis -s mystore '(publish (defn twice :in ((x u64)) :out (r u64) :eff () :body (* x 2)))'   # docs/kis.md
 ~~~
@@ -101,7 +101,7 @@ kic check examples/echo.ki              # only check
 A program is a file of definitions with a `main` that takes no parameters and returns the exit
 code; input and output go through a few external functions (SPEC.md, section 0, "Running"). A file takes
 modules with `(import buf fmt)`: `lib/NAME.ki`, found in the directory of the program or one above it, or
-`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — text, lists, files, exact decimals, dates, matrices, statistics, random numbers, proved lemmas on whole numbers, CSV, regular expressions, gzip, HTTPS, SHA-2, Ed25519, an output buffer, numbers as text,
+`NAME.ki` in a directory of `KI_LIB` (SPEC.md, "Modules"). The modules there — text, lists, files, exact decimals, dates, matrices, statistics, random numbers, proved lemmas on whole numbers, CSV, regular expressions, gzip, HTTPS, a server of TLS 1.3, SHA-2, signatures with Ed25519, RSA and ECDSA, an output buffer, numbers as text,
 ranges of bytes, a table, arrays that grow, JSON, data that outlives the program and is changed all or nothing, numbers with a point (exp, log, sin, f16, bf16), sorting, a hash — are
 listed in [lib/README.md](lib/README.md); `examples/kj.ki`, a small jq, `examples/serve.ki`, a small web
 server, `examples/get.ki`, which fetches a page over HTTPS, and `examples/llm-serve.ki`, a server with the API of OpenAI's chat completions

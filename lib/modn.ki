@@ -1,0 +1,180 @@
+; modn: big whole numbers modulo m, an odd number of any size up to 52000 bits: what RSA and elliptic curves are made of.
+;
+; All is done in one array w; a number is n words of 52 bits in it, the lowest first, and is named by the place of its first word. From 0 on is m, at n is -1/m mod 2^52, from
+; n + 1 on is room for modn-mul, from 2 n + 2 on (modn-free) R^2 mod m; then, from 3 n + 2 on, the numbers of the program. R = 2^(52 n); n = (modn-words bits) for an m of so many bits.
+;
+;   (let n (modn-words 2048)) (let w (new-arr g (* n 12) (the u64 0)))
+;   (modn-load w n 0 b at 256) (modn-start w n)                      ; m from 256 bytes, the high one first
+;   (modn-in w n x x) ... (modn-mul w n o x y) ... (modn-out w n o o) ; in Montgomery's form, x R for x, a product costs one modn-mul
+;
+; A number here may be up to 2 m (not 2 m itself): x and x + m are the same; modn-low makes it the one below m. All of this but modn-load, modn-store, modn-start, modn-same and modn-power
+; takes the same steps for all numbers of a size, so the time it takes says nothing of them.
+
+(publish (defn modn-words :doc "How many words numbers modulo an m of so many bits have." :in ((bits u64)) :out (n u64) :eff () :body (/ (+ bits 55) 52)))
+
+(publish (defn modn-mul
+  :doc "o = a b / R mod m. a or b may be o, and their words may be longer, up to 2^55 (sums not carried). Each word of b is taken times a, and so much of m is added that the lowest word falls away; words of 52 bits leave room for 4000 sums before anything is carried."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :pre (and (> n 0) (<= n 1000) (<= (+ (* 2 n) 1) (len w)) (<= o 4294967296) (<= a 4294967296) (<= b 4294967296) (<= (+ o n) (len w)) (<= (+ a n) (len w)) (<= (+ b n) (len w)))
+  :body
+  (let r (+ n 1))
+  (let mi (get w n)) (let m0 (get w 0)) (let a0 (get w a))
+  (loop ((j (the u64 0))) (when (< j n) (assert (< (+ r j) (len w))) (set-at w (+ r j) 0) (recur (+ j 1))))
+  (loop ((i (the u64 0)) (long (the u64 0)))
+    (when (< i n)
+      (assert (< (+ b i) (len w)))
+      (let y (+% (get w (+ b i)) long)) (let long (shr y 52)) (let y (bit-and y 4503599627370495)) (let yh (shl y 12))
+      (let x (+% (get w r) (bit-and (*% a0 y) 4503599627370495)))
+      (let q (bit-and (*% x mi) 4503599627370495)) (let qh (shl q 12))
+      (let h (+% (shr (+% x (bit-and (*% q m0) 4503599627370495)) 52) (+% (mul-hi a0 yh) (mul-hi m0 qh))))
+      (let h (loop ((j (the u64 1)) (h h))
+        (if (>= j n) h
+          (do
+            (assert (< j (len w))) (assert (< (+ a j) (len w))) (assert (< (+ r j) (len w))) (assert (< (+ n j) (len w)))
+            (let aj (get w (+ a j))) (let mj (get w j))
+            (let s (+% (+% (get w (+ r j)) h) (+% (bit-and (*% aj y) 4503599627370495) (bit-and (*% mj q) 4503599627370495))))
+            (set-at w (+ n j) s)
+            (recur (+ j 1) (+% (mul-hi aj yh) (mul-hi mj qh)))))))
+      (set-at w (+ n n) h)
+      (recur (+ i 1) long)))
+  (loop ((j (the u64 0)) (c (the u64 0)))
+    (when (< j n)
+      (assert (< (+ r j) (len w))) (assert (< (+ o j) (len w)))
+      (let x (+% (get w (+ r j)) c))
+      (set-at w (+ o j) (bit-and x 4503599627370495))
+      (recur (+ j 1) (shr x 52))))))
+
+(publish (defn modn-add :doc "o = a + b mod m." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :pre (and (<= n 1000) (<= (* 2 n) (len w)) (<= o 4294967296) (<= a 4294967296) (<= b 4294967296) (<= (+ o n) (len w)) (<= (+ a n) (len w)) (<= (+ b n) (len w)))
+  :body
+  ; less 2 m; if that is below 0, 2 m again
+  (let under (loop ((j (the u64 0)) (c (the u64 0)))
+    (if (>= j n) c
+      (do
+        (assert (< j (len w))) (assert (< (+ a j) (len w))) (assert (< (+ b j) (len w))) (assert (< (+ o j) (len w)))
+        (let m (get w j))
+        (let x (+% (-% (+% (get w (+ a j)) (get w (+ b j))) (+% m m)) c))
+        (set-at w (+ o j) (bit-and x 4503599627370495))
+        (recur (+ j 1) (-% (shr (+% x 4611686018427387904) 52) 1024))))))
+  (modn-again w n o under)))
+(publish (defn modn-sub :doc "o = a - b mod m." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :pre (and (<= n 1000) (<= (* 2 n) (len w)) (<= o 4294967296) (<= a 4294967296) (<= b 4294967296) (<= (+ o n) (len w)) (<= (+ a n) (len w)) (<= (+ b n) (len w)))
+  :body
+  (let under (loop ((j (the u64 0)) (c (the u64 0)))
+    (if (>= j n) c
+      (do
+        (assert (< (+ a j) (len w))) (assert (< (+ b j) (len w))) (assert (< (+ o j) (len w)))
+        (let x (+% (-% (get w (+ a j)) (get w (+ b j))) c))
+        (set-at w (+ o j) (bit-and x 4503599627370495))
+        (recur (+ j 1) (-% (shr (+% x 4611686018427387904) 52) 1024))))))
+  (modn-again w n o under)))
+(publish (defn modn-again :doc "o = o + 2 m if mask is -1, o if it is 0." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (mask u64)) :out (u unit) :eff (div)
+  :pre (and (<= n 1000) (<= (* 2 n) (len w)) (<= o 4294967296) (<= (+ o n) (len w)))
+  :body
+  (loop ((j (the u64 0)) (c (the u64 0)))
+    (when (< j n)
+      (assert (< j (len w))) (assert (< (+ o j) (len w)))
+      (let m (get w j))
+      (let x (+% (+% (get w (+ o j)) (bit-and mask (+% m m))) c))
+      (set-at w (+ o j) (bit-and x 4503599627370495))
+      (recur (+ j 1) (shr x 52))))))
+
+(publish (defn modn-copy :doc "o = a." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body (loop ((j (the u64 0))) (when (< j n) (set-at w (+ o j) (get w (+ a j))) (recur (+ j 1))))))
+(publish (defn modn-small :doc "o = the number v, below 2^52." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (v u64)) :out (u unit) :eff (div)
+  :body (loop ((j (the u64 0))) (when (< j n) (set-at w (+ o j) (if (= j 0) v 0)) (recur (+ j 1))))))
+(publish (defn modn-pick :doc "o = a if mask is -1; o stays as it is if it is 0." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (mask u64)) :out (u unit) :eff (div)
+  :pre (and (<= (* 2 n) 2000000) (<= o 4294967296) (<= a 4294967296) (<= (+ o n) (len w)) (<= (+ a n) (len w)))
+  :body (loop ((j (the u64 0))) (when (< j n) (assert (< (+ o j) (len w))) (assert (< (+ a j) (len w))) (let x (get w (+ o j))) (set-at w (+ o j) (bit-xor x (bit-and mask (bit-xor x (get w (+ a j)))))) (recur (+ j 1))))))
+
+(publish (defn modn-low :doc "o = the number below m that a is. o is not a." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body
+  (let under (loop ((j (the u64 0)) (c (the u64 0)))
+    (if (>= j n) c
+      (do
+        (let x (+% (-% (get w (+ a j)) (get w j)) c))
+        (set-at w (+ o j) (bit-and x 4503599627370495))
+        (recur (+ j 1) (-% (shr (+% x 4611686018427387904) 52) 1024))))))
+  (modn-pick w n o a under)))
+
+(publish (defn modn-bits :doc "How many bits the number at a has; it is not hidden." :rgn (g) :in ((w (& g (arr u64))) (n u64) (a u64)) :out (k u64) :eff (div)
+  :body (loop ((j n)) (if (= j 0) 0 (do (let j (- j 1)) (let x (get w (+ a j))) (if (= x 0) (recur j) (+ (* 52 j) (bit-len x))))))))
+(publish (defn modn-same :doc "Are the numbers at a and b, each below m (modn-low), one? This is not hidden." :rgn (g) :in ((w (& g (arr u64))) (n u64) (a u64) (b u64)) :out (y bool) :eff (div)
+  :body (loop ((j (the u64 0))) (cond ((>= j n) true) ((= (get w (+ a j)) (get w (+ b j))) (recur (+ j 1))) (else false)))))
+(publish (defn modn-less :doc "Is the number at a, as it is, less than that at b? This is not hidden." :rgn (g) :in ((w (& g (arr u64))) (n u64) (a u64) (b u64)) :out (y bool) :eff (div)
+  :body (loop ((j n)) (if (= j 0) false (do (let j (- j 1)) (let x (get w (+ a j))) (let y (get w (+ b j))) (if (= x y) (recur j) (< x y)))))))
+(publish (defn modn-zero :doc "Is the number at a 0 modulo m? This is not hidden." :rgn (g) :in ((w (& g (arr u64))) (n u64) (a u64)) :out (y bool) :eff (div)
+  :body (let x (get w a)) (if (= x 0) (loop ((j (the u64 1))) (cond ((>= j n) true) ((= (get w (+ a j)) 0) (recur (+ j 1))) (else false))) (if (= x (get w 0)) (modn-same w n a 0) false))))
+
+(publish (defn modn-load
+  :doc "o = the number in the k bytes of b from at on, the high one first; what is above n words is left out."
+  :rgn (g h) :in ((w (&! g (arr u64))) (n u64) (o u64) (b (& h (arr u8))) (at u64) (k u64)) :out (u unit) :eff (div)
+  :body
+  (modn-small w n o 0)
+  (loop ((i (the u64 0)))
+    (when (< i k)
+      (let bit (* 8 i)) (let j (/ bit 52)) (let s (mod bit 52))
+      (let v (cast u64 (get b (- (+ at k) (+ i 1)))))
+      (when (< j n) (set-at w (+ o j) (bit-or (get w (+ o j)) (bit-and (shl v s) 4503599627370495))))
+      (when (and (> s 44) (< (+ j 1) n)) (set-at w (+ o (+ j 1)) (shr v (- 52 s))))
+      (recur (+ i 1))))))
+(publish (defn modn-hex :doc "o = the number written in hexadecimal in s." :rgn (g a) :in ((w (&! g (arr u64))) (n u64) (o u64) (s (& a str))) :out (u unit) :eff (div)
+  :body
+  (modn-small w n o 0)
+  (let k (len s))
+  (loop ((i (the u64 0)))
+    (when (< i k)
+      (let c (cast u64 (get s (- k (+ i 1)))))
+      (let v (if (<= c 57) (-% c 48) (-% c 87)))
+      (let j (/ i 13))
+      (when (< j n) (set-at w (+ o j) (bit-or (get w (+ o j)) (shl v (* 4 (mod i 13))))))
+      (recur (+ i 1))))))
+(publish (defn modn-store
+  :doc "The number at a as k bytes into b from at on, the high one first."
+  :rgn (g h) :in ((w (& g (arr u64))) (n u64) (a u64) (b (&! h (arr u8))) (at u64) (k u64)) :out (u unit) :eff (div)
+  :body
+  (loop ((i (the u64 0)))
+    (when (< i k)
+      (let bit (* 8 i)) (let j (/ bit 52)) (let s (mod bit 52))
+      (let x (if (< j n) (shr (get w (+ a j)) s) 0))
+      (let y (if (and (> s 44) (< (+ j 1) n)) (shl (get w (+ a (+ j 1))) (- 52 s)) 0))
+      (set-at b (- (+ at k) (+ i 1)) (cast% u8 (bit-or x y)))
+      (recur (+ i 1))))))
+
+(publish (defn modn-start
+  :doc "For the m at 0, odd: -1/m mod 2^52 at n, and R^2 mod m at 2 n + 2. 2^b - m, b the bits of m, doubled until it is 2^52 R, and then squared and multiplied."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64)) :out (u unit) :eff (div)
+  :body
+  (let m0 (get w 0))
+  ; each time twice as many bits of it are right
+  (let inv (loop ((k (the u64 0)) (v (the u64 1))) (if (>= k 6) v (recur (+ k 1) (*% v (-% 2 (*% m0 v)))))))
+  (set-at w n (bit-and (-% 0 inv) 4503599627370495))
+  (let f (modn-free n))
+  (let b (modn-bits w n 0))
+  ; 2^(b - 1) is below m
+  (modn-small w n f 0)
+  (set-at w (+ f (/ (- b 1) 52)) (shl 1 (mod (- b 1) 52)))
+  ; to 2^t R, then k times squared: 2^(t 2^k) R, and that is R^2 for t 2^k = 52 n
+  (let k (loop ((k (the u64 0)) (t (* 52 n))) (if (= (bit-and t 1) 1) k (recur (+ k 1) (shr t 1)))))
+  (loop ((i (- b 1))) (when (< i (+ (* 52 n) (shr (* 52 n) k))) (modn-add w n f f f) (recur (+ i 1))))
+  (loop ((i (the u64 0))) (when (< i k) (modn-mul w n f f f) (recur (+ i 1))))))
+(publish (defn modn-free :doc "Where R^2 mod m lies; the program's own numbers begin n words further." :in ((n u64)) :out (at u64) :eff () :body (+ (* 2 n) 2)))
+
+(publish (defn modn-in :doc "o = a R mod m: a in Montgomery's form." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div) :body (modn-mul w n o a (modn-free n))))
+(publish (defn modn-out :doc "o = a / R mod m, below m: a as a plain number again. The room t is n words; it is not a or o." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (t u64)) :out (u unit) :eff (div)
+  :body (modn-small w n t 1) (modn-mul w n t a t) (modn-low w n o t)))
+
+(publish (defn modn-power
+  :doc "o = a to the power e, a and o in Montgomery's form; e, a plain number, is not hidden. o is not a."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (e u64)) :out (u unit) :eff (div)
+  :body
+  (let k (modn-bits w n e))
+  (if (= k 0) (do (modn-small w n o 1) (modn-in w n o o))
+    (do
+      (modn-copy w n o a)
+      (loop ((i (- k 1)))
+        (when (> i 0)
+          (let i (- i 1))
+          (modn-mul w n o o o)
+          (when (= (bit-and (shr (get w (+ e (/ i 52))) (mod i 52)) 1) 1) (modn-mul w n o o a))
+          (recur i)))))))

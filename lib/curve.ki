@@ -1,0 +1,503 @@
+; curve: points of the elliptic curves P-256 (curve 1) and P-384 (curve 2), y^2 = x^3 - 3 x + b modulo m, on the numbers of lib/modn.ki: what lib/pk.ki checks signatures with
+; and lib/pksign.ki makes them. Who only wants a signature looks there.
+;
+; n is the number of words, (curve-words curve): 5 or 8. After what modn needs (3 n + 2 words) the array w holds slots of n words, 0 to 95, (curve-room n) words in all; a point takes three, X Y Z,
+; in Montgomery's form. Slot 0 is b, 1 to 15 are room for the sums, 16 to 18 for a point.
+;
+; The sums here are not carried and not brought below 2 m each time, that would take longer than the products: a sum is up to as long as both, a difference is 8 m longer, and curve-low
+; makes it short. A product of numbers of x and y times m is below (x y / 16 + 1) m on P-256. So each sum of points below ends with words and numbers short enough to begin the next:
+; X, Y below 1.02 m, Z below 3.2 m.
+
+(import modn)
+
+(publish (defn curve-hex :doc "m, the order of the point that all begins with, its x, its y, b (k 0 to 4) of the curve." :in ((c u64) (k u64)) :out (s (& static str)) :eff ()
+  :body (if (= c 1)
+    (if (= k 0) "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff" (if (= k 1) "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+      (if (= k 2) "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296" (if (= k 3) "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"))))
+    (if (= k 0) "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff" (if (= k 1) "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+      (if (= k 2) "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7" (if (= k 3) "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
+        "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef")))))))
+(publish (defn curve-words :in ((c u64)) :out (n u64) :eff () :body (if (= c 1) 5 8)))
+(publish (defn curve-bytes :doc "How many bytes a number of the curve is written in." :in ((c u64)) :out (n u64) :eff () :body (if (= c 1) 32 48)))
+(publish (defn curve-room :in ((n u64)) :out (k u64) :eff () :pre (<= n 8) :body (+ (* 99 n) 2)))
+(publish (defn curve-at :doc "The place of slot k in w." :in ((n u64) (k u64)) :out (at u64) :eff () :inline true :body (+% (+% (*% 3 n) 2) (*% n k))))
+
+; ---- numbers modulo m, by their places
+
+(publish (defn curve-mul-256 :doc "o = a b / 2^260 for P-256. What is added of m = 2^256 - 2^224 + 2^192 + 2^96 - 1, so that the lowest word falls away, is found with shifts." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 5) (len w)) (<= (+ a 5) (len w)) (<= (+ b 5) (len w)))
+  :body
+  (let a0 (get w a)) (let e0 (shl a0 6))
+  (let a1 (get w (+ a 1))) (let e1 (shl a1 6))
+  (let a2 (get w (+ a 2))) (let e2 (shl a2 6))
+  (let a3 (get w (+ a 3))) (let e3 (shl a3 6))
+  (let a4 (get w (+ a 4))) (let e4 (shl a4 6))
+  (let b0 (get w b)) (let c0 (shl b0 6))
+  (let b1 (get w (+ b 1))) (let c1 (shl b1 6))
+  (let b2 (get w (+ b 2))) (let c2 (shl b2 6))
+  (let b3 (get w (+ b 3))) (let c3 (shl b3 6))
+  (let b4 (get w (+ b 4))) (let c4 (shl b4 6))
+  (let t0 (bit-and (*% a0 b0) 4503599627370495))
+  (let t1 (+% (+% (mul-hi e0 c0) (bit-and (*% a0 b1) 4503599627370495)) (bit-and (*% a1 b0) 4503599627370495)))
+  (let t2 (+% (+% (+% (+% (mul-hi e0 c1) (bit-and (*% a0 b2) 4503599627370495)) (mul-hi e1 c0)) (bit-and (*% a1 b1) 4503599627370495)) (bit-and (*% a2 b0) 4503599627370495)))
+  (let t3 (+% (+% (+% (+% (+% (+% (mul-hi e0 c2) (bit-and (*% a0 b3) 4503599627370495)) (mul-hi e1 c1)) (bit-and (*% a1 b2) 4503599627370495)) (mul-hi e2 c0)) (bit-and (*% a2 b1) 4503599627370495)) (bit-and (*% a3 b0) 4503599627370495)))
+  (let t4 (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c3) (bit-and (*% a0 b4) 4503599627370495)) (mul-hi e1 c2)) (bit-and (*% a1 b3) 4503599627370495)) (mul-hi e2 c1)) (bit-and (*% a2 b2) 4503599627370495)) (mul-hi e3 c0)) (bit-and (*% a3 b1) 4503599627370495)) (bit-and (*% a4 b0) 4503599627370495)))
+  (let t5 (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c4) (mul-hi e1 c3)) (bit-and (*% a1 b4) 4503599627370495)) (mul-hi e2 c2)) (bit-and (*% a2 b3) 4503599627370495)) (mul-hi e3 c1)) (bit-and (*% a3 b2) 4503599627370495)) (mul-hi e4 c0)) (bit-and (*% a4 b1) 4503599627370495)))
+  (let t6 (+% (+% (+% (+% (+% (+% (mul-hi e1 c4) (mul-hi e2 c3)) (bit-and (*% a2 b4) 4503599627370495)) (mul-hi e3 c2)) (bit-and (*% a3 b3) 4503599627370495)) (mul-hi e4 c1)) (bit-and (*% a4 b2) 4503599627370495)))
+  (let t7 (+% (+% (+% (+% (mul-hi e2 c4) (mul-hi e3 c3)) (bit-and (*% a3 b4) 4503599627370495)) (mul-hi e4 c2)) (bit-and (*% a4 b3) 4503599627370495)))
+  (let t8 (+% (+% (mul-hi e3 c4) (mul-hi e4 c3)) (bit-and (*% a4 b4) 4503599627370495)))
+  (let t9 (mul-hi e4 c4))
+  (let q0 (bit-and t0 4503599627370495))
+  (let t1 (+% t1 (+% (shr t0 52) (bit-and (shl q0 44) 4503599627370495)))) (let t2 (+% t2 (shr q0 8)))
+  (let t3 (+% t3 (bit-and (shl q0 36) 4503599627370495))) (let t4 (+% t4 (+% (shr q0 16) (bit-and (*% q0 281474976645120) 4503599627370495)))) (let t5 (+% t5 (mul-hi q0 1152921504338411520)))
+  (let q1 (bit-and t1 4503599627370495))
+  (let t2 (+% t2 (+% (shr t1 52) (bit-and (shl q1 44) 4503599627370495)))) (let t3 (+% t3 (shr q1 8)))
+  (let t4 (+% t4 (bit-and (shl q1 36) 4503599627370495))) (let t5 (+% t5 (+% (shr q1 16) (bit-and (*% q1 281474976645120) 4503599627370495)))) (let t6 (+% t6 (mul-hi q1 1152921504338411520)))
+  (let q2 (bit-and t2 4503599627370495))
+  (let t3 (+% t3 (+% (shr t2 52) (bit-and (shl q2 44) 4503599627370495)))) (let t4 (+% t4 (shr q2 8)))
+  (let t5 (+% t5 (bit-and (shl q2 36) 4503599627370495))) (let t6 (+% t6 (+% (shr q2 16) (bit-and (*% q2 281474976645120) 4503599627370495)))) (let t7 (+% t7 (mul-hi q2 1152921504338411520)))
+  (let q3 (bit-and t3 4503599627370495))
+  (let t4 (+% t4 (+% (shr t3 52) (bit-and (shl q3 44) 4503599627370495)))) (let t5 (+% t5 (shr q3 8)))
+  (let t6 (+% t6 (bit-and (shl q3 36) 4503599627370495))) (let t7 (+% t7 (+% (shr q3 16) (bit-and (*% q3 281474976645120) 4503599627370495)))) (let t8 (+% t8 (mul-hi q3 1152921504338411520)))
+  (let q4 (bit-and t4 4503599627370495))
+  (let t5 (+% t5 (+% (shr t4 52) (bit-and (shl q4 44) 4503599627370495)))) (let t6 (+% t6 (shr q4 8)))
+  (let t7 (+% t7 (bit-and (shl q4 36) 4503599627370495))) (let t8 (+% t8 (+% (shr q4 16) (bit-and (*% q4 281474976645120) 4503599627370495)))) (let t9 (+% t9 (mul-hi q4 1152921504338411520)))
+  (set-at w o (bit-and t5 4503599627370495))
+  (let t6 (+% t6 (shr t5 52))) (set-at w (+ o 1) (bit-and t6 4503599627370495))
+  (let t7 (+% t7 (shr t6 52))) (set-at w (+ o 2) (bit-and t7 4503599627370495))
+  (let t8 (+% t8 (shr t7 52))) (set-at w (+ o 3) (bit-and t8 4503599627370495))
+  (let t9 (+% t9 (shr t8 52))) (set-at w (+ o 4) t9)))
+
+(publish (defn curve-square-256 :doc "o = a a / 2^260 for P-256." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (<= (+ o 5) (len w)) (<= (+ a 5) (len w)))
+  :body
+  (let a0 (get w a)) (let e0 (shl a0 6))
+  (let a1 (get w (+ a 1))) (let e1 (shl a1 6))
+  (let a2 (get w (+ a 2))) (let e2 (shl a2 6))
+  (let a3 (get w (+ a 3))) (let e3 (shl a3 6))
+  (let a4 (get w (+ a 4))) (let e4 (shl a4 6))
+  (let d0 (+% a0 a0)) (let f0 (+% e0 e0))
+  (let d1 (+% a1 a1)) (let f1 (+% e1 e1))
+  (let d2 (+% a2 a2)) (let f2 (+% e2 e2))
+  (let d3 (+% a3 a3)) (let f3 (+% e3 e3))
+  (let t0 (bit-and (*% a0 a0) 4503599627370495))
+  (let t1 (+% (mul-hi e0 e0) (bit-and (*% d0 a1) 4503599627370495)))
+  (let t2 (+% (+% (mul-hi f0 e1) (bit-and (*% d0 a2) 4503599627370495)) (bit-and (*% a1 a1) 4503599627370495)))
+  (let t3 (+% (+% (+% (mul-hi f0 e2) (bit-and (*% d0 a3) 4503599627370495)) (mul-hi e1 e1)) (bit-and (*% d1 a2) 4503599627370495)))
+  (let t4 (+% (+% (+% (+% (mul-hi f0 e3) (bit-and (*% d0 a4) 4503599627370495)) (mul-hi f1 e2)) (bit-and (*% d1 a3) 4503599627370495)) (bit-and (*% a2 a2) 4503599627370495)))
+  (let t5 (+% (+% (+% (+% (mul-hi f0 e4) (mul-hi f1 e3)) (bit-and (*% d1 a4) 4503599627370495)) (mul-hi e2 e2)) (bit-and (*% d2 a3) 4503599627370495)))
+  (let t6 (+% (+% (+% (mul-hi f1 e4) (mul-hi f2 e3)) (bit-and (*% d2 a4) 4503599627370495)) (bit-and (*% a3 a3) 4503599627370495)))
+  (let t7 (+% (+% (mul-hi f2 e4) (mul-hi e3 e3)) (bit-and (*% d3 a4) 4503599627370495)))
+  (let t8 (+% (mul-hi f3 e4) (bit-and (*% a4 a4) 4503599627370495)))
+  (let t9 (mul-hi e4 e4))
+  (let q0 (bit-and t0 4503599627370495))
+  (let t1 (+% t1 (+% (shr t0 52) (bit-and (shl q0 44) 4503599627370495)))) (let t2 (+% t2 (shr q0 8)))
+  (let t3 (+% t3 (bit-and (shl q0 36) 4503599627370495))) (let t4 (+% t4 (+% (shr q0 16) (bit-and (*% q0 281474976645120) 4503599627370495)))) (let t5 (+% t5 (mul-hi q0 1152921504338411520)))
+  (let q1 (bit-and t1 4503599627370495))
+  (let t2 (+% t2 (+% (shr t1 52) (bit-and (shl q1 44) 4503599627370495)))) (let t3 (+% t3 (shr q1 8)))
+  (let t4 (+% t4 (bit-and (shl q1 36) 4503599627370495))) (let t5 (+% t5 (+% (shr q1 16) (bit-and (*% q1 281474976645120) 4503599627370495)))) (let t6 (+% t6 (mul-hi q1 1152921504338411520)))
+  (let q2 (bit-and t2 4503599627370495))
+  (let t3 (+% t3 (+% (shr t2 52) (bit-and (shl q2 44) 4503599627370495)))) (let t4 (+% t4 (shr q2 8)))
+  (let t5 (+% t5 (bit-and (shl q2 36) 4503599627370495))) (let t6 (+% t6 (+% (shr q2 16) (bit-and (*% q2 281474976645120) 4503599627370495)))) (let t7 (+% t7 (mul-hi q2 1152921504338411520)))
+  (let q3 (bit-and t3 4503599627370495))
+  (let t4 (+% t4 (+% (shr t3 52) (bit-and (shl q3 44) 4503599627370495)))) (let t5 (+% t5 (shr q3 8)))
+  (let t6 (+% t6 (bit-and (shl q3 36) 4503599627370495))) (let t7 (+% t7 (+% (shr q3 16) (bit-and (*% q3 281474976645120) 4503599627370495)))) (let t8 (+% t8 (mul-hi q3 1152921504338411520)))
+  (let q4 (bit-and t4 4503599627370495))
+  (let t5 (+% t5 (+% (shr t4 52) (bit-and (shl q4 44) 4503599627370495)))) (let t6 (+% t6 (shr q4 8)))
+  (let t7 (+% t7 (bit-and (shl q4 36) 4503599627370495))) (let t8 (+% t8 (+% (shr q4 16) (bit-and (*% q4 281474976645120) 4503599627370495)))) (let t9 (+% t9 (mul-hi q4 1152921504338411520)))
+  (set-at w o (bit-and t5 4503599627370495))
+  (let t6 (+% t6 (shr t5 52))) (set-at w (+ o 1) (bit-and t6 4503599627370495))
+  (let t7 (+% t7 (shr t6 52))) (set-at w (+ o 2) (bit-and t7 4503599627370495))
+  (let t8 (+% t8 (shr t7 52))) (set-at w (+ o 3) (bit-and t8 4503599627370495))
+  (let t9 (+% t9 (shr t8 52))) (set-at w (+ o 4) t9)))
+
+(publish (defn curve-mul-384 :doc "o = a b / 2^416 for P-384, m = 2^384 - 2^128 - 2^96 + 2^32 - 1. What is added of m takes shifts only; a sum may be below 0 for a while." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 8) (len w)) (<= (+ a 8) (len w)) (<= (+ b 8) (len w)))
+  :body
+  (let a0 (get w a)) (let e0 (shl a0 6))
+  (let a1 (get w (+ a 1))) (let e1 (shl a1 6))
+  (let a2 (get w (+ a 2))) (let e2 (shl a2 6))
+  (let a3 (get w (+ a 3))) (let e3 (shl a3 6))
+  (let a4 (get w (+ a 4))) (let e4 (shl a4 6))
+  (let a5 (get w (+ a 5))) (let e5 (shl a5 6))
+  (let a6 (get w (+ a 6))) (let e6 (shl a6 6))
+  (let a7 (get w (+ a 7))) (let e7 (shl a7 6))
+  (let b0 (get w b)) (let c0 (shl b0 6))
+  (let b1 (get w (+ b 1))) (let c1 (shl b1 6))
+  (let b2 (get w (+ b 2))) (let c2 (shl b2 6))
+  (let b3 (get w (+ b 3))) (let c3 (shl b3 6))
+  (let b4 (get w (+ b 4))) (let c4 (shl b4 6))
+  (let b5 (get w (+ b 5))) (let c5 (shl b5 6))
+  (let b6 (get w (+ b 6))) (let c6 (shl b6 6))
+  (let b7 (get w (+ b 7))) (let c7 (shl b7 6))
+  (let t0 (bit-and (*% a0 b0) 4503599627370495))
+  (let t1 (+% (+% (mul-hi e0 c0) (bit-and (*% a0 b1) 4503599627370495)) (bit-and (*% a1 b0) 4503599627370495)))
+  (let t2 (+% (+% (+% (+% (mul-hi e0 c1) (bit-and (*% a0 b2) 4503599627370495)) (mul-hi e1 c0)) (bit-and (*% a1 b1) 4503599627370495)) (bit-and (*% a2 b0) 4503599627370495)))
+  (let t3 (+% (+% (+% (+% (+% (+% (mul-hi e0 c2) (bit-and (*% a0 b3) 4503599627370495)) (mul-hi e1 c1)) (bit-and (*% a1 b2) 4503599627370495)) (mul-hi e2 c0)) (bit-and (*% a2 b1) 4503599627370495)) (bit-and (*% a3 b0) 4503599627370495)))
+  (let t4 (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c3) (bit-and (*% a0 b4) 4503599627370495)) (mul-hi e1 c2)) (bit-and (*% a1 b3) 4503599627370495)) (mul-hi e2 c1)) (bit-and (*% a2 b2) 4503599627370495)) (mul-hi e3 c0)) (bit-and (*% a3 b1) 4503599627370495)) (bit-and (*% a4 b0) 4503599627370495)))
+  (let t5 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c4) (bit-and (*% a0 b5) 4503599627370495)) (mul-hi e1 c3)) (bit-and (*% a1 b4) 4503599627370495)) (mul-hi e2 c2)) (bit-and (*% a2 b3) 4503599627370495)) (mul-hi e3 c1)) (bit-and (*% a3 b2) 4503599627370495)) (mul-hi e4 c0)) (bit-and (*% a4 b1) 4503599627370495)) (bit-and (*% a5 b0) 4503599627370495)))
+  (let t6 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c5) (bit-and (*% a0 b6) 4503599627370495)) (mul-hi e1 c4)) (bit-and (*% a1 b5) 4503599627370495)) (mul-hi e2 c3)) (bit-and (*% a2 b4) 4503599627370495)) (mul-hi e3 c2)) (bit-and (*% a3 b3) 4503599627370495)) (mul-hi e4 c1)) (bit-and (*% a4 b2) 4503599627370495)) (mul-hi e5 c0)) (bit-and (*% a5 b1) 4503599627370495)) (bit-and (*% a6 b0) 4503599627370495)))
+  (let t7 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c6) (bit-and (*% a0 b7) 4503599627370495)) (mul-hi e1 c5)) (bit-and (*% a1 b6) 4503599627370495)) (mul-hi e2 c4)) (bit-and (*% a2 b5) 4503599627370495)) (mul-hi e3 c3)) (bit-and (*% a3 b4) 4503599627370495)) (mul-hi e4 c2)) (bit-and (*% a4 b3) 4503599627370495)) (mul-hi e5 c1)) (bit-and (*% a5 b2) 4503599627370495)) (mul-hi e6 c0)) (bit-and (*% a6 b1) 4503599627370495)) (bit-and (*% a7 b0) 4503599627370495)))
+  (let t8 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e0 c7) (mul-hi e1 c6)) (bit-and (*% a1 b7) 4503599627370495)) (mul-hi e2 c5)) (bit-and (*% a2 b6) 4503599627370495)) (mul-hi e3 c4)) (bit-and (*% a3 b5) 4503599627370495)) (mul-hi e4 c3)) (bit-and (*% a4 b4) 4503599627370495)) (mul-hi e5 c2)) (bit-and (*% a5 b3) 4503599627370495)) (mul-hi e6 c1)) (bit-and (*% a6 b2) 4503599627370495)) (mul-hi e7 c0)) (bit-and (*% a7 b1) 4503599627370495)))
+  (let t9 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e1 c7) (mul-hi e2 c6)) (bit-and (*% a2 b7) 4503599627370495)) (mul-hi e3 c5)) (bit-and (*% a3 b6) 4503599627370495)) (mul-hi e4 c4)) (bit-and (*% a4 b5) 4503599627370495)) (mul-hi e5 c3)) (bit-and (*% a5 b4) 4503599627370495)) (mul-hi e6 c2)) (bit-and (*% a6 b3) 4503599627370495)) (mul-hi e7 c1)) (bit-and (*% a7 b2) 4503599627370495)))
+  (let t10 (+% (+% (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e2 c7) (mul-hi e3 c6)) (bit-and (*% a3 b7) 4503599627370495)) (mul-hi e4 c5)) (bit-and (*% a4 b6) 4503599627370495)) (mul-hi e5 c4)) (bit-and (*% a5 b5) 4503599627370495)) (mul-hi e6 c3)) (bit-and (*% a6 b4) 4503599627370495)) (mul-hi e7 c2)) (bit-and (*% a7 b3) 4503599627370495)))
+  (let t11 (+% (+% (+% (+% (+% (+% (+% (+% (mul-hi e3 c7) (mul-hi e4 c6)) (bit-and (*% a4 b7) 4503599627370495)) (mul-hi e5 c5)) (bit-and (*% a5 b6) 4503599627370495)) (mul-hi e6 c4)) (bit-and (*% a6 b5) 4503599627370495)) (mul-hi e7 c3)) (bit-and (*% a7 b4) 4503599627370495)))
+  (let t12 (+% (+% (+% (+% (+% (+% (mul-hi e4 c7) (mul-hi e5 c6)) (bit-and (*% a5 b7) 4503599627370495)) (mul-hi e6 c5)) (bit-and (*% a6 b6) 4503599627370495)) (mul-hi e7 c4)) (bit-and (*% a7 b5) 4503599627370495)))
+  (let t13 (+% (+% (+% (+% (mul-hi e5 c7) (mul-hi e6 c6)) (bit-and (*% a6 b7) 4503599627370495)) (mul-hi e7 c5)) (bit-and (*% a7 b6) 4503599627370495)))
+  (let t14 (+% (+% (mul-hi e6 c7) (mul-hi e7 c6)) (bit-and (*% a7 b7) 4503599627370495)))
+  (let t15 (mul-hi e7 c7))
+  (let q0 (bit-and (+% t0 (shl t0 32)) 4503599627370495))
+  (let t1 (+% (-% t1 (bit-and (shl q0 44) 4503599627370495)) (+% (shr q0 20) (-% (shr (+% (-% (+% t0 (bit-and (shl q0 32) 4503599627370495)) q0) 4611686018427387904) 52) 1024))))
+  (let t2 (-% t2 (+% (shr q0 8) (bit-and (shl q0 24) 4503599627370495)))) (let t3 (-% t3 (shr q0 28)))
+  (let t7 (+% t7 (bit-and (shl q0 20) 4503599627370495))) (let t8 (+% t8 (shr q0 32)))
+  (let q1 (bit-and (+% t1 (shl t1 32)) 4503599627370495))
+  (let t2 (+% (-% t2 (bit-and (shl q1 44) 4503599627370495)) (+% (shr q1 20) (-% (shr (+% (-% (+% t1 (bit-and (shl q1 32) 4503599627370495)) q1) 4611686018427387904) 52) 1024))))
+  (let t3 (-% t3 (+% (shr q1 8) (bit-and (shl q1 24) 4503599627370495)))) (let t4 (-% t4 (shr q1 28)))
+  (let t8 (+% t8 (bit-and (shl q1 20) 4503599627370495))) (let t9 (+% t9 (shr q1 32)))
+  (let q2 (bit-and (+% t2 (shl t2 32)) 4503599627370495))
+  (let t3 (+% (-% t3 (bit-and (shl q2 44) 4503599627370495)) (+% (shr q2 20) (-% (shr (+% (-% (+% t2 (bit-and (shl q2 32) 4503599627370495)) q2) 4611686018427387904) 52) 1024))))
+  (let t4 (-% t4 (+% (shr q2 8) (bit-and (shl q2 24) 4503599627370495)))) (let t5 (-% t5 (shr q2 28)))
+  (let t9 (+% t9 (bit-and (shl q2 20) 4503599627370495))) (let t10 (+% t10 (shr q2 32)))
+  (let q3 (bit-and (+% t3 (shl t3 32)) 4503599627370495))
+  (let t4 (+% (-% t4 (bit-and (shl q3 44) 4503599627370495)) (+% (shr q3 20) (-% (shr (+% (-% (+% t3 (bit-and (shl q3 32) 4503599627370495)) q3) 4611686018427387904) 52) 1024))))
+  (let t5 (-% t5 (+% (shr q3 8) (bit-and (shl q3 24) 4503599627370495)))) (let t6 (-% t6 (shr q3 28)))
+  (let t10 (+% t10 (bit-and (shl q3 20) 4503599627370495))) (let t11 (+% t11 (shr q3 32)))
+  (let q4 (bit-and (+% t4 (shl t4 32)) 4503599627370495))
+  (let t5 (+% (-% t5 (bit-and (shl q4 44) 4503599627370495)) (+% (shr q4 20) (-% (shr (+% (-% (+% t4 (bit-and (shl q4 32) 4503599627370495)) q4) 4611686018427387904) 52) 1024))))
+  (let t6 (-% t6 (+% (shr q4 8) (bit-and (shl q4 24) 4503599627370495)))) (let t7 (-% t7 (shr q4 28)))
+  (let t11 (+% t11 (bit-and (shl q4 20) 4503599627370495))) (let t12 (+% t12 (shr q4 32)))
+  (let q5 (bit-and (+% t5 (shl t5 32)) 4503599627370495))
+  (let t6 (+% (-% t6 (bit-and (shl q5 44) 4503599627370495)) (+% (shr q5 20) (-% (shr (+% (-% (+% t5 (bit-and (shl q5 32) 4503599627370495)) q5) 4611686018427387904) 52) 1024))))
+  (let t7 (-% t7 (+% (shr q5 8) (bit-and (shl q5 24) 4503599627370495)))) (let t8 (-% t8 (shr q5 28)))
+  (let t12 (+% t12 (bit-and (shl q5 20) 4503599627370495))) (let t13 (+% t13 (shr q5 32)))
+  (let q6 (bit-and (+% t6 (shl t6 32)) 4503599627370495))
+  (let t7 (+% (-% t7 (bit-and (shl q6 44) 4503599627370495)) (+% (shr q6 20) (-% (shr (+% (-% (+% t6 (bit-and (shl q6 32) 4503599627370495)) q6) 4611686018427387904) 52) 1024))))
+  (let t8 (-% t8 (+% (shr q6 8) (bit-and (shl q6 24) 4503599627370495)))) (let t9 (-% t9 (shr q6 28)))
+  (let t13 (+% t13 (bit-and (shl q6 20) 4503599627370495))) (let t14 (+% t14 (shr q6 32)))
+  (let q7 (bit-and (+% t7 (shl t7 32)) 4503599627370495))
+  (let t8 (+% (-% t8 (bit-and (shl q7 44) 4503599627370495)) (+% (shr q7 20) (-% (shr (+% (-% (+% t7 (bit-and (shl q7 32) 4503599627370495)) q7) 4611686018427387904) 52) 1024))))
+  (let t9 (-% t9 (+% (shr q7 8) (bit-and (shl q7 24) 4503599627370495)))) (let t10 (-% t10 (shr q7 28)))
+  (let t14 (+% t14 (bit-and (shl q7 20) 4503599627370495))) (let t15 (+% t15 (shr q7 32)))
+  (set-at w o (bit-and t8 4503599627370495))
+  (let t9 (+% t9 (-% (shr (+% t8 4611686018427387904) 52) 1024))) (set-at w (+ o 1) (bit-and t9 4503599627370495))
+  (let t10 (+% t10 (-% (shr (+% t9 4611686018427387904) 52) 1024))) (set-at w (+ o 2) (bit-and t10 4503599627370495))
+  (let t11 (+% t11 (-% (shr (+% t10 4611686018427387904) 52) 1024))) (set-at w (+ o 3) (bit-and t11 4503599627370495))
+  (let t12 (+% t12 (-% (shr (+% t11 4611686018427387904) 52) 1024))) (set-at w (+ o 4) (bit-and t12 4503599627370495))
+  (let t13 (+% t13 (-% (shr (+% t12 4611686018427387904) 52) 1024))) (set-at w (+ o 5) (bit-and t13 4503599627370495))
+  (let t14 (+% t14 (-% (shr (+% t13 4611686018427387904) 52) 1024))) (set-at w (+ o 6) (bit-and t14 4503599627370495))
+  (let t15 (+% t15 (-% (shr (+% t14 4611686018427387904) 52) 1024))) (set-at w (+ o 7) t15)))
+
+(publish (defn curve-square-384 :doc "o = a a / 2^416 for P-384." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (<= (+ o 8) (len w)) (<= (+ a 8) (len w)))
+  :body
+  (let a0 (get w a)) (let e0 (shl a0 6))
+  (let a1 (get w (+ a 1))) (let e1 (shl a1 6))
+  (let a2 (get w (+ a 2))) (let e2 (shl a2 6))
+  (let a3 (get w (+ a 3))) (let e3 (shl a3 6))
+  (let a4 (get w (+ a 4))) (let e4 (shl a4 6))
+  (let a5 (get w (+ a 5))) (let e5 (shl a5 6))
+  (let a6 (get w (+ a 6))) (let e6 (shl a6 6))
+  (let a7 (get w (+ a 7))) (let e7 (shl a7 6))
+  (let d0 (+% a0 a0)) (let f0 (+% e0 e0))
+  (let d1 (+% a1 a1)) (let f1 (+% e1 e1))
+  (let d2 (+% a2 a2)) (let f2 (+% e2 e2))
+  (let d3 (+% a3 a3)) (let f3 (+% e3 e3))
+  (let d4 (+% a4 a4)) (let f4 (+% e4 e4))
+  (let d5 (+% a5 a5)) (let f5 (+% e5 e5))
+  (let d6 (+% a6 a6)) (let f6 (+% e6 e6))
+  (let t0 (bit-and (*% a0 a0) 4503599627370495))
+  (let t1 (+% (mul-hi e0 e0) (bit-and (*% d0 a1) 4503599627370495)))
+  (let t2 (+% (+% (mul-hi f0 e1) (bit-and (*% d0 a2) 4503599627370495)) (bit-and (*% a1 a1) 4503599627370495)))
+  (let t3 (+% (+% (+% (mul-hi f0 e2) (bit-and (*% d0 a3) 4503599627370495)) (mul-hi e1 e1)) (bit-and (*% d1 a2) 4503599627370495)))
+  (let t4 (+% (+% (+% (+% (mul-hi f0 e3) (bit-and (*% d0 a4) 4503599627370495)) (mul-hi f1 e2)) (bit-and (*% d1 a3) 4503599627370495)) (bit-and (*% a2 a2) 4503599627370495)))
+  (let t5 (+% (+% (+% (+% (+% (mul-hi f0 e4) (bit-and (*% d0 a5) 4503599627370495)) (mul-hi f1 e3)) (bit-and (*% d1 a4) 4503599627370495)) (mul-hi e2 e2)) (bit-and (*% d2 a3) 4503599627370495)))
+  (let t6 (+% (+% (+% (+% (+% (+% (mul-hi f0 e5) (bit-and (*% d0 a6) 4503599627370495)) (mul-hi f1 e4)) (bit-and (*% d1 a5) 4503599627370495)) (mul-hi f2 e3)) (bit-and (*% d2 a4) 4503599627370495)) (bit-and (*% a3 a3) 4503599627370495)))
+  (let t7 (+% (+% (+% (+% (+% (+% (+% (mul-hi f0 e6) (bit-and (*% d0 a7) 4503599627370495)) (mul-hi f1 e5)) (bit-and (*% d1 a6) 4503599627370495)) (mul-hi f2 e4)) (bit-and (*% d2 a5) 4503599627370495)) (mul-hi e3 e3)) (bit-and (*% d3 a4) 4503599627370495)))
+  (let t8 (+% (+% (+% (+% (+% (+% (+% (mul-hi f0 e7) (mul-hi f1 e6)) (bit-and (*% d1 a7) 4503599627370495)) (mul-hi f2 e5)) (bit-and (*% d2 a6) 4503599627370495)) (mul-hi f3 e4)) (bit-and (*% d3 a5) 4503599627370495)) (bit-and (*% a4 a4) 4503599627370495)))
+  (let t9 (+% (+% (+% (+% (+% (+% (mul-hi f1 e7) (mul-hi f2 e6)) (bit-and (*% d2 a7) 4503599627370495)) (mul-hi f3 e5)) (bit-and (*% d3 a6) 4503599627370495)) (mul-hi e4 e4)) (bit-and (*% d4 a5) 4503599627370495)))
+  (let t10 (+% (+% (+% (+% (+% (mul-hi f2 e7) (mul-hi f3 e6)) (bit-and (*% d3 a7) 4503599627370495)) (mul-hi f4 e5)) (bit-and (*% d4 a6) 4503599627370495)) (bit-and (*% a5 a5) 4503599627370495)))
+  (let t11 (+% (+% (+% (+% (mul-hi f3 e7) (mul-hi f4 e6)) (bit-and (*% d4 a7) 4503599627370495)) (mul-hi e5 e5)) (bit-and (*% d5 a6) 4503599627370495)))
+  (let t12 (+% (+% (+% (mul-hi f4 e7) (mul-hi f5 e6)) (bit-and (*% d5 a7) 4503599627370495)) (bit-and (*% a6 a6) 4503599627370495)))
+  (let t13 (+% (+% (mul-hi f5 e7) (mul-hi e6 e6)) (bit-and (*% d6 a7) 4503599627370495)))
+  (let t14 (+% (mul-hi f6 e7) (bit-and (*% a7 a7) 4503599627370495)))
+  (let t15 (mul-hi e7 e7))
+  (let q0 (bit-and (+% t0 (shl t0 32)) 4503599627370495))
+  (let t1 (+% (-% t1 (bit-and (shl q0 44) 4503599627370495)) (+% (shr q0 20) (-% (shr (+% (-% (+% t0 (bit-and (shl q0 32) 4503599627370495)) q0) 4611686018427387904) 52) 1024))))
+  (let t2 (-% t2 (+% (shr q0 8) (bit-and (shl q0 24) 4503599627370495)))) (let t3 (-% t3 (shr q0 28)))
+  (let t7 (+% t7 (bit-and (shl q0 20) 4503599627370495))) (let t8 (+% t8 (shr q0 32)))
+  (let q1 (bit-and (+% t1 (shl t1 32)) 4503599627370495))
+  (let t2 (+% (-% t2 (bit-and (shl q1 44) 4503599627370495)) (+% (shr q1 20) (-% (shr (+% (-% (+% t1 (bit-and (shl q1 32) 4503599627370495)) q1) 4611686018427387904) 52) 1024))))
+  (let t3 (-% t3 (+% (shr q1 8) (bit-and (shl q1 24) 4503599627370495)))) (let t4 (-% t4 (shr q1 28)))
+  (let t8 (+% t8 (bit-and (shl q1 20) 4503599627370495))) (let t9 (+% t9 (shr q1 32)))
+  (let q2 (bit-and (+% t2 (shl t2 32)) 4503599627370495))
+  (let t3 (+% (-% t3 (bit-and (shl q2 44) 4503599627370495)) (+% (shr q2 20) (-% (shr (+% (-% (+% t2 (bit-and (shl q2 32) 4503599627370495)) q2) 4611686018427387904) 52) 1024))))
+  (let t4 (-% t4 (+% (shr q2 8) (bit-and (shl q2 24) 4503599627370495)))) (let t5 (-% t5 (shr q2 28)))
+  (let t9 (+% t9 (bit-and (shl q2 20) 4503599627370495))) (let t10 (+% t10 (shr q2 32)))
+  (let q3 (bit-and (+% t3 (shl t3 32)) 4503599627370495))
+  (let t4 (+% (-% t4 (bit-and (shl q3 44) 4503599627370495)) (+% (shr q3 20) (-% (shr (+% (-% (+% t3 (bit-and (shl q3 32) 4503599627370495)) q3) 4611686018427387904) 52) 1024))))
+  (let t5 (-% t5 (+% (shr q3 8) (bit-and (shl q3 24) 4503599627370495)))) (let t6 (-% t6 (shr q3 28)))
+  (let t10 (+% t10 (bit-and (shl q3 20) 4503599627370495))) (let t11 (+% t11 (shr q3 32)))
+  (let q4 (bit-and (+% t4 (shl t4 32)) 4503599627370495))
+  (let t5 (+% (-% t5 (bit-and (shl q4 44) 4503599627370495)) (+% (shr q4 20) (-% (shr (+% (-% (+% t4 (bit-and (shl q4 32) 4503599627370495)) q4) 4611686018427387904) 52) 1024))))
+  (let t6 (-% t6 (+% (shr q4 8) (bit-and (shl q4 24) 4503599627370495)))) (let t7 (-% t7 (shr q4 28)))
+  (let t11 (+% t11 (bit-and (shl q4 20) 4503599627370495))) (let t12 (+% t12 (shr q4 32)))
+  (let q5 (bit-and (+% t5 (shl t5 32)) 4503599627370495))
+  (let t6 (+% (-% t6 (bit-and (shl q5 44) 4503599627370495)) (+% (shr q5 20) (-% (shr (+% (-% (+% t5 (bit-and (shl q5 32) 4503599627370495)) q5) 4611686018427387904) 52) 1024))))
+  (let t7 (-% t7 (+% (shr q5 8) (bit-and (shl q5 24) 4503599627370495)))) (let t8 (-% t8 (shr q5 28)))
+  (let t12 (+% t12 (bit-and (shl q5 20) 4503599627370495))) (let t13 (+% t13 (shr q5 32)))
+  (let q6 (bit-and (+% t6 (shl t6 32)) 4503599627370495))
+  (let t7 (+% (-% t7 (bit-and (shl q6 44) 4503599627370495)) (+% (shr q6 20) (-% (shr (+% (-% (+% t6 (bit-and (shl q6 32) 4503599627370495)) q6) 4611686018427387904) 52) 1024))))
+  (let t8 (-% t8 (+% (shr q6 8) (bit-and (shl q6 24) 4503599627370495)))) (let t9 (-% t9 (shr q6 28)))
+  (let t13 (+% t13 (bit-and (shl q6 20) 4503599627370495))) (let t14 (+% t14 (shr q6 32)))
+  (let q7 (bit-and (+% t7 (shl t7 32)) 4503599627370495))
+  (let t8 (+% (-% t8 (bit-and (shl q7 44) 4503599627370495)) (+% (shr q7 20) (-% (shr (+% (-% (+% t7 (bit-and (shl q7 32) 4503599627370495)) q7) 4611686018427387904) 52) 1024))))
+  (let t9 (-% t9 (+% (shr q7 8) (bit-and (shl q7 24) 4503599627370495)))) (let t10 (-% t10 (shr q7 28)))
+  (let t14 (+% t14 (bit-and (shl q7 20) 4503599627370495))) (let t15 (+% t15 (shr q7 32)))
+  (set-at w o (bit-and t8 4503599627370495))
+  (let t9 (+% t9 (-% (shr (+% t8 4611686018427387904) 52) 1024))) (set-at w (+ o 1) (bit-and t9 4503599627370495))
+  (let t10 (+% t10 (-% (shr (+% t9 4611686018427387904) 52) 1024))) (set-at w (+ o 2) (bit-and t10 4503599627370495))
+  (let t11 (+% t11 (-% (shr (+% t10 4611686018427387904) 52) 1024))) (set-at w (+ o 3) (bit-and t11 4503599627370495))
+  (let t12 (+% t12 (-% (shr (+% t11 4611686018427387904) 52) 1024))) (set-at w (+ o 4) (bit-and t12 4503599627370495))
+  (let t13 (+% t13 (-% (shr (+% t12 4611686018427387904) 52) 1024))) (set-at w (+ o 5) (bit-and t13 4503599627370495))
+  (let t14 (+% t14 (-% (shr (+% t13 4611686018427387904) 52) 1024))) (set-at w (+ o 6) (bit-and t14 4503599627370495))
+  (let t15 (+% t15 (-% (shr (+% t14 4611686018427387904) 52) 1024))) (set-at w (+ o 7) t15)))
+
+(publish (defn curve-add-256 :doc "o = a + b, 5 words." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 5) (len w)) (<= (+ a 5) (len w)) (<= (+ b 5) (len w)))
+  :body
+  (set-at w o (+% (get w a) (get w b))) (set-at w (+ o 1) (+% (get w (+ a 1)) (get w (+ b 1)))) (set-at w (+ o 2) (+% (get w (+ a 2)) (get w (+ b 2)))) (set-at w (+ o 3) (+% (get w (+ a 3)) (get w (+ b 3)))) (set-at w (+ o 4) (+% (get w (+ a 4)) (get w (+ b 4))))))
+
+(publish (defn curve-add-384 :doc "o = a + b, 8 words." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 8) (len w)) (<= (+ a 8) (len w)) (<= (+ b 8) (len w)))
+  :body
+  (set-at w o (+% (get w a) (get w b))) (set-at w (+ o 1) (+% (get w (+ a 1)) (get w (+ b 1)))) (set-at w (+ o 2) (+% (get w (+ a 2)) (get w (+ b 2)))) (set-at w (+ o 3) (+% (get w (+ a 3)) (get w (+ b 3)))) (set-at w (+ o 4) (+% (get w (+ a 4)) (get w (+ b 4)))) (set-at w (+ o 5) (+% (get w (+ a 5)) (get w (+ b 5)))) (set-at w (+ o 6) (+% (get w (+ a 6)) (get w (+ b 6)))) (set-at w (+ o 7) (+% (get w (+ a 7)) (get w (+ b 7))))))
+
+(publish (defn curve-sub-256 :doc "o = a - b + 8 m for P-256; the words of 8 m so that none falls below 0." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 5) (len w)) (<= (+ a 5) (len w)) (<= (+ b 5) (len w)))
+  :body
+  (set-at w o (-% (+% (get w a) 40532396646334456) (get w b)))
+  (set-at w (+ o 1) (-% (+% (get w (+ a 1)) 36169534507319287) (get w (+ b 1))))
+  (set-at w (+ o 2) (-% (+% (get w (+ a 2)) 36028797018963960) (get w (+ b 2))))
+  (set-at w (+ o 3) (-% (+% (get w (+ a 3)) 36029346774777848) (get w (+ b 3))))
+  (set-at w (+ o 4) (-% (+% (get w (+ a 4)) 2251799813160952) (get w (+ b 4))))))
+
+(publish (defn curve-sub-384 :doc "o = a - b + 8 m for P-384." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64) (b u64)) :out (u unit) :eff () :pre (and (<= (+ o 8) (len w)) (<= (+ a 8) (len w)) (<= (+ b 8) (len w)))
+  :body
+  (set-at w o (-% (+% (get w a) 36028831378702328) (get w b)))
+  (set-at w (+ o 1) (-% (+% (get w (+ a 1)) 40391659157979128) (get w (+ b 1))))
+  (set-at w (+ o 2) (-% (+% (get w (+ a 2)) 40532396512116727) (get w (+ b 2))))
+  (set-at w (+ o 3) (-% (+% (get w (+ a 3)) 40532396646334455) (get w (+ b 3))))
+  (set-at w (+ o 4) (-% (+% (get w (+ a 4)) 40532396646334455) (get w (+ b 4))))
+  (set-at w (+ o 5) (-% (+% (get w (+ a 5)) 40532396646334455) (get w (+ b 5))))
+  (set-at w (+ o 6) (-% (+% (get w (+ a 6)) 40532396646334455) (get w (+ b 6))))
+  (set-at w (+ o 7) (-% (+% (get w (+ a 7)) 8388599) (get w (+ b 7))))))
+
+(publish (defn curve-low-256 :doc "o = a less so many times m as its bits from 256 on say, carried." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (<= (+ o 5) (len w)) (<= (+ a 5) (len w)))
+  :body
+  (let x0 (get w a)) (let x1 (get w (+ a 1))) (let x2 (get w (+ a 2))) (let x3 (get w (+ a 3))) (let x4 (get w (+ a 4)))
+  (let q (shr (+% x4 (shr x3 52)) 48))
+  (let y0 (+% x0 q)) (set-at w o (bit-and y0 4503599627370495))
+  (let y1 (+% (-% x1 (shl q 44)) (-% (shr (+% y0 4611686018427387904) 52) 1024))) (set-at w (+ o 1) (bit-and y1 4503599627370495))
+  (let y2 (+% x2 (-% (shr (+% y1 4611686018427387904) 52) 1024))) (set-at w (+ o 2) (bit-and y2 4503599627370495))
+  (let y3 (+% (-% x3 (shl q 36)) (-% (shr (+% y2 4611686018427387904) 52) 1024))) (set-at w (+ o 3) (bit-and y3 4503599627370495))
+  (let y4 (+% (+% (-% x4 (shl q 48)) (shl q 16)) (-% (shr (+% y3 4611686018427387904) 52) 1024))) (set-at w (+ o 4) y4)))
+
+(publish (defn curve-low-384 :doc "o = a less so many times m as its bits from 384 on say, carried." :rgn (g) :in ((w (&! g (arr u64))) (o u64) (a u64)) :out (u unit) :eff () :pre (and (<= (+ o 8) (len w)) (<= (+ a 8) (len w)))
+  :body
+  (let x0 (get w a)) (let x1 (get w (+ a 1))) (let x2 (get w (+ a 2))) (let x3 (get w (+ a 3))) (let x4 (get w (+ a 4))) (let x5 (get w (+ a 5))) (let x6 (get w (+ a 6))) (let x7 (get w (+ a 7)))
+  (let q (shr (+% x7 (shr x6 52)) 20))
+  (let y0 (-% (+% x0 q) (shl q 32))) (set-at w o (bit-and y0 4503599627370495))
+  (let y1 (+% (+% x1 (shl q 44)) (-% (shr (+% y0 4611686018427387904) 52) 1024))) (set-at w (+ o 1) (bit-and y1 4503599627370495))
+  (let y2 (+% (+% x2 (shl q 24)) (-% (shr (+% y1 4611686018427387904) 52) 1024))) (set-at w (+ o 2) (bit-and y2 4503599627370495))
+  (let y3 (+% x3 (-% (shr (+% y2 4611686018427387904) 52) 1024))) (set-at w (+ o 3) (bit-and y3 4503599627370495))
+  (let y4 (+% x4 (-% (shr (+% y3 4611686018427387904) 52) 1024))) (set-at w (+ o 4) (bit-and y4 4503599627370495))
+  (let y5 (+% x5 (-% (shr (+% y4 4611686018427387904) 52) 1024))) (set-at w (+ o 5) (bit-and y5 4503599627370495))
+  (let y6 (+% x6 (-% (shr (+% y5 4611686018427387904) 52) 1024))) (set-at w (+ o 6) (bit-and y6 4503599627370495))
+  (let y7 (+% (-% x7 (shl q 20)) (-% (shr (+% y6 4611686018427387904) 52) 1024))) (set-at w (+ o 7) y7)))
+
+; ---- the same by their slots
+
+(publish (defn curve-mul :doc "o = a b / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body (if (= n 5) (curve-mul-256 w (curve-at 5 o) (curve-at 5 a) (curve-at 5 b)) (curve-mul-384 w (curve-at 8 o) (curve-at 8 a) (curve-at 8 b)))))
+(publish (defn curve-square :doc "o = a a / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body (if (= n 5) (curve-square-256 w (curve-at 5 o) (curve-at 5 a)) (curve-square-384 w (curve-at 8 o) (curve-at 8 a)))))
+(publish (defn curve-add :doc "o = a + b, not carried." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff ()
+  :body (if (= n 5) (curve-add-256 w (curve-at 5 o) (curve-at 5 a) (curve-at 5 b)) (curve-add-384 w (curve-at 8 o) (curve-at 8 a) (curve-at 8 b)))))
+(publish (defn curve-sub :doc "o = a - b + 8 m, not carried; b is below 7.9 m." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff ()
+  :body (if (= n 5) (curve-sub-256 w (curve-at 5 o) (curve-at 5 a) (curve-at 5 b)) (curve-sub-384 w (curve-at 8 o) (curve-at 8 a) (curve-at 8 b)))))
+(publish (defn curve-low :doc "o = a, below 64 m, made short: carried and below 1.02 m." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff ()
+  :body (if (= n 5) (curve-low-256 w (curve-at 5 o) (curve-at 5 a)) (curve-low-384 w (curve-at 8 o) (curve-at 8 a)))))
+(publish (defn curve-copy :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div) :body (modn-copy w n (curve-at n o) (curve-at n a))))
+(publish (defn curve-put :doc "Point o = point a." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div) :body (when (!= o a) (modn-copy w (* 3 n) (curve-at n o) (curve-at n a)))))
+(publish (defn curve-zero :doc "Is a, carried and below 1.02 m, 0 modulo m? Not hidden." :rgn (g) :in ((w (& g (arr u64))) (n u64) (a u64)) :out (y bool) :eff (div) :body (modn-zero w n (curve-at n a))))
+
+; ---- points: for what is not secret
+
+(publish (defn curve-double
+  :doc "Point o = 2 a; o may be a."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :body
+      (curve-square w n 1 (+ a 2)) (curve-square w n 2 (+ a 1)) (curve-mul w n 3 a 2) (curve-sub w n 4 a 1) (curve-add w n 5 a 1) (curve-mul w n 4 4 5) (curve-add w n 6 4 4)
+      (curve-add w n 6 6 4) (curve-mul w n 7 (+ a 1) (+ a 2)) (curve-add w n (+ o 2) 7 7) (curve-square w n 8 6) (curve-add w n 3 3 3) (curve-add w n 3 3 3) (curve-sub w n 8 8 3)
+      (curve-sub w n 8 8 3) (curve-low w n o 8) (curve-sub w n 9 3 o) (curve-mul w n 9 6 9) (curve-square w n 2 2) (curve-add w n 2 2 2) (curve-add w n 2 2 2) (curve-sub w n 9 9 2)
+      (curve-sub w n 9 9 2) (curve-low w n (+ o 1) 9)))
+
+(publish (defn curve-plus
+  :doc "Point o = a + b, in Jacobian coordinates, x = X / Z^2, y = Y / Z^3; Z = 0 is the point at infinity. o may be a. How long it takes says whether one of them is that, or both are one."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body
+  (cond
+    ((curve-zero w n (+ a 2)) (curve-put w n o b))
+    ((curve-zero w n (+ b 2)) (curve-put w n o a))
+    (else
+      (curve-square w n 1 (+ b 2)) (curve-square w n 2 (+ a 2)) (curve-mul w n 3 a 1) (curve-mul w n 4 b 2) (curve-mul w n 5 (+ a 1) (+ b 2)) (curve-mul w n 5 5 1)
+      (curve-mul w n 6 (+ b 1) (+ a 2)) (curve-mul w n 6 6 2) (curve-sub w n 7 4 3) (curve-sub w n 8 6 5) (curve-low w n 7 7) (curve-low w n 8 8)
+      (if (curve-zero w n 7)
+        (if (curve-zero w n 8) (curve-double w n o a) (modn-small w n (curve-at n (+ o 2)) 0))
+        (do
+      (curve-square w n 9 7) (curve-mul w n 10 7 9) (curve-mul w n 11 3 9) (curve-square w n 12 8) (curve-sub w n 12 12 10) (curve-add w n 13 11 11) (curve-sub w n 12 12 13)
+      (curve-mul w n 14 (+ a 2) (+ b 2)) (curve-mul w n (+ o 2) 14 7) (curve-low w n o 12) (curve-sub w n 13 11 o) (curve-mul w n 15 8 13) (curve-mul w n 13 5 10)
+      (curve-sub w n 15 15 13) (curve-low w n (+ o 1) 15)))))))
+
+; ---- points: for what is secret
+
+(publish (defn curve-sum
+  :doc "Point o = a + b, a and b any points of the curve, one and the same too, with the same steps for all: here x = X / Z, y = Y / Z, and 0 1 0 is the point at infinity (Renes, Costello, Batina 2015, algorithm 4). o may be a or b."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+  :body
+      (curve-mul w n 1 a b) (curve-mul w n 2 (+ a 1) (+ b 1)) (curve-mul w n 3 (+ a 2) (+ b 2)) (curve-add w n 4 a (+ a 1)) (curve-add w n 5 b (+ b 1)) (curve-mul w n 4 4 5)
+      (curve-add w n 5 1 2) (curve-sub w n 4 4 5) (curve-add w n 5 (+ a 1) (+ a 2)) (curve-add w n 6 (+ b 1) (+ b 2)) (curve-mul w n 5 5 6) (curve-add w n 6 2 3) (curve-sub w n 5 5 6)
+      (curve-add w n 6 a (+ a 2)) (curve-add w n 7 b (+ b 2)) (curve-mul w n 6 6 7) (curve-add w n 7 1 3) (curve-sub w n 7 6 7) (curve-mul w n 8 0 3) (curve-sub w n 6 7 8)
+      (curve-add w n 8 6 6) (curve-add w n 6 6 8) (curve-low w n 6 6) (curve-sub w n 8 2 6) (curve-add w n 6 2 6) (curve-mul w n 7 0 7) (curve-add w n 2 3 3) (curve-add w n 3 2 3)
+      (curve-sub w n 7 7 3) (curve-sub w n 7 7 1) (curve-add w n 2 7 7) (curve-add w n 7 2 7) (curve-low w n 7 7) (curve-add w n 2 1 1) (curve-add w n 1 2 1) (curve-sub w n 1 1 3)
+      (curve-low w n 4 4) (curve-low w n 5 5) (curve-low w n 8 8) (curve-mul w n 2 5 7) (curve-mul w n 3 1 7) (curve-mul w n 7 6 8) (curve-add w n 7 7 3) (curve-mul w n 6 4 6)
+      (curve-sub w n 6 6 2) (curve-mul w n 8 5 8) (curve-mul w n 2 4 1) (curve-add w n 8 8 2) (curve-low w n o 6) (curve-copy w n (+ o 1) 7) (curve-copy w n (+ o 2) 8)))
+
+(publish (defn curve-start
+  :doc "The curve's m and what belongs to it into w: b into slot 0, the point that all begins with into slots 26 to 28."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (c u64)) :out (u unit) :eff (div)
+  :body
+  (modn-hex w n 0 (curve-hex c 0)) (modn-start w n)
+  (let b (curve-at n 0)) (let x (curve-at n 26)) (let y (curve-at n 27)) (let z (curve-at n 28))
+  (modn-hex w n b (curve-hex c 4)) (modn-in w n b b)
+  (modn-hex w n x (curve-hex c 2)) (modn-in w n x x)
+  (modn-hex w n y (curve-hex c 3)) (modn-in w n y y)
+  (modn-small w n z 1) (modn-in w n z z)))
+
+(publish (defn curve-times
+  :doc "The point that all begins with, k times, k the plain number in slot 84, below 2^(8 curve-bytes): its x and y, plain, into slots 20 and 21. The same steps and the same places of memory for every k. Uses slots 1 to 79. After curve-start."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (c u64)) :out (u unit) :eff (div)
+  :body
+  ; 0 to 15 times the point from 32 on
+  (modn-small w n (curve-at n 32) 0) (curve-copy w n 33 28) (modn-small w n (curve-at n 34) 0)
+  (curve-put w n 35 26)
+  (loop ((i (the u64 38))) (when (< i 80) (curve-sum w n i (- i 3) 35) (recur (+ i 3))))
+  (curve-put w n 20 32)
+  (let k (curve-at n 84))
+  (loop ((i (* 8 (curve-bytes c))))
+    (when (> i 0)
+      (let i (- i 4))
+      (curve-sum w n 20 20 20) (curve-sum w n 20 20 20) (curve-sum w n 20 20 20) (curve-sum w n 20 20 20)
+      ; 52 is 13 times 4: the four bits are in one word
+      (let d (bit-and (shr (get w (+ k (/ i 52))) (mod i 52)) 15))
+      (curve-put w n 16 32)
+      (loop ((j (the u64 1)))
+        (when (< j 16)
+          ; all ones if j is d
+          (modn-pick w (* 3 n) (curve-at n 16) (curve-at n (+ 32 (* 3 j))) (-% 0 (shr (-% (bit-xor j d) 1) 63)))
+          (recur (+ j 1))))
+      (curve-sum w n 20 20 16)
+      (recur i)))
+  ; 1 / Z = Z^(m - 2)
+  (let e (curve-at n 1)) (let z (curve-at n 2)) (let r (curve-at n 3))
+  (modn-copy w n e 0) (set-at w e (- (get w e) 2))
+  (modn-power w n r (curve-at n 22) e)
+  (modn-mul w n z (curve-at n 20) r) (modn-out w n (curve-at n 20) z e)
+  (modn-mul w n z (curve-at n 21) r) (modn-out w n (curve-at n 21) z e)))
+
+; ---- is a point reached so?
+
+(publish (defn curve-digits
+  :doc "The number in slot s as odd digits from -15 to 15 with at least four zeros after each: into d from at, one for each bit up to k; 0 none, 1 to 8 the digits 1, 3 ... 15, 9 to 16 the digits -1, -3 ... -15."
+  :rgn (g h) :in ((w (& g (arr u64))) (n u64) (s u64) (k u64) (d (&! h (arr u64))) (at u64)) :out (u unit) :eff (div)
+  :body
+  (let p (curve-at n s))
+  (loop ((i (the u64 0)) (over (the u64 0)))
+    (when (<= i k)
+      (if (= (curve-bit w n p i) over) (recur (+ i 1) over)
+        (do
+          (let v (loop ((k (the u64 0)) (v over)) (if (>= k 5) v (recur (+ k 1) (+ v (shl (curve-bit w n p (+ i k)) k))))))
+          (set-at d (+ at i) (if (< v 16) (/ (+ v 1) 2) (+ 8 (/ (- 33 v) 2))))
+          (recur (+ i 5) (the u64 (if (< v 16) 0 1)))))))))
+(publish (defn curve-bit :doc "Bit i of the number of n words at p, 0 past its end." :rgn (g) :in ((w (& g (arr u64))) (n u64) (p u64) (i u64)) :out (b u64) :eff () :body (if (>= i (* 52 n)) 0 (bit-and (shr (get w (+ p (/ i 52))) (mod i 52)) 1))))
+
+(publish (defn curve-table
+  :doc "The points a, 3 a, 5 a ... 15 a into the 24 slots from t on."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (t u64) (a u64)) :out (u unit) :eff (div)
+  :body
+  (curve-put w n t a) (curve-double w n 16 a)
+  (loop ((k (the u64 3))) (when (< k 24) (curve-plus w n (+ t k) (+ t (- k 3)) 16) (recur (+ k 3))))))
+
+(publish (defn curve-step
+  :doc "Point 20 = point 20 + the multiple that the digit k (as curve-digits has it) says of the point whose table is at t."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (t u64) (k u64)) :out (u unit) :eff (div)
+  :body
+  (cond
+    ((= k 0) ())
+    ((<= k 8) (curve-plus w n 20 20 (+ t (* 3 (- k 1)))))
+    (else
+      (curve-put w n 16 (+ t (* 3 (- k 9))))
+      (modn-small w n (curve-at n 1) 0) (curve-sub w n 1 1 17) (curve-low w n 17 1)
+      (curve-plus w n 20 20 16)))))
+
+(publish (defn curve-two
+  :doc "Point 20 = the number in slot 83 times the first point plus that in slot 84 times the point in slots 29 to 31. Uses 1 to 79. After curve-start."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (c u64)) :out (u unit) :eff (div (err oom))
+  :body
+  (curve-table w n 32 26) (curve-table w n 56 29)
+  (region q
+    (let k (* 8 (curve-bytes c)))
+    (let d (new-arr q 800 (the u64 0)))
+    (curve-digits w n 83 k d 0) (curve-digits w n 84 k d 400)
+    (modn-small w (* 3 n) (curve-at n 20) 0)
+    (loop ((i (+ k 1)))
+      (when (> i 0)
+        (curve-double w n 20 20)
+        (curve-step w n 32 (get d (- i 1))) (curve-step w n 56 (get d (+ 399 i)))
+        (recur (- i 1)))))))
+
+(publish (defn curve-on
+  :doc "Is the point of slots 29 and 30 on the curve? y^2 + 3 x = x^3 + b. After curve-start."
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64)) :out (ok bool) :eff (div)
+  :body
+  (curve-square w n 1 29) (curve-mul w n 1 1 29) (curve-add w n 1 1 0)
+  (curve-square w n 2 30) (curve-add w n 2 2 29) (curve-add w n 2 2 29) (curve-add w n 2 2 29)
+  (curve-low w n 1 1) (curve-sub w n 2 2 1) (curve-low w n 2 2) (curve-zero w n 2)))
+
+(publish (defn curve-check
+  :doc "ECDSA: are r and s, the plain numbers in slots 80 and 81, a signature by the public key whose x and y are in 29 and 30, plain too, over the hash in slot 82 (its first curve-bytes bytes as a number)? w: curve-room words."
+  :rgn (g) :in ((w (&! g (arr u64))) (c u64)) :out (ok bool) :eff (div (err oom))
+  :body
+  (let n (curve-words c))
+  (let r (curve-at n 80)) (let s (curve-at n 81)) (let x (curve-at n 29)) (let y (curve-at n 30)) (let e (curve-at n 86)) (let t (curve-at n 87)) (let u (curve-at n 85))
+  (modn-hex w n 0 (curve-hex c 1))
+  (if (or (or (modn-zero w n r) (modn-zero w n s)) (not (and (modn-less w n r 0) (modn-less w n s 0)))) false
+    (do
+      ; modulo the order: 1/s; then the hash and r times that
+      (modn-start w n)
+      (modn-in w n t s) (modn-copy w n e 0) (set-at w e (- (get w e) 2))
+      (modn-power w n u t e)
+      (modn-mul w n t (curve-at n 82) u) (modn-low w n (curve-at n 83) t)
+      (modn-mul w n t r u) (modn-low w n (curve-at n 84) t)
+      (curve-start w n c)
+      (if (not (and (modn-less w n x 0) (modn-less w n y 0))) false
+        (do
+          (modn-in w n x x) (modn-in w n y y) (curve-copy w n 31 28)
+          (if (not (curve-on w n)) false
+            (do
+              (curve-two w n c)
+              (if (curve-zero w n 22) false
+                ; X / Z^2 is r, or r and the order, if that is below m: r Z^2 = X says so without a division
+                (or (curve-is-x w n 80)
+                  (do
+                    (modn-hex w n t (curve-hex c 1)) (curve-add w n 87 87 80)
+                    (loop ((i (the u64 0)) (c (the u64 0))) (when (< i n) (let v (+ (get w (+ t i)) c)) (set-at w (+ t i) (bit-and v 4503599627370495)) (recur (+ i 1) (shr v 52))))
+                    (and (modn-less w n t 0) (curve-is-x w n 87)))))))))))))
+(publish (defn curve-is-x :doc "Is the plain number in slot k the x of point 20?" :rgn (g) :in ((w (&! g (arr u64))) (n u64) (k u64)) :out (ok bool) :eff (div)
+  :body
+  (modn-in w n (curve-at n 1) (curve-at n k)) (curve-square w n 2 22) (curve-mul w n 1 1 2)
+  (curve-sub w n 2 20 1) (curve-low w n 2 2) (curve-zero w n 2)))

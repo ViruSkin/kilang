@@ -1,5 +1,5 @@
 ; pk: was this signed by who has the secret half of this public key? RSA (2048 to 4160 bits; PKCS #1 v1.5 and PSS) and ECDSA (P-256 and P-384), with
-; SHA-256, SHA-384 or SHA-512: what certificates, tokens and signed files use. Only the checking; to sign yourself there is lib/ed25519.ki.
+; SHA-256, SHA-384 or SHA-512: what certificates, tokens and signed files use. Only the checking: lib/pksign.ki signs, and lib/ed25519.ki does both for Ed25519.
 ;
 ;   (let key (pk-pem g (file-read g "key.pub.pem")))          ; -----BEGIN PUBLIC KEY-----, as openssl pkey -pubout writes it; raises pk-bad
 ;   (pk-check 1 key text signature)                           ; true: it was signed so
@@ -7,7 +7,7 @@
 ; The kind of signature: 1, 2, 3 RSA PKCS #1 v1.5 with SHA-256, 384, 512 (RS256 ... in tokens); 4, 5, 6 ECDSA with them, the signature as DER has it;
 ; 7, 8, 9 RSA-PSS. Everything here is public, so how long it takes may depend on it.
 
-(import sha base text)
+(import sha base text modn curve)
 
 (publish (deftype pk-bad :doc "there is no block of that name in the text, or what is in it is not base64" :body (struct)))
 
@@ -18,7 +18,7 @@
 (publish (defn pk-at :doc "The byte of b at i, 0 past its end." :rgn (g) :in ((b (& g (arr u8))) (i u64)) :out (v u64) :eff () :body (if (< i (len b)) (cast u64 (get b i)) 0)))
 (publish (defn pk-hex :doc "The value of a hexadecimal digit." :in ((c u64)) :out (v u64) :eff () :body (if (<= c 57) (-% c 48) (if (<= c 70) (-% c 55) (-% c 87)))))
 
-; ---- numbers of many words. ws holds slots of 136 words (pk-room in all); a number is L words of 32 bits in a
+; ---- numbers of many words, as this module had them before lib/modn.ki and lib/curve.ki, which are two to five times as fast: for programs written on them. ws holds slots of 136 words (pk-room in all); a number is L words of 32 bits in a
 ; slot, the lowest first, L a multiple of 4. Slot 0 is the modulus m, 1 R^2 mod m (R = 2^(32 L)), 2 the number 1; 35 and 36 are taken by
 ; pk-num-exp, 37 by pk-num-mont; word 39 * 136 is -1/m mod 2^32 (pk-num-setup). L is at most 132 (RSA of 4160 bits).
 
@@ -180,9 +180,9 @@
   :body (let ((n (- (pk-der-next a p) p)))
     (and (= n (- (pk-der-next b q) q)) (< (+ p n) (+ (len a) 1)) (loop ((i (the u64 0))) (if (>= i n) true (if (= (pk-at a (+ p i)) (pk-at b (+ q i))) (recur (+ i 1)) false)))))))
 (publish (defn pk-der-int
-  :doc "An INTEGER at p (non-negative, as for RSA and ECDSA): where its digits begin, the leading zeros left out (its end is pk-der-next)."
+  :doc "An INTEGER at p (non-negative, as for RSA and ECDSA): where its digits begin, the leading zeros left out (its end is pk-der-next, which may lie past the end of b: nothing is looked for there)."
   :rgn (g) :in ((b (& g (arr u8))) (p u64)) :out (q u64) :eff (div)
-  :body (let ((e (pk-der-next b p))) (loop ((q (pk-der-c b p))) (if (and (< (+ q 1) e) (= (pk-at b q) 0)) (recur (+ q 1)) q)))))
+  :body (let ((e (pk-der-next b p))) (loop ((q (pk-der-c b p))) (if (and (< (+ q 1) e) (< q (len b)) (= (pk-at b q) 0)) (recur (+ q 1)) q)))))
 
 ; ---- RSA
 
@@ -194,14 +194,15 @@
       (let ((n0 (pk-der-int key np)) (e0 (pk-der-int key ep)))
         (let ((k (- (pk-der-next key np) n0)) (ke (- (pk-der-next key ep) e0)))
           (if (or (< k 256) (> k 520) (> sn k) (= ke 0) (> ke 8) (and (= ke 1) (< (pk-at key e0) 3)) (> k (len em)) (!= (pk-at key (+ kat 0)) 48) (!= (pk-at key np) 2) (!= (pk-at key ep) 2)) 0
-            (let ((l (* 4 (/ (+ k 15) 16))))
-              (do (pk-num-load ws l 0 key n0 k)
-                  (if (= (bit-and (get ws (pk-word 0 0)) 1) 0) 0
-                    (do (pk-num-setup ws l)
-                        (pk-num-load ws l 3 sig sat sn)
-                        (pk-num-load ws l 4 key e0 ke)
-                        (if (!= (pk-num-cmp ws l 3 0) 2) 0
-                          (do (pk-num-exp ws l 5 3 4) (pk-num-store ws 5 em 0 k) k)))))))))))))
+            (let ((n (modn-words (* 8 k))))
+              (do (modn-load ws n 0 key n0 k)
+                  (if (= (bit-and (get ws 0) 1) 0) 0
+                    (do (modn-start ws n)
+                        (let x (+ (modn-free n) n)) (let y (+ x n)) (let e (+ y n)) (let t (+ e n))
+                        (modn-load ws n x sig sat sn)
+                        (modn-load ws n e key e0 ke)
+                        (if (not (modn-less ws n x 0)) 0
+                          (do (modn-in ws n x x) (modn-power ws n y x e) (modn-out ws n x y t) (modn-store ws n x em 0 k) k)))))))))))))
 
 (publish (defn pk-digest-info :doc "The DER that comes before a hash of hl bytes in a signature of PKCS #1 v1.5." :in ((hl u64)) :out (s (& static str)) :eff ()
   :body (if (= hl 32) "3031300d060960864801650304020105000420" (if (= hl 48) "3041300d060960864801650304020205000430" "3051300d060960864801650304020305000440"))))
@@ -238,7 +239,7 @@
     (let ((ws (new-arr r (pk-room) (the u64 0))) (em (new-arr r 520 (the u8 0))))
       (let ((k (pk-rsa-raw ws key kat sig sat sn em)))
         (if (= k 0) false
-          (if pss (pk-rsa-pss-ok em k (pk-num-bits ws (/ (+ k 3) 4) 0) h)
+          (if pss (pk-rsa-pss-ok em k (modn-bits ws (modn-words (* 8 k)) 0) h)
             (let ((di (pk-digest-info (len h))) (hl (len h)))
               (let ((dl (/ (len di) 2)))
                 (and (>= k (+ (+ dl hl) 11)) (= (get em 0) 0) (= (get em 1) 1)
@@ -247,17 +248,10 @@
                      (loop ((i (the u64 0))) (if (>= i dl) true (if (= (cast u64 (get em (+ (- k (+ dl hl)) i))) (+ (* 16 (pk-hex (cast u64 (get di (* 2 i))))) (pk-hex (cast u64 (get di (+ (* 2 i) 1)))))) (recur (+ i 1)) false)))
                      (loop ((i (the u64 0))) (if (>= i hl) true (if (= (get em (+ (- k hl) i)) (get h i)) (recur (+ i 1)) false)))))))))))))
 
-; ---- ECDSA on P-256 (curve 1) and P-384 (curve 2): points in Jacobian coordinates (X, Y, Z in three slots, in
+; ---- points in Jacobian coordinates (X, Y, Z in three slots, in
 ; Montgomery's form; Z = 0 the point at infinity), a = -3
 
-(publish (defn pk-ec-hex :doc "p, n, Gx, Gy, b (k 0 to 4) of the curve y^2 = x^3 - 3 x + b." :in ((c u64) (k u64)) :out (s (& static str)) :eff ()
-  :body (if (= c 1)
-    (if (= k 0) "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff" (if (= k 1) "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
-      (if (= k 2) "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296" (if (= k 3) "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
-        "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"))))
-    (if (= k 0) "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff" (if (= k 1) "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
-      (if (= k 2) "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7" (if (= k 3) "3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f"
-        "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe8141120314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef")))))))
+(publish (defn pk-ec-hex :doc "curve-hex." :in ((c u64) (k u64)) :out (s (& static str)) :eff () :body (curve-hex c k)))
 
 (publish (defn pk-ec-put :doc "Point o = the point a (three slots each)." :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (o u64) (a u64)) :out (u unit) :eff (div)
   :body (if (= o a) () (do (pk-num-copy ws l o a) (pk-num-copy ws l (+ o 1) (+ a 1)) (pk-num-copy ws l (+ o 2) (+ a 2))))))
@@ -289,88 +283,21 @@
                 (pk-num-addm ws l 36 (+ a 2) (+ b 2)) (pk-num-mont ws l 36 36 36) (pk-num-subm ws l 36 36 23) (pk-num-subm ws l 36 36 24) (pk-num-mont ws l 36 36 29)
                 (pk-num-copy ws l o 34) (pk-num-copy ws l (+ o 1) 35) (pk-num-copy ws l (+ o 2) 36))))))))
 
-(publish (defn pk-ec-table
-  :doc "The points a, 3 a, 5 a ... 15 a into the 24 slots from t on. Slots 17 to 19 are its room, and those of pk-ec-add."
-  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (t u64) (a u64)) :out (u unit) :eff (div)
-  :body
-  (pk-ec-put ws l t a) (pk-ec-dbl ws l 17 a)
-  (loop ((k (the u64 3))) (when (< k 24) (pk-ec-add ws l (+ t k) (+ t (- k 3)) 17) (recur (+ k 3))))))
-
-(publish (defn pk-ec-digits
-  :doc "The number in slot s as odd digits from -15 to 15 with at least four zeros after each: into d from at, one for each bit up to n; 0 none, 1 to 8 the digits 1, 3 ... 15, 9 to 16 the digits -1, -3 ... -15."
-  :rgn (g h) :in ((ws (& g (arr u64))) (s u64) (n u64) (d (&! h (arr u64))) (at u64)) :out (u unit) :eff (div)
-  :body
-  (loop ((i (the u64 0)) (over (the u64 0)))
-    (when (<= i n)
-      (if (= (pk-num-bit ws s i) over) (recur (+ i 1) over)
-        (do
-          (let v (loop ((k (the u64 0)) (v over)) (if (>= k 5) v (recur (+ k 1) (+ v (shl (pk-num-bit ws s (+ i k)) k))))))
-          (set-at d (+ at i) (if (< v 16) (/ (+ v 1) 2) (+ 8 (/ (- 33 v) 2))))
-          (recur (+ i 5) (the u64 (if (< v 16) 0 1)))))))))
-
-(publish (defn pk-ec-step
-  :doc "Point 20 = point 20 + the multiple that the digit k (as pk-ec-digits has it) says of the point whose table is at t."
-  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (t u64) (k u64)) :out (u unit) :eff (div)
-  :body
-  (cond
-    ((= k 0) ())
-    ((<= k 8) (pk-ec-add ws l 20 20 (+ t (* 3 (- k 1)))))
-    (else
-      (let b (+ t (* 3 (- k 9))))
-      (pk-num-copy ws l 17 b) (let c (pk-num-sub ws l 18 0 (+ b 1))) (pk-num-copy ws l 19 (+ b 2))
-      (pk-ec-add ws l 20 20 17)))))
-
-(publish (defn pk-ec-on
-  :doc "Is the point (x, y) in the slots a and a + 1 (plain numbers) on the curve? y^2 + 3 x = x^3 + b mod p. Slots 23 to 26 are its room."
-  :rgn (g) :in ((ws (&! g (arr u64))) (l u64) (curve u64) (a u64)) :out (ok bool) :eff (div)
-  :body
-  (pk-num-hex ws 23 (pk-ec-hex curve 4))
-  (pk-num-mulm ws l 24 a a) (pk-num-mulm ws l 24 24 a) (pk-num-addm ws l 24 24 23)
-  (pk-num-mulm ws l 25 (+ a 1) (+ a 1))
-  (pk-num-addm ws l 25 25 a) (pk-num-addm ws l 25 25 a) (pk-num-addm ws l 25 25 a)
-  (= (pk-num-cmp ws l 24 25) 0)))
-
 (publish (defn pk-ecdsa-ok
   :doc "Is sig[sat..sat+sn) (DER: SEQUENCE of r and s) a signature of ECDSA on the curve (1 P-256, 2 P-384) by the public key at kat of key (04, X, Y) over the hash h?"
   :rgn (a b c) :in ((curve u64) (key (& a (arr u8))) (kat u64) (h (& b (arr u8))) (sig (& c (arr u8))) (sat u64) (sn u64)) :out (ok bool) :eff (div (err oom))
-  :body (let ((nb (if (= curve 1) (the u64 32) 48)) (l (if (= curve 1) (the u64 8) 12)))
-    (let ((rp (pk-der-kid sig sat 0)))
-      (let ((sp (pk-der-next sig rp)))
-        (let ((r0 (pk-der-int sig rp)) (s0 (pk-der-int sig sp)))
-          (let ((rl (- (pk-der-next sig rp) r0)) (sl (- (pk-der-next sig sp) s0)))
-            (if (or (!= (pk-at sig sat) 48) (!= (pk-der-next sig sat) (+ sat sn)) (!= (pk-at sig rp) 2) (!= (pk-at sig sp) 2) (> rl nb) (> sl nb) (!= (pk-at key kat) 4)) false
-              (region r
-                (let ((ws (new-arr r (pk-room) (the u64 0))))
-                  (do
-                    ; mod n: w = 1/s, u1 = e w, u2 = r w
-                    (pk-num-hex ws 0 (pk-ec-hex curve 1)) (pk-num-setup ws l)
-                    (pk-num-load ws l 3 sig r0 rl) (pk-num-load ws l 4 sig s0 sl)
-                    (if (or (pk-num-is0 ws l 3) (pk-num-is0 ws l 4) (!= (pk-num-cmp ws l 3 0) 2) (!= (pk-num-cmp ws l 4 0) 2)) false
-                      (do (pk-num-copy ws l 5 0) (pk-num-small ws 6 2) (let ((x (pk-num-sub ws l 5 5 6))) ())
-                          (pk-num-exp ws l 7 4 5)
-                          (pk-num-load ws l 8 h 0 (if (< (len h) nb) (len h) nb))
-                          (if (!= (pk-num-cmp ws l 8 0) 2) (let ((x (pk-num-sub ws l 8 8 0))) ()) ())
-                          (pk-num-mulm ws l 9 8 7) (pk-num-mulm ws l 10 3 7)
-                          ; mod p: R = u1 G + u2 Q
-                          (pk-num-hex ws 0 (pk-ec-hex curve 0)) (pk-num-setup ws l)
-                          (pk-num-hex ws 11 (pk-ec-hex curve 2)) (pk-num-hex ws 12 (pk-ec-hex curve 3)) (pk-num-mont ws l 11 11 1) (pk-num-mont ws l 12 12 1) (pk-num-mont ws l 13 2 1)
-                          (pk-num-load ws l 14 key (+ kat 1) nb) (pk-num-load ws l 15 key (+ (+ kat 1) nb) nb)
-                          (if (or (!= (pk-num-cmp ws l 14 0) 2) (!= (pk-num-cmp ws l 15 0) 2) (not (pk-ec-on ws l curve 14))) false
-                            (do (pk-num-mont ws l 14 14 1) (pk-num-mont ws l 15 15 1) (pk-num-mont ws l 16 2 1)
-                                (pk-ec-table ws l 40 11) (pk-ec-table ws l 64 14)
-                                (let ((n (* 8 nb)) (d (new-arr r 800 (the u64 0))))
-                                  (do (pk-ec-digits ws 9 n d 0) (pk-ec-digits ws 10 n d 400)
-                                      (pk-num-zero ws 20) (pk-num-zero ws 21) (pk-num-zero ws 22)
-                                      (loop ((i (+ n 1)))
-                                        (if (= i 0) ()
-                                          (do (pk-ec-dbl ws l 20 20) (pk-ec-step ws l 40 (get d (- i 1))) (pk-ec-step ws l 64 (get d (+ 399 i))) (recur (- i 1)))))))
-                                ; x = X / Z^2 is r or r + n (which is below 2 p): r Z^2 = X says so without a division
-                                (if (pk-num-is0 ws l 22) false
-                                  (do (pk-num-mont ws l 23 20 2) (pk-num-mont ws l 24 22 22) (pk-num-mont ws l 25 3 24)
-                                      (or (= (pk-num-cmp ws l 23 25) 0)
-                                          (do (pk-num-hex ws 26 (pk-ec-hex curve 1))
-                                              (and (= (pk-num-add ws l 26 26 3) 0) (= (pk-num-cmp ws l 26 0) 2)
-                                                   (do (pk-num-mont ws l 25 26 24) (= (pk-num-cmp ws l 23 25) 0))))))))))))))))))))))
+  :body
+  (let nb (curve-bytes curve)) (let n (curve-words curve))
+  (let rp (pk-der-kid sig sat 0)) (let sp (pk-der-next sig rp))
+  (let r0 (pk-der-int sig rp)) (let s0 (pk-der-int sig sp))
+  (let rl (- (pk-der-next sig rp) r0)) (let sl (- (pk-der-next sig sp) s0))
+  (if (or (!= (pk-at sig sat) 48) (!= (pk-der-next sig sat) (+ sat sn)) (!= (pk-der-next sig sp) (+ sat sn)) (!= (pk-at sig rp) 2) (!= (pk-at sig sp) 2) (> rl nb) (> sl nb) (!= (pk-at key kat) 4)) false
+    (region g
+      (let w (new-arr g (curve-room n) (the u64 0)))
+      (modn-load w n (curve-at n 80) sig r0 rl) (modn-load w n (curve-at n 81) sig s0 sl)
+      (modn-load w n (curve-at n 82) h 0 (if (< (len h) nb) (len h) nb))
+      (modn-load w n (curve-at n 29) key (+ kat 1) nb) (modn-load w n (curve-at n 30) key (+ (+ kat 1) nb) nb)
+      (curve-check w curve)))))
 
 ; ---- a key as certificates and .pem files have it
 

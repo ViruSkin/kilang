@@ -883,6 +883,44 @@ def Tm.num : Tm → Option W | .lit v => some v | _ => none
 theorem Tm.num_ok {a : Tm} {v : W} (h : a.num = some v) : a = .lit v := by
   cases a <;> simp [Tm.num] at h; rw [h]
 
+/-! ### Long terms get a name
+
+A term holds all that was computed on the way to it. Where a number is used twice and what comes of it twice again, the terms double at each
+step, as in the product of two long numbers. So what a `let` gives gets a name of its own if its term is long and the machine comes, by plain
+steps, to where a register holds just that. -/
+
+/-- How many of n parts are left when those of the term are counted. -/
+def Tm.left : Tm → Nat → Nat
+  | _, 0 => 0
+  | .bin _ a b, n + 1 | .cc _ _ a b, n + 1 => b.left (a.left n)
+  | .ext _ a, n + 1 => a.left n
+  | _, n + 1 => n
+
+/-- Go on by plain steps to where a register holds v. -/
+def runFor (code : Nat → Option (Ins × Nat)) (v : Tm) : Nat → Sym → Option Sym
+  | 0, _ => none
+  | f + 1, σ => if σ.regs.contains (some v) then some σ else match σ.step code with | some (.go σ) => runFor code v f σ | _ => none
+
+/-- The narrowest type that a fits. -/
+def tyOf (F : List Fact) (a : Tm) : IntTy :=
+  ([⟨0, false⟩, ⟨7, false⟩, ⟨7, true⟩, ⟨15, false⟩, ⟨15, true⟩, ⟨31, false⟩, ⟨31, true⟩].find? fun t => t.fine && canonT F t a).getD tu64
+
+/-- u for v. -/
+def Tm.new (v u a : Tm) : Tm := if a = v then u else a
+
+/-- The values env and the state, with a new name for the last of them if it is long. -/
+def shorter (C : Ctx) (env : List Tm) (σ : Sym) : List Tm × Sym :=
+  match env.getLast? with
+  | some v =>
+    if v.left 150 = 0 then
+      match runFor C.code v 2000 σ with
+      | some σ =>
+        let u := Tm.sym σ.n (tyOf σ.facts v)
+        (env.map (v.new u), { σ with regs := σ.regs.map (·.map (v.new u)), frame := σ.frame.map fun (o, a) => (o, v.new u a), n := σ.n + 1 })
+      | none => (env, σ)
+    else (env, σ)
+  | none => (env, σ)
+
 /-- Follow e, whose variables have the values env, from σ. The result: `none`: refused; `some none`: e does not come to an end with a
 value; else the value of e and the state in which the machine goes on. L is the loop around, if `recur` may come; H is where errors go. -/
 def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Option (Option (List Tm × Sym))
@@ -971,7 +1009,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | _, _ => none
   | .bind x body, env, σ =>
     match walk C H none x env σ with
-    | some (some (vs, σ)) => walk C H L body (env ++ vs) σ
+    | some (some (vs, σ)) => if vs.isEmpty then walk C H L body (env ++ vs) σ else walk C H L body (shorter C (env ++ vs) σ).1 (shorter C (env ++ vs) σ).2
     | r => r
   | .loop ts inits body, env, σ =>
     match inits.mapM (atomT env), runTo C.code (fun p => C.head p && (p != σ.pc || C.again p)) far σ with

@@ -249,6 +249,16 @@
 (publish (defn sha-hmac-256 :doc "HMAC-SHA256 of the message s, 32 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom)) :body (sha-hmac r key s false)))
 (publish (defn sha-hmac-512 :doc "HMAC-SHA512 of the message s, 64 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom)) :body (sha-hmac r key s true)))
 
+(publish (defn sha-hmac-384 :doc "HMAC-SHA384 of the message s, 48 bytes." :rgn (r k a) :in ((key (& k str)) (s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+  :body
+  (region g
+    (let in (new-arr g (+ 128 (len s)) (the u8 0))) (let out (new-arr g 176 (the u8 0)))
+    (if (> (len key) 128) (do (let k (sha-384 g key)) (sha-key in out 128 k)) (sha-key in out 128 key))
+    (loop ((i (the u64 0))) (when (< i (len s)) (set-at in (+ 128 i) (get s i)) (recur (+ i 1))))
+    (let d (sha-384 g in))
+    (loop ((i (the u64 0))) (when (< i 48) (set-at out (+ 128 i) (get d i)) (recur (+ i 1))))
+    (sha-384 r out))))
+
 (publish (defn sha-hkdf
   :doc "HKDF-Expand (RFC 5869) over SHA-256: n bytes, at most 8160, from the key prk and what they are for, info. Its other half, HKDF-Extract, is (sha-hmac-256 g salt secret)."
   :rgn (r k a) :in ((prk (& k str)) (info (& a str)) (n u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))

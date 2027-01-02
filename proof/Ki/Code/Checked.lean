@@ -1039,6 +1039,97 @@ theorem ite_ok {H : Hand} {L : Option Loop} {a : Atom} {x y : Exp} {env : List T
         rw [np.1] at this; exact h3 this
   · exact absurd hw (by simp)
 
+theorem runFor_ok (v : Tm) : ∀ (f : Nat) {σ τ : Sym} {s : State}, Rep B ρ σ s m → runFor C.code v f σ = some τ → To C.code B.k s fun t => Rep B ρ τ t m
+  | 0, _, _, _, _, e => absurd e (by simp [runFor])
+  | f + 1, σ, τ, s, h, e => by
+    unfold runFor at e
+    split at e
+    · cases e; exact .now h
+    · split at e
+      · rename_i υ hυ
+        rcases step_ok h hυ with g | ⟨t, g1, g2⟩
+        · exact .inl ⟨s, .refl _, .inl g⟩
+        · exact .next g1 (runFor_ok v f g2 e)
+      · exact absurd e (by simp)
+
+theorem runFor_n (v : Tm) : ∀ (f : Nat) {σ τ : Sym}, runFor C.code v f σ = some τ → τ.n = σ.n
+  | 0, _, _, e => absurd e (by simp [runFor])
+  | f + 1, σ, τ, e => by
+    unfold runFor at e
+    split at e
+    · cases e; rfl
+    · split at e
+      · rename_i υ hυ; exact (runFor_n v f e).trans (step_n hυ)
+      · exact absurd e (by simp)
+
+theorem tyOf_ok {F : List Fact} {n : Nat} (hF : FactsOk ρ n F) {a : Tm} {w : W} (ha : Is ρ n a w) : (tyOf F a).good ∧ (tyOf F a).canon w = w := by
+  unfold tyOf
+  cases e : List.find? (fun t : IntTy => t.fine && canonT F t a) [⟨0, false⟩, ⟨7, false⟩, ⟨7, true⟩, ⟨15, false⟩, ⟨15, true⟩, ⟨31, false⟩, ⟨31, true⟩] with
+  | none => exact ⟨by simp [IntTy.good, tu64], canon64 _ _⟩
+  | some t =>
+    have g := List.find?_some e
+    simp only [Bool.and_eq_true] at g
+    exact ⟨fine_good g.1, Is.canon hF (fine_good g.1) ha g.2⟩
+
+/-- A new name for a term, wherever it stands. -/
+theorem Rep.rename (h : Rep B ρ σ s m) {v : Tm} {w : W} (hv : Is ρ σ.n v w) {env : List Tm} {ews : List W} (he : Are ρ σ.n env ews) :
+    ∃ ρ', Agree σ.n ρ ρ' ∧ Are ρ' (σ.n + 1) (env.map (v.new (.sym σ.n (tyOf σ.facts v)))) ews ∧
+      Rep B ρ' { σ with regs := σ.regs.map (·.map (v.new (.sym σ.n (tyOf σ.facts v)))), frame := σ.frame.map fun (o, a) => (o, v.new (.sym σ.n (tyOf σ.facts v)) a), n := σ.n + 1 } s m := by
+  have ag := named_agree ρ σ.n [w]
+  have ⟨g1, g2⟩ := tyOf_ok h.facts hv
+  have e : named ρ σ.n [w] σ.n = w := by simp [named]
+  have i : Is (named ρ σ.n [w]) (σ.n + 1) (.sym σ.n (tyOf σ.facts v)) w := ⟨⟨by omega, g1, by rw [e]; exact g2⟩, e⟩
+  have j : ∀ {a : Tm} {x : W}, Is ρ σ.n a x → Is (named ρ σ.n [w]) (σ.n + 1) (v.new (.sym σ.n (tyOf σ.facts v)) a) x := by
+    intro a x ha
+    unfold Tm.new
+    split
+    · rename_i q; subst q; exact i.to (hv.2.symm.trans ha.2)
+    · exact ag.is (Nat.le_succ _) ha
+  have hm := h.more ag (Nat.le_succ σ.n)
+  refine ⟨_, ag, ?_, { hm with regs := ?_, frame := ?_ }⟩
+  · refine .of (by rw [List.length_map]; exact he.length) fun k t x h1 h2 => ?_
+    rw [List.getElem?_map] at h1
+    cases q : env[k]? with
+    | none => rw [q] at h1; exact absurd h1 (by simp)
+    | some a =>
+      rw [q] at h1; cases h1
+      have ⟨y, y1, y2⟩ := he.get q
+      rw [h2] at y1; cases y1; exact j y2
+  · intro r t hr
+    simp only [Sym.reg, List.getElem?_map] at hr
+    cases q : σ.regs[r.val]? with
+    | none => rw [q] at hr; exact absurd hr (by simp)
+    | some o =>
+      cases o with
+      | none => rw [q] at hr; exact absurd hr (by simp)
+      | some a => rw [q] at hr; cases hr; exact j (h.regs r a (by simp [Sym.reg, q]))
+  · intro o t ht
+    simp only [List.mem_map, Prod.exists] at ht
+    obtain ⟨o', a, h1, h2⟩ := ht
+    cases h2
+    exact ⟨(h.frame _ _ h1).1, j (h.frame _ _ h1).2⟩
+
+theorem shorter_ok {env : List Tm} {ews : List W} (h : Rep B ρ σ s m) (he : Are ρ σ.n env ews) :
+    To C.code B.k s fun t => ∃ ρ', σ.n ≤ (shorter C env σ).2.n ∧ Agree σ.n ρ ρ' ∧ Rep B ρ' (shorter C env σ).2 t m ∧ Are ρ' (shorter C env σ).2.n (shorter C env σ).1 ews := by
+  have no : To C.code B.k s fun t => ∃ ρ', σ.n ≤ σ.n ∧ Agree σ.n ρ ρ' ∧ Rep B ρ' σ t m ∧ Are ρ' σ.n env ews := .now ⟨ρ, Nat.le_refl _, .refl _ _, h, he⟩
+  unfold shorter
+  split
+  · rename_i v hl
+    split
+    · split
+      · rename_i τ hr
+        have hn := runFor_n v _ hr
+        refine (runFor_ok v _ h hr).mono fun t g => ?_
+        have ⟨k, hk⟩ := List.mem_iff_getElem?.mp (List.mem_of_getLast? hl)
+        have ⟨w, _, hw⟩ := he.get hk
+        rw [← hn] at hw he
+        have ⟨ρ', r1, r2, r3⟩ := g.rename hw he
+        rw [← hn]
+        exact ⟨ρ', Nat.le_succ _, r1, r3, r2⟩
+      · exact no
+    · exact no
+  · exact no
+
 theorem bind_ok {H : Hand} {L : Option Loop} {x body : Exp} {env : List Tm} {r : Option (List Tm × Sym)} (ih : EvalOk C f)
     (hw : walk C H L (.bind x body) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews)
     (hL : ∀ L', L = some L' → L'.n ≤ σ.n ∧ LoopOk B ρ L') (hO : HandOk B ρ σ.n H) :
@@ -1057,8 +1148,16 @@ theorem bind_ok {H : Hand} {L : Option Loop} {x body : Exp} {env : List Tm} {r :
       rintro t ⟨us, τ, ρ', h1, h2, h3, h4, h5⟩
       subst h1; rw [hx] at hw
       simp only at hw
-      exact (ih B H L body _ τ r hw h4 ((h3.are h2 hv).append h5)
-        (fun L' e => ⟨by have := (hL L' e).1; omega, (hL L' e).2.names (h3.le (hL L' e).1)⟩) (hO.names h3 h2)).names h3 h2 (fun L' e => (hL L' e).1) hO.1
+      have he := (h3.are h2 hv).append h5
+      split at hw
+      · exact (ih B H L body _ τ r hw h4 he
+          (fun L' e => ⟨by have := (hL L' e).1; omega, (hL L' e).2.names (h3.le (hL L' e).1)⟩) (hO.names h3 h2)).names h3 h2 (fun L' e => (hL L' e).1) hO.1
+      · refine Done.bind (shorter_ok (C := C) h4 he) ?_
+        rintro t' ⟨ρ2, k1, k2, k3, k4⟩
+        have a2 := h3.trans k2 h2
+        have l2 := Nat.le_trans h2 k1
+        exact (ih B H L body _ _ r hw k3 k4
+          (fun L' e => ⟨by have := (hL L' e).1; omega, (hL L' e).2.names (a2.le (hL L' e).1)⟩) (hO.names a2 l2)).names a2 l2 (fun L' e => (hL L' e).1) hO.1
     | recur vs m' =>
       rw [hr] at g
       simp only [Done] at g ⊢
