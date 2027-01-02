@@ -226,6 +226,12 @@
     mov x5, #0
     mov x8, #222
     svc #0
+    mov x17, x0          // out of a core dump again
+    mov x0, x15
+    mov x2, #16
+    mov x8, #233
+    svc #0
+    mov x0, x17
     cmp x0, x15
     b.ne 9f
     b 8f
@@ -500,6 +506,12 @@
     li a5, 0
     li a7, 222
     ecall
+    mv a6, a0            # out of a core dump again
+    mv a0, t2
+    li a2, 16
+    li a7, 233
+    ecall
+    mv a0, a6
     bne a0, t2, 9f
     j 8f
 .endif

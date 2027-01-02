@@ -416,7 +416,13 @@ theorem sys_only (m n : Mem) (nr a b c d : W) (hio : m.io = n.io) (h : ∀ x, sy
         simp only [span, not_or] at hx
         simp only [Mem.remap, hx.1, hx.2, ite_false]; rfl
     · exact ⟨io _, old, fun _ _ => rfl⟩
-  simp only [h1, h0, h3, h231, h217, h257, h263, h5, h521, h9, h25, ite_false]
+  by_cases h28 : nr = 28 ∧ c = 16
+  · obtain ⟨e, g⟩ := h28
+    subst e; subst g
+    simp only [sysWrites, show ¬ (28 : W) = 1 by decide, show ¬ (28 : W) = 0 by decide, show ¬ (28 : W) = 3 by decide, show ¬ (28 : W) = 231 by decide, show ¬ (28 : W) = 217 by decide, show ¬ (28 : W) = 257 by decide, show ¬ (28 : W) = 263 by decide, show ¬ (28 : W) = 5 by decide, show ¬ (28 : W) = 521 by decide, show ¬ (28 : W) = 9 by decide, show ¬ (28 : W) = 25 by decide, show ¬ ((28 : W) = 0 ∨ (28 : W) = 217) by decide,
+      show ¬ ((28 : W) = 521 ∨ (28 : W) = 9) by decide, and_self, ite_true, ite_false]
+    exact quiet _
+  simp only [h1, h0, h3, h231, h217, h257, h263, h5, h521, h9, h25, h28, ite_false]
 
 /-! ### The two theorems -/
 

@@ -356,6 +356,8 @@ or puts off, by what it noted of the last few instructions (`vbits` 40 to 66, de
   values of `recur`. There a variable of the loop that has its new value by then is saved after all, and one that stays as it is is not touched.
 - A right operand that is a number stands in the instruction, if it fits (`bin-side`, `imm-op`, `sh-imm`); so does the size of an element of 1, 2, 4 or 8 bytes in its address (`arr-at`).
 - The condition of an `if` that is a comparison is the jump itself (`cmp-op`, `if-cut`, `jump-if`). In `and` and `or` it is a value, as a jump there leads into the next one.
+- `(if c 1 0)`, where `c` is a comparison of integers, is the value of `c` itself, without a jump (`if-plain`, `if-flat`): what the two ways say of the bounds is found first, as for any `if`, then their code is taken back. So a carry, `(if (< s a) 1 0)`, costs the same whatever it is.
+- The bounds from a node to all others (`bf-block`) are kept for some 200 nodes. Each block knows with how many facts, variables and applications it was found; of what came later only that is looked at (`bf-more`), and all is found anew only where a bound to something older improved. `fact-low` notes each write of a fact, so that blocks found with facts that are gone are dropped (`bf-sync`).
 
 Nothing is taken back from before a place a jump leads to (`win-cut`). On AArch64 and RISC-V the first six variables of a function are in registers (`rslot`); on x86-64 all are in the frame, and up to
 four of them in registers too (below). `ki-check code` compares all of this with the source like any code.

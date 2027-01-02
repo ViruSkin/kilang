@@ -5,9 +5,15 @@
 # goes into a core dump.
 # Before that the memory for arrays: 16 TiB from 2^44 on, and 16 TiB for (box e) after them, where the machine has so many addresses, in place of the 176 GiB of the
 # start-up: x28 / s11 / r15 the free address, the limit in the word at 0x800008, and after it the two ends of the memory for cells (box.s).
+# They stay out of a core dump too, and so does what the start-up set aside: the system goes through every page of addresses that is to be in it.
 # GNU as for x86-64, llvm-mc for the others; the parts are split at the lines ##.
 ## x86
 .intel_syntax noprefix
+    movabs rdi, 0x1000000000
+    movabs rsi, 0x2c00000000
+    mov edx, 16
+    mov eax, 28
+    syscall
     movabs rdi, 0x100000000000
     lea rsi, [rdi+rdi]
     mov edx, 3
@@ -28,6 +34,11 @@
     movabs rdi, 0x1000000000
     movabs rsi, 0x2c00000000
     mov eax, 11
+    syscall
+    mov rdi, r15
+    lea rsi, [r15+r15]
+    mov edx, 16
+    mov eax, 28
     syscall
 1:  movabs r12, 0x40000000000
 1:  xor edi, edi
@@ -131,6 +142,11 @@
 7:  .ascii "ki: out of memory (exit 3)\n"
 8:
 ## arm
+    movz x1, #0x2c, lsl #32
+    movz x0, #0x10, lsl #32
+    mov x2, #16
+    mov x8, #233
+    svc #0
     movz x0, #0x1000, lsl #32
     movz x1, #0x2000, lsl #32
     mov x2, #3
@@ -154,6 +170,11 @@
     movz x0, #0x10, lsl #32
     movz x1, #0x2c, lsl #32
     mov x8, #215
+    svc #0
+    mov x1, x10
+    mov x0, x28
+    mov x2, #16
+    mov x8, #233
     svc #0
 1:  movz x9, #0x400, lsl #32
 1:  mov x0, #0
@@ -251,6 +272,13 @@
 ## rv
     .option norvc
     .option norelax
+    li a0, 1
+    slli a0, a0, 36
+    li a1, 11
+    slli a1, a1, 34
+    li a2, 16
+    li a7, 233
+    ecall
     li t0, 1
     slli t0, t0, 44
     mv a0, t0
@@ -277,6 +305,11 @@
     li a1, 11
     slli a1, a1, 34
     li a7, 215
+    ecall
+    mv a1, t1
+    mv a0, s11
+    li a2, 16
+    li a7, 233
     ecall
 1:  li t0, 1
     slli t0, t0, 42

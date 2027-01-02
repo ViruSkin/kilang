@@ -90,6 +90,9 @@ theorem sys_world (m : Mem) (w w' : World) (nr a b c d : W) (h : ∀ v M, (m.in 
   simp only [ite_eq_right h1] at key ⊢
   by_cases h1 : nr = 25
   · simp only [ite_eq_left h1] at key ⊢; rw [key _ _ _ rfl (by split <;> rfl)]; split <;> rfl
+  simp only [ite_eq_right h1] at key ⊢
+  by_cases h1 : nr = 28 ∧ c = 16
+  · simp only [ite_eq_left h1] at key ⊢; rw [key _ _ _ rfl rfl]; rfl
   simp only [ite_eq_right h1]; rfl
 theorem sys_did (m : Mem) (nr a b c d : W) {v : W} {M : Mem} (h : m.sys nr a b c d = some (v, M)) : ∃ e, M.io = (m.told e).io := by
   unfold Mem.sys at h
@@ -126,6 +129,9 @@ theorem sys_did (m : Mem) (nr a b c d : W) {v : W} {M : Mem} (h : m.sys nr a b c
   rw [ite_eq_right h1] at h; clear h1
   by_cases h1 : nr = 25
   · rw [ite_eq_left h1] at h; cases h; split <;> exact ⟨_, rfl⟩
+  rw [ite_eq_right h1] at h; clear h1
+  by_cases h1 : nr = 28 ∧ c = 16
+  · rw [ite_eq_left h1] at h; cases h; exact ⟨_, rfl⟩
   rw [ite_eq_right h1] at h; clear h1
   cases h
 

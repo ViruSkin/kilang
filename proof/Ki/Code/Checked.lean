@@ -542,7 +542,9 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
         | none =>
           exfalso
           simp only [Mem.sys] at hs
-          rcases q3 with ((((((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩) | ⟨e, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩ <;> subst e <;> simp at hs
+          rcases q3 with (((((((e | e) | ⟨⟨(e | e) | e, _⟩, _⟩) | ⟨⟨⟨e | e, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩) | ⟨e, _⟩) | ⟨⟨⟨⟨⟨e, _⟩, _⟩, _⟩, _⟩, _⟩) | ⟨⟨⟨e, _⟩, _⟩, qc⟩
+          iterate 11 (subst e; simp at hs)
+          subst e; subst qc; have := ic.2; simp only [Tm.eval] at this; subst this; simp at hs
         | some p =>
           obtain ⟨w, m'⟩ := p
           refine Done.bind (runEv_ok far h hev) ?_
@@ -561,7 +563,7 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
             exact Done.val (show σ.n ≤ τ.n + 1 by omega) (ag.le (by omega)) h3 (.cons i1 .nil)
           have told : ∀ e : Event, (t.mem.told e).io = (m.told e).io := fun e => by simp only [Mem.told, hio]
           have ans : ∀ e : Event, (t.mem.told e).answer = (m.told e).answer := fun e => by simp only [Mem.answer, told]
-          rcases q3 with ((((((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩) | ⟨e, q6⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩
+          rcases q3 with (((((((e | e) | ⟨⟨(e | e) | e, q6⟩, q2⟩) | ⟨⟨⟨e, q6⟩, q2⟩, q10⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩) | ⟨e, q6⟩) | ⟨⟨⟨⟨⟨e, q6⟩, q2⟩, q10⟩, q8⟩, q9⟩) | ⟨⟨⟨e, q6⟩, q2⟩, qc⟩
           · subst e
             simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
             refine fin (t.mem.told (.close x)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
@@ -689,6 +691,13 @@ theorem sys_ok {H : Hand} {L : Option Loop} {nr : W} {a b c d : Atom} {env : Lis
                 · exact h1.out x' hx
               · exact h1.out x' hx
             · rw [ans]; split <;> exact told _
+          · subst e
+            have e6 : view l t.r 6 = y := (h1.view l _ _ q6).2.symm.trans ib.2
+            have e2 : view l t.r 2 = z := (h1.view l _ _ q2).2.symm.trans ic.2
+            have hz : z = 16 := by subst qc; exact ic.2.symm
+            subst hz
+            simp only [Mem.sys] at hs; simp at hs; obtain ⟨rfl, rfl⟩ := hs
+            refine fin (t.mem.told (.advise x y 16)) _ _ _ _ (by rw [words_plain (by simp [e0]) (by simp [e0]) (by simp [e0]), e0]; rfl) (by simp [Mem.sys, e0, e7, e6, e2, ans]) (fun _ _ _ => rfl) (fun x hx => h1.out x hx) (told _)
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 

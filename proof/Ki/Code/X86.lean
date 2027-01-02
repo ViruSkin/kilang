@@ -27,6 +27,8 @@ inductive Event where
   | file (a n fd o : W)
   /-- the pages of n bytes from a on moved to d -/
   | move (a n d : W)
+  /-- what is said of the n bytes from a on (`madvise`) -/
+  | advise (a n what : W)
   /-- a piece of code of `pieces`, with the words it was given -/
   | piece (k : Nat) (args : List W)
   /-- These bytes go to the standard output, all of them, by as many calls of the system as it takes; if one of them ends in an error, the rest is left out. -/
@@ -90,7 +92,7 @@ def Mem.text (m : Mem) (a : W) : List (BitVec 8) := (m.bytes a 4096).takeWhile (
 def pages (n : W) : Nat := (n.toNat + 4095) / 4096 * 4096
 
 /-- The calls of the system: 1 write, 0 read, 3 close, 231 exit, 217 getdents64, 257 openat,
-263 unlinkat, 5 fstat, 9 mmap, 25 mremap; of others nothing is said. 521 stands for 9 with a file: see `words`; the pages at a are then what the system says. 9 is asked for as in `step`: new pages
+263 unlinkat, 5 fstat, 9 mmap, 25 mremap, 28 madvise with 16 (the bytes are to stay out of a core dump; nothing else changes); of others nothing is said. 521 stands for 9 with a file: see `words`; the pages at a are then what the system says. 9 is asked for as in `step`: new pages
 of zeros in place of what is at a. Where they are there the answer is a, and with any other answer nothing has changed. So is 25: the pages of b bytes at a
 are moved to d; what a program would find at a after that is not said (there is nothing: it would be stopped). The system writes no more than it says and
 than it was given room for. That `exit` does not come back is not said: the program would go on. -/
@@ -106,6 +108,7 @@ def Mem.sys (m : Mem) (nr a b c d : W) : Option (W × Mem) :=
   else if nr = 521 then let m := m.told (.file a b c d); some (m.answer.1, if m.answer.1 = a then m.fill a (pages b) m.answer.2 else m)
   else if nr = 9 then let m := m.told (.pages a b); some (m.answer.1, if m.answer.1 = a then m.fill a (pages b) fun _ => 0 else m)
   else if nr = 25 then let m := m.told (.move a b d); some (m.answer.1, if m.answer.1 = d then m.remap a d (pages b) m.answer.2 else m)
+  else if nr = 28 ∧ c = 16 then let m := m.told (.advise a b c); some (m.answer.1, m)
   else none
 
 /-- How many registers the machine has here: those of x86-64 are the first 16, the others are for ARM (`Ki.Code.Arm`). -/
@@ -1048,7 +1051,7 @@ def Stack.faultsIn (k : Stack) (a : W) (n : Nat) : Bool := (List.range n).any fu
 /-- The numbers of the calls of the system on ARM and RISC-V, as those of x86-64; 600: one of which nothing is said. -/
 def nrOf (w : W) : W :=
   if w = 63 then 0 else if w = 64 then 1 else if w = 57 then 3 else if w = 94 then 231 else if w = 61 then 217 else if w = 56 then 257
-  else if w = 35 then 263 else if w = 80 then 5 else if w = 222 then 9 else if w = 216 then 25 else 600
+  else if w = 35 then 263 else if w = 80 then 5 else if w = 222 then 9 else if w = 216 then 25 else if w = 233 then 28 else 600
 
 /-- The registers of a call of the system there (l), told as those of x86-64: the number in 11 (x8), the words in x0 to x5. -/
 def sysReg (x : Reg) : Reg := if x = 7 then 0 else if x = 6 then 3 else if x = 2 then 6 else if x = 10 then 7 else if x = 8 then 8 else 9

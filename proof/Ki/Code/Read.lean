@@ -278,6 +278,12 @@ def closed {α} (m : M (Exp × α)) : M (Exp × α) := do
   modify fun t => { s with last := t.last, heaps := t.heaps, known' := t.known' }
   return (bs.foldr .bind x, t)
 
+/-- Is this the number d, written out: d or (the T d)? -/
+def digit (d : String) : S → Bool
+  | .a w _ => w == d
+  | .l [.a "the" _, _, .a w _] _ => w == d
+  | _ => false
+
 /-- One of the ways: it says where the memory for values is free. -/
 def scope (m : M R) : M (Exp × Ty) := closed do let r ← m; return (← leaf r, r.ty)
 
@@ -738,7 +744,9 @@ def newArr (n : Atom) (v : Val) (p₀ : Nat) (full : Bool := false) : M Atom := 
     let (some', _) ← closed do
       let a ← page (← plus q 4095)
       let b ← page (← push (.arith .wadd u64 .kept q (← sh .shl n k)))
-      let w ← push (.sys 9 a (← push (.arith .wsub u64 .kept b a)) (lit 0) (lit 0))
+      let size ← push (.arith .wsub u64 .kept b a)
+      let w ← push (.sys 9 a size (lit 0) (lit 0))
+      let _ ← push (.sys 28 a size (lit 16) (lit 0))
       let d ← push (.arith .wsub u64 .kept w a)
       let n ← push (.load u64 h)
       let (y, _) ← closed do
@@ -1016,7 +1024,9 @@ partial def whole (a k r : Atom) (z : Nat) : M Unit := do
     run (.move e (← op .wadd (← op .wsub e s) q) (← op .wsub (← op .wadd s bytes) e))
     let t ← op .wadd (← op .wsub c s) q
     must (← push (.cmp .eq u64 (← push (.sys 25 t mid (lit 0) c)) c))
-    must (← push (.cmp .eq u64 (← push (.sys 9 t mid (lit 0) (lit 0))) t))
+    let w ← push (.sys 9 t mid (lit 0) (lit 0))
+    let _ ← push (.sys 28 t mid (lit 16) (lit 0))
+    must (← push (.cmp .eq u64 w t))
     return (.ret [], ())
   run (.ite mid x (.move s q bytes))
   let h ← push (.load u64 (← op .wadd q (lit (-24))))
@@ -1181,7 +1191,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     return { x := .ret v.a.toList, ty := v.ty }
   | "if", [c, a, b] =>
     let ty ← common env a b want
+    let c0 := c
     let c ← number env c .bool
+    -- a comparison just made (not the variable that holds it) is 1 or 0 already, and kic makes no jump for it (if-plain)
+    if digit "1" a && digit "0" b && ty matches .int _ && c0 matches .l .. then
+      if let some (.cmp ..) := (← get).binds.back? then return { x := .ret [c], ty }
     ways c (ex env a ty) (fun _ => ex env b ty) s.pos
   | "match", e :: arms =>
     let v ← value env e .unk

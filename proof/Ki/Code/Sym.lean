@@ -1047,7 +1047,8 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
           nr = 9 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4032) && σ.reg 8 == some (.lit (-1)) && σ.reg 9 == some (.lit 0) ||
           nr = 25 && σ.reg 6 == some b && σ.reg 2 == some b && σ.reg 10 == some (.lit 3) && σ.reg 8 == some d ||
           nr = 5 && σ.reg 6 == some b ||
-          nr = 521 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4012) && σ.reg 8 == some c && σ.reg 9 == some d) then
+          nr = 521 && σ.reg 6 == some b && σ.reg 2 == some (.lit 3) && σ.reg 10 == some (.lit 0x4012) && σ.reg 8 == some c && σ.reg 9 == some d ||
+          nr = 28 && σ.reg 6 == some b && σ.reg 2 == some c && c == .lit 16) then
         some (some ([.sym υ.n tu64], υ.asked l nx))
       else none
     | _, _, _, _, _ => none
