@@ -218,7 +218,7 @@ What a confirmed function still takes on trust:
 - the system: that a call does what Linux documents, and that memory it gives is new and full of zeros; that `mremap` moves pages as they are (`split`);
 - that the code stays as it is while it runs: the file says that it is not to be written (from 0.27; before, one segment held the code and the memory), and the system and the
   processor see to that;
-- code taken in with `load-fn`: it is not read, and that it replaces no array in a field is taken for granted too. `load-fn` itself is a piece known by its bytes (`examples/slot.s`); it is shown that it is given the bytes, the number of the program and that of the
+- code taken in with `load-fn`: it is not read, nor is it known which functions of the program it calls (`fn-addr` is confirmed to be the address of the function, and no more is said of the number), and that it replaces no array in a field is taken for granted too. `load-fn` itself is a piece known by its bytes (`examples/slot.s`); it is shown that it is given the bytes, the number of the program and that of the
   type, and that its three errors are raised;
 - `guard`: the pieces of its code (`guardStep`, `guardEnter`, `guardLeave`, `guardLand` in `X86.lean`, `counts`, `land` in `Arm.lean` and `Rv.lean`), known by their bytes. The proof covers what happens where nothing is stopped; that
   a computation that is stopped goes on at the error of its guard, with the stack and the memory as they were, is taken for granted (`examples/guard.s`);

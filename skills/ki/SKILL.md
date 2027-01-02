@@ -181,7 +181,7 @@ leave) are in `SPEC.md` section 6.
   3 steps, 4 stack. `e` only computes: no `io`, and it changes nothing made outside it (`E-GUARD`).
 - Changes that are undone if something fails, and data that outlives the program: `(with-live T "path" x body)` of `lib/live.ki`.
 - Replace a function while the program runs: `(defn f … :eff (dyn) :slot true :body …)`, then `(slot! f g)` with `g` of the same type; code compiled
-  later is taken in with `(load-fn T bytes)`. A program that makes machine code itself writes that file itself: `(load-key T)` and the head of the file are in SPEC.md, section 9.
+  later is taken in with `(load-fn T bytes)`. A program that makes machine code itself writes that file itself: `(load-key T)`, `(fn-addr f)` (the address of a function of the program, for the code to call), the head of the file and the registers are in SPEC.md, section 9.
 - `(slice a off n r body)` and `(slice-as f32 bytes off n r body)` view part of an array (or bytes as numbers)
   without a copy; `(map-file r fd off n)` maps a file. Weights of a model are read with these, not copied.
   `a` may be a field, `(slice (. d buf) 0 n h …)`: the other fields of `d` stay usable in the body (`split` too).

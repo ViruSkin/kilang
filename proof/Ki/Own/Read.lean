@@ -859,7 +859,11 @@ partial def ex (c : C) (s : S) (want : Option T) : M X := do
           if t matches .ref _ _ (.arr _) then fail s "a place that holds an array"
           else memory s c fun c => grow c i y p fun c => fitE s c .unit .unit want
   | "slot!", [.a f _, g] => do
-    val c (.a f s.pos) none fun c l t => val c g (some t) fun c m _ => fitE s c (.prim .setSlot [c.ix l, c.ix m] .unit) .unit want
+    -- (a name is the function as one of the type of the slot; another value has a type of its own, without dyn)
+    let named := (c.vars.lookup g.word).isNone && tb.fns.contains g.word
+    val c (.a f s.pos) none fun c l t => val c g (if named then some t else none) fun c m _ => fitE s c (.prim .setSlot [c.ix l, c.ix m] .unit) .unit want
+  | "fn-addr", [g] => do
+    val c g none fun c l _ => fitE s c (.prim .fnAddr [c.ix l] (.num 64 false)) (.num 64 false) want
   | "load-fn", [u, b] => do
     let t ← ty { ts := c.tys } u
     argVals c [(b, .ref false 0 (.arr u8), some false)] fun c as => lendAll s c as fun c ls =>

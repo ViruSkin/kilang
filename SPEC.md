@@ -1442,7 +1442,7 @@ need while it runs is its stack and its regions. The call graph over hashes is a
 a group. So for non-recursive code the stack depth is computed statically. Targets: x86-64,
 AArch64, RV64/RV32.
 
-**Data layout and calling convention (v0, implemented).** 64-bit targets, on top of the C convention
+**Data layout and calling convention (v0, of the Rust implementation; for `kic` see "How a function is called" below).** 64-bit targets, on top of the C convention
 of the given platform, so that compiled code is called from C and back without shims.
 
 | Type | Representation |
@@ -1537,8 +1537,8 @@ kic x86_64 new.ki new.code code 1409286144 with world.kil           # later: mai
 ~~~
 
 The file says which library it was made with and the type of its function; they must be those of the program and of `T`, else the error (of type `u64`) is 1. The code
-goes to the address given to `kic` (a multiple of 4096; each piece one of its own), into memory of its own that is run and not written; 2: something is there already. `T` names types of the
-library only (`E-SLOT`). `load-fn` may stand in the library itself: the library asked for is then that of the program it is part of. Loaded code stays until the program ends. Its author is trusted as the program is: the file is machine code, and `load-fn` looks at what it was made for, not
+goes to the address given to `kic` (a multiple of 4096; each piece one of its own), into memory of its own that is run and not written; 2: something is there already. `T` may name types of
+the program itself only where the program writes the file itself (below): `kic` refuses to make a file for such a type, as another program may mean something else by the name. `load-fn` may stand in the library itself: the library asked for is then that of the program it is part of. Loaded code stays until the program ends. Its author is trusted as the program is: the file is machine code, and `load-fn` looks at what it was made for, not
 at what it does.
 
 `(load-key T)` is the number that stands for the type `T` in such a file, a `u64` known when the program is compiled. A program that makes machine code
@@ -1554,7 +1554,34 @@ itself writes the file with it. The file is a head of 64 bytes, numbers of 8 byt
 | 40 | the address of the code that is called once, when the file is taken in, and returns the address of the function |
 | 48, 56 | 0 |
 
-`kic` does not see what such code does. It may change the elements of an array it is given, but it must not put another array in the place of one in a field, nor change the length of one.
+**How a function is called** (`kic`). Such code is called as any function of Ki is, and calls the functions of the program in the same way. `(fn-addr f)` is the address of the
+function `f`, a `u64` that the program writes into the code; `f` is any function value, and what is called is the word it is as a value (with a `:pre`, the entry that evaluates it).
+Every value is one word of 8 bytes:
+
+| Value | Its word |
+|---|---|
+| a number, `bool`, `unit` | itself, extended by its sign or by zeros; the bits of an `f64` or `f32` (the upper half 0), in a register for whole numbers too; 0 or 1; 0 |
+| an array, `str`, by reference or `own` | the address of its length, 8 bytes; the elements follow it, each as wide as its type |
+| a struct or an enum, and a reference to one | the address of its bytes: the fields in order, each at a multiple of its own width (arrays, references and `own` are words of 8 bytes); an enum begins with its number of 4 bytes. Of one that was given by value only the bytes may be read |
+| a reference to a number | the address of its bytes |
+| a function | the address of its code |
+
+| | x86-64 | AArch64 | RISC-V |
+|---|---|---|---|
+| parameters 1 to 8, in the order of `:in` (regions are not passed) | `rax rbx rsi rdi r8 r9 r10 r12` | `x0` … `x7` | `a0` … `a7` |
+| the result | `rax` | `x0` | `a0` |
+| the error: 0, or the address of two words, the number of its type and its value | `rbx` | `x1` | `a1` |
+| as they were when it returns | `rbp rsp` | `x19` … `x24`, `x27`, `x29`, `sp` | `s0`, `s2` … `s7`, `s10`, `tp`, `sp` |
+| where free memory begins: for arrays and `new`; for structs and enums; where the latter ends | `r15`, `r14`, `r13` | `x28`, `x26`, `x25` | `s11`, `s9`, `s8` |
+
+- With more than 8 parameters all of them are on the stack, 16 bytes each, the last one lowest, at `sp` where the code begins (on x86-64 above the address to return to). The caller takes them off.
+- All other registers, those of the floating point too, may be changed by any call. On AArch64 and RISC-V `sp` is a multiple of 16.
+- Code that is called returns 0 as the error if it has none, also where its type names no errors. An error of a function it calls it may hand on as it is.
+- The registers of free memory hold for the whole program: code leaves them as they are, and as a function it calls leaves them. It must not put back the old value of the first after a call
+  of a function that makes memory in a region given to it: that memory would be given away again.
+- A struct that a function returns lies where free memory was. Copy what is needed of it before the next call.
+
+`kic` does not see what such code does. What the functions it calls may do (their effects) belongs into the type `T`. It may change the elements of an array it is given, but it must not put another array in the place of one in a field, nor change the length of one.
 
 ---
 

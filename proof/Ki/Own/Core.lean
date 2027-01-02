@@ -124,7 +124,7 @@ inductive Prim where
   | fop | fcmp | conv | flit
   /-- a call of something outside: the system, the machine; what effects it is declared with -/
   | ext (name : String) (effs : List String)
-  | dot | mapFile | viewAs | loadFn | setSlot | device
+  | dot | mapFile | viewAs | loadFn | setSlot | fnAddr | device
   /-- read or write a register of a device -/
   | mmioLoad | mmioStore
   /-- may memory end here, or a guard? -/
@@ -490,6 +490,13 @@ def dotOk (ts : List T) (t : T) : Bool :=
     t = f && (a = i8 || a = .num 8 false) && b = f && c = i8 && d = f && [i, j, k, l, m] = [n, n, n, n, n]
   | _ => false
 
+/-- May a function of type b take the place of one of type a? The effect `dyn` is that of the place. -/
+def slotOk (D : Decls) (a b : Nat) : Bool :=
+  let still (g : Sig) : Sig := { g with effs := g.effs.filter (· != "dyn") }
+  a = b || match D.fns[a]?, D.fns[b]? with
+    | some g, some h => still g = still h
+    | _, _ => false
+
 /-- May the language be asked this, with operands ts, for an answer of type t? -/
 def primOk (P : Prog) (k : Prim) (ts : List T) (t : T) : Bool :=
   match k, ts, t with
@@ -505,7 +512,7 @@ def primOk (P : Prog) (k : Prim) (ts : List T) (t : T) : Bool :=
   | .viewAs, [.ref u a (.arr (.num 8 false)), .num 64 false, .num 64 false], .ref v b (.arr (.num ..))
   | .viewAs, [.ref u a (.arr (.num 8 false)), .num 64 false, .num 64 false], .ref v b (.arr (.float _)) => (u || !v) && a = b
   | .loadFn, [.ref _ _ (.arr (.num 8 false))], .fn _ => true
-  | .setSlot, [.fn a, .fn b], .unit => a = b
+  | .setSlot, [.fn a, .fn b], .unit => slotOk P.D a b
   | .device, [.num 64 false], .ref true _ u => match u with
     | .num .. | .bool | .float _ => true
     | .data k rs => match P.D.datas[k]? with | some #[ts] => ts.all T.isNum && rs = [] | _ => false
@@ -513,6 +520,8 @@ def primOk (P : Prog) (k : Prim) (ts : List T) (t : T) : Bool :=
   | .mmioLoad, [.ref _ _ t], u => t = u && t.isNum
   | .mmioStore, [.ref true _ t, u], .unit => t = u && t.isNum
   | .coin, [], .bool => true
+  -- where its code lies is told by the world
+  | .fnAddr, [.fn _], .num 64 false => true
   | _, _, _ => false
 
 /-- The type of a step, and what the variables are after it. -/

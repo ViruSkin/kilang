@@ -734,6 +734,7 @@ partial def Tab.tyOf (t : Tab) (env : Vars) (s : S) : Ty :=
     | "map-file", _ => .ref (.arr (.int ⟨7, false⟩))
     | "load-fn", u :: _ => typ u
     | "slot!", _ => .unit
+    | "fn-addr", _ => .int u64
     | "dot", a :: _ => if (t.tyOf env a).elem == some (.int ⟨7, true⟩) && xs.length < 9 then .int ⟨31, true⟩ else .float
     | "the", [u, _] | "cast", [u, _] | "cast%", [u, _] => typ u
     | "len", _ => .int u64
@@ -1272,6 +1273,10 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M (Exp × Ty) := do
     -- nothing is known of a call of a function with :slot but its type, which is that of f (E-SLOT: it has no :post)
     let _ ← value env f .unk
     return (← other .unit, .unit)
+  | "fn-addr", [f] =>
+    -- where the code lies: nothing is known of the number
+    let _ ← value env f .unk
+    return (← other (.int u64), .int u64)
   | "load-fn", [u, b] =>
     let b ← value env b .unk
     return (← other (typ u) [b.a], typ u)

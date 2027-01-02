@@ -1700,6 +1700,11 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     let same ← push (.cmp .eq u64 v a)
     run (.ite same (.store u64 c (lit 0)) (.store u64 c v))
     return { x := .ret [], ty := .unit }
+  | "fn-addr", [f] =>
+    -- the word that the function is as a value, as a number
+    let v ← value env f .unk
+    let .fn .. := v.ty | throw s!"the address of what at {s.pos}"
+    return { x := .ret [← atomOf v s.pos], ty := .int u64 }
   | "load-fn", [u, e] =>
     let h := tyHash (← read).text u.pos
     let u ← tyM u

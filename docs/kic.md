@@ -301,7 +301,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **Code for a program that runs.** `kic TARGET SOURCE OUT code ADDR with LIB` compiles a function that a program made `with LIB` takes in with `load-fn`
   (SPEC.md, section 9): `main` of `SOURCE` has no parameters and no effects, and gives the function. The code is linked to lie at `ADDR` (decimal, a multiple of
   4096 from 1342177280 on, after the code of the program and within 128 MiB; 1409286144 is 64 MiB on), so that it calls the functions of `LIB` where the program has them. Without `with LIB` it is for a program
-  made without a library. `SOURCE` has no `:slot` of its own. If the functions of `LIB` count their steps (`guard`), so do those of `SOURCE`.
+  made without a library. `SOURCE` has no `:slot` of its own, and the type of its `main` names none of its own types (`ty-hash`). If the functions of `LIB` count their steps (`guard`), so do those of `SOURCE`.
 - The program starts at `kic-main`, or at `main` if there is no `kic-main` (as for `ki run`); its result is the
   exit code. `examples/kj.ki` (a small jq) is a program built both ways; it imports
   `buf`, `fmt` and `bytes` from `lib/`.

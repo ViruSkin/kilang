@@ -322,6 +322,13 @@ partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List T
     | none => "recur?"
   | _ => here ()
 
+/-- Does the text have a `(guard ` in it (`has-guard` in kic.ki)? The program then says so to `load-fn`. -/
+def hasGuard (b : ByteArray) : Bool := Id.run do
+  let w := "(guard".toUTF8
+  for i in [0:b.size - 7] do
+    if b.get! i = 40 && b.get! (i + 6) ≤ 32 && (List.range 6).all fun k => b.get! (i + k) = w.get! k then return true
+  return false
+
 def main (args : List String) : IO UInt32 := do
   let file :: text :: list :: rest := args | IO.eprintln "ki-check code FILE TEXT LIST"; return 2
   let bytes ← IO.FS.readBinFile text
@@ -408,9 +415,9 @@ def main (args : List String) : IO UInt32 := do
       | .imm _ v => (n, v.toNat) | .bini .add _ _ v => (n, was + v.toNat) | .bin .sub 4 4 _ => (n + was, 0) | _ => (n, was)) (0, 0)).1
     tab := { tab with frames := tab.frames.insert (f.name, f.copy c) frame, strs := tab.strs.insert (f.name, f.copy c) (sweep code a z).2 }
     tell t0 s!"to look at {symName f c}"
-  -- a program without a library, or one all of whose functions may be replaced: a wrong guess is not confirmed
+  -- what a program without a library says of itself (one with a library: another number, and it is not confirmed)
   let target := if rv then 1 else if arm then 0 else 2
-  tab := { tab with id := if consts.contains (target + 17) then target + 17 else target + 1 }
+  tab := { tab with id := if hasGuard tab.text then target + 17 else target + 1 }
   -- the values of functions: their entries; those with `:pre` have a jump before, of `far0` bytes
   let far0 := if arm then 4 else 9
   let mut entry0 : Std.HashMap Nat String := {}
