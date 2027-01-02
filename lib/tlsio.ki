@@ -1,0 +1,112 @@
+; tlsio: lib/tls.ki for a program that waits for nobody: it brings what came from the server and takes what is to be sent, and reads and writes the connection
+; itself, when os-poll-all (lib/linux.ki) says that it can. Nothing here reads, writes or waits.
+;
+;   (let x (tlsio-new g "example.com"))        ; to this host; roots below as for tls-dial
+;   (tlsio-take h x)                           ; what is to be sent now: after tlsio-new and after each of the others here; "": nothing
+;   (tlsio-give x bytes roots)                 ; what came, as much or as little as it was; raises tls-fail
+;   (tlsio-open x)                             ; is the greeting over, and the server the right one? From then on:
+;   (tlsio-write x "GET / HTTP/1.0\r\n\r\n")
+;   (let n (tlsio-read x b 0 (len b)))         ; how many bytes came into b; 0: no more as yet, or, if (tlsio-ended x), for ever
+;   (tlsio-end x)                              ; say the end; then send it and close the connection
+;
+; If the connection breaks off and tlsio-ended is false, the end is not the one the server meant: what came may be a part only.
+; The certificates are looked at within tlsio-give, once for a connection; that is the only longer work.
+
+(import linux tls text vec bytes)
+
+(publish (deftype tlsio
+  :doc "A connection whose bytes the program carries. t: its state, without fd; hand: the greeting; host; in[p..n): what came and was not used yet; out: what is to be sent."
+  :body (struct (t tls) (hand tls-hand) (host (arr u8)) (in (arr u8)) (p u64) (n u64) (out bvec))))
+
+(publish (defn tlsio-new
+  :doc "A connection to the server of the name host, which begins: tlsio-take gives what to send first. Raises tls-fail 1 if the system gives no random bytes."
+  :rgn (r h) :in ((host (& h str))) :out (x (&! r tlsio)) :eff (fs div (alloc r) (err oom) (err tls-fail))
+  :body
+  (let x (new r (tlsio
+    (tls 18446744073709551615 0 0 0 0 (new-arr r 16645 (the u8 0)) 0 0 (new-arr r 44 (the u8 0)) (new-arr r 44 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 65536 (the u8 0)) 0 0 0 0 (new-arr r 0 (the u8 0)) 0)
+    (tls-hand 0 (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) (new-arr r 32 (the u8 0)) 0 false)
+    (new-arr r (len host) (the u8 0)) (new-arr r 4096 (the u8 0)) 0 0 (bvec (new-arr r 512 (the u8 0)) 0))))
+  (bytes-move host 0 (. x host) 0 (len host))
+  (region g (let more (tls-first g (. x t) (. x hand) host)) (text-add (. x out) more))
+  x))
+
+(publish (defn tlsio-record
+  :doc "Is the next record all there? Then it is moved to where tls-open wants it."
+  :rgn (r) :in ((x (&! r tlsio))) :out (y bool) :eff (div (err tls-fail))
+  :body
+  (let p (deref (. x p)))
+  (let have (- (deref (. x n)) p))
+  (if (< have 5) false
+    (do
+      (let n (+ 5 (tls-size (. x in) p (deref (. (. x t) stage)))))
+      (when (>= have n) (bytes-move (. x in) p (. (. x t) rec) 0 n) (set! (. x p) (+ p n)))
+      (>= have n)))))
+
+(publish (defn tlsio-give
+  :doc "The bytes s came from the server; roots: whom to trust (cert-roots, cert-pem), looked at in the greeting. Raises tls-fail: then the connection is of no more use."
+  :rgn (r a k) :in ((x (&! r tlsio)) (s (& a str)) (roots (& k str))) :out (u unit) :eff (fs div (alloc r) (err oom) (err tls-fail))
+  :body
+  (let p (deref (. x p)))
+  (let left (- (deref (. x n)) p))
+  ; what is left goes to the front
+  (when (> p 0) (loop ((i (the u64 0))) (when (< i left) (set-at (. x in) i (get (. x in) (+ p i))) (recur (+ i 1)))))
+  (let all (+ left (len s)))
+  (when (> all (len (. x in))) (grow! (. x in) (* 2 all) 0))
+  (bytes-move s 0 (. x in) left (len s))
+  (set! (. x p) 0) (set! (. x n) all)
+  (loop ()
+    (when (< (deref (. (. x hand) step)) 6)
+      (if (tls-next (. x t))
+        (do
+          (region g (let more (tls-step g (. x t) (. x hand) (. x host) roots)) (text-add (. x out) more))
+          (when (= (deref (. (. x hand) step)) 6) (set! (. (. x t) stage) 2))
+          (recur))
+        (when (tlsio-record x) (let kind (tls-open (. x t))) (tls-log (. x t) kind) (recur)))))))
+
+(publish (defn tlsio-open :doc "Is the greeting over? What the server says and is told from then on, nobody else can read or change." :rgn (r) :in ((x (& r tlsio))) :out (y bool) :eff () :body (= (deref (. (. x hand) step)) 6)))
+
+(publish (defn tlsio-ended :doc "Has the server said that this is the end?" :rgn (r) :in ((x (& r tlsio))) :out (y bool) :eff () :body (= (deref (. (. x t) stage)) 3)))
+
+(publish (defn tlsio-read
+  :doc "What came goes into b from at on, n bytes at most: how many. 0: there is no more as yet, or, if tlsio-ended, no more at all. Raises tls-fail."
+  :rgn (r b) :in ((x (&! r tlsio)) (b (&! b (arr u8))) (at u64) (n u64)) :out (k u64) :eff (div (alloc r) (err oom) (err tls-fail))
+  :body
+  (loop ()
+    (let from (deref (. (. x t) at)))
+    (let have (- (deref (. (. x t) n)) from))
+    (cond
+      ((or (= n 0) (!= (deref (. (. x t) stage)) 2)) 0)
+      ((> have 0)
+        (let k (if (< have n) have n))
+        (bytes-move (. (. x t) rec) (+ 5 from) b at k)
+        (set! (. (. x t) at) (+ from k))
+        k)
+      ((not (tlsio-record x)) 0)
+      (else
+        (let kind (tls-open (. x t)))
+        (cond ((= kind 23) ())
+              ((= kind 21) (set! (. (. x t) stage) 3))
+              ((= kind 22) (region g (let more (tls-news g (. x t))) (text-add (. x out) more)) (set! (. (. x t) n) 0))
+              (else (raise (tls-fail 3 0))))
+        (recur))))))
+
+(publish (defn tlsio-write
+  :doc "All of s is to be sent. Raises tls-fail 6 before the greeting is over."
+  :rgn (r a) :in ((x (&! r tlsio)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom) (err tls-fail))
+  :body
+  (when (!= (deref (. (. x hand) step)) 6) (raise (tls-fail 6 0)))
+  (loop ((p (the u64 0)))
+    (when (< p (len s))
+      (let e (if (< (- (len s) p) 16384) (len s) (+ p 16384)))
+      (region g (let more (tls-seal g (. x t) 23 s p e)) (text-add (. x out) more))
+      (recur e)))))
+
+(publish (defn tlsio-end
+  :doc "This side says the end: after what tlsio-take then gives, nothing more may be written. In the greeting there is nothing to say."
+  :rgn (r) :in ((x (&! r tlsio))) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (when (= (deref (. (. x hand) step)) 6) (region g (let more (tls-seal g (. x t) 21 (arr-of u8 1 0) 0 2)) (text-add (. x out) more)))))
+
+(publish (defn tlsio-take
+  :doc "What is to be sent to the server now, in the order in which it was given; each byte once."
+  :rgn (g r) :in ((x (&! r tlsio))) :out (s (& g str)) :eff (div (alloc g) (err oom))
+  :body (let s (text-done g (. x out))) (bvec-clear (. x out)) s))

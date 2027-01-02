@@ -5,6 +5,10 @@
 ;
 ; They raise dns-none if there is no such name, dns-dial also net-fail if nobody answers there. A name is looked for in /etc/hosts, then asked of the
 ; servers in /etc/resolv.conf, over TCP. A name that is an address already, a.b.c.d, is that address.
+;
+; Without waiting, for a program that reads and writes its connections itself: (dns-known name) is the address if this machine knows it; else ask one of
+; (dns-servers g), with (dns-query g id name) sent over TCP, and (dns-answer g b id) reads what comes back, b without the 2 bytes of its length before it.
+;
 ; A server of names is given 5 seconds, a machine 20 to take the connection; dns-dial-by takes the time by which it must be there.
 
 (import linux net file bytes text)
@@ -110,25 +114,46 @@
     (when (or (!= had 2) (!= n (len b))) (raise (dns-none 1)))
     (dns-answer r b id))))
 
+(publish (defn dns-known
+  :doc "The address of the name if no server has to be asked: it is one itself, or stands in /etc/hosts; else 2^32."
+  :rgn (n) :in ((name (& n str))) :out (ip u64) :eff (fs div (err oom))
+  :body (let ip (net-ip name)) (if (< ip 4294967296) ip (region g (dns-hosts (dns-text g "/etc/hosts") name)))))
+
+(publish (defn dns-servers
+  :doc "The servers that are asked for names, from /etc/resolv.conf, in their order, as net-at gives addresses, port 53."
+  :rgn (r) :in () :out (all (& r (arr u64))) :eff (fs div (alloc r) (err oom))
+  :body
+  (region g
+    (let s (dns-text g "/etc/resolv.conf"))
+    ; a line each, at most
+    (let all (new-arr g (len s) (the u64 0)))
+    (let n (loop ((line (the u64 0)) (n (the u64 0)))
+      (if (>= line (len s)) n
+        (do
+          (let a (dns-next s line))
+          (let ae (text-word-end s a))
+          (let b (dns-next s ae))
+          (let ip (if (dns-is s a ae "nameserver") (net-ip (text-part g s b (text-word-end s b))) 4294967296))
+          (when (< ip 4294967296) (set-at all n (net-at ip 53)))
+          (recur (+ (text-line-end s line) 1) (if (< ip 4294967296) (+ n 1) n))))))
+    (let d (new-arr r n (the u64 0)))
+    (loop ((i (the u64 0))) (when (< i n) (set-at d i (get all i)) (recur (+ i 1))))
+    d)))
+
 (publish (defn dns-ips
   :doc "The IPv4 addresses of the name. Raises dns-none."
   :rgn (r n) :in ((name (& n str))) :out (ips (& r (arr u64))) :eff (fs div (alloc r) (err oom) (err dns-none))
   :body
-  (let known (region g (let ip (net-ip name)) (if (< ip 4294967296) ip (dns-hosts (dns-text g "/etc/hosts") name))))
+  (let known (dns-known name))
   (if (< known 4294967296) (the (& r (arr u64)) (new-arr r 1 known))
     (region g
-      (let s (dns-text g "/etc/resolv.conf"))
-      ; the servers one after another, until one says yes or no
-      (loop ((line (the u64 0)))
-        (when (>= line (len s)) (raise (dns-none 1)))
-        (let a (dns-next s line))
-        (let ae (text-word-end s a))
-        (let b (dns-next s ae))
-        (let ip (if (dns-is s a ae "nameserver") (net-ip (text-part g s b (text-word-end s b))) 4294967296))
+      (let servers (dns-servers g))
+      ; one after another, until one says yes or no
+      (loop ((i (the u64 0)))
+        (when (>= i (len servers)) (raise (dns-none 1)))
         (let none (the (& r (arr u64)) (new-arr r 0 (the u64 0))))
-        (let ips (if (>= ip 4294967296) none
-          (try (dns-ask r (net-at ip 53) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why)))))) )))
-        (if (> (len ips) 0) ips (recur (+ (text-line-end s line) 1))))))))
+        (let ips (try (dns-ask r (get servers i) name) (catch (e dns-none) (match e ((dns-none why) (if (= why 1) none (raise (dns-none why))))))))
+        (if (> (len ips) 0) ips (recur (+ i 1))))))))
 
 (publish (defn dns-left :doc "Whole seconds until the time until of os-clock, rounded up; 0 if it is over." :in ((until u64)) :out (s u64) :eff (fs)
   :body (let now (os-clock)) (if (>= now until) 0 (+ (/ (- until now) 1000000000) 1))))

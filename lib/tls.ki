@@ -13,6 +13,8 @@
 ; It speaks TLS 1.3 only, with X25519, AES-128-GCM and ChaCha20-Poly1305, and checks the certificate as lib/cert.ki says, the name of the host too.
 ; It has no certificate of its own to show, and does not take up old sessions.
 ;
+; These functions wait for the other side. A program that serves many connections at once and waits for none of them takes lib/tlsio.ki.
+;
 ; A server is not here, but can be written on this module: tls-state, tls-greet, tls-message, tls-note, tls-digest, tls-label, tls-key, tls-finished, tls-record, tls-send,
 ; tls-put and the fields of tls are meant for that too, and keep their names and meaning; a state is made by tls-state alone, as tls may get more fields.
 
@@ -20,7 +22,7 @@
 
 
 (publish (deftype tls-fail
-  :doc "why = 1: the connection broke off, without the end being said, or, with more = 1, nothing came in the time that was given; 2: the server refused, more is the number of its alert (40 no common way, 70 not this version, 112 no such name here); 3: what came is not TLS, or was changed; 4: the server wants a way this client does not have; 5: the server is not trusted, more says why as cert-chain does, or 7: it does not have the key of its certificate"
+  :doc "why = 1: the connection broke off, without the end being said, or, with more = 1, nothing came in the time that was given; 2: the server refused, more is the number of its alert (40 no common way, 70 not this version, 112 no such name here); 3: what came is not TLS, or was changed; 4: the server wants a way this client does not have; 5: the server is not trusted, more says why as cert-chain does, or 7: it does not have the key of its certificate; 6: tlsio-write before the greeting was over"
   :body (struct (why u64) (more u64))))
 
 (publish (deftype tls
@@ -110,11 +112,25 @@
   :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div (err oom) (err tls-fail))
   :body
   (tls-fill t 0 5)
+  (tls-fill t 5 (tls-size (. t rec) 0 (deref (. t stage))))
+  (tls-open t)))
+
+(publish (defn tls-size
+  :doc "How long the record is whose head is b[i..i+5), without that head. Raises tls-fail 3 if it is none."
+  :rgn (a) :in ((b (& a str)) (i u64) (stage u64)) :out (n u64) :eff ((err tls-fail))
+  :body
+  (let kind (cast u64 (get b i)))
+  (let n (tls-n16 b (+ i 3)))
+  (when (or (< kind 20) (> kind 23) (> n (the u64 (if (= stage 0) 16384 16640)))) (raise (tls-fail 3 0)))
+  n))
+
+(publish (defn tls-open
+  :doc "The record in rec, all there and its head looked at by tls-size, decrypted if there are keys. Result as of tls-record."
+  :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (div (err oom) (err tls-fail))
+  :body
   (let kind (cast u64 (get (. t rec) 0)))
   (let n (tls-n16 (. t rec) 3))
   (let stage (deref (. t stage)))
-  (when (or (< kind 20) (> kind 23) (> n (the u64 (if (= stage 0) 16384 16640)))) (raise (tls-fail 3 0)))
-  (tls-fill t 5 n)
   (set! (. t at) 0)
   (set! (. t n) n)
   (let inner
@@ -137,13 +153,13 @@
     (when (or (!= what 0) (< stage 2)) (raise (tls-fail 2 what))))
   inner))
 
-(publish (defn tls-send
-  :doc "Send s[p..e), at most 16384 bytes, in one record of that kind, sealed."
-  :rgn (r a) :in ((t (&! r tls)) (kind u64) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+(publish (defn tls-seal
+  :doc "s[p..e), at most 16384 bytes, as one record of that kind, sealed: what tls-send sends. The order in which they are made is that in which they have to be sent."
+  :rgn (q r a) :in ((t (&! r tls)) (kind u64) (s (& a str)) (p u64) (e u64)) :out (rec (& q str)) :eff (div (alloc q) (err oom))
   :body
   (region g
     (let n (- e p))
-    (let rec (new-arr g (+ n 22) (the u8 0)))
+    (let rec (new-arr q (+ n 22) (the u8 0)))
     (set-at rec 0 23) (set-at rec 1 3) (set-at rec 2 3) (set-at rec 3 (cast u8 (shr (+ n 17) 8))) (set-at rec 4 (cast% u8 (+ n 17)))
     (let x (bytes-copy s p e rec 5))
     (set-at rec (+ n 5) (cast u8 kind))
@@ -151,30 +167,41 @@
     (let key (text-part g (. t wkey) 0 32))
     (let ok (aead-do (deref (. t kind)) key (tls-nonce g (. t wkey) (deref (. t sent))) head rec 5 (+ n 1) true))
     (set! (. t sent) (+ (deref (. t sent)) 1))
-    (tls-put t rec))))
+    rec)))
+
+(publish (defn tls-send
+  :doc "Send s[p..e), at most 16384 bytes, in one record of that kind, sealed."
+  :rgn (r a) :in ((t (&! r tls)) (kind u64) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+  :body (region g (tls-put t (tls-seal g t kind s p e)))))
 
 ; ---- the greeting
+
+(publish (defn tls-next
+  :doc "Is the next message of the greeting all there? Then it is log[from..to)."
+  :rgn (r) :in ((t (&! r tls))) :out (y bool) :eff ()
+  :body
+  (let from (deref (. t to)))
+  (let have (- (deref (. t logn)) from))
+  (let need (if (< have 4) (the u64 4) (+ 4 (tls-n24 (. t log) (+ from 1)))))
+  (when (>= have need) (set! (. t from) from) (set! (. t to) (+ from need)))
+  (>= have need)))
+
+(publish (defn tls-log
+  :doc "The record just read, of that kind, goes into the log of the greeting."
+  :rgn (r) :in ((t (&! r tls)) (kind u64)) :out (u unit) :eff (div (err tls-fail))
+  :body
+  (when (and (!= kind 22) (!= kind 20)) (raise (tls-fail 3 0)))
+  (when (= kind 22)
+    (let n (deref (. t n)))
+    (let end (deref (. t logn)))
+    (when (or (= n 0) (> (+ end n) (len (. t log)))) (raise (tls-fail 3 0)))
+    (bytes-move (. t rec) 5 (. t log) end n)
+    (set! (. t logn) (+ end n)))))
 
 (publish (defn tls-message
   :doc "The next message of the greeting, log[from..to): its kind."
   :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div (err oom) (err tls-fail))
-  :body
-  (let from (deref (. t to)))
-  (loop ()
-    (let have (- (deref (. t logn)) from))
-    (let need (if (< have 4) (the u64 4) (+ 4 (tls-n24 (. t log) (+ from 1)))))
-    (if (>= have need)
-      (do (set! (. t from) from) (set! (. t to) (+ from need)) (cast u64 (get (. t log) from)))
-      (do
-        (let kind (tls-record t))
-        (when (and (!= kind 22) (!= kind 20)) (raise (tls-fail 3 0)))
-        (when (= kind 22)
-          (let n (deref (. t n)))
-          (let end (deref (. t logn)))
-          (when (or (= n 0) (> (+ end n) (len (. t log)))) (raise (tls-fail 3 0)))
-          (loop ((i (the u64 0))) (when (< i n) (set-at (. t log) (+ end i) (get (. t rec) (+ 5 i))) (recur (+ i 1))))
-          (set! (. t logn) (+ end n)))
-        (recur))))))
+  :body (loop () (if (tls-next t) (cast u64 (get (. t log) (deref (. t from)))) (do (tls-log t (tls-record t)) (recur))))))
 
 (publish (defn tls-note :doc "Put a message that this side sends into the log." :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (div)
   :body (let e (bytes-copy s 0 (len s) (. t log) (deref (. t logn)))) (set! (. t logn) e) (set! (. t to) e)))
@@ -274,56 +301,94 @@
 
 (publish (defn tls-random :doc "32 secret random bytes from the system." :rgn (r) :in () :out (d (& r str)) :eff (fs div (alloc r) (err oom) (err tls-fail)) :body (try (ed25519-seed r) (catch (e file-fail) (raise (tls-fail 1 0))))))
 
-(publish (defn tls-greet
-  :doc "The whole greeting, from the first message to the open connection. Raises tls-fail."
-  :rgn (r h k) :in ((t (&! r tls)) (host (& h str)) (roots (& k str))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+; The greeting goes from message to message of the server, so that it can stop after each and go on when more has come.
+
+(publish (deftype tls-hand
+  :doc "How far the greeting is. step: what comes next: 0 ServerHello, 1 EncryptedExtensions, 2 CertificateRequest or Certificate, 3 Certificate, 4 CertificateVerify, 5 Finished, 6 nothing, it is over. 32 bytes each: secret, this side's key; session; its, mine: the secrets of the greeting; main: that of what follows. key: where the server's own key lies in the log; asked: does it want a certificate?"
+  :body (struct (step u64) (secret (arr u8)) (session (arr u8)) (its (arr u8)) (mine (arr u8)) (main (arr u8)) (key u64) (asked bool))))
+
+(publish (defn tls-first
+  :doc "The greeting begins: what is to be sent first."
+  :rgn (q r s h) :in ((t (&! r tls)) (hand (&! s tls-hand)) (host (& h str))) :out (first (& q str)) :eff (fs div (alloc q) (err oom) (err tls-fail))
   :body
   (region g
-    (let secret (tls-random g))
-    (let session (tls-random g))
-    (let hello (tls-hello g (tls-random g) session (try (x25519-public g secret) (catch (e x25519-bad) (raise (tls-fail 3 0)))) host))
+    (tls-put-all (. hand secret) (tls-random g))
+    (tls-put-all (. hand session) (tls-random g))
+    (let hello (tls-hello g (tls-random g) (. hand session) (try (x25519-public g (. hand secret)) (catch (e x25519-bad) (raise (tls-fail 3 0)))) host))
     (let first (text-new g))
     (bvec-push first 22) (tls-u16 first 769) (tls-u16 first (len hello)) (text-add first hello)
-    (try (file-put (deref (. t fd)) (text-done g first)) (catch (e file-fail) (raise (tls-fail 1 0))))
     (tls-note t hello)
-    (when (!= (tls-message t) 2) (raise (tls-fail 3 0)))
-    (let theirs (tls-chosen g t session))
+    (set! (. hand step) 0)
+    (text-done q first))))
+
+(publish (defn tls-step
+  :doc "The message log[from..to) of the server is the next of the greeting: what is to be sent now, mostly nothing. After the last one (hand.step = 6) the keys are those of the open connection, and stage is to be set to 2. Raises tls-fail."
+  :rgn (q r s h k) :in ((t (&! r tls)) (hand (&! s tls-hand)) (host (& h str)) (roots (& k str))) :out (out (& q str)) :eff (fs div (alloc q) (err oom) (err tls-fail))
+  :body
+  (let step (deref (. hand step)))
+  (let from (deref (. t from)))
+  (let to (deref (. t to)))
+  (let kind (cast u64 (get (. t log) from)))
+  (let asks (and (= step 2) (= kind 13)))
+  (when (and (not asks) (!= kind (the u64 (cond ((= step 0) 2) ((= step 1) 8) ((<= step 3) 11) ((= step 4) 15) (else 20))))) (raise (tls-fail 3 0)))
+  (set! (. hand step) (if (= step 2) (if asks 3 4) (+ step 1)))
+  (cond
+    ((= step 0) (tls-secrets t hand) "")
+    ((= step 1) "")
+    (asks (set! (. hand asked) true) "")
+    ((<= step 3) (set! (. hand key) (tls-trust t host roots)) "")
+    ((= step 4) (tls-proof t (deref (. hand key))) "")
+    (else
+      (region g
+        (when (or (!= to (deref (. t logn))) (not (sha-same (text-part g (. t log) (+ from 4) to) (tls-finished g (. hand its) (tls-digest g t from))))) (raise (tls-fail 3 0)))
+        (let done (tls-digest g t to))
+        (let out (text-new g))
+        ; a record that means nothing, for boxes on the way that know only older versions
+        (text-add out (arr-of u8 20 3 3 0 1 1))
+        ; asked for a certificate: there is none
+        (when (deref (. hand asked)) (let empty (arr-of u8 11 0 0 4 0 0 0 0)) (when (> (+ to 8) (len (. t log))) (raise (tls-fail 3 0))) (text-add out (tls-seal g t 22 empty 0 8)) (tls-note t empty))
+        (let m (text-new g))
+        (bvec-push m 20) (bvec-push m 0) (tls-u16 m 32) (text-add m (tls-finished g (. hand mine) (tls-digest g t (deref (. t to)))))
+        (text-add out (tls-seal g t 22 (text-done g m) 0 36))
+        (tls-key t true (tls-label g (. hand main) "s ap traffic" done 32))
+        (tls-key t false (tls-label g (. hand main) "c ap traffic" done 32))
+        (set! (. t n) 0) (set! (. t at) 0)
+        (text-done q out))))))
+
+(publish (defn tls-secrets
+  :doc "The ServerHello at log[from..to): the keys of the greeting, and the secret for those after it."
+  :rgn (r s) :in ((t (&! r tls)) (hand (&! s tls-hand))) :out (u unit) :eff (div (err oom) (err tls-fail))
+  :body
+  (region g
+    (let theirs (tls-chosen g t (. hand session)))
     ; the keys change after this message: nothing may follow it in its record
     (when (!= (deref (. t to)) (deref (. t logn))) (raise (tls-fail 3 0)))
-    (let shared (try (x25519-shared g secret theirs) (catch (e x25519-bad) (raise (tls-fail 3 0)))))
+    (let shared (try (x25519-shared g (. hand secret) theirs) (catch (e x25519-bad) (raise (tls-fail 3 0)))))
     (let zero (new-arr g 32 (the u8 0)))
     (let none (sha-256 g ""))
     (let early (sha-hmac-256 g zero zero))
     (let first-keys (sha-hmac-256 g (tls-label g early "derived" none 32) shared))
     (let said (tls-digest g t (deref (. t to))))
-    (let mine (tls-label g first-keys "c hs traffic" said 32))
-    (let its (tls-label g first-keys "s hs traffic" said 32))
-    (let main (sha-hmac-256 g (tls-label g first-keys "derived" none 32) zero))
-    (tls-key t true its) (tls-key t false mine)
-    (set! (. t stage) 1)
-    ; EncryptedExtensions; perhaps CertificateRequest; Certificate; CertificateVerify; Finished
-    (when (!= (tls-message t) 8) (raise (tls-fail 3 0)))
-    (let next (tls-message t))
-    (let asked (= next 13))
-    (when (!= (if asked (tls-message t) next) 11) (raise (tls-fail 3 0)))
-    (let key (tls-trust t host roots))
-    (when (!= (tls-message t) 15) (raise (tls-fail 3 0)))
-    (tls-proof t key)
-    (when (!= (tls-message t) 20) (raise (tls-fail 3 0)))
-    (let from (deref (. t from)))
-    (let to (deref (. t to)))
-    (when (or (!= to (deref (. t logn))) (not (sha-same (text-part g (. t log) (+ from 4) to) (tls-finished g its (tls-digest g t from))))) (raise (tls-fail 3 0)))
-    (let done (tls-digest g t to))
-    ; a record that means nothing, for boxes on the way that know only older versions
-    (tls-put t (arr-of u8 20 3 3 0 1 1))
-    ; asked for a certificate: there is none
-    (when asked (let empty (arr-of u8 11 0 0 4 0 0 0 0)) (when (> (+ to 8) (len (. t log))) (raise (tls-fail 3 0))) (tls-send t 22 empty 0 8) (tls-note t empty))
-    (let m (text-new g))
-    (bvec-push m 20) (bvec-push m 0) (tls-u16 m 32) (text-add m (tls-finished g mine (tls-digest g t (deref (. t to)))))
-    (tls-send t 22 (text-done g m) 0 36)
-    (tls-key t true (tls-label g main "s ap traffic" done 32))
-    (tls-key t false (tls-label g main "c ap traffic" done 32))
-    (set! (. t n) 0) (set! (. t at) 0)
+    (tls-put-all (. hand mine) (tls-label g first-keys "c hs traffic" said 32))
+    (tls-put-all (. hand its) (tls-label g first-keys "s hs traffic" said 32))
+    (tls-put-all (. hand main) (sha-hmac-256 g (tls-label g first-keys "derived" none 32) zero))
+    (tls-key t true (. hand its)) (tls-key t false (. hand mine))
+    (set! (. t stage) 1))))
+
+(publish (defn tls-greet
+  :doc "The whole greeting, from the first message to the open connection. Raises tls-fail."
+  :rgn (r h k) :in ((t (&! r tls)) (host (& h str)) (roots (& k str))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+  :body
+  (region g
+    (let hand (new g (tls-hand 0 (new-arr g 32 (the u8 0)) (new-arr g 32 (the u8 0)) (new-arr g 32 (the u8 0)) (new-arr g 32 (the u8 0)) (new-arr g 32 (the u8 0)) 0 false)))
+    (let first (tls-first g t hand host))
+    (try (file-put (deref (. t fd)) first) (catch (e file-fail) (raise (tls-fail 1 0))))
+    (loop ()
+      (when (< (deref (. hand step)) 6)
+        (let kind (tls-message t))
+        (let out (tls-step g t hand host roots))
+        (when (> (len out) 0) (tls-put t out))
+        (recur)))
     (set! (. t stage) 2))))
 
 ; ---- the open connection
@@ -354,29 +419,35 @@
   :rgn (r) :in ((fd u64)) :out (t (&! r tls)) :eff ((alloc r) (err oom))
   :body (new r (tls fd 0 0 0 4 (new-arr r 0 (the u8 0)) 0 0 (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) (new-arr r 0 (the u8 0)) 0 0 0 0 (new-arr r 0 (the u8 0)) 0))))
 
-(publish (defn tls-after
-  :doc "Messages that come once the connection is open, in the record just read: tickets for later sessions are let be, a change of keys is made."
-  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+(publish (defn tls-news
+  :doc "Messages that come once the connection is open, in the record just read: tickets for later sessions are let be, a change of keys is made. Result: what is to be sent, mostly nothing."
+  :rgn (q r) :in ((t (&! r tls))) :out (out (& q str)) :eff (div (alloc q) (err oom) (err tls-fail))
   :body
   (let n (deref (. t n)))
-  (loop ((p (the u64 0)))
-    (when (< p n)
+  (loop ((p (the u64 0)) (out (the (& q str) "")))
+    (if (>= p n) out (do
       (when (> (+ p 4) n) (raise (tls-fail 3 0)))
       (let kind (cast u64 (get (. t rec) (+ p 5))))
       (let size (tls-n24 (. t rec) (+ p 6)))
       (let end (+ (+ p 4) size))
       (when (or (> end n) (and (!= kind 4) (!= kind 24))) (raise (tls-fail 3 0)))
-      (when (= kind 24)
+      (let out (if (!= kind 24) out (do
         (when (or (!= size 1) (!= end n) (> (get (. t rec) (+ p 9)) 1)) (raise (tls-fail 3 0)))
         (let asks (= (get (. t rec) (+ p 9)) 1))
         (region g
           (let old (text-part g (. t rsec) 0 32))
           (tls-key t true (tls-label g old "traffic upd" "" 32))
-          (when asks
-            (tls-send t 22 (arr-of u8 24 0 0 1 0) 0 5)
+          (if (not asks) out (do
+            (let out (tls-seal q t 22 (arr-of u8 24 0 0 1 0) 0 5))
             (let old (text-part g (. t wsec) 0 32))
-            (tls-key t false (tls-label g old "traffic upd" "" 32)))))
-      (recur end)))))
+            (tls-key t false (tls-label g old "traffic upd" "" 32))
+            out))))))
+      (recur end out))))))
+
+(publish (defn tls-after
+  :doc "tls-news, and what is to be sent is sent."
+  :rgn (r) :in ((t (&! r tls))) :out (u unit) :eff (fs div (err oom) (err tls-fail))
+  :body (region g (let out (tls-news g t)) (when (> (len out) 0) (tls-put t out)))))
 
 (publish (defn tls-read
   :doc "Read what has come into b from at on, n bytes at most, waiting for the first: how many. 0: the server has said that this is the end. Raises tls-fail, 1 if the connection broke off without that."
