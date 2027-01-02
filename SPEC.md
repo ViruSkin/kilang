@@ -165,6 +165,16 @@ On x86-64 `f64-fma` is `vfmadd213sd`, which needs a processor with FMA3 (from 20
 
 The first byte of a block is the lowest of its word. On RISC-V `cpu-aes` is `false`, for a program cannot ask its processor there; the four are Zkne and Zbc.
 
+**For numbers longer than 64 bits** there are three, without effect, to be declared where they are used:
+
+~~~lisp
+(extern mul-hi :in ((a u64) (b u64)) :out (r u64) :eff ())           ; the high 64 bits of the product; (*% a b) are the low ones
+(extern div-wide :in ((h u64) (l u64) (d u64)) :out (q u64) :eff ()) ; h * 2^64 + l divided by d; 18446744073709551615 if h >= d, when the quotient would not fit (so if d is 0)
+(extern bit-len :in ((x u64)) :out (n u64) :eff ())                  ; how many bits x has without its leading zeros: 0 for 0, 1 for 1, 64 for 2^63
+~~~
+
+The remainder of `div-wide` is `(-% l (*% q d))`. On x86-64 each is an instruction or two; on arm64 and riscv64 `div-wide` is a short piece of code, as is `bit-len` on riscv64.
+
 stdin, stdout and stderr are the descriptors 0, 1 and 2. `examples/echo.ki` is a complete small program. A
 connection from `os-take` or `os-dial` is read and written with `os-read` and `os-write`; `lib/net.ki` and `lib/http.ki` wrap
 them, and `examples/serve.ki` is a small web server.

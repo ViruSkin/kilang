@@ -33,8 +33,8 @@ def Returned (code : Nat → Option (Ins × Nat)) (l : Bool) (k : Stack) (d : Fu
   | .fuel | .wrong => True
   | .stuck | .recur _ _ => Faults code k s
   | .stop => Faults code k s ∨ Traps code k s
-  | .err e a m => To code k s fun t =>
-      e ≠ 0 ∧ t.pc = (homeOf l s).toNat ∧ t.r 4 = s.r 4 + BitVec.ofInt 64 (pad l) ∧ Same t s ∧ t.r 3 = e ∧ t.r 14 = a ∧
+  | .err e a h m => To code k s fun t =>
+      e ≠ 0 ∧ t.pc = (homeOf l s).toNat ∧ t.r 4 = s.r 4 + BitVec.ofInt 64 (pad l) ∧ Same t s ∧ t.r 3 = e ∧ t.r 14 = a ∧ t.r 15 = h ∧
       (∀ x : W, (s.r 4).toNat ≤ x.toNat → x.toNat < k.top → t.mem x = s.mem x) ∧
       (∀ x : W, ¬ (k.lim ≤ x.toNat ∧ x.toNat < k.top) → t.mem x = m x) ∧ t.mem.io = m.io
   | .val ws m => To code k s fun t =>
@@ -1299,8 +1299,8 @@ theorem onWay_ok {e : Tm} {w : W} (h0 : w ≠ 0) : ∀ (k : Nat) {σ : Sym} {s :
       exact j2.bind fun t K => onWay_ok h0 k (σ := yes) (s := t) K ie
     · exact .now h
 
-theorem leaves_ok {H : Hand} {e a : Tm} {we wa : W} (h : Rep B ρ σ s m) (ie : Is ρ σ.n e we) (ia : Is ρ σ.n a wa) (h0 : we ≠ 0) (hO : HandOk B ρ σ.n H)
-    (hl : leaves C H σ e a = true) : Thrown C B H ρ s we wa m := by
+theorem leaves_ok {H : Hand} {e a z : Tm} {we wa wz : W} (h : Rep B ρ σ s m) (ie : Is ρ σ.n e we) (ia : Is ρ σ.n a wa) (iz : Is ρ σ.n z wz) (h0 : we ≠ 0) (hO : HandOk B ρ σ.n H)
+    (hl : leaves C H σ e a z = true) : Thrown C B H ρ s we wa wz m := by
   have hw := onWay_ok (C := C) h0 far h ie
   have wn := onWay_n (C := C) (e := e) far σ
   cases H with
@@ -1310,16 +1310,17 @@ theorem leaves_ok {H : Hand} {e a : Tm} {we wa : W} (h : Rep B ρ σ s m) (ie : 
     split at hl
     · rename_i τ hev
       simp only [Bool.and_eq_true, beq_iff_eq] at hl
-      obtain ⟨⟨⟨⟨⟨⟨c0, ck⟩, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩ := hl
+      obtain ⟨⟨⟨⟨⟨⟨⟨c0, ck⟩, c1⟩, c2⟩, c3⟩, c4⟩, c5⟩, c6⟩ := hl
       subst c0
       refine hw.bind fun s' h' => (runEv_ok far h' hev).bind ?_
       rintro t ⟨g, nx, hcode⟩
       obtain ⟨u, hst, u1, u2, u3, u4⟩ := home_ok g c1 c3 hcode
-      refine .next hst (.now ⟨h0, hr, u1, u2, ⟨?_, ?_⟩, ?_, ?_, by rw [u4]; exact g.above, by rw [u4]; exact g.out, by rw [u4]; exact g.io⟩)
+      refine .next hst (.now ⟨h0, hr, u1, u2, ⟨?_, ?_⟩, ?_, ?_, ?_, by rw [u4]; exact g.above, by rw [u4]; exact g.out, by rw [u4]; exact g.io⟩)
       · rw [u3 5 (by decide)]; exact (g.regs 5 _ c2).2.symm
       · intro r r1 r2; rw [u3 r (by intro e; subst e; exact absurd r1 (by decide))]; exact g.saved ck r r1 r2
       · rw [u3 3 (by decide)]; exact (g.regs 3 _ c4).2.symm.trans ie.2
       · rw [u3 14 (by decide)]; exact (g.regs 14 _ c5).2.symm.trans ia.2
+      · rw [u3 15 (by decide)]; exact (g.regs 15 _ c6).2.symm.trans iz.2
     · exact absurd hl (by simp)
   | «catch» l =>
     simp only [leaves] at hl
@@ -1328,7 +1329,7 @@ theorem leaves_ok {H : Hand} {e a : Tm} {we wa : W} (h : Rep B ρ σ s m) (ie : 
       simp only [Bool.and_eq_true] at hl
       have hn := (runTo_n _ far ht).trans wn
       refine hw.bind fun s' h' => (runTo_ok (B := B) (m := m) _ far h' ht).2.mono fun t g => ⟨h0, ?_⟩
-      have iv : Are ρ τ.n [e, a] [we, wa] := by rw [hn]; exact .cons ie (.cons ia .nil)
+      have iv : Are ρ τ.n [e, a, z] [we, wa, wz] := by rw [hn]; exact .cons ie (.cons ia (.cons iz .nil))
       have ⟨c1, c2, _⟩ := canonAll_ok g.facts iv hl.1
       have := hO.1
       simp only [Hand.below] at this
@@ -1515,7 +1516,7 @@ theorem piece_ok {H : Hand} {L : Option Loop} {k : Nat} {as : List Atom} {env : 
     · exact absurd hw (by simp)
   · exact absurd hw (by simp)
 
-theorem err_raises {k : Stack} {P : List Fun} {d : Fun} {ws : List W} {e a : W} {m' : Mem} (h : evalFun k P f d ws m = .err e a m') : d.raises = true := by
+theorem err_raises {k : Stack} {P : List Fun} {d : Fun} {ws : List W} {e a z : W} {m' : Mem} (h : evalFun k P f d ws m = .err e a z m') : d.raises = true := by
   induction f generalizing d with
   | zero => simp [evalFun] at h
   | succ f ih =>
@@ -1547,7 +1548,7 @@ theorem err_raises {k : Stack} {P : List Fun} {d : Fun} {ws : List W} {e a : W} 
       · exact absurd hg (by simp)
     · exact absurd h (by simp)
 
-theorem u64_good : ∀ t ∈ [tu64, tu64], t.good := by intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at ht; subst ht; simp [IntTy.good, tu64]
+theorem u64_good : ∀ t ∈ [tu64, tu64, tu64], t.good := by intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false, or_self] at ht; subst ht; simp [IntTy.good, tu64]
 
 /-- Where a call does not touch the stack, the function does: it stops there, or that place is in the stack. -/
 theorem touches_ok {code : Nat → Option (Ins × Nat)} {k : Stack} {n a : Nat} (e : touches code n a = true) {s : State} (hs : s.pc = a)
@@ -1738,7 +1739,7 @@ theorem called_ok (hC : checkCode C = true) {H : Hand} {L : Option Loop} {g p nx
         | stuck => rw [hres] at R; exact R
         | recur _ _ => rw [hres] at R; exact .fault R
         | stop => rw [hres] at R; exact R
-        | err e a m' =>
+        | err e a z m' =>
           rw [hres] at R
           simp only [Returned] at R
           have hrs : d.toSig.raises = true := err_raises hres
@@ -1747,21 +1748,22 @@ theorem called_ok (hC : checkCode C = true) {H : Hand} {L : Option Loop} {g p nx
           · rename_i τ' υ _ hj1 hj2
             obtain ⟨hlv, _⟩ := ite_some hw
             refine Done.bind R ?_
-            rintro t2 ⟨q0, q1, q2, q3, q4, q5, q8, q9, q10⟩
-            have ag := named_agree ρ σ.n [e, a]
-            have hle : σ.n ≤ σ.n + 2 := by omega
-            have ifr : Are (named ρ σ.n [e, a]) (σ.n + 2) (fresh [tu64, tu64] σ.n) [e, a] :=
-              fresh_are rfl (by show [tu64.canon e, tu64.canon a] = [e, a]; rw [show tu64.canon e = e from canon64 _ _, show tu64.canon a = a from canon64 _ _]) u64_good (Nat.le_refl _)
-            have ie : Is (named ρ σ.n [e, a]) (σ.n + 2) (.sym σ.n tu64) e := by cases ifr with | cons x _ => exact x
-            have ia : Is (named ρ σ.n [e, a]) (σ.n + 2) (.sym (σ.n + 1) tu64) a := by cases ifr with | cons _ y => cases y with | cons y _ => exact y
-            have K := back_ok (mid := false) (r0 := none) (r3 := (fresh [tu64, tu64] σ.n)[0]?) (r14 := (fresh [tu64, tu64] σ.n)[1]?) (r15 := none) (o := o) (lo := (s1.r 4).toNat) (names := fresh [tu64, tu64] σ.n) (nx := nx)
+            rintro t2 ⟨q0, q1, q2, q3, q4, q5, q6, q8, q9, q10⟩
+            have ag := named_agree ρ σ.n [e, a, z]
+            have hle : σ.n ≤ σ.n + 3 := by omega
+            have ifr : Are (named ρ σ.n [e, a, z]) (σ.n + 3) (fresh [tu64, tu64, tu64] σ.n) [e, a, z] :=
+              fresh_are rfl (by show [tu64.canon e, tu64.canon a, tu64.canon z] = [e, a, z]; rw [show tu64.canon e = e from canon64 _ _, show tu64.canon a = a from canon64 _ _, show tu64.canon z = z from canon64 _ _]) u64_good (Nat.le_refl _)
+            have ie : Is (named ρ σ.n [e, a, z]) (σ.n + 3) (.sym σ.n tu64) e := by cases ifr with | cons x _ => exact x
+            have ia : Is (named ρ σ.n [e, a, z]) (σ.n + 3) (.sym (σ.n + 1) tu64) a := by cases ifr with | cons _ y => cases y with | cons y _ => exact y
+            have iz : Is (named ρ σ.n [e, a, z]) (σ.n + 3) (.sym (σ.n + 2) tu64) z := by cases ifr with | cons _ y => cases y with | cons _ y => cases y with | cons y _ => exact y
+            have K := back_ok (mid := false) (r0 := none) (r3 := (fresh [tu64, tu64, tu64] σ.n)[0]?) (r14 := (fresh [tu64, tu64, tu64] σ.n)[1]?) (r15 := (fresh [tu64, tu64, tu64] σ.n)[2]?) (o := o) (lo := (s1.r 4).toNat) (names := fresh [tu64, tu64, tu64] σ.n) (nx := nx)
               h1 h2 n1 hbp (by omega) (by omega) ag (q1.trans pcv) (q2.trans b4) (same _ q3) (by intro _ e; exact absurd e (by simp))
-              (by intro u e; cases e; rw [q4]; exact ie) (by intro u e; cases e; rw [q5]; exact ia) (by intro _ e; exact absurd e (by simp)) hlo (by intro x x1 x2; rw [em]; exact q8 x x1 x2) q9 q10
+              (by intro u e; cases e; rw [q4]; exact ie) (by intro u e; cases e; rw [q5]; exact ia) (by intro u e; cases e; rw [q6]; exact iz) hlo (by intro x x1 x2; rw [em]; exact q8 x x1 x2) q9 q10
             have ⟨j1, _, j2⟩ := jumps_ok K ie hj2
             simp only [q0, ite_false] at j2
-            have j1' : υ.n = σ.n + 2 := j1
+            have j1' : υ.n = σ.n + 3 := j1
             refine Done.bind j2 fun t3 K3 => ?_
-            exact Thrown.names ag hO.1 (leaves_ok K3 (by rw [j1']; exact ie) (by rw [j1']; exact ia) q0 (by rw [j1']; exact hO.names ag hle) hlv)
+            exact Thrown.names ag hO.1 (leaves_ok K3 (by rw [j1']; exact ie) (by rw [j1']; exact ia) (by rw [j1']; exact iz) q0 (by rw [j1']; exact hO.names ag hle) hlv)
           · exact absurd hw (by simp)
         | val outs m' =>
           rw [hres] at R
@@ -1897,16 +1899,17 @@ theorem callv_ok (hC : checkCode C = true) {H : Hand} {L : Option Loop} {sg : Si
       · trivial
   · exact absurd hw (by simp)
 
-theorem raise_ok {H : Hand} {L : Option Loop} {e a : Atom} {env : List Tm} {r : Option (List Tm × Sym)}
-    (hw : walk C H L (.raise e a) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) (hO : HandOk B ρ σ.n H) :
-    Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.raise e a)) := by
+theorem raise_ok {H : Hand} {L : Option Loop} {e a z : Atom} {env : List Tm} {r : Option (List Tm × Sym)}
+    (hw : walk C H L (.raise e a z) env σ = some r) {ews : List W} (h : Rep B ρ σ s m) (hv : Are ρ σ.n env ews) (hO : HandOk B ρ σ.n H) :
+    Done C B H L ρ σ.n s r (eval B.k C.prog (f + 1) ews m (.raise e a z)) := by
   simp only [walk] at hw
   split at hw
-  · rename_i te ta yes no he ha hj
+  · rename_i te ta tz yes no he ha hz hj
     obtain ⟨hl, _⟩ := ite_some hw
     rw [he, Option.getD_some] at hj
     have ie := atom_is hv he
     have ia := atom_is hv ha
+    have iz := atom_is hv hz
     simp only [eval]
     split
     · trivial
@@ -1914,7 +1917,7 @@ theorem raise_ok {H : Hand} {L : Option Loop} {e a : Atom} {env : List Tm} {r : 
       have ⟨j1, _, j2⟩ := jumps_ok h ie hj
       simp only [h0, ite_false] at j2
       refine Done.bind j2 fun t K => ?_
-      exact leaves_ok K (by rw [j1]; exact ie) (by rw [j1]; exact ia) h0 (by rw [j1]; exact hO) hl
+      exact leaves_ok K (by rw [j1]; exact ie) (by rw [j1]; exact ia) (by rw [j1]; exact iz) h0 (by rw [j1]; exact hO) hl
   · exact absurd hw (by simp)
 
 theorem try_ok {H : Hand} {L : Option Loop} {body hand : Exp} {env : List Tm} {r : Option (List Tm × Sym)} (ih : EvalOk C f)
@@ -1932,7 +1935,7 @@ theorem try_ok {H : Hand} {L : Option Loop} {body hand : Exp} {env : List Tm} {r
     · obtain ⟨rx, ry, w1, w2, d1, d2⟩ := sides hw (B := B) (ρ := ρ) (H := H) (L := L) (n := τ.n)
       rw [← hn] at hv hL hO ⊢
       refine Done.bind hto fun t h' => ?_
-      have lo : ∀ {l : Loop}, l.n = τ.n → l.ts = [tu64, tu64] → l.σ.n = τ.n + 2 → l.σ.facts = τ.facts → l.σ.low = τ.low → l.σ.byte = none → LoopOk B ρ l :=
+      have lo : ∀ {l : Loop}, l.n = τ.n → l.ts = [tu64, tu64, tu64] → l.σ.n = τ.n + 3 → l.σ.facts = τ.facts → l.σ.low = τ.low → l.σ.byte = none → LoopOk B ρ l :=
         fun e1 e2 e3 e4 e5 e6 => {
           n0 := by rw [e1]; exact h'.n0
           n := by rw [e1, e2]; exact e3
@@ -1944,13 +1947,13 @@ theorem try_ok {H : Hand} {L : Option Loop} {body hand : Exp} {env : List Tm} {r
       have g := ih B _ none body env τ rx w1 h' hv (by simp) ⟨Nat.le_refl _, by rintro l ⟨⟩; exact lo rfl rfl rfl rfl rfl rfl⟩
       simp only [eval]
       cases hr : eval B.k C.prog f ews m body with
-      | err e a m' =>
+      | err e a z m' =>
         rw [hr] at g
         refine Done.bind g ?_
         rintro t2 ⟨_, ρ', ag, iv, K⟩
-        have hle : τ.n ≤ τ.n + 2 := by omega
+        have hle : τ.n ≤ τ.n + 3 := by omega
         have D := ih B H L hand _ _ ry w2 K ((ag.are hle hv).append iv)
-          (fun L' e => ⟨by have := (hL L' e).1; show L'.n ≤ τ.n + 2; omega, (hL L' e).2.names (ag.le (hL L' e).1)⟩) (hO.names ag hle)
+          (fun L' e => ⟨by have := (hL L' e).1; show L'.n ≤ τ.n + 3; omega, (hL L' e).2.names (ag.le (hL L' e).1)⟩) (hO.names ag hle)
         exact d2 (D.names ag hle (fun L' e => (hL L' e).1) hO.1)
       | val vs m' =>
         rw [hr] at g
@@ -2141,13 +2144,13 @@ theorem body_step (he : EvalOk C f) {d : Fun} {pc : Nat} {k : Stack} {vs : List 
       rcases D with D | ⟨_, _, _, h, _⟩
       · exact D
       · exact absurd h (by simp)
-    | err e a m' =>
+    | err e a z m' =>
       rw [hres] at D
-      show Returned C.code C.link k d s (if d.raises then .err e a m' else .stuck)
+      show Returned C.code C.link k d s (if d.raises then .err e a z m' else .stuck)
       split
       · refine To.mono D fun t => ?_
-        rintro ⟨h0, _, h1, h2, h3, h4, h5, h6, h7, h8⟩
-        exact ⟨h0, h1, h2, ⟨h3.1, fun r r1 r2 => (h3.2 r r1 r2).trans (i16 r r1 r2)⟩, h4, h5, h6, h7, h8⟩
+        rintro ⟨h0, _, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+        exact ⟨h0, h1, h2, ⟨h3.1, fun r r1 r2 => (h3.2 r r1 r2).trans (i16 r r1 r2)⟩, h4, h5, h6, h7, h8, h9⟩
       · rename_i hne
         rcases D with D | ⟨_, _, _, h1, _⟩
         · exact D
@@ -2237,7 +2240,7 @@ theorem Returned.faults {l : Bool} {k : Stack} {d : Fun} (h : Faults C.code k s)
   | .fuel | .wrong => trivial
   | .stuck | .recur _ _ => h
   | .stop => .inl h
-  | .err _ _ _ | .val _ _ => .inl h
+  | .err _ _ _ _ | .val _ _ => .inl h
 
 /-- What is so from t on is so from s on, if t is s but for the register 1 and what lies under the stack pointer. -/
 theorem Returned.from {l : Bool} {k : Stack} {d : Fun} {t : State} (hg : Go C.code k s t) (hr : ∀ x : Reg, x ≠ 1 → t.r x = s.r x)
@@ -2251,10 +2254,10 @@ theorem Returned.from {l : Bool} {k : Stack} {d : Fun} {t : State} (hg : Go C.co
   | stuck => exact Faults.from hg h
   | recur => exact Faults.from hg h
   | stop => exact h.imp (Faults.from hg) (Traps.from hg)
-  | err e a m =>
-    rcases h with h | ⟨u, h1, q0, q1, q2, q3, q4, q5, q6, q7, q8⟩
+  | err e a z m =>
+    rcases h with h | ⟨u, h1, q0, q1, q2, q3, q4, q5, qz, q6, q7, q8⟩
     · exact .inl (h.from hg)
-    · refine .inr ⟨u, hg.trans h1, q0, by rw [q1, hh], by rw [q2, e4], same u q3, q4, q5, fun x x1 x2 => ?_, q7, q8⟩
+    · refine .inr ⟨u, hg.trans h1, q0, by rw [q1, hh], by rw [q2, e4], same u q3, q4, q5, qz, fun x x1 x2 => ?_, q7, q8⟩
       rw [q6 x (by rw [e4]; exact x1) x2]; exact hm x x1 x2
   | val ws m =>
     rcases h with h | ⟨u, h1, q0, q1, q2, q3, q4, q5, q6, q7, q8, q9, q10⟩

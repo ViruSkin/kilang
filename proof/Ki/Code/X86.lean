@@ -309,6 +309,7 @@ memory (`wilds`), and nothing is said of what is there afterwards. Without memor
 where `_` stands).
 
 `aes-mid`, `aes-end`, `clmul`, `clmul-hi`: an instruction for ciphers on two numbers of 64 bits; `cpu-aes`: has the processor those? (on RISC-V it is 0, `Read.lean`).
+`mul-hi`, `bit-len`, `div-wide`: the high half of a product, the length of a number in bits, 128 bits by 64 (examples/wide.s).
 
 `hw-wait` to `hw-call`: what a program with no operating system under it (`x86_64-efi`) asks of its loader (examples/x86/boot.s), by a number from 4096 on. But for
 `hw-time` and `hw-alarm` they change memory (`wilds`): `hw-user` runs a program of the user. -/
@@ -352,6 +353,9 @@ def floats : List FloatOp := [
   ⟨"clmul", [0, 3], 63, false, "66480f6ec066480f6ecb660f3a44c10066480f7ec0"⟩,
   ⟨"clmul-hi", [0, 3], 63, false, "66480f6ec066480f6ecb660f3a44c100660f73d80866480f7ec0"⟩,
   ⟨"cpu-aes", [], 0, false, "b8010000000fa281e10200000231c081f9020000020f94c0"⟩,
+  ⟨"mul-hi", [0, 3], 63, false, "48f7e34889d0"⟩,
+  ⟨"bit-len", [0], 63, false, "48c7c1ffffffff480fbdd0480f44d1488d4201"⟩,
+  ⟨"div-wide", [0, 3, 6], 63, false, "4839f0730b4889c24889d848f7f6eb0748c7c0ffffffff"⟩,
   ⟨"fma-f32", [0, 3, 6], 31, false, "660f6ec0660f6ecb660f6ed6c4e271a9c2660f7ec0"⟩,
   ⟨"u64-to-f32", [0], 31, false, "4885c07807f3480f2ac0eb174889c148d1e989c283e2014809d1f3480f2ac1f30f58c0660f7ec0"⟩,
   ⟨"f32-to-u8", [0], 7, false, "660f6ec0f3480f2cc04885c079430f57d20f2ec27a397637b90000005f660f6ed10f2ec27307f3480f2cc0eb240f28d8f30f5cdaf3480f2cc34883f8017007480fbaf83feb0b48c7c0ffffffffeb0231c04889c3b8ff0000004839c34889c1480f42cb4889c8"⟩,
@@ -578,6 +582,9 @@ def arms : List FloatOp := [
   ⟨"arm clmul", [0, 3], 63, false, "0000679e2100679e00e0e10e0000669e"⟩,
   ⟨"arm clmul-hi", [0, 3], 63, false, "0000679e2100679e00e0e10e003c184e"⟩,
   ⟨"arm cpu-aes", [], 0, false, "000638d5001c44d31f0400f1e0979f9a"⟩,
+  ⟨"arm mul-hi", [0, 3], 63, false, "007cc19b"⟩,
+  ⟨"arm bit-len", [0], 63, false, "0010c0da010880d2200000cb"⟩,
+  ⟨"arm div-wide", [0, 3, 6], 63, false, "1f0002eb420500544310c0da4220c39a0020c39a24fc41d3651440d28424c59a000004aa2120c39a46fc60d3e703022a24fc60d30308c69a6580069b68fc60d3a80000b5687c079b908005aa1f0110eba9000054630400d1a500068ba8fc60d3e8feffb48080008b6080029bf10303aae403012a0308c69a6580069b68fc60d3a80000b5687c079b908005aa1f0110eba9000054630400d1a500068ba8fc60d3e8feffb46080118b0200001400008092"⟩,
   ⟨"arm fma-f32", [0, 3, 6], 31, false, "0000271e2100271e4200271e0008011f0000261e"⟩,
   ⟨"arm u64-to-f32", [0], 31, false, "0000239e0000261e"⟩,
   ⟨"arm f32-to-u8", [0], 7, false, "0000271e0000399ee10300aae01f80d23f0000eb2030809a"⟩,
@@ -738,6 +745,9 @@ def rvs : List FloatOp := [
   ⟨"rv aes-end", [0, 3], 63, false, "3305b532"⟩,
   ⟨"rv clmul", [0, 3], 63, false, "3315b50a"⟩,
   ⟨"rv clmul-hi", [0, 3], 63, false, "3335b50a"⟩,
+  ⟨"rv mul-hi", [0, 3], 63, false, "3335b502"⟩,
+  ⟨"rv bit-len", [0], 63, false, "9305000093020002335355006306030013050300b385550093d21200e39602fe3305b500"⟩,
+  ⟨"rv div-wide", [0, 3, 6], 63, false, "637ec50a634e0600131616001315150093d2f50333655500939515006ff09ffe135806029318060293d8080213d70502b3560503b3870603b307f54093d20602639a0200b3821603139307023363e300637a53009386f6ffb387070193d20702e38e02fc131505023305e500b382c60233055540939306021397050213570702b3560503b3870603b307f54093d20602639a0200b3821603139307023363e300637a53009386f6ffb387070193d20702e38e02fc338576006f0080001305f0ff"⟩,
   ⟨"rv fma-f32", [0, 3, 6], 31, false, "530005f0d38005f0530106f043001010530500e0"⟩,
   ⟨"rv u64-to-f32", [0], 31, false, "530035d0530500e0"⟩,
   ⟨"rv f32-to-u8", [0], 7, false, "530005f0531530c0d32500a0b305b0403375b500930505001305f00f63f4a50013850500"⟩,
@@ -1096,11 +1106,11 @@ def Bin.run (o : Bin) (a b : W) : W :=
 /-- The registers that a piece of `pieces` leaves as they were. -/
 def held (x : Reg) : Bool := x.val = 4 || x.val = 5 || 13 ≤ x.val && x.val ≤ 21
 
-/-- Those that piece i leaves: the operations of x86-64 on numbers with a point and the instructions for AES (4 to 73), and that from 64 bits to 32 (3), leave r8 to r11 too, for no instruction of theirs names them. -/
-def keeps (i : Nat) (x : Reg) : Bool := held x || (3 ≤ i && i < 74 && 8 ≤ x.val && x.val ≤ 11)
+/-- Those that piece i leaves: the operations of x86-64 on numbers with a point and the instructions for AES and long numbers (4 to 76), and that from 64 bits to 32 (3), leave r8 to r11 too, for no instruction of theirs names them. -/
+def keeps (i : Nat) (x : Reg) : Bool := held x || (3 ≤ i && i < 77 && 8 ≤ x.val && x.val ≤ 11)
 
-/-- 73 is the last of these. -/
-theorem keeps_last : (floats[69]?).map (·.name) = some "ne-f32-lit" := rfl
+/-- 76 is the last of these. -/
+theorem keeps_last : (floats[72]?).map (·.name) = some "ne-f32-lit" := rfl
 
 noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) : Out :=
   match code s.pc with

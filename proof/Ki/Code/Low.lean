@@ -67,9 +67,9 @@ inductive Exp where
   | call (f : Nat) (args : List Atom)
   /-- A call of the function whose address a is: one that has these types. -/
   | callv (sg : Sig) (a : Atom) (args : List Atom)
-  /-- An error: the address e of its two words; the memory for values of structs and enums is free from a on. -/
-  | raise (e a : Atom)
-  /-- If the body ends with an error, `hand` is what happens then: its last two variables are those of `raise`. -/
+  /-- An error: the address e of its two words; the memory for values of structs and enums is free from a on, that of regions from h on. -/
+  | raise (e a h : Atom)
+  /-- If the body ends with an error, `hand` is what happens then: its last three variables are those of `raise`. -/
   | try (body hand : Exp)
   /-- What the checks of types and effects of kic rule out: nothing is said of it. -/
   | never
@@ -101,7 +101,7 @@ structure Fun extends Sig where
 inductive Res where
   | val (vs : List W) (m : Mem)
   | recur (vs : List W) (m : Mem)
-  | err (e a : W) (m : Mem)
+  | err (e a h : W) (m : Mem)
   | stop
   /-- a check that was left out would have failed, or the program touches the stack of the machine, or it reads a truth that is not 0 or 1, or calls as a function what is none of these types -/
   | wrong
@@ -122,7 +122,7 @@ def failed (chk : Chk) : Res := if chk.isKept then .stop else .wrong
 def Fun.ends (d : Fun) : Res → Res
   | .val ws m => if ws.length = d.outs.length then .val (canons d.outs ws) m else .stuck
   | .recur _ _ => .stuck
-  | .err e a m => if d.raises then .err e a m else .stuck
+  | .err e a h m => if d.raises then .err e a h m else .stuck
   | r => r
 
 /-- What a call of a function runs: its own body, another function of the program that has taken its place, or what nothing is said of (code that is not of
@@ -194,10 +194,10 @@ noncomputable def eval (k : Stack) (P : List Fun) : Nat → List W → Mem → E
     | .args => .val [m.io.args] m
     | .put a => .val [] (m.told (.write 2 [(a.eval env).setWidth 8]))
     | .never => .wrong
-    | .raise e a => if e.eval env = 0 then .wrong else .err (e.eval env) (a.eval env) m
+    | .raise e a h => if e.eval env = 0 then .wrong else .err (e.eval env) (a.eval env) (h.eval env) m
     | .try body hand =>
       match eval k P f env m body with
-      | .err e a m => eval k P f (env ++ [e, a]) m hand
+      | .err e a h m => eval k P f (env ++ [e, a, h]) m hand
       | .recur _ _ => .stuck
       | r => r
     | .callv sg a args =>

@@ -14,12 +14,12 @@ def AtHead (B : Base) (L : Loop) (ρ : Names) (t : State) (m : Mem) (ws : List W
 def Saved (ρ : Names) (t : State) : Prop := ∀ r : Reg, 16 ≤ r.val → r.val ≤ 21 → t.r r = ρ (r.val - 12)
 
 /-- What the machine does from s on, where the program ends with the error e: it leaves the function, or goes to the `try` around. -/
-def Thrown (C : Ctx) (B : Base) (H : Hand) (ρ : Names) (s : State) (e a : W) (m : Mem) : Prop :=
+def Thrown (C : Ctx) (B : Base) (H : Hand) (ρ : Names) (s : State) (e a h : W) (m : Mem) : Prop :=
   To C.code B.k s fun t => e ≠ 0 ∧ match H with
-    | .fn r => r = true ∧ t.pc = (ρ 1).toNat ∧ t.r 4 = B.sp + BitVec.ofInt 64 (pad C.link) ∧ (t.r 5 = ρ 2 ∧ Saved ρ t) ∧ t.r 3 = e ∧ t.r 14 = a ∧
+    | .fn r => r = true ∧ t.pc = (ρ 1).toNat ∧ t.r 4 = B.sp + BitVec.ofInt 64 (pad C.link) ∧ (t.r 5 = ρ 2 ∧ Saved ρ t) ∧ t.r 3 = e ∧ t.r 14 = a ∧ t.r 15 = h ∧
       (∀ x : W, B.sp.toNat ≤ x.toNat → x.toNat < B.k.top → t.mem x = B.m0 x) ∧
       (∀ x : W, ¬ (B.k.lim ≤ x.toNat ∧ x.toNat < B.k.top) → t.mem x = m x) ∧ t.mem.io = m.io
-    | .catch l => AtHead B l ρ t m [e, a]
+    | .catch l => AtHead B l ρ t m [e, a, h]
 
 /-- What the machine does from s on, where the program comes to the result: r is what `walk` tells of the end. -/
 def Done (C : Ctx) (B : Base) (H : Hand) (L : Option Loop) (ρ : Names) (n : Nat) (s : State) (r : Option (List Tm × Sym)) : Res → Prop
@@ -27,7 +27,7 @@ def Done (C : Ctx) (B : Base) (H : Hand) (L : Option Loop) (ρ : Names) (n : Nat
   | .stuck => Faults C.code B.k s
   | .stop => Faults C.code B.k s ∨ Traps C.code B.k s
   | .val ws m => To C.code B.k s fun t => ∃ vs τ ρ', r = some (vs, τ) ∧ n ≤ τ.n ∧ Agree n ρ ρ' ∧ Rep B ρ' τ t m ∧ Are ρ' τ.n vs ws
-  | .err e a m => Thrown C B H ρ s e a m
+  | .err e a h m => Thrown C B H ρ s e a h m
   | .recur ws m => To C.code B.k s fun t => ∃ L', L = some L' ∧ (ws.length = L'.ts.length ∧ canons L'.ts ws = ws) ∧ AtHead B L' ρ t m ws
 
 variable {H : Hand} {L : Option Loop} {n : Nat} {r : Option (List Tm × Sym)} {res : Res}
@@ -58,7 +58,7 @@ def Hand.below (n : Nat) : Hand → Prop
   | .fn _ => 10 ≤ n
   | .catch l => l.n ≤ n
 
-theorem Thrown.names {ρ1 : Names} {e a : W} (ag : Agree n ρ ρ1) (hH : H.below n) (g : Thrown C B H ρ1 s e a m) : Thrown C B H ρ s e a m := by
+theorem Thrown.names {ρ1 : Names} {e a h : W} (ag : Agree n ρ ρ1) (hH : H.below n) (g : Thrown C B H ρ1 s e a h m) : Thrown C B H ρ s e a h m := by
   refine To.mono g fun t => ?_
   cases H with
   | fn r =>

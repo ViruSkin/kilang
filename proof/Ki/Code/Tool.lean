@@ -307,11 +307,11 @@ partial def probe (C : Ctx) (H : Hand) (L : Option Loop) (e : Exp) (env : List T
     | some (σ, q, ws) =>
       let b := ((σ.reg 5).bind Tm.off).getD 0
       let sp := ((σ.reg 4).bind Tm.off).getD 0
-      let ns := fresh [tu64, tu64] σ.n
-      let l : Loop := { σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]? else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else twinOf (some b) (C.changes q) (σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o) r.val
+      let ns := fresh [tu64, tu64, tu64] σ.n
+      let l : Loop := { σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]? else if r = 15 then ns[2]? else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else twinOf (some b) (C.changes q) (σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o) r.val
                                fl := none
                                frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !(ws.map (· + b)).contains o
-                               low := σ.low, n := σ.n + 2, facts := σ.facts }, n := σ.n, ts := [tu64, tu64] }
+                               low := σ.low, n := σ.n + 3, facts := σ.facts }, n := σ.n, ts := [tu64, tu64, tu64] }
       if (walk C (.catch l) none body env σ).isNone then s!"in the try, handler {q}: {probe C (.catch l) none body env σ}"
       else s!"in the handler {probe C H L hand (env ++ ns) l.σ}"
   | .recur args => match L with

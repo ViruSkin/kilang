@@ -824,7 +824,7 @@ def onWay (C : Ctx) (e : Tm) : Nat → Sym → Sym
   | 0, σ => σ
   | k + 1, σ => match jumps C e σ with | some (yes, _) => onWay C e k yes | none => σ
 
-/-- Where an error goes: out of the function, if that is said of it, or to the `try` around, which begins as a loop with two variables. -/
+/-- Where an error goes: out of the function, if that is said of it, or to the `try` around, which begins as a loop with three variables. -/
 inductive Hand where
   | fn (raises : Bool)
   | catch (l : Loop)
@@ -834,14 +834,14 @@ def Sym.home (σ : Sym) (l : Bool) : Bool := (if l then σ.reg 22 else σ.slot 0
 /-- The registers 16 to 21 are as they were at the entry. -/
 def Sym.kept (σ : Sym) : Bool := [(16 : Reg), 17, 18, 19, 20, 21].all fun r => σ.reg r == some (.sym (r.val - 12) tu64)
 
-/-- Does the machine take the error e there? The memory for values is free from a on. -/
-def leaves (C : Ctx) (H : Hand) (σ : Sym) (e a : Tm) : Bool :=
+/-- Does the machine take the error e there? The memory for values is free from a on, that of regions from h on. -/
+def leaves (C : Ctx) (H : Hand) (σ : Sym) (e a h : Tm) : Bool :=
   match H with
   | .fn r => r && match runEv C.code far (onWay C e far σ) with
-    | some (.ret l τ) => l == C.link && τ.kept && τ.reg 4 == some (.sym 0 tu64) && τ.reg 5 == some (.sym 2 tu64) && τ.home l && τ.reg 3 == some e && τ.reg 14 == some a
+    | some (.ret l τ) => l == C.link && τ.kept && τ.reg 4 == some (.sym 0 tu64) && τ.reg 5 == some (.sym 2 tu64) && τ.home l && τ.reg 3 == some e && τ.reg 14 == some a && τ.reg 15 == some h
     | _ => false
   | .catch l => match runTo C.code (· == l.σ.pc) far (onWay C e far σ) with
-    | some τ => canonAll τ.facts l.ts [e, a] && l.suits τ [e, a]
+    | some τ => canonAll τ.facts l.ts [e, a, h] && l.suits τ [e, a, h]
     | none => false
 
 /-- After a call from σ, which goes on at nx: of the registers only these are known. σ1: with the place to return to in the stack. -/
@@ -869,9 +869,9 @@ def called (C : Ctx) (H : Hand) (sg : Sig) (vs : List Tm) (l : Bool) (nx : Nat) 
           ((σ.reg 14).map fun x => mkAdd x (.lit (BitVec.ofNat 64 sg.grow))) (if sg.heap then outs[sg.outs.length - 1]? else σ.reg 15)
         if sg.raises then
           -- rbx is 0, or the error
-          let ns := fresh [tu64, tu64] σ.n
-          match jumps C (.lit 0) τ, jumps C (.sym σ.n tu64) (σ1.back σ o bp nx ns none ns[0]? ns[1]? none) with
-          | some (_, τ), some (υ, _) => if leaves C H υ (.sym σ.n tu64) (.sym (σ.n + 1) tu64) then some (some (outs, τ)) else none
+          let ns := fresh [tu64, tu64, tu64] σ.n
+          match jumps C (.lit 0) τ, jumps C (.sym σ.n tu64) (σ1.back σ o bp nx ns none ns[0]? ns[1]? ns[2]?) with
+          | some (_, τ), some (υ, _) => if leaves C H υ (.sym σ.n tu64) (.sym (σ.n + 1) tu64) (.sym (σ.n + 2) tu64) then some (some (outs, τ)) else none
           | _, _ => none
         else some (some (outs, τ))
     else none
@@ -997,7 +997,7 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
       | some o, some bp =>
         if k = k' ∧ (o ≤ 0 ∧ σ.near o = true) ∧ (pieceRegs k).map σ.reg = vs.map some then
           let v := Tm.sym σ.n (pieceTy k)
-          some (some ([v], σ.back σ o bp nx [v] (some v) none (σ.reg 14) (σ.reg 15) (3 ≤ k && k < 74))) else none
+          some (some ([v], σ.back σ o bp nx [v] (some v) none (σ.reg 14) (σ.reg 15) (3 ≤ k && k < 77))) else none
       | _, _ => none
     | _, _ => none
   | .sys nr a b c d, env, σ =>
@@ -1057,10 +1057,10 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
     | some a, some vs, some (.callr l x nx σ) => if x = a then called C H sg vs l nx σ else none
     | _, _, _ => none
   | .never, _, _ => some none
-  | .raise e a, env, σ =>
-    match atomT env e, atomT env a, jumps C ((atomT env e).getD (.lit 0)) σ with
-    | some e, some a, some (yes, _) => if leaves C H yes e a then some none else none
-    | _, _, _ => none
+  | .raise e a h, env, σ =>
+    match atomT env e, atomT env a, atomT env h, jumps C ((atomT env e).getD (.lit 0)) σ with
+    | some e, some a, some h, some (yes, _) => if leaves C H yes e a h then some none else none
+    | _, _, _, _ => none
   | .try body hand, env, σ =>
     match runTo C.code (fun p => (C.catch' p).isSome && p != σ.pc) far σ with
     | none => none
@@ -1070,14 +1070,14 @@ def walk (C : Ctx) (H : Hand) (L : Option Loop) : Exp → List Tm → Sym → Op
       | some (q, ws) =>
         let ws := match (σ.reg 5).bind Tm.off with | some b => ws.map (· + b) | none => []
         let sp := ((σ.reg 4).bind Tm.off).getD 0
-        let ns := fresh [tu64, tu64] σ.n
+        let ns := fresh [tu64, tu64, tu64] σ.n
         let l : Loop := {
-          σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]?
+          σ := { pc := q, regs := (List.finRange 33).map fun (r : Reg) => if r = 3 then ns[0]? else if r = 5 then σ.reg 5 else if r = 14 then ns[1]? else if r = 15 then ns[2]?
                      else if 16 ≤ r.val ∧ r.val ≤ 21 ∧ !(C.changes q).contains r.val then σ.reg r else twinOf ((σ.reg 5).bind Tm.off) (C.changes q) (σ.frame.filter fun (o, _) => decide (sp ≤ o) && !ws.contains o) r.val
                  fl := none
                  frame := σ.frame.filter fun (o, _) => decide (sp ≤ o) && !ws.contains o
-                 low := σ.low, n := σ.n + 2, facts := σ.facts }
-          n := σ.n, ts := [tu64, tu64] }
+                 low := σ.low, n := σ.n + 3, facts := σ.facts }
+          n := σ.n, ts := [tu64, tu64, tu64] }
         match walk C (.catch l) none body env σ, walk C H L hand (env ++ ns) l.σ with
         | some none, r => r
         | r, some none => r

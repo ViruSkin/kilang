@@ -202,7 +202,7 @@ printing are a part of what the source means: `dot` gives the sum that `SPEC.md`
 
 What it covers: whole numbers, numbers with a point, functions with type parameters (each copy for its types), `if`, `match`, `let`, `loop`, calls, functions as values, arrays, strings, structs and enums, errors, regions,
 files, `map-file`, sockets, `slice`, `slice2`, `split`, `dot`, `par`, `grow!`, `box` and `unbox`, arrays on the heap, `swap!`, `match` behind a reference, and for a program with no operating system under it (`x86_64-efi`) `device` and the calls `hw-*`.
-A `try` whose body takes memory of a region around it (`new-arr` or `grow!` there, itself or in what it calls) is not read: where that memory ends after an error is not told.
+An error tells where the memory of regions is free besides where its value lies, so a `try` whose body takes memory of a region around it is read as well: that memory stays taken after the error.
 Structs of any size `kic` takes are among them (a copy of more than 2032 bytes is a loop, told as one). What it cannot read it names, and leaves out of the count. A program can be confirmed in part; a function that calls one that is left out is
 left out too. The jump by a table that `kic` writes for a `match` on x86-64 is read from its bytes as the chain of comparisons that comes to the same place (`tableStep` in `X86.lean`), registers and flags with it. So is a comparison of numbers with a point whose flags a jump takes (`fjumpStep`): the operation whose answer is 0 or 1, and a jump on that, after which the answer is taken for lost;
 `cmp` with a place in memory is a load into a register that no processor has and a comparison with it;
@@ -249,7 +249,7 @@ What a confirmed function still takes on trust:
 - the operations on numbers with a point: each is a few instructions known by their bytes (`floats` in `X86.lean`: 65 of them, for `+ - * /`,
   the comparisons, `cast`, `sqrt`, `fma`). What such a piece gives is not said; it is shown that the program runs the same ones, in the same order, with
   the same operands, and uses their answers as the source says;
-- the instructions for ciphers (`aes-mid`, `aes-end`, `clmul`, `clmul-hi`, `cpu-aes`): the same is so of them;
+- the instructions for ciphers (`aes-mid`, `aes-end`, `clmul`, `clmul-hi`, `cpu-aes`) and the pieces for long numbers (`mul-hi`, `div-wide`, `bit-len`): the same is so of them;
 - the loops of `dot`, known by their bytes too: that they add up the products of the elements at the addresses and in the number they are given. It is
   shown that these lie within the arrays, as the source says. What the loops come to is proved, for each of the six and on the three machines, and for Q2_K, Q4_K, Q5_K, Q6_K, Q2_0 and weights of one bit on x86-64 (`dot_i8_x86`,
   `dot_f32_arm`, `dot_q4_rv`, `dot_gguf_x86`, `dot_q2k_x86`, `dot_q45k_x86`, `dot_q6k_x86`, `dot_q1k_x86`, `dot_q20_x86` and so on in `proof/Ki/Code/Dot*.lean`): from any state the loop comes to its end; over `i8` with the sum of the products in

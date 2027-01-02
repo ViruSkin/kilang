@@ -386,6 +386,8 @@
 ;   an element that is a struct or enum copies it out.
 ; The source is compiled twice: the first pass finds where every function starts, the second uses it.
 
+(publish (extern get-u64 :rgn (s) :in ((b (& s (arr u8))) (p u64)) :out (r u64) :eff ()))
+
 (publish (extern bits-f64 :in ((u u64)) :out (r f64) :eff ()))
 (publish (extern f32-bits :in ((x f32)) :out (r u32) :eff ()))
 (publish (extern f64-bits :in ((x f64)) :out (r u64) :eff ()))
@@ -2817,7 +2819,7 @@ pos)
     :doc "Is the word of src from p to e one of the language that a program could take as a name (so bad-name does not know it)?"
     :rgn (s) :in ((src (& s (arr u8))) (p u64) (e u64)) :out (r bool) :eff (div)
     :body
-    (let ws "print-str print-u64 print-i64")
+    (let ws "print-str print-u64 print-i64 at drop guard slot! load-fn load-key old")
     (loop ((i (the u64 0)) (st (the u64 0)))
       (cond
         ((> i (len ws)) false)
@@ -7144,15 +7146,15 @@ h))))))
     (do (if (= (deref (. ks target)) 2) (borrow! ks ksq (xtick ksq 7)) ()) (borrow! ks ksq (emit-piece ksq 500135195763))))
     (if (bare ks) () (borrow! ks ksq (stop-init ksq))))))
 (publish (defn prim-aes
-    :doc "Which of the externs for ciphers is w: 1 aes-mid, 2 aes-end, 3 clmul, 4 clmul-hi, 5 cpu-aes; 0 none of them."
+    :doc "Which of the externs for ciphers and for long numbers is w: 1 aes-mid, 2 aes-end, 3 clmul, 4 clmul-hi, 5 cpu-aes, 6 mul-hi, 7 bit-len, 8 div-wide; 0 none of them."
     :in ((w u64)) :out (r u64) :eff ()
-    :body (if (= w 28263415305954657) 1 (if (= w 28268878504355169) 2 (if (= w 465826573411) 3 (if (= w 7595370715410164835) 4 (if (= w 32481090370629731) 5 0)))))))
+    :body (if (= w 28263415305954657) 1 (if (= w 28268878504355169) 2 (if (= w 465826573411) 3 (if (= w 7595370715410164835) 4 (if (= w 32481090370629731) 5 (if (= w 115896159597933) 6 (if (= w 31073762731649378) 7 (if (= w 7306080456086546788) 8 0))))))))))
 
 (publish (defn prim-arity
     :doc "One more than the number of operands of the extern w, or 0 if w is not one."
     :in ((w u64)) :out (r u64) :eff ()
     :body
-    (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) 1 3)
+    (if (!= (prim-aes w) 0) (let ((k (prim-aes w))) (if (= k 5) 1 (if (= k 7) 2 (if (= k 8) 4 3))))
     (if (or (= w 30518463016301423) (= w 5)) 8 (if (= w 6) 9 (if (or (= w 9) (= w 8750616547731715701)) 6 (if (or (= w 7311153559783093877) (= w 7812735341146945141)) 5 (if (or (= w 129125560709999) (= w 8390876208521114479)) 1 (if (or (= w 7305790138891465583) (= w 14696575690630503)) 3
     ; the numbers: f64-bits, bits-f64, f32-bits, bits-f32, f64-sqrt, f32-sqrt take one, f64-fma and f32-fma three; os-clock none
     (if (or (= w 8319390282046256742) (= w 3762306884111198562) (= w 8319390282046124902) (= w 3617347271105210722) (= w 8390893795238229606) (= w 8390893795238097766)) 2 (if (or (= w 27423358353421926) (= w 27423358353290086)) 4 (if (or (= w 1) (= w 2) (= w 3))
@@ -7170,7 +7172,7 @@ h))))))
     (if (or (= w 8750616547731715701) (= w 7311153559783093877) (= w 7812735341146945141)) (if (= i 0) 4 (if (= i 1) 50000001 (if (and (= i 3) (= w 8750616547731715701)) 40000001 (if (<= i (the u64 (if (= w 8750616547731715701) 5 4))) 1 0))))
     (if (or (= w 6) (= w 9)) (if (= i 0) 4 (if (= i 1) 50000019 (if (or (= i 3) (and (= w 6) (= i 5))) 40000019 (if (and (= w 6) (= i 7)) 19 (if (<= i (the u64 (if (= w 6) 8 5))) 1 0)))))
     (if (= w 5) (if (= i 0) 4 (if (= i 1) 50000019 (if (= i 4) 40000019 (if (or (= i 3) (= i 6)) 19 (if (<= i 7) 1 0)))))
-    (if (!= (prim-aes w) 0) (if (= (prim-aes w) 5) (if (= i 0) 3 0) (if (<= i 2) 1 0))
+    (if (!= (prim-aes w) 0) (let ((k (prim-aes w))) (if (= k 5) (if (= i 0) 3 0) (if (<= i (the u64 (if (= k 7) 1 (if (= k 8) 3 2)))) 1 0)))
     (if (= w 30518463016301423) (if (<= i 7) 1 0) (if (or (= w 129125560709999) (= w 8390876208521114479)) (if (= i 0) 1 0) (if (or (= w 7305790138891465583) (= w 14696575690630503)) (if (= i 1) 10 (if (<= i 2) 1 0))
     (if (= w 8319390282046256742) (if (= i 0) 1 (if (= i 1) 18 0))
     (if (= w 3762306884111198562) (if (= i 0) 18 (if (= i 1) 1 0))
@@ -7304,22 +7306,26 @@ h))))))
         (if (!= (deref (. ks target)) 1)
           (if (= w 8390893795238229606) (do (borrow! ks ksq (emit4 ksq 2657550336)) (borrow! ks ksq (emit4 ksq 509722624)) (borrow! ks ksq (emit4 ksq 2657484800))) (do (borrow! ks ksq (emit4 ksq 505872384)) (borrow! ks ksq (emit4 ksq 505528320)) (borrow! ks ksq (emit4 ksq 505806848))))
           (if (= w 8390893795238229606) (do (borrow! ks ksq (emit4 ksq 4060414035)) (borrow! ks ksq (emit4 ksq 1509949523)) (borrow! ks ksq (emit4 ksq 3791652179))) (do (borrow! ks ksq (emit4 ksq 4026859603)) (borrow! ks ksq (emit4 ksq 1476395091)) (borrow! ks ksq (emit4 ksq 3758097747))))))
-    (if ; aes-mid, aes-end, clmul, clmul-hi a b, and cpu-aes: examples/aes.s
+    (if ; aes-mid, aes-end, clmul, clmul-hi a b, and cpu-aes: examples/aes.s; mul-hi a b, bit-len x, div-wide h l d: examples/wide.s
       (!= (prim-aes w) 0)
       (let ((k (prim-aes w)) (tg (deref (. ks target))))
         (do
-          (if (= k 5) () (do (borrow! ks ksq (pop-arg ksq 1)) (borrow! ks ksq (pop-arg ksq 0))))
+          (if (= k 5) () (do (if (= k 8) (borrow! ks ksq (pop-arg ksq 2)) ()) (if (= k 7) () (borrow! ks ksq (pop-arg ksq 1))) (borrow! ks ksq (pop-arg ksq 0))))
           (if (and (= k 5) (= tg 1)) (borrow! ks ksq (num ksq 0))
             (do
               (if (= tg 2) (borrow! ks ksq (xtick ksq 1)) ())
               (borrow! ks ksq (emit-hex ksq
+                (if (>= k 6)
+                  (if (= tg 2) (if (= k 6) "48f7e34889d0" (if (= k 7) "48c7c1ffffffff480fbdd0480f44d1488d4201" "4839f0730b4889c24889d848f7f6eb0748c7c0ffffffff"))
+                  (if (= tg 0) (if (= k 6) "007cc19b" (if (= k 7) "0010c0da010880d2200000cb" "1f0002eb420500544310c0da4220c39a0020c39a24fc41d3651440d28424c59a000004aa2120c39a46fc60d3e703022a24fc60d30308c69a6580069b68fc60d3a80000b5687c079b908005aa1f0110eba9000054630400d1a500068ba8fc60d3e8feffb48080008b6080029bf10303aae403012a0308c69a6580069b68fc60d3a80000b5687c079b908005aa1f0110eba9000054630400d1a500068ba8fc60d3e8feffb46080118b0200001400008092"))
+                    (if (= k 6) "3335b502" (if (= k 7) "9305000093020002335355006306030013050300b385550093d21200e39602fe3305b500" "637ec50a634e0600131616001315150093d2f50333655500939515006ff09ffe135806029318060293d8080213d70502b3560503b3870603b307f54093d20602639a0200b3821603139307023363e300637a53009386f6ffb387070193d20702e38e02fc131505023305e500b382c60233055540939306021397050213570702b3560503b3870603b307f54093d20602639a0200b3821603139307023363e300637a53009386f6ffb387070193d20702e38e02fc338576006f0080001305f0ff"))))
                 (if (= tg 2)
                   (if (= k 1) "66480f6ec066480f6ecb660f6cc1660fefc9660f38dcc166480f7ec0" (if (= k 2) "66480f6ec066480f6ecb660f6cc1660fefc9660f38ddc166480f7ec0"
                     (if (= k 3) "66480f6ec066480f6ecb660f3a44c10066480f7ec0" (if (= k 4) "66480f6ec066480f6ecb660f3a44c100660f73d80866480f7ec0" "b8010000000fa281e10200000231c081f9020000020f94c0"))))
                 (if (= tg 0)
                   (if (= k 1) "0000679e201c184e01e4006f2048284e0068284e0000669e" (if (= k 2) "0000679e201c184e01e4006f2048284e0000669e"
                     (if (= k 3) "0000679e2100679e00e0e10e0000669e" (if (= k 4) "0000679e2100679e00e0e10e003c184e" "000638d5001c44d31f0400f1e0979f9a"))))
-                  (if (= k 1) "3305b536" (if (= k 2) "3305b532" (if (= k 3) "3315b50a" "3335b50a")))))))))))
+                  (if (= k 1) "3305b536" (if (= k 2) "3305b532" (if (= k 3) "3315b50a" "3335b50a"))))))))))))
     (if ; f64-fma, f32-fma a b c: fmadd d0, d0, d1, d2 / fmadd.d ft0, ft0, ft1, ft2: a b + c rounded once (on x86-64 vfmadd213sd: FMA3)
       (or (= w 27423358353421926) (= w 27423358353290086))
       (do
@@ -32714,7 +32720,8 @@ nf)
         (if (>= (borrow w wq (sl-path dir wq 0 60 pb)) (len pb)) (+ (len ob) 1) (borrow pb pq (sl-read pq ob at))))))))
 
 (publish (defn u8-word :doc "The 8 bytes of a from at as a number, the lowest first." :rgn (s) :in ((a (& s (arr u8))) (at u64)) :out (r u64) :eff (div)
-  :body (loop ((i (the u64 8)) (v (the u64 0))) (if (= i 0) v (recur (- i 1) (bit-or (shl v 8) (if (< (+ at (- i 1)) (len a)) (cast u64 (get a (+ at (- i 1)))) 0)))))))
+  :body (if (and (>= (len a) 8) (<= at (- (len a) 8))) (get-u64 a at)
+    (loop ((i (the u64 8)) (v (the u64 0))) (if (= i 0) v (recur (- i 1) (bit-or (shl v 8) (if (< (+ at (- i 1)) (len a)) (cast u64 (get a (+ at (- i 1)))) 0))))))))
 
 (publish (defn u8-put :doc "Write v into a from at as 8 bytes, the lowest first." :rgn (s) :in ((a (&! s (arr u8))) (at u64) (v u64)) :out (r unit) :eff (div)
   :body (loop ((i (the u64 0))) (if (>= i 8) () (do (if (< (+ at i) (len a)) (set-at a (+ at i) (cast% u8 (shr v (* 8 i)))) ()) (recur (+ i 1)))))))
@@ -33310,8 +33317,36 @@ nf)
               (if (or (= v 0) (!= (get keep (- v 1)) 0) (>= n (len wl))) (recur e n)
                 (do (set-at keep (- v 1) 1) (set-at wl n (- v 1)) (recur e (+ n 1))))))))))))))
 
+(publish (defn kl-has
+  :doc "Is one of the two words, of up to 8 letters, in the text from a to b?"
+  :rgn (t) :in ((text (& t (arr u8))) (a u64) (b u64) (x u64) (y u64)) :out (r bool) :eff (div)
+  :body (loop ((i a))
+    (if (>= i b) false
+      (if (is-sym (peek text i))
+        (let ((e (sym-end text i))) (let ((w (word text i e))) (if (or (= w x) (= w y)) true (recur (if (> e i) e (+ i 1))))))
+        (recur (+ i 1)))))))
+
+(publish (defn kl-runs
+  :doc "As kl-scan, for what runs in an expansion. A word of a template, (quasi ...) or (quote ...), goes only into the text that comes out (its head is kept by kl-trim), so it is passed over (tpl), but not what (unq e) and (unq* e) in it compute; a template with a macro in it, or with a function for expansions, is looked at whole."
+  :rgn (t f k h w) :in ((text (& t (arr u8))) (a u64) (b u64) (tpl bool) (hf (& f (arr u64))) (keep (&! k (arr u8))) (ht (& h (arr u64))) (wl (&! w (arr u64))) (n u64)) :out (r u64) :eff (div fs io heap)
+  :body (loop ((i a) (from a) (n n))
+    ; from: where the text begins that no scan has seen
+    (if (>= i b) (if tpl n (kl-scan text from b hf keep ht wl n))
+      (let ((c (peek text i)))
+        (if (= c 34) (recur (loop ((j (+ i 1))) (if (>= j b) b (let ((d (peek text j))) (if (= d 92) (recur (+ j 2)) (if (= d 34) (+ j 1) (recur (+ j 1))))))) from n)
+        (if (= c 59) (recur (loop ((j i)) (if (or (>= j b) (= (peek text j) 10)) j (recur (+ j 1)))) from n)
+        (if (!= c 40) (recur (+ i 1) from n)
+          (let ((w (word text (+ i 1) (sym-end text (+ i 1)))))
+            (let ((in (if tpl (or (= w 7433845) (= w 712076917)) (or (= w 452907332977) (= w 435745158513)))))
+              (if (not in) (recur (+ i 1) from n)
+                (let ((e (skip-form text i)))
+                  (if (or (<= e i) (and (not tpl) (kl-has text i e 8030590355653420388 110425243940965))) (recur (+ i 1) from n)
+                    (let ((n (if tpl n (kl-scan text from i hf keep ht wl n))))
+                      (let ((n (kl-runs text (+ i 2) e (not tpl) hf keep ht wl n)))
+                        (recur e e n))))))))))))))))
+
 (publish (defn kl-forms
-  :doc "The forms of text up to hl: of form k where it begins and ends (hf 4 k and + 1) and, of a function, its name (+ 2 where, + 3 its length), found by it in ht; keep is 1 for each that is no function. Result: how many; 1048576 if there are too many."
+  :doc "The forms of text up to hl: of form k where it begins and ends (hf 4 k and + 1) and, of a function or a macro, its name (+ 2 where, + 3 its length), found by it in ht; keep is 1 for each that is neither. Result: how many; 1048576 if there are too many."
   :rgn (t f k h) :in ((text (& t (arr u8))) (hl u64) (hf (&! f (arr u64))) (keep (&! k (arr u8))) (ht (&! h (arr u64)))) :out (n u64) :eff (div fs io heap)
   :body (loop ((p (skip-ws text 0)) (k (the u64 0)))
     (if (or (>= p hl) (= (peek text p) 0)) k
@@ -33320,7 +33355,7 @@ nf)
           (let ((d (if (and (= (peek text p) 40) (= (word text (+ p 1) (sym-end text (+ p 1))) 29400294205060464)) (skip-ws text (sym-end text (+ p 1))) p)))
             (let ((w (if (= (peek text d) 40) (word text (+ d 1) (sym-end text (+ d 1))) 0)))
               (do (set-at hf (* 4 k) p) (set-at hf (+ (* 4 k) 1) e)
-                  (if (= w 1852204388)
+                  (if (or (= w 1852204388) (= w 8030590355653420388))
                     (let ((np (sl-name text d)))
                       (let ((ne (sym-end text np)))
                         (do (set-at hf (+ (* 4 k) 2) np) (set-at hf (+ (* 4 k) 3) (- ne np))
@@ -33345,12 +33380,12 @@ nf)
                           (let ((d (if (and (= (peek raw p) 40) (= (word raw (+ p 1) (sym-end raw (+ p 1))) 29400294205060464)) (skip-ws raw (sym-end raw (+ p 1))) p)))
                             (let ((w (if (= (peek raw d) 40) (word raw (+ d 1) (sym-end raw (+ d 1))) 0)))
                               (if (or (= w 8030590355653420388) (and (= w 1852204388) (or (fn-fx raw d) (!= (fn-field raw d 28550371717572922) 0))))
-                                (do (set-at keep k 1) (set-at wh k 1) (recur (+ k 1) (kl-scan raw p (get hf (+ (* 4 k) 1)) hf keep ht wl n)))
+                                (do (set-at keep k 1) (set-at wh k 1) (recur (+ k 1) (kl-runs raw p (get hf (+ (* 4 k) 1)) false hf keep ht wl n)))
                                 (recur (+ k 1) n)))))))))
             (loop ((q (the u64 0)) (n n1))
               (if (>= q n) ()
                 (let ((k (get wl q)))
-                  (do (set-at wh k 1) (recur (+ q 1) (kl-scan raw (get hf (* 4 k)) (get hf (+ (* 4 k) 1)) hf keep ht wl n)))))))))))))
+                  (do (set-at wh k 1) (recur (+ q 1) (kl-runs raw (get hf (* 4 k)) (get hf (+ (* 4 k) 1)) false hf keep ht wl n)))))))))))))
 
 (publish (defn kl-see
   :doc "The form of text at p: has a function or a macro of its name been seen already? set: a table of the places of the names seen (+ 1), which takes this one."
@@ -33370,8 +33405,8 @@ nf)
                 (else (recur (bit-and (+ s 1) 2097151) (+ c 1))))))))))))
 
 (publish (defn kl-hide
-  :doc "Which of the nf forms of the heads (hf, of kl-forms) are functions or macros whose name a later one of the heads has, or one of the source (text from a to b): hid is 1 for each. set is the table of kl-see, 0 at first."
-  :rgn (t f h w) :in ((text (& t (arr u8))) (a u64) (b u64) (hf (& f (arr u64))) (nf u64) (hid (&! h (arr u8))) (set (&! w (arr u64)))) :out (r unit) :eff (div fs io heap)
+  :doc "Which of the nf forms of the heads (hf, of kl-forms) are functions or macros whose name a later one of the heads has, or one of the source (text from a to b): hid is 1 for each (not looked at for one that is not kept). set is the table of kl-see, 0 at first."
+  :rgn (t f h w) :in ((text (& t (arr u8))) (a u64) (b u64) (hf (& f (arr u64))) (nf u64) (keep (& h (arr u8))) (hid (&! h (arr u8))) (set (&! w (arr u64)))) :out (r unit) :eff (div fs io heap)
   :body
   (do
     (loop ((p (skip-ws text a)))
@@ -33380,10 +33415,10 @@ nf)
           (do (if (borrow! set sq (kl-see text p sq)) () ()) (if (<= e p) () (recur (skip-ws text e)))))))
     (loop ((k nf))
       (if (= k 0) ()
-        (do (if (borrow! set sq (kl-see text (get hf (* 4 (- k 1))) sq)) (set-at hid (- k 1) 1) ()) (recur (- k 1))))))))
+        (do (if (and (!= (get keep (- k 1)) 0) (borrow! set sq (kl-see text (get hf (* 4 (- k 1))) sq))) (set-at hid (- k 1) 1) ()) (recur (- k 1))))))))
 
 (publish (defn kl-trim
-  :doc "kic ... with LIB, the source read after the heads of LIB (kl-heads; the line of ; and byte 1 between them) into text[0..end): only the heads the source needs are kept — every one that is not a function (a type, an extern, a spec, a macro), and a function whose name is a word of the source or of a head kept (so all that a macro may name) — the rest taken out and the source moved after them. Nothing is taken out if there are more than 65535 forms. Result: where the text now ends."
+  :doc "kic ... with LIB, the source read after the heads of LIB (kl-heads; the line of ; and byte 1 between them) into text[0..end): only the heads the source needs are kept — every one that is not a function or a macro (a type, an extern, a spec), and a function or a macro whose name is a word of the source or of a head kept (so all that a macro kept may name) — the rest taken out and the source moved after them. Nothing is taken out if there are more than 65535 forms. Result: where the text now ends."
   :rgn (t) :in ((text (&! t (arr u8))) (end u64)) :out (r u64) :eff (fs div io heap (err oom))
   :body
   (let ((m (loop ((i (the u64 2))) (if (>= (+ i 1) end) 0 (if (and (= (get text i) 1) (= (get text (- i 1)) 59) (= (get text (- i 2)) 10) (= (get text (+ i 1)) 10)) i (recur (+ i 1)))))))
@@ -33407,7 +33442,7 @@ nf)
                         (if (>= q n) ()
                           (let ((k (get wl q)))
                             (recur (+ q 1) (kl-scan text (get hf (* 4 k)) (get hf (+ (* 4 k) 1)) hf keep ht wl n)))))))
-                  (let ((set (new-arr g 2097152 (the u64 0)))) (kl-hide text (+ m 2) end hf nf hid set))
+                  (let ((set (new-arr g 2097152 (the u64 0)))) (kl-hide text (+ m 2) end hf nf keep hid set))
                   ; the forms kept, in their order, each on a line (the line of ; and byte 2 where a library ends), then the line of ; and the source
                   (let ((o (loop ((k (the u64 0)) (o (the u64 0)))
                              (if (>= k nf) o
@@ -33545,6 +33580,22 @@ nf)
             (let ((e (u8-word lb (+ (+ o 64) (* 8 (if (> en 2) 2 en))))))
               (if (= e 0) (u8-word lb (+ o 64)) e)))))))))
 
+(publish (defn kl-place
+  :doc "The code of the library (kl-arg), n bytes from co on in its file, into buf from 0 on, read there by the system. Result: n, or 0 if it did not come whole."
+  :rgn (kz) :in ((ks (&! kz kstate)) (co u64) (n u64)) :out (r u64) :eff (div io fs heap (err oom) dev)
+  :pre (and (ok-st ks) (ok-ks ks))
+  :post (ok-ks ks)
+  :body
+  (region g
+    (let ((pb (new-arr g 4096 (the u8 0))))
+      (do
+        (arg-path pb (kl-arg))
+        (let ((fd (os-open pb 0 0)))
+          (if (> fd 1000000) 0
+            (let ((a (os-read fd (. ks buf) 0 co)))
+              (let ((b (if (= a co) (os-read fd (. ks buf) 0 n) 0)))
+                (do (os-close fd) (if (= b n) n 0)))))))))))
+
 (publish (defn kl-link
   :doc "kic TARGET SOURCE OUT with LIB, after the last pass: the code of the library, then from a 16-byte boundary that of SOURCE but its first 120 bytes; each note (ur-add) made to go where its target now lies (patch-call, ln-addr), the program started at main of SOURCE, written to outpath. With lib (kic TARGET SOURCE OUT lib with LIB) the code so put together is not a program but that of a new library, LIB and SOURCE in one (kl-write; inpath is SOURCE): a library on a library, each definition compiled once."
   :rgn (s kz o a) :in ((src (& s (arr u8))) (ks (&! kz kstate)) (total u64) (size u64) (inpath (& a (arr u8))) (outpath (& o (arr u8))) (lib bool)) :out (r unit) :eff (div io fs heap (err oom) dev)
@@ -33563,7 +33614,7 @@ nf)
                   (if (>= i nr) ()
                     (do (set-at nt (* 2 i) (u8-word (. ks buf) (+ 1001000000 (* 16 i)))) (set-at nt (+ 1 (* 2 i)) (u8-word (. ks buf) (+ 1001000008 (* 16 i)))) (recur (+ i 1)))))
                 (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j size) () (do (set-at uc j (get (. ks buf) j)) (recur (+ j 1)))))
-                (loop ((j (the u64 0))) :inv (ok-ks ks) (if (>= j (+ base size)) () (do (set-at (. ks buf) j (if (< j psize) (get lb (+ co j)) (if (>= j (+ base 120)) (get uc (- j base)) 0))) (recur (+ j 1)))))
+                (loop ((j (kl-place ks co psize))) :inv (ok-ks ks) (if (>= j (+ base size)) () (do (set-at (. ks buf) j (if (< j psize) (get lb (+ co j)) (if (>= j (+ base 120)) (get uc (- j base)) 0))) (recur (+ j 1)))))
                 (loop ((i (the u64 0))) :inv (ok-ks ks)
                   (if (>= i nr) ()
                     (let ((at (get nt (* 2 i))) (v (get nt (+ 1 (* 2 i)))))
@@ -35000,7 +35051,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.101.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.102.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2

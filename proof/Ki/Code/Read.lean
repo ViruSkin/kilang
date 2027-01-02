@@ -656,6 +656,11 @@ where
     let _ ← push (← floatOp "box-give" [a, lit (cell (← size t p)).2] p)
     if let some x := x then dropOf { a := some x, ty := t } p
 
+/-- The error whose two words are at a goes on: what is free of the two memories is told with it. -/
+def raised (a : Atom) (p : Nat) : M Exp := do
+  let some h := (← get).hp | throw s!"where the memory of regions is free after an error, at {p}"
+  return .raise a (← get).cur h
+
 /-- An error leaves the form at p: the variables that are lost then are freed, the last made first. -/
 def cleanup (p : Nat) : M Unit := do for v in ((← get).lost.lookup p).getD [] do dropOf v p
 
@@ -665,9 +670,9 @@ def mayFail (p : Nat) (m : M R) : M R := do
   let s0 ← get
   let (x, t) ← scope m
   let (y, _) ← closed do
-    modify fun s => { s with n := s0.n + 2, cur := .var (s0.n + 1) }
+    modify fun s => { s with n := s0.n + 3, cur := .var (s0.n + 1), hp := s0.hp.map fun _ => .var (s0.n + 2) }
     cleanup p
-    return (.raise (.var s0.n) (← get).cur, ())
+    return (← raised (.var s0.n) p, ())
   return { x := .try x y, ty := t, ar := true }
 
 /-- Memory of regions for n values of `size` bytes: where it is free. If there is not enough, `oom`. -/
@@ -682,9 +687,14 @@ def heapFor (n : Atom) (size : Nat) (p : Nat) : M Atom := do
     let a ← alloc 16
     run (.store u64 a (lit 1000000001))
     cleanup p
-    return (.raise a (← get).cur, ())
+    return (← raised a p, ())
   run (.ite c x (.ret []))
   return h
+
+/-- What the form gives is what this part of it gives. -/
+partial def ending : S → S
+  | .l (.a w p :: xs) q => if ["do", "let", "region", "borrow", "borrow!"].contains w then ending (xs.getLastD default) else .l (.a w p :: xs) q
+  | s => s
 
 /-- Is the form a number, not 0, as it is written? -/
 partial def writtenOut : S → Bool
@@ -1226,20 +1236,27 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
     run (.store u64 (← plus a 8) (← atomOf v s.pos))
     run (.store u64 a (lit (← tag v.ty s.pos)))
     cleanup s.pos
-    return { x := .raise a (← get).cur, ty := .never }
+    return { x := ← raised a s.pos, ty := .never }
   | "try", b :: cs =>
     let s0 ← get
-    -- where the memory of regions is free after an error is not among what an error brings; so not read if an array of outside may have been made in the body
-    if s0.hp.isSome && outside { ← read with heaps := s0.heaps } [] [] b then throw s!"a try whose body takes memory of a region around it, at {s.pos}"
+    -- if something of a region around the try may have been made in the body, what the body took stays taken after an error too
+    let stays := outside { ← read with heaps := s0.heaps } [] [] b
+    -- a number that the body ends with has the type of what the handlers give
+    let want ← if want != .unk || (ending b).word.toInt?.isNone then pure want else
+      cs.foldlM (fun u c => match c with
+        | .l [_, .l [.a n' _, u'] _, h] _ => do
+          if u != .unk && u != .never then return u
+          let u' ← if u'.word = "oom" then pure (.name "oom" []) else tyM u'
+          tyOf ((n', { a := some (.lit 0), ty := u' }) :: env) h
+        | _ => return u) .unk
     modify fun s => { s with loop := [], raises := true }
     let (x, t) ← scope (ex env b want)
     let e := Atom.var s0.n
-    modify fun s => { s with n := s0.n + 2, loop := s0.loop, raises := s0.raises, hp := s0.hp, cur := .var (s0.n + 1) }
+    modify fun s => { s with n := s0.n + 3, loop := s0.loop, raises := s0.raises, hp := s0.hp.map fun h => if stays then .var (s0.n + 2) else h, cur := .var (s0.n + 1) }
     let rec hands : List S → Ty → M R
       | [], _ => do
         if (← get).raises then cleanup s.pos
-        let s ← get
-        return { x := if s.raises then .raise e s.cur else .never, ty := .never }
+        return { x := ← if (← get).raises then raised e s.pos else pure .never, ty := .never }
       | .l [_, .l [.a n' _, u] _, h] _ :: r, t => do
         let oom := u.word = "oom"
         let u ← if oom then pure (.name "oom" []) else tyM u
@@ -1716,7 +1733,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
       let a ← alloc 16
       run (.store u64 (← plus a 8) r)
       run (.store u64 a (lit (← tag (.int u64) s.pos)))
-      return (.raise a (← get).cur, ())
+      return (← raised a s.pos, ())
     run (.ite bad x (.ret []))
     return { x := .ret [r], ty := u }
   | "print-str", [x] =>
@@ -1841,7 +1858,7 @@ partial def ex (env : Vars) (s : S) (want : Ty) : M R := do
   | "bits-f32", [x] => return { x := .ret [← number env x (.int ⟨31, false⟩)], ty := f32 }
   | "f64-sqrt", [x] => return { x := ← floatOp "sqrt-f64" [← number env x f64] s.pos, ty := f64 }
   | "f32-sqrt", [x] => return { x := ← floatOp "sqrt-f32" [← number env x f32] s.pos, ty := f32 }
-  | "aes-mid", [_, _] | "aes-end", [_, _] | "clmul", [_, _] | "clmul-hi", [_, _] =>
+  | "aes-mid", [_, _] | "aes-end", [_, _] | "clmul", [_, _] | "clmul-hi", [_, _] | "mul-hi", [_, _] | "bit-len", [_] | "div-wide", [_, _, _] =>
     return { x := ← floatOp w (← xs.mapM fun x => number env x (.int u64)) s.pos, ty := .int u64 }
   | "cpu-aes", [] => return { x := ← if (← read).rv then pure (.ret [lit 0]) else floatOp "cpu-aes" [] s.pos, ty := .bool }
   | "f64-fma", [_, _, _] => return { x := ← floatOp "fma-f64" (← xs.mapM fun x => number env x f64) s.pos, ty := f64 }

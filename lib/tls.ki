@@ -44,7 +44,7 @@
     (tls-u16 t n) (bvec-push t (+ 6 (len label))) (text-add t "tls13 ") (text-add t label) (bvec-push t (len about)) (text-add t about)
     (sha-hkdf r secret (text-done g t) n))))
 
-(publish (defn tls-put-all :doc "Copy s into d from its beginning." :rgn (d a) :in ((d (&! d (arr u8))) (s (& a str))) :out (u unit) :eff (div) :body (let e (bytes-copy s 0 (len s) d 0)) ()))
+(publish (defn tls-put-all :doc "Copy s into d from its beginning." :rgn (d a) :in ((d (&! d (arr u8))) (s (& a str))) :out (u unit) :body (let e (bytes-copy s 0 (len s) d 0)) ()))
 
 (publish (defn tls-key
   :doc "Read (or write) from now on with the keys that come from the secret."
@@ -188,7 +188,7 @@
 
 (publish (defn tls-log
   :doc "The record just read, of that kind, goes into the log of the greeting."
-  :rgn (r) :in ((t (&! r tls)) (kind u64)) :out (u unit) :eff (div (err tls-fail))
+  :rgn (r) :in ((t (&! r tls)) (kind u64)) :out (u unit) :eff ((err tls-fail))
   :body
   (when (and (!= kind 22) (!= kind 20)) (raise (tls-fail 3 0)))
   (when (= kind 22)
@@ -203,7 +203,7 @@
   :rgn (r) :in ((t (&! r tls))) :out (kind u64) :eff (fs div (err oom) (err tls-fail))
   :body (loop () (if (tls-next t) (cast u64 (get (. t log) (deref (. t from)))) (do (tls-log t (tls-record t)) (recur))))))
 
-(publish (defn tls-note :doc "Put a message that this side sends into the log." :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit) :eff (div)
+(publish (defn tls-note :doc "Put a message that this side sends into the log." :rgn (r a) :in ((t (&! r tls)) (s (& a str))) :out (u unit)
   :body (let e (bytes-copy s 0 (len s) (. t log) (deref (. t logn)))) (set! (. t logn) e) (set! (. t to) e)))
 
 (publish (defn tls-digest :doc "The digest of the log up to the place e." :rgn (r a) :in ((t (& a tls)) (e u64)) :out (d (& r str)) :eff (div (alloc r) (err oom))

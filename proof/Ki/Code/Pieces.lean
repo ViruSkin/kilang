@@ -132,18 +132,18 @@ structure Fine (M : Mach) (i : Nat) (k : Stack) (m : Mem) (as : List W) (u v : V
   mem : ∀ x : W, (cells i && cell x) = false → ¬ (k.lim ≤ x.toNat ∧ x.toNat < (u.r M.sp).toNat) → (wild i = true → k.lim ≤ x.toNat ∧ x.toNat < k.top) → v.mem x = m.made i as x
 
 /-- No piece whose work is told (`jobOf`) is one of those that leave r8 to r11, and what a piece leaves is `held` then. -/
-theorem job_late {i : Nat} {x} (h : jobOf i = some x) : ¬ i < 74 := fun g => by
-  have : ∀ i < 74, (jobOf i).isNone = true := by decide
+theorem job_late {i : Nat} {x} (h : jobOf i = some x) : ¬ i < 77 := fun g => by
+  have : ∀ i < 77, (jobOf i).isNone = true := by decide
   have := this i g; rw [h] at this; cases this
-theorem wild_late {i : Nat} (h : wild i = true) : ¬ i < 74 := fun g => by
-  have : ∀ i < 74, wild i = false := by decide
+theorem wild_late {i : Nat} (h : wild i = true) : ¬ i < 77 := fun g => by
+  have : ∀ i < 77, wild i = false := by decide
   have := this i g; rw [h] at this; cases this
-theorem keeps_late {i : Nat} (h : ¬ i < 74) (x : Reg) : keeps i x = held x := by simp [keeps, h]
+theorem keeps_late {i : Nat} (h : ¬ i < 77) (x : Reg) : keeps i x = held x := by simp [keeps, h]
 
 theorem Mach.facts (M : Mach) : M.has M.sp = true ∧ M.has M.ret = true ∧ M.reg M.sp = 4 ∧ M.reg M.ret = 0 := by cases M <;> decide
 
 theorem piece_real {code : Nat → Option (Ins × Nat)} {k : Stack} {M : Mach} {s t : State} {u v : Vec.State} {i nx e : Nat} (hc : code s.pc = some (.piece i, nx)) (low : guard ≤ k.lim)
-    (a : Enter M (cells i) s u) (z : Leave M (cells i) e nx v s t (s.mem.asked i (s.words i)).io) (hi : ¬ i < 74) (hw : wild i = true → (jobOf i) = none) (f : Fine M i k s.mem (s.words i) u v) : Follows code k s t := by
+    (a : Enter M (cells i) s u) (z : Leave M (cells i) e nx v s t (s.mem.asked i (s.words i)).io) (hi : ¬ i < 77) (hw : wild i = true → (jobOf i) = none) (f : Fine M i k s.mem (s.words i) u v) : Follows code k s t := by
   obtain ⟨f1, f2, f3, f4⟩ := M.facts
   obtain ⟨b, hb⟩ := f.ans
   refine piece_goes (b := b) hc low z.pc.2 z.fl (fun x hx => ?_) (by rw [← f4, z.regs _ f2]; exact hb) hw (fun x h1 h2 => ?_) z.io

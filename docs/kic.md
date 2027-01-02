@@ -109,6 +109,7 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
   AVX2 is not used: the state it is for is larger than the caches, and there it gains little.
 - For ciphers: `aes-mid`, `aes-end`, `clmul`, `clmul-hi` and `cpu-aes` (`prim-aes`; the code: `examples/aes.s`). Their operands that are variables or numbers are
   not saved on the stack, as those of a call.
+- For long numbers: `mul-hi`, `bit-len` and `div-wide` (`prim-aes` too; the code: `examples/wide.s`).
 - **What a program takes on trust:** `kic check prog.ki trust` or `kic TARGET prog.ki OUT trust` reports each `admit`
   and `device` (`trust-say`: from the last pass and the copy that trusts `:pre`, once per function) as
   `(trust :kind admit|device :line :column :form)`, and at the end `(trust :admits N :devices M :checks C :left-out P)`.
@@ -280,14 +281,14 @@ sh examples/build.sh          # the seed, then kic by itself to the same bytes, 
 - **Libraries: compiled once.** `kic TARGET LIB OUT lib` compiles the definitions of `LIB` (no `main` needed) as a
   unit compiles its function, every copy of each, into a file of a library: a table of the functions and the
   offsets of their entries, the heads of `LIB` (each function only up to `:body`, as in a unit; whole those that an expansion
-  may compute: the macros, the functions with the effect `expand`, and what these name, `kl-whole`) and the code. `kic TARGET SOURCE OUT with LIB` reads the heads before
+  may compute: the macros, the functions with the effect `expand`, and what these name, `kl-whole`, but not what stands only in a template, which goes into the text: `kl-runs`) and the code. `kic TARGET SOURCE OUT with LIB` reads the heads before
   `SOURCE`, compiles `SOURCE` as a unit, puts the code of the library first and that of `SOURCE` after it, and makes
   each call of a function of the library go there; `kic check SOURCE with LIB` checks `SOURCE` against the heads. A
   library is for one target (kic says so otherwise). The lines of an error are those of `SOURCE`. A session that
   compiles many small programs against the same definitions reads only their heads each time: an operating system
   in Ki that compiles each form typed against a large library (some 250 functions) does it in 0.9 s instead of 2.1.
-  Of the heads only those the source needs are compiled with it: every one that is not a function (a type, an extern,
-  a spec, a macro), and each function whose name is a word of the source or of a head kept, and so on. A small program against a library of 250 functions is compiled in 15 ms instead of 36.
+  Of the heads only those the source needs are compiled with it: every one that is not a function or a macro (a type, an extern,
+  a spec), and each function or macro whose name is a word of the source or of a head kept, and so on. A small program against a library of 250 functions is compiled in 15 ms instead of 36.
 - **A library on a library.** `kic TARGET SOURCE OUT lib with LIB` compiles `SOURCE` against the heads of `LIB`, as
   `with` does, and writes a library that is both: the code of `LIB` and then that of `SOURCE` (its calls into `LIB`
   linked), the table of `LIB` and then the functions of `SOURCE`, the heads of `LIB` and then those of `SOURCE`. So
