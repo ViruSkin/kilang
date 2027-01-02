@@ -25,13 +25,13 @@
 
 (publish (defn text-add
   :doc "Add the string s at the end of t."
-  :rgn (r a) :in ((t (&! r bvec)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
+  :rgn (r a) :in ((t (&! r bvec)) (s (& a str))) :out (u unit) :eff ((alloc r) (err oom))
   :body (bvec-str t s)))
 
 (publish (defn text-add-part
   :doc "Add the bytes s[p..e) (as far as s goes)."
-  :rgn (r a) :in ((t (&! r bvec)) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff (div (alloc r) (err oom))
-  :body (loop ((i p)) (when (and (< i e) (< i (len s))) (bvec-push t (cast u64 (get s i))) (recur (+ i 1))))))
+  :rgn (r a) :in ((t (&! r bvec)) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff ((alloc r) (err oom))
+  :body (bvec-part t s p e)))
 
 (publish (defn text-add-char
   :doc "Add the character (code point) c in UTF-8: 10 is a new line; one that there is not becomes U+FFFD."
@@ -66,11 +66,11 @@
 
 (publish (defn text-done
   :doc "The text of t as a string, a copy in the region r; t can go on growing, or be emptied with bvec-clear."
-  :rgn (r a) :in ((t (& a bvec))) :out (s (& r str)) :eff (div (alloc r) (err oom))
+  :rgn (r a) :in ((t (& a bvec))) :out (s (& r str)) :eff ((alloc r) (err oom))
   :body
   (let ((n (deref (. t n))))
     (let ((d (new-arr r n (the u8 0))))
-      (do (loop ((i (the u64 0))) (when (< i n) (set-at d i (get (. t data) i)) (recur (+ i 1)))) d)))))
+      (do (bvec-copy (. t data) 0 d 0 n) d)))))
 
 (publish (defn text-out
   :doc "Write the string s to the standard output, all of it and nothing after it."
@@ -145,7 +145,10 @@
   (do
     (let c (bytes-at s p))
     (let n (cond ((< c 194) (the u64 1)) ((< c 224) 2) ((< c 240) 3) ((< c 245) 4) (else 1)))
-    (let ok (and (or (< n 2) (= (bit-and (bytes-at s (+ p 1)) 448) 128)) (or (< n 3) (= (bit-and (bytes-at s (+ p 2)) 448) 128)) (or (< n 4) (= (bit-and (bytes-at s (+ p 3)) 448) 128))))
+    ; the second byte: after E0 and F0 not so low that fewer bytes would do, after ED no half of a pair, after F4 nothing above U+10FFFF
+    (let d (bytes-at s (+ p 1)))
+    (let fits (cond ((= c 224) (>= d 160)) ((= c 237) (< d 160)) ((= c 240) (>= d 144)) ((= c 244) (< d 144)) (else true)))
+    (let ok (and fits (or (< n 2) (= (bit-and d 448) 128)) (or (< n 3) (= (bit-and (bytes-at s (+ p 2)) 448) 128)) (or (< n 4) (= (bit-and (bytes-at s (+ p 3)) 448) 128))))
     (if ok (+ p n) (+ p 1)))))
 
 (publish (defn text-char

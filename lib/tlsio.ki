@@ -38,7 +38,7 @@
 
 (publish (defn tlsio-record
   :doc "Is the next record all there? Then it is moved to where tls-open wants it."
-  :rgn (r) :in ((x (&! r tlsio))) :out (y bool) :eff (div (err tls-fail))
+  :rgn (r) :in ((x (&! r tlsio))) :out (y bool) :eff ((err tls-fail))
   :body
   (let p (deref (. x p)))
   (let have (- (deref (. x n)) p))
@@ -120,5 +120,5 @@
 
 (publish (defn tlsio-take
   :doc "What is to be sent to the server now, in the order in which it was given; each byte once."
-  :rgn (g r) :in ((x (&! r tlsio))) :out (s (& g str)) :eff (div (alloc g) (err oom))
+  :rgn (g r) :in ((x (&! r tlsio))) :out (s (& g str)) :eff ((alloc g) (err oom))
   :body (let s (text-done g (. x out))) (bvec-clear (. x out)) s))

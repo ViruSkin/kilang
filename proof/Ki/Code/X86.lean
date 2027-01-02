@@ -215,6 +215,8 @@ inductive Ins where
   | shi (o : Sh) (d : Reg) (n : Nat)
   | shc (o : Sh) (d : Reg)
   | set (c : Cc) (d : Reg)
+  /-- `adc d, 0`: d and the carry of the flags -/
+  | carry (d : Reg)
   | zx8 (d s : Reg)
   | zx32 (d s : Reg)
   | push (s : Reg)
@@ -1151,6 +1153,10 @@ noncomputable def step (code : Nat → Option (Ins × Nat)) (k : Stack) (s : Sta
       match s.fl with
       | none => .bad
       | some f => .next { s with pc := nx, r := put s.r d ((s.r d &&& ~~~255#64) ||| (if c.holds f then 1 else 0)) }
+    | .carry d =>
+      match s.fl with
+      | none => .bad
+      | some f => .next { s with pc := nx, r := put s.r d (s.r d + (if Cc.b.holds f then 1 else 0)), fl := none }
     | .zx8 d a => .next { s with pc := nx, r := put s.r d (s.r a &&& 255#64) }
     | .zx32 d a => .next { s with pc := nx, r := put s.r d (s.r a &&& 0xffffffff#64) }
     | .push x =>
@@ -1390,10 +1396,13 @@ def fjumpStep (p s k : Nat) (no : Bool) (t nx : Nat) : Option (Ins × Nat) :=
 def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   let s := p / 2 ^ 48
   if let some (n, t) := tableAt b base (p % 2 ^ 48) then return ← tableStep b base (p % 2 ^ 48) s n t
-  -- cmp rax, [rbx]; cmp rbx, [rsi]: a load into register 32, which no processor has, and a comparison with it
+  -- cmp r, [a], an index and the length of its array: a load into register 32, which no processor has, and a comparison with it
   let q : Nat := p % 2 ^ 48
-  if base ≤ q && b[q - base]? == some 0x48 && b[q - base + 1]? == some 0x3b then
-    if let some (r, a) := (match b[q - base + 2]? with | some 0x03 => some ((0 : Reg), (3 : Reg)) | some 0x1e => some (3, 6) | _ => none) then
+  if base ≤ q && b[q - base + 1]? == some 0x3b then
+    if let some (r, a) := (do
+        let x := (← b[q - base]?).toNat
+        let m := (← b[q - base + 2]?).toNat
+        if (x = 0x48 || x = 0x49 || x = 0x4c || x = 0x4d) && m < 0x40 && m % 8 ≠ 4 && m % 8 ≠ 5 then some ((Fin.ofNat 33 (m / 8 + (if 0x4c ≤ x then 8 else 0)) : Reg), (Fin.ofNat 33 (m % 8 + (if x % 2 = 1 then 8 else 0)) : Reg)) else none) then
       return ← match s with
         | 0 => some (.load 8 false 32 { base := a, index := none, disp := 0 }, q + 2 ^ 48)
         | 1 => some (.alu .cmp r 32, q + 3)
@@ -1530,7 +1539,7 @@ def decode (b : ByteArray) (base : Nat) (p : Nat) : Option (Ins × Nat) := do
   | 0x87, .inl d => done (.xchg d r) j
   | 0x85, .inl d => done (.alu .test d r) j
   | 0x81, .inl d => done (.alui (← aluOf g) d (← simm j 4)) (j + 4)
-  | 0x83, .inl d => done (.alui (← aluOf g) d (← simm j 1)) (j + 1)
+  | 0x83, .inl d => if g = 2 then (do if (← simm j 1) = 0 then done (.carry d) (j + 1) else none) else done (.alui (← aluOf g) d (← simm j 1)) (j + 1)
   | 0xc7, .inl d => if g = 0 then done (.imm d (← simm j 4)) (j + 4) else none
   | 0xc1, .inl d => done (.shi (← shOf g) d (← at' j)) (j + 1)
   | 0xd1, .inl d => done (.shi (← shOf g) d 1) j

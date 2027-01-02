@@ -96,7 +96,7 @@ def sweep (code : Nat → Option (Ins × Nat)) (lo hi : Nat) : Array (Nat × Ins
 
 /-- The registers that an instruction changes. -/
 def regsOf : Ins → List Nat
-  | .mov d _ | .imm d _ | .lea d _ | .load _ _ d _ | .fsload d _ | .args d | .lose d | .alui _ d _ | .alu _ d _ | .zero d | .imul d _ | .shi _ d _ | .shc _ d | .set _ d | .zx8 d _ | .zx32 d _ => [d.val]
+  | .mov d _ | .imm d _ | .lea d _ | .load _ _ d _ | .fsload d _ | .args d | .lose d | .alui _ d _ | .alu _ d _ | .zero d | .imul d _ | .shi _ d _ | .shc _ d | .set _ d | .carry d | .zx8 d _ | .zx32 d _ => [d.val]
   | .pop d => [d.val, 4]
   | .xchg d s => [d.val, s.val]
   | .push _ => [4]

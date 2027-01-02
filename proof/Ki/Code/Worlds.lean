@@ -211,7 +211,7 @@ theorem step_world (code : Nat → Option (Ins × Nat)) (k : Stack) (s : State) 
       rw [ite_in]
       refine ite_then rfl fun _ => ?_
       simp only [Out.in, State.in, move_in']; rfl
-    | jcc | jca | set | cset => cases hf : s.fl <;> simp only [State.in, hf] <;> rfl
+    | jcc | jca | set | cset | carry => cases hf : s.fl <;> simp only [State.in, hf] <;> rfl
     | slot n c =>
       dsimp only
       rw [ite_in]
@@ -251,7 +251,7 @@ theorem step_did {code : Nat → Option (Ins × Nat)} {k : Stack} {s t : State} 
       · cases h; exact .inr ⟨_, rfl⟩
     | movs => dsimp only at h; split at h <;> cases h; exact .inl (move_io' _ _ _ _)
     | slot n c => dsimp only at h; split at h <;> cases h; dsimp only; split <;> exact .inl rfl
-    | jcc | jca | set | cset => dsimp only at h; split at h <;> cases h; exact .inl rfl
+    | jcc | jca | set | cset | carry => dsimp only at h; split at h <;> cases h; exact .inl rfl
     | _ => dsimp only at h; first | (cases h; done) | (cases h; exact .inl rfl) | (split at h <;> cases h; exact .inl rfl)
 
 /-- From s the machine may come to t: in some world its step leads there, or it leads nowhere in any. -/

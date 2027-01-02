@@ -490,6 +490,18 @@ theorem step_ok {code : Nat → Option (Ins × Nat)} (h : Rep B ρ σ s m) {ev :
             refine ⟨_, mkCc_is c k ha hb, ?_⟩
             simp only [put, ite_true]
             rw [← tu8_canon, canon_ins8, tu8_canon]; rfl }
+    | carry d =>
+      simp only at e
+      split at e
+      · exact absurd e (by simp)
+      · rename_i k x y hfl
+        simp only [Option.some.injEq] at e; subst e
+        have ⟨a, b, ha, hb, hf⟩ := h.fl _ _ _ hfl
+        obtain ⟨pc, r, fl, mem⟩ := s
+        simp only at hf; subst hf
+        refine .inr ⟨_, by simp only [step, hc'] <;> rfl, (hp.set rfl d _ _ (fun t e => ?_)).noflags _⟩
+        rw [Option.map_eq_some_iff] at e; obtain ⟨u, h0, e⟩ := e; subst e
+        exact mkBin_is hF .add (hr d u h0) (mkCc_is .b k ha hb)
     | zx8 d a =>
       simp only [Option.some.injEq] at e; subst e
       refine .inr ⟨_, by simp only [step, hc'] <;> rfl, hp.set rfl d _ _ (fun t e => ?_)⟩

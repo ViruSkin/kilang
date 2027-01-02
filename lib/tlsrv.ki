@@ -9,7 +9,7 @@
 ; A program that waits for nobody and carries the bytes itself, as with lib/tlsio.ki:
 ;   (let x (tlsrv-new g))
 ;   (tlsrv-give x bytes)                                   ; what came from the client
-;   (when (tlsrv-asks x) (tlsrv-answer x id ""))           ; it has said whom it wants: (tlsrv-host h x), and may have named protocols: (tlsrv-speaks x "h2")
+;   (when (tlsrv-asks x) (tlsrv-answer x id ""))           ; it has said whom it wants: (tlsrv-host h x), and may have named protocols: (tlsrv-speaks x "h2"). Or (tlsrv-refuse x 120)
 ;   (tlsio-take h x)                                       ; what is to be sent: after each of these, and after tls-fail too, which tells the client why; then close
 ;   (tlsio-open x), tlsio-read, tlsio-write, tlsio-ended, tlsio-end         ; from then on all is as there
 ;
@@ -178,6 +178,11 @@
       (if (= (deref (. (. x t) stage)) 0) (do (text-add (. x out) (arr-of u8 21 3 3 0 2)) (text-add (. x out) m))
         (do (let more (tls-seal g (. x t) 21 m 0 2)) (text-add (. x out) more)))))))
 
+(publish (defn tlsrv-refuse
+  :doc "The server will not speak with this client, and tells it why before the greeting is over: what is a number of RFC 8446, 6.2, as 120 (none of its protocols) or 112 (no such host). Then send what tlsio-take gives, and close."
+  :rgn (r) :in ((x (&! r tlsio)) (what u64)) :out (u unit) :eff (div (alloc r) (err oom))
+  :body (tlsrv-tell x 4 (bit-and what 255))))
+
 (publish (defn tlsrv-give
   :doc "The bytes s came from the client. Raises tls-fail: then send what tlsio-take gives, and close."
   :rgn (r a) :in ((x (&! r tlsio)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom) (err tls-fail))
@@ -232,7 +237,7 @@
 
 (publish (defn tlsrv-hello
   :doc "The message ServerHello: 32 random bytes, the client's number for the session given back, the cipher, and key, what the extension key_share says."
-  :rgn (q r a b) :in ((t (& r tls)) (random (& a str)) (key (& b str))) :out (m (& q str)) :eff (div (alloc q) (err oom))
+  :rgn (q r a b) :in ((t (& r tls)) (random (& a str)) (key (& b str))) :out (m (& q str)) :eff ((alloc q) (err oom))
   :body
   (region g
     (let from (deref (. t from)))

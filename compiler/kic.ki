@@ -4628,7 +4628,7 @@ h))))))
     (if (= n 0) () (do (borrow! ks ksq (xrex ksq w 0 0 d 0)) (borrow! ks ksq (xb ksq 193)) (borrow! ks ksq (xb ksq (+ (+ 192 (* 8 ext)) (bit-and d 7)))) (borrow! ks ksq (xb ksq n))))))
 
 (publish (defn xalui
-    :doc "x86-64: an arithmetic or logical operation (ext: 0 add, 1 or, 4 and, 5 sub, 6 xor, 7 cmp) of register d with constant v."
+    :doc "x86-64: an arithmetic or logical operation (ext: 0 add, 1 or, 2 add with the carry, 4 and, 5 sub, 6 xor, 7 cmp) of register d with constant v."
     :rgn (kz) :in ((ks (&! kz kstate)) (w u64) (ext u64) (d u64) (v u64)) :out (r unit) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
@@ -5260,10 +5260,10 @@ h))))))
       (if (= (get (. ks vbits) 5916) v) 0 (if (= (get (. ks vbits) 5917) v) 1 (if (= (get (. ks vbits) 5918) v) 2 (if (= (get (. ks vbits) 5919) v) 3 4)))))))
 
 (publish (defn cv-wt
-    :doc "How much a word counts here: 8 times more in each loop, half as much in each branch of an if (down to a 16th)."
+    :doc "How much a word counts here: 8 times more in a loop, 16 times more in each loop within it, half as much in each branch of an if (down to a 16th)."
     :rgn (kz) :in ((ks (& kz kstate))) :out (r u64) :eff ()
     :pre (ok-ks ks)
-    :body (let ((d (get (. ks vbits) 5914)) (b (get (. ks vbits) 5956))) (shr (the u64 (if (= d 0) 16 (if (= d 1) 128 (if (= d 2) 1024 8192)))) (if (> b 4) 4 b)))))
+    :body (let ((d (get (. ks vbits) 5914)) (b (get (. ks vbits) 5956))) (shr (the u64 (if (= d 0) 16 (if (= d 1) 128 (if (= d 2) 2048 32768)))) (if (> b 4) 4 b)))))
 
 ; x86-64: the address of an array in a field of a struct that a parameter refers to, if nothing in the program replaces an array in that field (set!, grow!, and swap! of a whole struct; targs 167460000 on: 1 for a
 ; field, by its number in membs, where something does, the last of them for all fields: fa-off).
@@ -5303,6 +5303,7 @@ h))))))
                     (recur (+ k 1))))))
             (let c (get (. ks targs) 1170))
             (borrow ks kq (fa-line kq 75 (if (= c 0) 0 (- c 1)) 0))
+            (set-at (. ks vbits) 40 0)
             (borrow! ks kq (win-back kq s))
             (borrow! ks kq (load kq v)))
           (set-at (. ks targs) (+ 166400000 v) (+% (get (. ks targs) (+ 166400000 v)) (cv-wt ks))))))))
@@ -5354,6 +5355,8 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
+    (do
+    (loop ((i (the u64 5984))) :inv (ok-ks ks) (when (< i 6000) (set-at (. ks vbits) i 0) (recur (+ i 1))))
     (when (= (deref (. ks target)) 2)
       (let ((f (deref (. ks curfn))))
         (do
@@ -5370,7 +5373,7 @@ h))))))
             (set-at (. ks vbits) 5911 15)
             (borrow! ks kq (fa-start kq))
             (borrow! ks kq (cv-load kq))
-            (borrow! ks kq (tp-off kq))))))))
+            (borrow! ks kq (tp-off kq)))))))))
 
 ; x86-64: a let whose variable is never read from the frame (each time it is what x0 holds, hand-note) is not stored. Known from the pass before: targs 166411424 on, one place for each let (by the function and its number, vbits 5961): 1 not read, 2 read, for good.
 ; 166410000 on: for each variable the place of its let, 0 if it has none; vbits 5959: 1 if an address in the frame was taken.
@@ -5507,7 +5510,7 @@ h))))))
           (let had (= (get (. ks vbits) 5910) 1))
           (set-at (. ks vbits) 5910 0)
           ; those that are reached in the frame itself (pin) stay there
-          (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 1024) (let ((n (get (. ks targs) (+ 166400000 i))) (w (the u64 (if (= (get (. ks targs) (+ 166402048 i)) 1) 0 (get (. ks targs) (+ 166401024 i)))))) (set-at (. ks targs) (+ 166400000 i) (if (or (>= n 1099511627776) (< n w)) 0 (if (= (get (. ks targs) (+ 166402048 i)) 1) (* 2 (- n w)) (- n w))))) (recur (+ i 1))))
+          (loop ((i (the u64 0))) :inv (ok-ks ks) (when (< i 1024) (let ((n (get (. ks targs) (+ 166400000 i))) (w (the u64 (if (= (get (. ks targs) (+ 166402048 i)) 1) 0 (get (. ks targs) (+ 166401024 i)))))) (set-at (. ks targs) (+ 166400000 i) (if (or (>= n 1099511627776) (< n w)) 0 (if (= (get (. ks targs) (+ 166402048 i)) 1) (* 2 (- n w)) (if (= n w) 0 (- n (shr w 1))))))) (recur (+ i 1))))
           (borrow! ks kq (cv-tell kq had))
           ; its copy that does not trust :pre has the same ones; what forbids them in one does so in both, for good (2^63)
           (when (and (= (deref (. ks strict)) 0) (< f 2097152) (or (= (deref (. ks copy)) 0) (= (get (. ks vbits) 5913) 1)) (< (get (. ks targs) (+ 164200000 f)) 9223372036854775808))
@@ -5756,7 +5759,14 @@ h))))))
     :post (ok-ks ks)
     :body
     (if (= (deref (. ks target)) 2)
-    (borrow! ks ksq (xa ksq v))
+    (let ((g (get (. ks vbits) 5974)))
+      (if (= g 0) (borrow! ks ksq (xa ksq v))
+        ; x1 of this operation is the register of a variable (cv-use)
+        (do
+          (set-at (. ks vbits) 5974 0)
+          (let w1 (if (= (bit-and (shr v 5) 31) 1) (+ (- v 32) (* 32 g)) v))
+          (let w2 (if (= (bit-and (shr w1 16) 31) 1) (+ (- w1 65536) (* 65536 g)) w1))
+          (borrow! ks ksq (xa ksq w2)))))
     (let ((o (deref (. ks outp))) (t (deref (. ks target))))
       (if (or (> o 1000000000) (> (+ o 4) (len (. ks buf))))
         (borrow ks ksq (diag ksq 22 0 3 0))
@@ -5877,7 +5887,7 @@ h))))))
 ; (the variable, the number, the comparison: see cmp-op). 48, 49: a push right before it, where it begins. 53: a jump leads here, nothing before it may be changed.
 ; 44: the next jump-if takes its jump on this comparison (if-cut). 27, 54, 55: the right operand waits, see bin-side. 56 to 63: what pop-arg i gives instead of
 ; what is on the stack (tok). 64: how many of the values of vbits 100 on, one for each argument saved last: 0 it is on the stack, else as a tok.
-; 5900 to 5904: what x0 holds (hand-note), an address made last; 5963 to 5971: a mov from the register of a variable and a load, made last (tp-before, xa).
+; 5900 to 5904: what x0 holds (hand-note), an address made last; 5984 to 5999: what it held before, in the last eight places where that changed (5972 counts them); 5976, 5977: where the last (if (< a b) 1 0) ends and its cset begins (carry-add); 5974, 5975: the register of a variable that stands for x1 in the next word (cv-use); 5963 to 5971: a mov from the register of a variable and a load, made last (tp-before, xa).
 ; 5: a variable plus or minus a number, v as in its tok; 65, 66: that is being made (gen-binop, imm-op).
 ; A tok says a value that need not be saved, as it can be had at any time: 4 k + 1 the variable k, 4 n + 2 the number n, 4 (k + 4096 (2 n + m)) + 3 the
 ; variable k + n, or k - n where m = 1 (without a check: it was shown needless).
@@ -5923,11 +5933,22 @@ h))))))
     :post (ok-ks ks)
     :body
     (do
+      ; the load of a variable that is taken back does not count (cv-end)
+      (when (and (= (deref (. ks target)) 2) (= (borrow ks ksq (win-at ksq)) 1) (= (get (. ks vbits) 41) s) (< s (deref (. ks outp))) (< (get (. ks vbits) 43) 1024))
+        (let k (+ 166400000 (get (. ks vbits) 43))) (let n (get (. ks targs) k)) (let w (borrow ks ksq (cv-wt ksq)))
+        (set-at (. ks targs) k (if (< n w) 0 (- n w))))
       (when (= (deref (. ks target)) 2)
         (if (and (= (get (. ks vbits) 5001) (deref (. ks outp))) (<= (get (. ks vbits) 5004) s)) (set-at (. ks vbits) 5001 s) (set-at (. ks vbits) 5001 0))
         (when (and (< s (get (. ks vbits) 5004)) (<= (get (. ks vbits) 5004) (deref (. ks outp)))) (borrow ks ksq (diag ksq 22 0 0 0))))
       (borrow! ks ksq (tp-cut ksq s)) (borrow! ks ksq (cv-back ksq s))
       (when (< s (get (. ks vbits) 5900)) (set-at (. ks vbits) 5900 0))
+      (loop ((i (the u64 0))) :inv (ok-ks ks)
+        (when (< i 8)
+          (let j (+ 5984 (* 2 i)))
+          (when (<= s (get (. ks vbits) j))
+            (when (and (= s (get (. ks vbits) j)) (!= s 0) (= (get (. ks vbits) 5900) 0)) (set-at (. ks vbits) 5900 s) (set-at (. ks vbits) 5901 (get (. ks vbits) (+ j 1))))
+            (set-at (. ks vbits) j 0))
+          (recur (+ i 1))))
       (when (< s (get (. ks vbits) 5904)) (set-at (. ks vbits) 5904 0))
       (when (< s (get (. ks vbits) 5964)) (set-at (. ks vbits) 5964 0))
       (when (< s (get (. ks vbits) 5967)) (set-at (. ks vbits) 5967 0))
@@ -5939,7 +5960,15 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (do (set-at (. ks vbits) 5900 (deref (. ks outp))) (set-at (. ks vbits) 5901 k))))
+    (do
+      ; what it held before the code that is there last: if that is taken back (win-back), it holds it again
+      (let old (get (. ks vbits) 5900))
+      (when (and (!= old 0) (< old (deref (. ks outp))))
+        (let n (+% (get (. ks vbits) 5972) 1))
+        (set-at (. ks vbits) 5972 n)
+        (let j (+ 5984 (* 2 (bit-and n 7))))
+        (set-at (. ks vbits) j old) (set-at (. ks vbits) (+ j 1) (get (. ks vbits) 5901)))
+      (set-at (. ks vbits) 5900 (deref (. ks outp))) (set-at (. ks vbits) 5901 k))))
 
 (publish (defn at-hand
     :doc "Is x0 the variable k already (hand-note)?"
@@ -6292,15 +6321,38 @@ h))))))
     :body
     (or (= w 43) (= w 45) (= w 42) (= w 47) (= w 6582125) (= w 9515) (= w 9517) (= w 9514) (= w 60) (= w 15676) (= w 62) (= w 15678) (= w 61) (= w 15649) (= w 28268861324552546) (= w 125821829540194) (= w 32210709294377314) (= w 7104627) (= w 7497843))))
 
+(publish (defn cv-has
+    :doc "x86-64: does a register have variable k now?"
+    :rgn (kz) :in ((ks (& kz kstate)) (k u64)) :out (r bool) :eff ()
+    :pre (ok-ks ks)
+    :body
+    (if (or (!= (get (. ks vbits) 5910) 1) (>= k 1024) (!= (get (. ks vbits) 5912) (deref (. ks outp)))) false
+      (let ((i (cv-of ks k))) (and (< i 4) (= (bit-and (shr (get (. ks vbits) 5911) i) 1) 0))))))
+
+(publish (defn cv-use
+    :doc "x86-64: the AArch64 register that has variable k now, to be named in the next instruction itself; 0 if none has."
+    :rgn (kz) :in ((ks (&! kz kstate)) (k u64)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (if (or (!= (get (. ks vbits) 5975) 1) (not (borrow ks ksq (cv-has ksq k)))) 0
+      (do
+        (set-at (. ks targs) (+ 166400000 k) (+% (get (. ks targs) (+ 166400000 k)) (borrow ks ksq (cv-wt ksq))))
+        (borrow! ks ksq (st-read ksq k))
+        (cv-reg (borrow ks ksq (cv-of ksq k)))))))
+
 (publish (defn bin-side
     :doc "The operands of an operation: 0 the left one in x1, the right one in x0; 1 the other way round; 2 the left one in x0, the right one is the number in vbits 55, below lim."
     :rgn (kz) :in ((ks (&! kz kstate)) (lim u64)) :out (r u64) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (if (!= (get (. ks vbits) 27) 1) (do (borrow! ks ksq (pop-arg ksq 1)) 0)
+    (if (!= (get (. ks vbits) 27) 1)
+      (let ((t (get (. ks vbits) 57)))
+        (let ((g (the u64 (if (= (bit-and t 3) 1) (borrow! ks ksq (cv-use ksq (shr t 2))) 0))))
+          (do (if (= g 0) (borrow! ks ksq (pop-arg ksq 1)) (do (set-at (. ks vbits) 57 0) (set-at (. ks vbits) 5974 g))) 0)))
       (if (and (= (get (. ks vbits) 54) 2) (< (get (. ks vbits) 55) lim)) (do (set-at (. ks vbits) 27 0) 2)
-        (let ((k (get (. ks vbits) 54)) (v (get (. ks vbits) 55))) (do (set-at (. ks vbits) 27 0) (if (= k 1) (borrow! ks ksq (load-r ksq 1 v)) (borrow! ks ksq (num-r ksq 1 v))) 1))))))
+        (let ((k (get (. ks vbits) 54)) (v (get (. ks vbits) 55))) (do (set-at (. ks vbits) 27 0) (if (= k 1) (let ((g (borrow! ks ksq (cv-use ksq v)))) (if (= g 0) (borrow! ks ksq (load-r ksq 1 v)) (set-at (. ks vbits) 5974 g))) (borrow! ks ksq (num-r ksq 1 v))) 1))))))
 
 (publish (defn emit-s
     :doc "An instruction on x1 and x0, the operands taken the other way round if sd = 1."
@@ -6343,7 +6395,7 @@ h))))))
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((sd (let ((lim (borrow ks ksq (imm-lim ksq 7)))) (borrow! ks ksq (bin-side ksq lim))))
+    (let ((sd (let ((lim (borrow ks ksq (imm-lim ksq 7)))) (do (set-at (. ks vbits) 5975 1) (let ((z (borrow! ks ksq (bin-side ksq lim)))) (do (set-at (. ks vbits) 5975 0) z)))))
           (cc (the u64 (if (= w 61) 0 (if (= w 15649) 1 (if (= w 60) (if sg 11 3) (if (= w 15676) (if sg 13 9) (if (= w 62) (if sg 12 8) (if sg 10 2)))))))))
       (if (!= (deref (. ks target)) 1)
         (do
@@ -6365,6 +6417,27 @@ h))))))
                   (sw (or (= w 62) (= w 15676))))
               (borrow! ks ksq (win-note ksq 4 s (+ (* 1024 f) (+ (if sw r l) (* 32 (if sw l r)))))))))))))
 
+(publish (defn carry-add
+    :doc "x86-64: +% of a value saved and (if (< a b) 1 0), just made: the carry of that comparison is added to the value (adc x0, 0). False if it is not that."
+    :rgn (kz) :in ((ks (&! kz kstate))) :out (r bool) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((t (get (. ks vbits) 57)) (s (get (. ks vbits) 5977)))
+      (if (or (!= (deref (. ks target)) 2) (!= (get (. ks vbits) 5976) (deref (. ks outp))) (= (get (. ks vbits) 27) 1) (!= (borrow ks ksq (win-at ksq)) 0) (and (!= t 0) (!= (bit-and t 3) 1))) false
+        (do
+          (borrow! ks ksq (win-back ksq s))
+          (set-at (. ks vbits) 53 s)
+          (set-at (. ks vbits) 5976 0)
+          ; the saved value comes with a mov or a load, which leave the flags as they are
+          (if (= t 0) (borrow! ks ksq (pop-arg ksq 0)) (do (set-at (. ks vbits) 57 0) (borrow! ks ksq (tok-r ksq 0 t))))
+          (let p (deref (. ks outp)))
+          (borrow! ks ksq (xtick ksq 1))
+          (borrow! ks ksq (xalui ksq 1 2 0 0))
+          (set-at (. ks vbits) 25 0)
+          (borrow! ks ksq (tp-ok ksq p 1))
+          true)))))
+
 (publish (defn binop
     :doc "Pop the left operand into x1 / a1 and combine it with the value; stop means exit with code 3."
     :rgn (kz) :in ((ks (&! kz kstate)) (w u64)) :out (r unit) :eff (div fs io dev heap)
@@ -6372,11 +6445,12 @@ h))))))
     :post (ok-ks ks)
     :body
     (if (or (= w 60) (= w 15676) (= w 62) (= w 15678) (= w 61) (= w 15649)) (borrow! ks ksq (cmp-op ksq w false))
+    (if (if (= w 9515) (borrow! ks ksq (carry-add ksq)) false) ()
     (let ((op (the u64 (if (or (= w 43) (= w 9515)) 0 (if (or (= w 45) (= w 9517)) 5 (if (= w 28268861324552546) 4 (if (= w 125821829540194) 1 (if (= w 32210709294377314) 6 (if (or (= w 7104627) (= w 7497843)) 8 9))))))))
           (n (get (. ks vbits) 55)))
     ; + of a number on RISC-V: the sum is compared with the left operand, as ki-check code knows it
     (let ((sd (if (or (= w 47) (= w 6582125) (and (= w 43) (= (deref (. ks target)) 1) (= (get (. ks vbits) 27) 1) (= (get (. ks vbits) 54) 2))) (do (borrow! ks ksq (pop-arg ksq 1)) (the u64 0))
-                (let ((lim (if (= op 8) 64 (if (= op 9) 0 (if (or (= w 43) (= w 45)) (the u64 (if (= (deref (. ks target)) 1) 0 4096)) (borrow ks ksq (imm-lim ksq op))))))) (borrow! ks ksq (bin-side ksq lim))))))
+                (let ((lim (if (= op 8) 64 (if (= op 9) 0 (if (or (= w 43) (= w 45)) (the u64 (if (= (deref (. ks target)) 1) 0 4096)) (borrow ks ksq (imm-lim ksq op))))))) (do (set-at (. ks vbits) 5975 (the u64 (if (= w 42) 0 1))) (let ((z (borrow! ks ksq (bin-side ksq lim)))) (do (set-at (. ks vbits) 5975 0) z)))))))
       (if (= sd 2)
         (if (or (= w 43) (= w 45))
           ; adds x0, x0, #n; b.cc ok; stop / subs x0, x0, #n; b.cs ok; stop
@@ -6510,7 +6584,7 @@ h))))))
                                             (if (!= (deref (. ks target)) 1)
                                               (borrow! ks ksq (emit-s ksq sd 2596283424))
                                               (borrow! ks ksq (emit-s ksq sd 10868019)))
-                                            (borrow ks ksq (diag ksq 0 0 91 0)))))))))))))))))))))
+                                            (borrow ks ksq (diag ksq 0 0 91 0))))))))))))))))))))))
 
 (publish (defn jump-if
     :doc "A jump taken if the value is zero (nz = 0) or not zero (nz = 1); the target is filled in by patch-jump-if. vbits 5907: x0 holds the variable of this number - 1 then, whether it jumps or not; 0 if that is not known."
@@ -7352,13 +7426,40 @@ h))))))
                           (borrow! ks ksq (emit-piece ksq w))))))))))))))))))))))
 
 (publish (defn cmp-len
-    :doc "x86-64: an index is compared with the length of its array in memory: cmp rax, [rbx] (48 3B 03) or cmp rbx, [rsi] (48 3B 1E), the 3 bytes c."
-    :rgn (kz) :in ((ks (&! kz kstate)) (c u64)) :out (r unit) :eff (div fs io dev heap)
+    :doc "x86-64: index register ix is compared with the length of its array in memory, where register bx points: cmp ix, [bx]. The registers are those of x86-64; bx is none of rsp, rbp, r12, r13."
+    :rgn (kz) :in ((ks (&! kz kstate)) (ix u64) (bx u64)) :out (r unit) :eff (div fs io dev heap)
     :pre (and (ok-st ks) (ok-ks ks))
     :post (ok-ks ks)
     :body
-    (let ((s (deref (. ks outp))))
+    (let ((s (deref (. ks outp))) (c (+ (+ 72 (+ (* 4 (bit-and (shr ix 3) 1)) (bit-and (shr bx 3) 1))) (+ 15104 (* 65536 (+ (* 8 (bit-and ix 7)) (bit-and bx 7)))))))
       (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xn ksq c 3)) (set-at (. ks vbits) 25 0) (borrow! ks ksq (tp-ok ksq s 0))))))
+
+(publish (defn pop-in
+    :doc "x86-64: what pop-arg i takes: the register it is in. If it is a variable in a register of its own it stays there, if may."
+    :rgn (kz) :in ((ks (&! kz kstate)) (i u64) (may bool)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((gi (+ 56 (bit-and i 7))))
+      (let ((t (get (. ks vbits) gi)))
+        (let ((g (the u64 (if (and may (= (deref (. ks target)) 2) (= (bit-and t 3) 1))
+                            (do (set-at (. ks vbits) 5975 1) (let ((z (borrow! ks ksq (cv-use ksq (shr t 2))))) (do (set-at (. ks vbits) 5975 0) z))) 0))))
+          (if (= g 0) (do (borrow! ks ksq (pop-arg ksq i)) (xr i)) (do (set-at (. ks vbits) gi 0) (xr g))))))))
+
+(publish (defn hand-in
+    :doc "x86-64: the register of the value at hand: rax, or, if it is a variable just loaded from a register of its own, that, and the load is taken back."
+    :rgn (kz) :in ((ks (&! kz kstate)) (may bool)) :out (r u64) :eff (div fs io dev heap)
+    :pre (and (ok-st ks) (ok-ks ks))
+    :post (ok-ks ks)
+    :body
+    (let ((s (get (. ks vbits) 41)) (v (get (. ks vbits) 43)))
+      (if (or (not may) (!= (deref (. ks target)) 2) (!= (borrow ks ksq (win-at ksq)) 1) (>= s (deref (. ks outp))) (not (borrow ks ksq (cv-has ksq v)))) 0
+        (do
+          (borrow! ks ksq (win-back ksq s))
+          (set-at (. ks vbits) 5975 1)
+          (let g (borrow! ks ksq (cv-use ksq v)))
+          (set-at (. ks vbits) 5975 0)
+          (if (= g 0) (do (borrow! ks ksq (load ksq v)) 0) (xr g)))))))
 
 (publish (defn emit-get
     :doc "Element i (the value) of the saved array, with a bounds check unless safe = 1."
@@ -7367,12 +7468,18 @@ h))))))
     :post (ok-ks ks)
     :body
     (do
-      (borrow! ks ksq (pop-arg ksq 1))
+      ; the array was saved just before the index, a variable in a register of its own: neither is saved (as in pop-arg)
+      (let near (and (!= kind 3) (= (get (. ks vbits) 57) 0) (= (deref (. ks target)) 2) (= (borrow ks ksq (win-at ksq)) 1) (= (get (. ks vbits) 48) 1) (>= (get (. ks vbits) 49) (get (. ks vbits) 53))
+                     (borrow ks ksq (cv-has ksq (get (. ksq vbits) 43)))))
+      (let v (get (. ks vbits) 43))
+      (when near (let ((s (get (. ks vbits) 49))) (borrow! ks ksq (win-back ksq s))) (set-at (. ks vbits) 5971 1) (borrow! ks ksq (mov-r ksq 1 0)) (set-at (. ks vbits) 57 (+ (* 4 v) 1)))
+      (let ix (if near (borrow! ks ksq (pop-in ksq 1 true)) (borrow! ks ksq (hand-in ksq (and (!= kind 3) (!= (get (. ksq vbits) 57) 0))))))
+      (let bx (the u64 (if near 3 (borrow! ks ksq (pop-in ksq 1 (!= kind 3))))))
       ; ldr x2, [x1]; cmp x0, x2; b.lo ok; stop; add x1, x1, #8
       ; ld a2, 0(a1); bltu a0, a2, ok; stop; addi a1, a1, 8
       (if (!= (deref (. ks target)) 1)
         (do
-          (if (= safe 0) (if (= (deref (. ks target)) 2) (borrow! ks ksq (cmp-len ksq 211784)) (do (borrow! ks ksq (emit4 ksq 4181721122)) (borrow! ks ksq (emit4 ksq 3942776863)))) ())
+          (if (= safe 0) (if (= (deref (. ks target)) 2) (borrow! ks ksq (cmp-len ksq ix bx)) (do (borrow! ks ksq (emit4 ksq 4181721122)) (borrow! ks ksq (emit4 ksq 3942776863)))) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 1409286275)) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 3531604064)) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 3531606984)) ())
@@ -7391,13 +7498,13 @@ h))))))
         (if (= kind 1)
         ; ldrb w0, [x1, x0] / add a0, a1, a0; lbu a0, 0(a0)
         (if (!= (deref (. ks target)) 1)
-          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 1 0 3 8 0 0)) (borrow! ks ksq (tp-ok ksq s7 3)))) (borrow! ks ksq (emit4 ksq 945842208)))
+          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 1 0 bx 8 ix 0)) (borrow! ks ksq (tp-ok ksq s7 3)))) (borrow! ks ksq (emit4 ksq 945842208)))
           (do
             (borrow! ks ksq (emit4 ksq 10847539))
             (borrow! ks ksq (emit4 ksq 345347))))
         ; ldr x0, [x1, x0, lsl #3] / slli a0, a0, 3; add a0, a1, a0; ld a0, 0(a0)
         (if (!= (deref (. ks target)) 1)
-          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 13 0 3 8 96 0)) (borrow! ks ksq (tp-ok ksq s7 3)))) (borrow! ks ksq (emit4 ksq 4167071776)))
+          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 13 0 bx 8 (+ ix 96) 0)) (borrow! ks ksq (tp-ok ksq s7 3)))) (borrow! ks ksq (emit4 ksq 4167071776)))
           (do
             (borrow! ks ksq (emit4 ksq 3478803))
             (borrow! ks ksq (emit4 ksq 10847539))
@@ -7410,13 +7517,13 @@ h))))))
     :post (ok-ks ks)
     :body
     (do
-      (borrow! ks ksq (pop-arg ksq 1))
-      (borrow! ks ksq (pop-arg ksq 2))
+      (let ix (borrow! ks ksq (pop-in ksq 1 (!= kind 3))))
+      (let bx (borrow! ks ksq (pop-in ksq 2 (!= kind 3))))
       ; ldr x3, [x2]; cmp x1, x3; b.lo ok; stop; add x2, x2, #8
       ; ld a3, 0(a2); bltu a1, a3, ok; stop; addi a2, a2, 8
       (if (!= (deref (. ks target)) 1)
         (do
-          (if (= safe 0) (if (= (deref (. ks target)) 2) (borrow! ks ksq (cmp-len ksq 1981256)) (do (borrow! ks ksq (emit4 ksq 4181721155)) (borrow! ks ksq (emit4 ksq 3942842431)))) ())
+          (if (= safe 0) (if (= (deref (. ks target)) 2) (borrow! ks ksq (cmp-len ksq ix bx)) (do (borrow! ks ksq (emit4 ksq 4181721155)) (borrow! ks ksq (emit4 ksq 3942842431)))) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 1409286275)) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 3531604064)) ())
           (if (= safe 0) (borrow! ks ksq (emit4 ksq 3531606984)) ())
@@ -7435,13 +7542,13 @@ h))))))
         (if (= kind 1)
         ; strb w0, [x2, x1] / add a1, a2, a1; sb a0, 0(a1)
         (if (!= (deref (. ks target)) 1)
-          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 0 0 6 8 3 0)) (borrow! ks ksq (tp-ok ksq s7 7)))) (borrow! ks ksq (emit4 ksq 941713472)))
+          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 0 0 bx 8 ix 0)) (borrow! ks ksq (tp-ok ksq s7 7)))) (borrow! ks ksq (emit4 ksq 941713472)))
           (do
             (borrow! ks ksq (emit4 ksq 11929011))
             (borrow! ks ksq (emit4 ksq 10846243))))
         ; str x0, [x2, x1, lsl #3] / slli a1, a1, 3; add a1, a2, a1; sd a0, 0(a1)
         (if (!= (deref (. ks target)) 1)
-          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 12 0 6 8 99 0)) (borrow! ks ksq (tp-ok ksq s7 7)))) (borrow! ks ksq (emit4 ksq 4162943040)))
+          (if (= (deref (. ks target)) 2) (let ((s7 (deref (. ks outp)))) (do (borrow! ks ksq (xtick ksq 1)) (borrow! ks ksq (xls ksq 12 0 bx 8 (+ ix 96) 0)) (borrow! ks ksq (tp-ok ksq s7 7)))) (borrow! ks ksq (emit4 ksq 4162943040)))
           (do
             (borrow! ks ksq (emit4 ksq 3511699))
             (borrow! ks ksq (emit4 ksq 11929011))
@@ -22840,7 +22947,10 @@ r)))))))))))))))))
       (borrow! ks ksq (win-back ksq (-% s1 1)))
       (set-at (. ks vbits) 53 (-% s1 1))
       (when (= (deref (. ks target)) 2) (set-at (. ks vbits) 25 0))
+      (let s (deref (. ks outp)))
       (borrow! ks ksq (emit4 ksq a))
+      ; cset x0, lo: the carry of the comparison itself (carry-add)
+      (when (and (= (deref (. ks target)) 2) (= a 2594121696)) (set-at (. ks vbits) 5976 (deref (. ks outp))) (set-at (. ks vbits) 5977 s))
       (when (> n 1) (borrow! ks ksq (emit4 ksq b)))
       (when (> n 2) (borrow! ks ksq (emit4 ksq c))))))
 
@@ -24454,11 +24564,13 @@ r)))))))))))))))))
                                   ; the left operand a variable or a number: it is had when the right one is there (tok). The right operand a whole number written out or
                                   ; a variable of an integer type (that load loads: not i8, i16, i32, see load-var), the left one an integer: the left one waits in x0, and what the right one is is put into
                                   ; the operation (bin-side)
-                                  (let ((tka (borrow ks ksq (win-tok ksq s0))))
+                                  (let ((tka0 (borrow ks ksq (win-tok ksq s0))))
+                                  ; a variable that x0 held already, and no code was needed: it waits there too, if the right operand is such a one
+                                  (let ((tka (the u64 (if (and (= (deref (. ks target)) 2) (= (bit-and tka0 3) 1) (= (get (. ks vbits) 41) (deref (. ks outp))) (is-int ta)) 0 tka0))))
                                   (let ((wt (and (= tka 0) (is-int ta) (let ((q (skip-ws src pa)) (c (peek src (skip-ws src pa))))
                                         (if (and (>= c 48) (<= c 57)) (not (is-flit src q))
                                           (and (is-sym c) (let ((k (borrow! ks ksq (has-local src ksq nl q (- (sym-end src q) q))))) (and (!= k 1000000000) (let ((tv (borrow ks ksq (var-type (. ksq vars) k)))) (and (is-int tv) (!= tv 8) (!= tv 9) (!= tv 14)))))))))))
-                                  (let ((s1 (do (if (!= tka 0) (let ((b (get (. ks vbits) 41))) (borrow! ks ksq (win-back ksq b))) (if wt () (borrow! ks ksq (push ksq)))) (deref (. ks outp)))))
+                                  (let ((tka (the u64 (if wt tka tka0)))) (let ((s1 (do (if (!= tka 0) (let ((b (get (. ks vbits) 41))) (borrow! ks ksq (win-back ksq b))) (if wt () (borrow! ks ksq (push ksq)))) (deref (. ks outp)))))
                                   (let ((pb (do (let ((fh2 (the u64 (if (or (is-cmp w) (!= ta 6)) 0 (borrow! ks ksq (form-hint src ksq (skip-ws src pa) hint)))))) ; b is of the type of a, whatever it is, as Rust has it
                                                 (set! (. ks hint) (the u64 (if (and (or (= la 0) (!= ta 6)) (or (is-int ta) (is-float ta))) ta (if (and (!= ta 0) (!= ta 6)) ta (if (and (not (is-cmp w)) (or (is-int hint) (is-float hint))) hint (if (is-float ta) ta fh2))))))) (borrow! ks ksq (g src ksq pa nl)))))
                                     (let ((tb (deref (. ks ty))) (ob (borrow ks ksq (lt-w ksq 1))))
@@ -24480,7 +24592,7 @@ r)))))))))))))))))
                                                 (if (or wt (!= tka 0))
                                                   (let ((k (borrow ks ksq (win-at ksq))) (s2 (get (. ks vbits) 41)) (v (get (. ks vbits) 43)))
                                                     (if (and wt (or (not (or (= k 1) (= k 2))) (!= s2 s1))) (borrow ks ksq (diag ksq 22 p1 0 0))
-                                                      (if (or wt (and (= k 2) (>= s2 s1)))
+                                                      (if (or wt (and (= k 2) (>= s2 s1)) (and (= k 1) (>= s2 s1) (= (deref (. ks target)) 2) (is-int ta) (borrow ks ksq (cv-has ksq v))))
                                                         (do (borrow! ks ksq (win-back ksq s2)) (if wt () (do (set-at (. ks vbits) 65 (if (= (bit-and tka 3) 1) (+ (shr tka 2) 1) 0)) (set-at (. ks vbits) 66 s2) (borrow! ks ksq (tok-r ksq 0 tka)))) (set-at (. ks vbits) 27 1) (set-at (. ks vbits) 54 k) (set-at (. ks vbits) 55 v))
                                                         (set-at (. ks vbits) 57 tka))))
                                                   ())
@@ -24531,7 +24643,7 @@ r)))))))))))))))))
                                                     (if (or (is-int tj) (is-float tj) (= tj 6) (= tj 0))
                                                       (set! (. ks ty) (unlit tj))
                                                       (borrow ks ksq (diag ksq 3 p1 1000000016 tj)))))
-                                                (expect src pb))))))))))))))))))))))))))))
+                                                (expect src pb))))))))))))))))))))))))))))))
 
 (publish (defn none-copy
     :doc "For none-at: 2^32 * the number of the copy of a function with type parameters being compiled (0: none)."
@@ -30754,6 +30866,14 @@ nf)
           (say "note: :inline true of ") (say-text base nm (- (sym-end base nm) nm)) (say ": ") (digits (get ct (* 2 m)))
           (say " calls written in place make the text of the program ") (digits more) (say " bytes longer (it has ") (digits n) (say "); without :inline it is compiled once") (os-put 10))))))
 
+(publish (defn mac-tell
+    :doc "After many passes of expansion, or a dozen and thousands of calls in the last: a line that names the macro whose call at i was expanded last, as it may lead to itself. In a large program it takes minutes until there have been too many."
+    :rgn (s) :in ((src (& s (arr u8))) (i u64) (k u64)) :out (r unit) :eff (div fs io heap)
+    :body
+    (let ((h (skip-ws src (+ i 1))))
+      (do
+        (say "note: after ") (digits k) (say " passes of expansion macro ") (say-text src h (- (sym-end src h) h)) (say " is still called again and again: does it lead to itself? A local variable of that name, first in a list, is read as a call of it too") (os-put 10)))))
+
 (publish (defn mac-expand
     :doc "Expand the macros of the source (text, up to end), if it defines any: the source as written is kept in orig, the macros are taken out of text, and passes of expansion follow until nothing is left to expand (at most 10000). Result: where the expanded text ends; it is in text."
     :rgn (t kz) :in ((text (&! t (arr u8))) (ks (&! kz kstate)) (end u64)) :out (r u64) :eff (fs div io heap (err oom) dev)
@@ -30776,7 +30896,7 @@ nf)
                   (borrow mt mq (borrow ks kq (mac-order (. kq orig) end mq kq)))
                   (loop ((i (the u64 0))) (when (< i end) (set-at (. xa tx) i (get (. ks orig) i)) (recur (+ i 1))))
                   (forms-end (. xa tx))
-                  (let ((mfin (loop ((k (the u64 1)) (n end)) :inv (ok-ks ks)
+                  (let ((mfin (loop ((k (the u64 1)) (n end) (told false)) :inv (ok-ks ks)
                                (let ((before (get (. ks xmap) 0)))
                                  (let ((n2 (if (= (mod k 2) 1)
                                              (borrow text s (borrow! xb xq (borrow mt mq (borrow! xa zq (borrow! ag aq (borrow! ks kq (mac-pass s n xq mq zq aq kq k)))))))
@@ -30786,9 +30906,11 @@ nf)
                                      (if (= (get (. ks xmap) 0) before)
                                        (do (set-at (. ks xmap) 1 k) (+ n2 (* 536870912 (mod k 2))))
                                        (do
+                                         (let tell (and (not told) (or (= k 300) (and (>= k 12) (>= (- (get (. ks xmap) 0) before) 4096)))))
+                                         (when tell (let i (get (. ks xmap) (+ 3 (* 5 before)))) (if (= (mod k 2) 1) (borrow text s (mac-tell s i k)) (borrow xb s (mac-tell s i k))))
                                          (if (>= k 10000) (borrow ks kq (diag kq 30 (get (. ks xmap) (+ 3 (* 5 before))) 0 0)) ())
                                          (set-at (. ks xmap) 1 k)
-                                         (recur (+ k 1) n2)))))))))
+                                         (recur (+ k 1) n2 (or told tell))))))))))
                   (let ((fin (if (not (borrow text s (has-inline s end))) mfin
                       ; the macros are expanded: the calls of functions with :inline true, from the text as it is now
                       (let ((bs (new-arr h 536870912 (the u8 0))) (il (new-arr h 50331648 (the u64 0))) (st (new-arr h 50331648 (the u64 0))) (ct (new-arr h 50331648 (the u64 0))) (n0 (mod mfin 536870912)))
@@ -35234,7 +35356,7 @@ nf)
                 (let ((target (cast u64 (arg-c 1 0))))
                   (do
                     ; kic version, kic --version
-                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.104.0") (os-put 10) (os-exit 0))
+                    (when (and (= (arg-n) 2) (or (arg-is 1 "version" false) (arg-is 1 "--version" false))) (say "kic 0.105.0") (os-put 10) (os-exit 0))
                     ; the counters start within their tables
                     (set! (. ks nct) 0) (set! (. ks ncf) 0) (set! (. ks nfact) 0) (set! (. ks nput) 0) (set! (. ks nrgn) 0) (set! (. ks ninst) 0) (set! (. ks depth) 0) (set! (. ks nfun) 0) (set! (. ks ntype) 0) (set! (. ks nfty) 0) (set! (. ks nmemb) 0)
                     ; kic run SOURCE ARGS...: vbits 15 is 1; kic check SOURCE, kic check TARGET SOURCE (checked, nothing written): 2

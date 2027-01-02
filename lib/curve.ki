@@ -311,9 +311,9 @@
 
 ; ---- the same by their slots
 
-(publish (defn curve-mul :doc "o = a b / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff (div)
+(publish (defn curve-mul :doc "o = a b / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff ()
   :body (if (= n 5) (curve-mul-256 w (curve-at 5 o) (curve-at 5 a) (curve-at 5 b)) (curve-mul-384 w (curve-at 8 o) (curve-at 8 a) (curve-at 8 b)))))
-(publish (defn curve-square :doc "o = a a / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+(publish (defn curve-square :doc "o = a a / R." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff ()
   :body (if (= n 5) (curve-square-256 w (curve-at 5 o) (curve-at 5 a)) (curve-square-384 w (curve-at 8 o) (curve-at 8 a)))))
 (publish (defn curve-add :doc "o = a + b, not carried." :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64) (b u64)) :out (u unit) :eff ()
   :body (if (= n 5) (curve-add-256 w (curve-at 5 o) (curve-at 5 a) (curve-at 5 b)) (curve-add-384 w (curve-at 8 o) (curve-at 8 a) (curve-at 8 b)))))
@@ -329,7 +329,7 @@
 
 (publish (defn curve-double
   :doc "Point o = 2 a; o may be a."
-  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff (div)
+  :rgn (g) :in ((w (&! g (arr u64))) (n u64) (o u64) (a u64)) :out (u unit) :eff ()
   :body
       (curve-square w n 1 (+ a 2)) (curve-square w n 2 (+ a 1)) (curve-mul w n 3 a 2) (curve-sub w n 4 a 1) (curve-add w n 5 a 1) (curve-mul w n 4 4 5) (curve-add w n 6 4 4)
       (curve-add w n 6 6 4) (curve-mul w n 7 (+ a 1) (+ a 2)) (curve-add w n (+ o 2) 7 7) (curve-square w n 8 6) (curve-add w n 3 3 3) (curve-add w n 3 3 3) (curve-sub w n 8 8 3)

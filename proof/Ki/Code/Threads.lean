@@ -496,7 +496,7 @@ noncomputable def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Run
           cases hs : Mem.sys ⟨m, t.io⟩ nr a b c d with
           | none => rfl
           | some q => rw [hs] at this; exact this.2.2.2 x h
-      | jcc | jca | set | cset => simp only [Thread.with]; cases t.fl <;> rfl
+      | jcc | jca | set | cset | carry => simp only [Thread.with]; cases t.fl <;> rfl
       | _ => first | rfl | (rw [after_ite]; split <;> rfl)
   only := by
     intro t m n h
@@ -625,7 +625,7 @@ noncomputable def machine (code : Nat → Option (Ins × Nat)) (k : Stack) : Run
               rw [hs, hs'] at this
               obtain ⟨h1, h2, h3, _⟩ := this
               exact ⟨by simp only [after, h1, h2], fun x hx => .inl (h3 x hx)⟩
-      | jcc | jca | set | cset => simp only [Thread.with]; cases t.fl <;> exact none rfl
+      | jcc | jca | set | cset | carry => simp only [Thread.with]; cases t.fl <;> exact none rfl
       | _ => first | exact none rfl | (dsimp only; refine alike_ite ?_ ?_ <;> exact none rfl)
 
 /-- Two threads of a program, each from where it stands, on one memory. If in p steps of the first and q of the second, each alone, neither writes a byte that the

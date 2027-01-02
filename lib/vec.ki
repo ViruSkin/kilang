@@ -13,6 +13,8 @@
 
 (import linux)
 
+(extern get-u64 :rgn (s) :in ((b (& s (arr u8))) (p u64)) :out (n u64) :eff ())
+
 (publish (deftype vec :doc "the numbers data[0..n); data may be longer" :body (struct (data (arr u64)) (n u64))))
 (publish (deftype bvec :doc "the bytes data[0..n); data may be longer" :body (struct (data (arr u8)) (n u64))))
 
@@ -76,10 +78,30 @@
       (set-at (. b data) n (cast% u8 c))
       (set! (. b n) (+ n 1))))))
 
+(publish (defn bvec-copy
+  :doc "Copy n bytes of src from p into dst from at, 8 at a time; both must have them."
+  :rgn (s d) :in ((src (& s (arr u8))) (p u64) (dst (&! d (arr u8))) (at u64) (n u64)) :out (u unit) :eff ()
+  :body
+  (let words (/ n 8))
+  (slice-as u64 dst at words to
+    (loop ((i (the u64 0)) (q p)) :dec ((- words i)) (when (< i words) (set-at to i (get-u64 src q)) (recur (+ i 1) (+ q 8)))))
+  (loop ((i (* 8 words))) :dec ((- n i)) (when (< i n) (set-at dst (+ at i) (get src (+ p i))) (recur (+ i 1))))))
+
+(publish (defn bvec-part
+  :doc "Add the bytes s[p..e) (as far as s goes)."
+  :rgn (r a) :in ((b (&! r bvec)) (s (& a str)) (p u64) (e u64)) :out (u unit) :eff ((alloc r) (err oom))
+  :body
+  (let end (if (< e (len s)) e (len s)))
+  (when (< p end)
+    (let k (- end p)) (let n (deref (. b n)))
+    (when (> (+ n k) (len (. b data))) (bvec-reserve b (+ (+ n k) 64)))
+    (bvec-copy s p (. b data) n k)
+    (set! (. b n) (+ n k)))))
+
 (publish (defn bvec-str
   :doc "Add the bytes of the string s."
-  :rgn (r a) :in ((b (&! r bvec)) (s (& a str))) :out (u unit) :eff (div (alloc r) (err oom))
-  :body (loop ((i (the u64 0))) (if (>= i (len s)) () (do (bvec-push b (cast u64 (get s i))) (recur (+ i 1)))))))
+  :rgn (r a) :in ((b (&! r bvec)) (s (& a str))) :out (u unit) :eff ((alloc r) (err oom))
+  :body (bvec-part b s 0 (len s))))
 
 (publish (defn bvec-get
   :doc "The byte at i; i must be below the length."

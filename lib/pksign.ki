@@ -168,7 +168,7 @@
   (bvec-push o 2) (bvec-push o (+ pad (- n z)))
   (when (= pad 1) (bvec-push o 0))
   (text-add-part o b (+ at z) (+ at n))))
-(publish (defn sign-length :doc "s, whose second byte becomes its length without the first two, below 128." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff (div (alloc r) (err oom))
+(publish (defn sign-length :doc "s, whose second byte becomes its length without the first two, below 128." :rgn (r a) :in ((s (& a str))) :out (d (& r str)) :eff ((alloc r) (err oom))
   :body (let d (new-arr r (len s) (the u8 0))) (bytes-move s 0 d 0 (len s)) (set-at d 1 (cast u8 (- (len s) 2))) d))
 
 ; ---- RSA

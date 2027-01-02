@@ -134,8 +134,9 @@
   (set! (. t at) 0)
   (set! (. t n) n)
   (let inner
-    (if (or (= stage 0) (and (= stage 1) (= kind 20))) kind
-      ; once there are keys, nothing counts that is not sealed with them
+    ; an end before the greeting is over may come unsealed: the other has no keys yet, or wants none
+    (if (or (= stage 0) (and (= stage 1) (or (= kind 20) (and (= kind 21) (= n 2))))) kind
+      ; otherwise, once there are keys, nothing counts that is not sealed with them
       (if (or (!= kind 23) (< n 17)) (raise (tls-fail 3 0))
         (region g
           (let head (text-part g (. t rec) 0 5))
@@ -226,7 +227,7 @@
     (bvec-push m 1) (bvec-push m 0) (tls-u16 m (+ 77 (bvec-len x)))
     (tls-u16 m 771) (text-add m random) (bvec-push m 32) (text-add m session)
     ; the ciphers, the one that is faster here first; no compression
-    (tls-u16 m 4) (tls-u16 m 4867) (tls-u16 m 4865) (bvec-push m 1) (bvec-push m 0)
+    (tls-u16 m 4) (tls-u16 m (if (cpu-aes) 4865 4867)) (tls-u16 m (if (cpu-aes) 4867 4865)) (bvec-push m 1) (bvec-push m 0)
     (tls-u16 m (bvec-len x)) (text-add m (text-done g x))
     (text-done r m))))
 

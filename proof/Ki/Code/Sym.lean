@@ -454,6 +454,10 @@ def Sym.step (code : Nat → Option (Ins × Nat)) (σ : Sym) : Option Ev :=
       match σ.fl with
       | none => none
       | some (k, x, y) => some (.go { σ'.set d none with byte := some (d, mkCc F c k x y) })
+    | .carry d =>
+      match σ.fl with
+      | none => none
+      | some (k, x, y) => some (.go { σ'.set d ((σ.reg d).map fun t => mkBin F .add t (mkCc F .b k x y)) with fl := none })
     | .zx8 d a =>
       some (.go (σ'.set d ((match σ.byte with | some (r, t) => if r = a then some t else σ.reg a | none => σ.reg a).map (mkExt F tu8))))
     | .zx32 d a => some (.go (σ'.set d ((σ.reg a).map (mkExt F ⟨31, false⟩))))
